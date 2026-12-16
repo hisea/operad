@@ -139,13 +139,27 @@ export class AgentLimiter {
     };
   }
 
+  /** Whether the agent has a free place right now. */
+  hasRoom(agent: string): boolean {
+    return this.used(agent) < this.limitOf(agent);
+  }
+
+  /**
+   * Takes a place for an agent now, or returns undefined when it is full. It
+   * never waits and reports no wait line; callers that cannot start use it.
+   */
+  tryAcquire(agent: string, options: Pick<AcquireOptions, "holder" | "signal"> = {}): AgentPlace | undefined {
+    if (options.signal?.aborted === true) return undefined;
+    return this.take(agent, options.holder);
+  }
+
   /**
    * Takes a place for an agent, waiting until one is free. The waiter hears
    * one reason line when it starts waiting. An aborted wait resolves undefined.
    */
   acquire(agent: string, options: AcquireOptions = {}): Promise<AgentPlace | undefined> {
     if (options.signal?.aborted === true) return Promise.resolve(undefined);
-    const immediate = this.take(agent, options.holder);
+    const immediate = this.tryAcquire(agent, options);
     if (immediate !== undefined) return Promise.resolve(immediate);
     options.onWait?.(
       waitingLine(agent, this.used(agent), this.limitOf(agent), this.holders(agent)),
