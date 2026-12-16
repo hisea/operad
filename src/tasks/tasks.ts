@@ -322,21 +322,43 @@ class TaskService implements Tasks {
       if (changed.state === "pending") {
         const places = this.placesFor(queue);
         const full = places !== undefined && this.usedPlaces(queue, map) >= places;
-        changed = changeTask(
-          invalidated,
-          now,
-          full
-            ? {
-                state: "queued",
-                step: "check",
-                reason: "checks changed, run again",
-              }
-            : {
-                state: "working",
-                step: "check",
-                reason: "checks changed, run again",
-              },
-        );
+        const closed = changed.waived ? [] : closedAfter(changed, map);
+        const waiting = unfinishedAfter(changed, map);
+        if (closed.length > 0) {
+          changed = changeTask(invalidated, now, {
+            state: "pending",
+            step: undefined,
+            reason: closedReason(changed, closed),
+          });
+        } else if (waiting.length > 0) {
+          changed = changeTask(invalidated, now, {
+            state: "queued",
+            step: changed.head > 0 ? "check" : undefined,
+            reason: `waiting for tasks: ${waiting.join(", ")}`,
+          });
+        } else if (changed.head === 0) {
+          changed = changeTask(invalidated, now, {
+            state: "queued",
+            step: undefined,
+            reason: queuedReason(changed, map, now),
+          });
+        } else {
+          changed = changeTask(
+            invalidated,
+            now,
+            full
+              ? {
+                  state: "queued",
+                  step: "check",
+                  reason: "checks changed, run again",
+                }
+              : {
+                  state: "working",
+                  step: "check",
+                  reason: "checks changed, run again",
+                },
+          );
+        }
       } else if (
         changed.state === "working" &&
         (changed.step === "check" || changed.step === "merge")
@@ -366,8 +388,12 @@ class TaskService implements Tasks {
       acceptedBy: undefined,
     });
     if (task.state === "queued") {
-      // A reply changes what it will do; it still waits for what it waited for.
-      return saveTask(this.store, withMessage, "tasks:reply");
+      // A reply changes what it will do; it still waits for what it waited for,
+      // and it will work on the reply before any check from an older round.
+      const queued = changeTask(withMessage, now, { step: undefined });
+      const map = taskMap(this.store);
+      const next = this.refreshDependencyState(queued, map, now);
+      return saveTask(this.store, next, "tasks:reply");
     }
     if (task.state === "closed") {
       throw new TaskClosedError(`task "${id}" is closed; a reply cannot reopen it`);

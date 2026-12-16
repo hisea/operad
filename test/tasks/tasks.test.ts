@@ -1255,3 +1255,103 @@ describe("rework 3 regressions", () => {
     }
   });
 });
+
+describe("rework 4 regressions", () => {
+  test("changing checks on a pending task respects its dependencies and never-worked state", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "closed");
+      tasks.close("closed");
+      openBasic(tasks, "waits-on-closed", { after: ["closed"] });
+      const closedChange = tasks.updateRules("waits-on-closed", {
+        checks: ["new check"],
+      });
+      expect(closedChange.state).toBe("pending");
+      expect(closedChange.step).toBeUndefined();
+      expect(closedChange.reason).toBe("after task closed was closed");
+      expect(closedChange.checked).toBe(-1);
+      expect(() => tasks.checkPassed("waits-on-closed")).toThrow(TaskStateError);
+
+      tasks.open({
+        id: "bot-waits",
+        owner: BOT,
+        opener: { type: "session", id: "s1" },
+        message: "bot work",
+        rules: {
+          after: ["closed"],
+          queue: "bots",
+          checks: ["old"],
+          doneBy: "checks",
+        },
+      });
+      const botChange = tasks.updateRules("bot-waits", { checks: ["new"] });
+      expect(botChange.state).toBe("pending");
+      expect(botChange.step).toBeUndefined();
+      expect(botChange.reason).toBe("after task closed was closed");
+      expect(tasks.get("bot-waits")?.state).toBe("pending");
+
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      openBasic(tasks, "z");
+      tasks.setAfter("a", ["z"]);
+      const waiting = tasks.updateRules("a", { checks: ["new check"] });
+      expect(waiting.state).toBe("queued");
+      expect(waiting.step).toBe("check");
+      expect(waiting.reason).toBe("waiting for tasks: z");
+      expect(waiting.checked).toBe(-1);
+      expect(tasks.queuePlacesUsed("default")).toBe(0);
+      expect(() => tasks.start("a")).toThrow(TaskStartRefusedError);
+      expect(tasks.get("a")?.state).toBe("queued");
+
+      driveToDone(tasks, "z");
+      const started = tasks.start("a");
+      expect(started.state).toBe("working");
+      expect(started.step).toBe("check");
+      expect(started.head).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply to a task queued at check works on the reply before checking", async () => {
+    const { tasks, store } = await setup({ queuePlaces: { q: 1 } });
+    try {
+      openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      openBasic(tasks, "b", { queue: "q" });
+      tasks.start("b");
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+
+      const changed = tasks.updateRules("a", { checks: ["new check"] });
+      expect(changed.state).toBe("queued");
+      expect(changed.step).toBe("check");
+      const replied = tasks.reply("a", "also X");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+      expect(replied.messages.at(-1)?.text).toBe("also X");
+
+      tasks.close("b");
+      expect(tasks.queuePlacesUsed("q")).toBe(0);
+      const started = tasks.start("a");
+      expect(started.state).toBe("working");
+      expect(started.step).toBe("work");
+      expect(started.head).toBe(1);
+      tasks.finishWork("a");
+      expect(tasks.get("a")?.head).toBe(2);
+      expect(tasks.get("a")?.step).toBe("check");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.accept("a", "person");
+      const done = tasks.completeMerge("a");
+      expect(done.state).toBe("done");
+      expect(done.head).toBe(2);
+      expect(done.merged).toBe(2);
+      expect(done.messages.at(-1)?.text).toBe("also X");
+    } finally {
+      store.close();
+    }
+  });
+});
