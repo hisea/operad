@@ -203,3 +203,12 @@ merge.
 | T-0004-M15 | src/agents/codex/index.ts | killed the process without sending turn/interrupt on cancel | `the codex adapter > cancel sends turn/interrupt and ends cancelled` |
 | T-0004-M16 | src/agents/acp/acp.ts | sent no session/cancel request on cancel | `the radian adapter > cancel sends session/cancel and ends cancelled` |
 | T-0004-M17 | src/agents/grok/settings.ts | produced no Bash deny patterns for denied commands | `the grok adapter > every deny reaches grok as its own --deny rule` |
+| T-0004-M18 | src/agents/codex/index.ts | accepted a readOnly or lower-level profile at the start | `the codex adapter > a lower level or a read-only directory is refused before the server starts` |
+| T-0004-M19 | src/agents/radian/index.ts | ignored the typed or multi-choice answer mapping in radian's own question | `the radian adapter > a radian text question takes the person's own words` |
+| T-0004-M20 | src/agents/codex/events.ts | emitted reasoning deltas as text instead of a thinking event | `the codex adapter > runs a prompt over app-server, streams text and tool events, and ends done with usage` |
+| T-0004-M21 | src/agents/acp/session.ts | dropped the thinking event for ACP thought chunks | `the process runtime > ACP thought chunks emit a thinking event` |
+| T-0004-M22 | src/agents/runtime/session.ts | reported an early message as taken without waiting for a handler | `the codex adapter > a message before a turn that never starts is reported not taken` |
+| T-0004-M23 | src/agents/runtime/process.ts | sent the agent's stderr into its stdout pipe instead of the stderr file | `the process runtime > stdout and stderr are decoded independently across split multibyte characters` |
+| T-0004-M24 | src/agents/runtime/process.ts | killed the group with SIGKILL instead of sending SIGTERM first on terminate | `the process runtime > terminate sends SIGTERM and lets the program flush before it ends` |
+| T-0004-M25 | src/agents/grok/index.ts | let a lowered live level take the graceful cancel path instead of killing immediately | `the grok adapter > a run stops as failed when the live level is lowered below full` |
+| T-0004-M26 | src/agents/runtime/mcp.ts | returned no MCP servers for a request that named them | `the codex adapter > MCP servers and operad's tools reach codex as mcp_servers config` |
