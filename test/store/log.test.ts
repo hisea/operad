@@ -144,6 +144,29 @@ describe("the append-only fact log", () => {
     }
   });
 
+  test("append refuses the reserved object fact kinds", async () => {
+    const path = join(await tempRoot(), "store.sqlite");
+    const store = openStore({ path, follow: false });
+    try {
+      expect(() =>
+        store.append([{ kind: OBJECT_PUT_FACT, payload: {}, cause: "seed" }]),
+      ).toThrow(/object\.put.*reserved.*put\(\)/);
+      expect(() =>
+        store.append([{ kind: OBJECT_REMOVE_FACT, payload: {}, cause: "seed" }]),
+      ).toThrow(/object\.remove.*reserved.*remove\(\)/);
+      expect(() =>
+        store.append([
+          { kind: "valid", payload: {}, cause: "seed" },
+          { kind: OBJECT_PUT_FACT, payload: {}, cause: "seed" },
+        ]),
+      ).toThrow(InvalidPayloadError);
+      expect(await collect(store.read())).toEqual([]);
+      expect(store.lastSeq()).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
   test("an idempotency key counts a repeated append once, across reopen", async () => {
     const path = join(await tempRoot(), "store.sqlite");
     let store = openStore({ path, clock: fixedClock(100) });
