@@ -1,0 +1,855 @@
+/**
+ * The chats module on the store: a conversation with an agent in a folder.
+ * Messages from the person and the agent are facts; a message starts or
+ * resumes the agent's session through the agents module and records the reply;
+ * a message arriving during a reply is given to the running session when it
+ * takes mid-run messages, otherwise it waits for the next round. Questions an
+ * agent asks wait for the person, and a live stream follows the chat's events.
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  AgentSessions,
+  defaultAccess,
+  type AgentAdapter,
+  type AgentAnswer,
+  type AgentEndReason,
+  type AgentQuestion,
+  type AgentSession,
+} from "../agents/index.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
+import type { Fact, Store } from "../store/index.ts";
+import { storeAttachments } from "./attachments.ts";
+import {
+  ChatError,
+  ChatInputError,
+  ChatNotFoundError,
+  ChatReplyFailedError,
+  UnknownAgentError,
+} from "./errors.ts";
+import {
+  chatEventOfFact,
+  chatFromFacts,
+  decodeChatMeta,
+  encodeChatMeta,
+  messageFactPayload,
+  questionEndFactPayload,
+  questionFactPayload,
+  readChatFacts,
+  unansweredMessages,
+  type ChatMeta,
+} from "./persistence.ts";
+import {
+  CHAT_OBJECT_TYPE,
+  MESSAGE_FACT,
+  QUESTION_END_FACT,
+  QUESTION_FACT,
+  type Chat,
+  type ChatEvent,
+  type ChatEventStream,
+  type ChatMessage,
+  type ChatStreamOptions,
+  type Chats,
+  type ChatsOptions,
+  type OpenChatInput,
+  type PendingQuestion,
+  type SendMessageInput,
+} from "./types.ts";
+
+interface ActiveRun {
+  readonly chatId: string;
+  session: AgentSession | undefined;
+  readonly sessionReady: Promise<AgentSession | undefined>;
+  readonly resolveSession: (session: AgentSession | undefined) => void;
+  readonly taken: Set<string>;
+  readonly delivering: Set<Promise<void>>;
+  readonly questions: Map<string, PendingQuestion>;
+  readonly agentClosed: Set<string>;
+  ended: boolean;
+}
+
+interface MessageWaiter {
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
+interface QuestionClaim {
+  readonly answer: AgentAnswer;
+}
+
+/** The prompt for a set of messages: each in its own block, with its files. */
+export function promptFor(messages: readonly ChatMessage[]): string {
+  const parts = messages.map((message) => {
+    const fileLines = message.attachments.map(
+      (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
+    );
+    return [
+      message.text,
+      fileLines.length === 0 ? "" : `Attached files:\n${fileLines.join("\n")}`,
+    ]
+      .filter((part) => part.length > 0)
+      .join("\n\n");
+  });
+  return parts.filter((part) => part.length > 0).join("\n\n---\n\n");
+}
+
+class EventStream implements ChatEventStream {
+  private readonly queue: ChatEvent[] = [];
+  private readonly waiters: ((result: IteratorResult<ChatEvent>) => void)[] = [];
+  private readonly stopWatch: () => void;
+  private closed = false;
+
+  constructor(store: Store, chatId: string, options: ChatStreamOptions) {
+    this.stopWatch = store.watch(
+      (fact) => {
+        const event = chatEventOfFact(fact);
+        if (event !== undefined) this.push(event);
+      },
+      {
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+        ...(options.after === undefined ? {} : { after: options.after }),
+      },
+    );
+  }
+
+  private push(event: ChatEvent): void {
+    if (this.closed) return;
+    const waiter = this.waiters.shift();
+    if (waiter !== undefined) {
+      waiter({ value: event, done: false });
+      return;
+    }
+    this.queue.push(event);
+  }
+
+  next(): Promise<IteratorResult<ChatEvent>> {
+    const event = this.queue.shift();
+    if (event !== undefined) return Promise.resolve({ value: event, done: false });
+    if (this.closed) return Promise.resolve({ value: undefined, done: true });
+    return new Promise((resolve) => {
+      this.waiters.push(resolve);
+    });
+  }
+
+  return(): Promise<IteratorResult<ChatEvent>> {
+    this.close();
+    return Promise.resolve({ value: undefined, done: true });
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.stopWatch();
+    this.queue.length = 0;
+    for (const waiter of this.waiters.splice(0)) {
+      waiter({ value: undefined, done: true });
+    }
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<ChatEvent> {
+    return this;
+  }
+}
+
+class ChatService implements Chats {
+  private readonly store: Store;
+  private readonly adapters: ReadonlyMap<string, AgentAdapter>;
+  private readonly attachmentsDir: string | undefined;
+  private readonly sessions: AgentSessions;
+  private readonly clock: () => number;
+  private readonly newId: () => string;
+  private readonly newMessageId: () => string;
+  private readonly active = new Map<string, ActiveRun>();
+  private readonly drains = new Map<string, Promise<void>>();
+  private readonly messageWaiters = new Map<string, MessageWaiter>();
+  private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
+  private readonly ready: Promise<void>;
+
+  constructor(options: ChatsOptions) {
+    if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
+    if (options.store === undefined) throw new ChatInputError("openChats needs a store");
+    if (!Array.isArray(options.adapters)) {
+      throw new ChatInputError("openChats needs a list of adapters");
+    }
+    this.store = options.store;
+    const adapters = new Map<string, AgentAdapter>();
+    for (const adapter of options.adapters) adapters.set(adapter.name, adapter);
+    this.adapters = adapters;
+    this.attachmentsDir = options.attachmentsDir;
+    this.sessions = options.sessions ?? new AgentSessions();
+    this.clock = options.clock ?? Date.now;
+    this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
+    this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
+    this.recoverOpenQuestions();
+    this.ready = this.recoverOpenQuestionsAsync().catch(() => undefined);
+  }
+
+  open(input: OpenChatInput): Chat {
+    if (!isRecord(input)) throw new ChatInputError("open needs a chat input object");
+    const agent = requireText(input.agent, "agent");
+    if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    const folder = requireText(input.folder, "folder");
+    const access = input.access ?? defaultAccess();
+    if (!isRecord(access)) throw new ChatInputError("access must be an object");
+    const id = input.id === undefined ? this.newId() : requireText(input.id, "chat id");
+    if (this.store.get(CHAT_OBJECT_TYPE, id) !== undefined) {
+      throw new ChatInputError(`chat "${id}" already exists`);
+    }
+    const now = this.clock();
+    const meta: ChatMeta = {
+      agent,
+      folder,
+      access,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const stored = this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(meta), "chats:open");
+    return chatFromFacts(stored, []);
+  }
+
+  async get(id: string): Promise<Chat | undefined> {
+    await this.ready;
+    const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
+    if (stored === undefined) return undefined;
+    const facts = await this.readFacts(stored.id);
+    return chatFromFacts(stored, facts);
+  }
+
+  async list(): Promise<readonly Chat[]> {
+    await this.ready;
+    const chats: Chat[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = this.store.list(CHAT_OBJECT_TYPE, {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: 1000,
+      });
+      for (const stored of page.objects) {
+        const facts = await this.readFacts(stored.id);
+        chats.push(chatFromFacts(stored, facts));
+      }
+      if (page.next === undefined) return chats;
+      cursor = page.next;
+    }
+  }
+
+  async messages(id: string): Promise<readonly ChatMessage[]> {
+    const facts = await this.requireFacts(id);
+    return readChatFacts(facts).messages;
+  }
+
+  async pending(id: string): Promise<readonly PendingQuestion[]> {
+    const facts = await this.requireFacts(id);
+    return readChatFacts(facts).pending;
+  }
+
+  async sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage> {
+    await this.requireChat(id);
+    if (!isRecord(input)) throw new ChatInputError("a message must be an object");
+    const rawText = input.text;
+    if (rawText !== undefined && typeof rawText !== "string") {
+      throw new ChatInputError("a message's text must be a string");
+    }
+    const text = rawText ?? "";
+    const rawAttachments = input.attachments;
+    if (rawAttachments !== undefined && !Array.isArray(rawAttachments)) {
+      throw new ChatInputError("a message's attachments must be an array");
+    }
+    const attachmentsInput = rawAttachments ?? [];
+    if (text.trim().length === 0 && attachmentsInput.length === 0) {
+      throw new ChatInputError("a message needs text or an attachment");
+    }
+    const messageId = this.newMessageId();
+    const attachments = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const payload = messageFactPayload({
+      id: messageId,
+      role: "person",
+      text,
+      attachments,
+    });
+    const result = this.store.append([
+      {
+        kind: MESSAGE_FACT,
+        payload,
+        cause: "chats:send",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    const fact = result.facts[0];
+    if (fact === undefined) throw new ChatError("the message fact was not stored");
+    const message: ChatMessage = {
+      id: messageId,
+      role: "person",
+      text,
+      attachments,
+      time: fact.time,
+      seq: fact.seq,
+    };
+    const outcome = this.waitForMessageOutcome(id, message.id);
+    const draining = this.ensureDrain(id);
+    void draining.catch((error: unknown) => {
+      const key = this.waiterKey(id, message.id);
+      const waiter = this.messageWaiters.get(key);
+      if (waiter === undefined) return;
+      this.messageWaiters.delete(key);
+      try {
+        this.recordThrowReply(id, [message.id], message.seq, error);
+      } catch {
+        // The sender must still be told the round failed.
+      }
+      waiter.reject(error);
+    });
+    await this.deliverMidRun(id, message);
+    await outcome;
+    return message;
+  }
+
+  async run(id: string): Promise<void> {
+    await this.requireChat(id);
+    await this.ensureDrain(id);
+  }
+
+  async answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean> {
+    await this.ready;
+    const chatId = requireText(id, "chat id");
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
+      throw new ChatNotFoundError(chatId);
+    }
+    if (this.isQuestionClaimed(chatId, questionId)) return false;
+    const active = this.active.get(chatId);
+    if (active === undefined || active.ended || active.session === undefined) return false;
+    if (!active.questions.has(questionId)) return false;
+    const claim = this.claimQuestion(chatId, questionId, answer);
+    if (claim === undefined) return false;
+    try {
+      const accepted = await active.session.answerQuestion(questionId, answer);
+      if (!accepted) {
+        this.releaseQuestionClaim(chatId, questionId, claim);
+        if (
+          active.agentClosed.has(questionId) ||
+          active.ended ||
+          this.active.get(chatId) !== active
+        ) {
+          this.endQuestion(chatId, active, questionId, "closed");
+        }
+        return false;
+      }
+      this.endQuestion(chatId, active, questionId, "answered", answer);
+      return true;
+    } catch (error) {
+      this.releaseQuestionClaim(chatId, questionId, claim);
+      if (
+        active.agentClosed.has(questionId) ||
+        active.ended ||
+        this.active.get(chatId) !== active
+      ) {
+        this.endQuestion(chatId, active, questionId, "closed");
+      }
+      throw error;
+    } finally {
+      this.releaseQuestionClaim(chatId, questionId, claim);
+      active.agentClosed.delete(questionId);
+    }
+  }
+
+  stream(id: string, options: ChatStreamOptions = {}): ChatEventStream {
+    if (this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id")) === undefined) {
+      throw new ChatNotFoundError(id);
+    }
+    if (options.after !== undefined && (!Number.isInteger(options.after) || options.after < 0)) {
+      throw new ChatInputError("stream after must be a non-negative integer");
+    }
+    return new EventStream(this.store, id, options);
+  }
+
+  private async readFacts(id: string): Promise<readonly Fact[]> {
+    const facts: Fact[] = [];
+    for await (const fact of this.store.read({
+      object: { type: CHAT_OBJECT_TYPE, id },
+    })) {
+      facts.push(fact);
+    }
+    return facts;
+  }
+
+  private async requireFacts(id: string): Promise<readonly Fact[]> {
+    await this.ready;
+    const chatId = requireText(id, "chat id");
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
+      throw new ChatNotFoundError(chatId);
+    }
+    return this.readFacts(chatId);
+  }
+
+  private async requireChat(id: string): Promise<Chat> {
+    await this.ready;
+    const chatId = requireText(id, "chat id");
+    const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
+    if (stored === undefined) throw new ChatNotFoundError(chatId);
+    const facts = await this.readFacts(chatId);
+    return chatFromFacts(stored, facts);
+  }
+
+  /**
+   * Closes questions left open by an earlier process, once when the module
+   * starts. Reads never append facts.
+   */
+  private recoverOpenQuestions(): void {
+    let cursor: string | undefined;
+    for (;;) {
+      const page = this.store.list(CHAT_OBJECT_TYPE, {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: 1000,
+      });
+      for (const stored of page.objects) {
+        const facts: Fact[] = [];
+        const stop = this.store.watch(
+          (fact) => {
+            facts.push(fact);
+          },
+          { object: { type: CHAT_OBJECT_TYPE, id: stored.id }, after: 0 },
+        );
+        stop();
+        const pending = readChatFacts(facts).pending;
+        if (pending.length === 0) continue;
+        this.store.append(
+          pending.map((question) => ({
+            kind: QUESTION_END_FACT,
+            payload: questionEndFactPayload(question.id, "closed"),
+            cause: "chats:question-closed",
+            object: { type: CHAT_OBJECT_TYPE, id: stored.id },
+          })),
+        );
+      }
+      if (page.next === undefined) return;
+      cursor = page.next;
+    }
+  }
+
+  private async recoverOpenQuestionsAsync(): Promise<void> {
+    let cursor: string | undefined;
+    for (;;) {
+      const page = this.store.list(CHAT_OBJECT_TYPE, {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: 1000,
+      });
+      for (const stored of page.objects) {
+        const facts = await this.readFacts(stored.id);
+        const pending = readChatFacts(facts).pending;
+        if (pending.length === 0) continue;
+        this.store.append(
+          pending.map((question) => ({
+            kind: QUESTION_END_FACT,
+            payload: questionEndFactPayload(question.id, "closed"),
+            cause: "chats:question-closed",
+            object: { type: CHAT_OBJECT_TYPE, id: stored.id },
+          })),
+        );
+      }
+      if (page.next === undefined) return;
+      cursor = page.next;
+    }
+  }
+
+  private deliverMidRun(chatId: string, message: ChatMessage): Promise<void> {
+    const active = this.active.get(chatId);
+    if (active === undefined || active.ended) return Promise.resolve();
+    const task = (async () => {
+      const session = active.session ?? (await active.sessionReady);
+      if (session === undefined || active.ended) return;
+      try {
+        const delivered = await session.sendMessage(promptFor([message]));
+        if (delivered) active.taken.add(message.id);
+      } catch {
+        // The message waits for the next round.
+      }
+    })();
+    active.delivering.add(task);
+    return task.finally(() => {
+      active.delivering.delete(task);
+    });
+  }
+
+  private ensureDrain(chatId: string): Promise<void> {
+    const previous = this.drains.get(chatId);
+    const next = (previous === undefined
+      ? Promise.resolve()
+      : previous.then(
+          () => undefined,
+          () => undefined,
+        )
+    ).then(() => this.drainLoop(chatId));
+    this.drains.set(chatId, next);
+    return next.finally(() => {
+      if (this.drains.get(chatId) === next) this.drains.delete(chatId);
+    });
+  }
+
+  private async drainLoop(chatId: string): Promise<void> {
+    for (;;) {
+      const facts = await this.readFacts(chatId);
+      const read = readChatFacts(facts);
+      const unanswered = unansweredMessages(read.messages);
+      if (unanswered.length === 0) return;
+      await this.runRound(chatId, unanswered, read.messages);
+    }
+  }
+
+  private waiterKey(chatId: string, messageId: string): string {
+    return `${chatId}\u0000${messageId}`;
+  }
+
+  private waitForMessageOutcome(chatId: string, messageId: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.messageWaiters.set(this.waiterKey(chatId, messageId), { resolve, reject });
+    });
+  }
+
+  private settleMessageOutcome(chatId: string, reply: ChatMessage): void {
+    if (reply.role !== "agent" || reply.replyTo === undefined) return;
+    for (const messageId of reply.replyTo) {
+      const key = this.waiterKey(chatId, messageId);
+      const waiter = this.messageWaiters.get(key);
+      if (waiter === undefined) continue;
+      this.messageWaiters.delete(key);
+      if (reply.failed === true) {
+        waiter.reject(
+          new ChatReplyFailedError(
+            reply.failureReason ?? "failed",
+            reply.text,
+            reply.failureMessage,
+          ),
+        );
+      } else {
+        waiter.resolve();
+      }
+    }
+  }
+
+  private rejectMessageWaiters(
+    chatId: string,
+    messageIds: readonly string[],
+    error: unknown,
+  ): void {
+    for (const messageId of messageIds) {
+      const key = this.waiterKey(chatId, messageId);
+      const waiter = this.messageWaiters.get(key);
+      if (waiter === undefined) continue;
+      this.messageWaiters.delete(key);
+      waiter.reject(error);
+    }
+  }
+
+  private isQuestionClaimed(chatId: string, questionId: string): boolean {
+    return this.questionClaims.get(chatId)?.has(questionId) === true;
+  }
+
+  private claimQuestion(
+    chatId: string,
+    questionId: string,
+    answer: AgentAnswer,
+  ): QuestionClaim | undefined {
+    const existing = this.questionClaims.get(chatId);
+    if (existing?.has(questionId) === true) return undefined;
+    const claims = existing ?? new Map<string, QuestionClaim>();
+    if (existing === undefined) this.questionClaims.set(chatId, claims);
+    const claim: QuestionClaim = { answer };
+    claims.set(questionId, claim);
+    return claim;
+  }
+
+  private releaseQuestionClaim(
+    chatId: string,
+    questionId: string,
+    claim: QuestionClaim,
+  ): void {
+    const claims = this.questionClaims.get(chatId);
+    if (claims?.get(questionId) !== claim) return;
+    claims.delete(questionId);
+    if (claims.size === 0) this.questionClaims.delete(chatId);
+  }
+
+  private async runRound(
+    chatId: string,
+    pending: readonly ChatMessage[],
+    messages: readonly ChatMessage[],
+  ): Promise<void> {
+    let resolveSession: (session: AgentSession | undefined) => void = () => undefined;
+    const sessionReady = new Promise<AgentSession | undefined>((resolve) => {
+      resolveSession = resolve;
+    });
+    const active: ActiveRun = {
+      chatId,
+      session: undefined,
+      sessionReady,
+      resolveSession,
+      taken: new Set(pending.map((message) => message.id)),
+      delivering: new Set(),
+      questions: new Map(),
+      agentClosed: new Set(),
+      ended: false,
+    };
+    this.active.set(chatId, active);
+    let replyText = "";
+    let endSessionId: string | undefined;
+    let endMessage: string | undefined;
+    let reason: AgentEndReason = "done";
+    let reply: ChatMessage | undefined;
+    let settled = false;
+    try {
+      const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
+      if (stored === undefined) throw new ChatNotFoundError(chatId);
+      const meta = decodeChatMeta(stored);
+      const adapter = this.adapters.get(meta.agent);
+      if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+      const sessionId = currentSessionId(meta, messages);
+      const request = {
+        cwd: meta.folder,
+        prompt: promptFor(pending),
+        access: meta.access,
+      };
+      const session =
+        sessionId === undefined
+          ? await this.sessions.start(adapter, request, { holder: chatId })
+          : await this.sessions.resume(
+              adapter,
+              { ...request, sessionId },
+              { holder: chatId },
+            );
+      if (session === undefined) throw new ChatError(`chat "${chatId}" did not get an agent session`);
+      active.session = session;
+      active.resolveSession(session);
+      for await (const event of session.events) {
+        if (event.type === "text") {
+          replyText += event.text;
+        } else if (event.type === "question") {
+          await this.recordQuestion(chatId, active, event.question);
+        } else if (event.type === "question-end") {
+          if (this.isQuestionClaimed(chatId, event.id)) {
+            active.agentClosed.add(event.id);
+          } else {
+            this.endQuestion(chatId, active, event.id, "closed");
+          }
+        } else if (event.type === "end") {
+          active.ended = true;
+          reason = event.reason;
+          endSessionId = event.sessionId ?? undefined;
+          endMessage = event.message;
+          break;
+        }
+      }
+      active.ended = true;
+      while (active.delivering.size > 0) {
+        await Promise.allSettled([...active.delivering]);
+      }
+      this.closeQuestions(chatId, active);
+      const finalText = replyText.trim();
+      const failed = reason !== "done";
+      const replyId = this.newMessageId();
+      const replyPayload = messageFactPayload({
+        id: replyId,
+        role: "agent",
+        text: finalText,
+        attachments: [],
+        replyTo: [...active.taken],
+        ...(endSessionId === undefined ? {} : { sessionId: endSessionId }),
+        ...(failed
+          ? {
+              failed: true,
+              failureReason: reason,
+              ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
+            }
+          : {}),
+      });
+      const appended = this.store.append([
+        {
+          kind: MESSAGE_FACT,
+          payload: replyPayload,
+          cause: pending[0]?.seq ?? "chats:reply",
+          object: { type: CHAT_OBJECT_TYPE, id: chatId },
+        },
+      ]);
+      const replyFact = appended.facts[0];
+      if (replyFact === undefined) throw new ChatError("the reply fact was not stored");
+      reply = {
+        id: replyId,
+        role: "agent",
+        text: finalText,
+        attachments: [],
+        replyTo: [...active.taken],
+        ...(endSessionId === undefined ? {} : { sessionId: endSessionId }),
+        ...(failed
+          ? {
+              failed: true,
+              failureReason: reason,
+              ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
+            }
+          : {}),
+        time: replyFact.time,
+        seq: replyFact.seq,
+      };
+      if (endSessionId !== undefined) await this.updateSession(chatId, endSessionId);
+      this.settleMessageOutcome(chatId, reply);
+      settled = true;
+    } catch (error) {
+      active.ended = true;
+      active.resolveSession(undefined);
+      while (active.delivering.size > 0) {
+        await Promise.allSettled([...active.delivering]);
+      }
+      try {
+        this.closeQuestions(chatId, active);
+      } catch {
+        // The round's senders must still be settled.
+      }
+      if (reply === undefined) {
+        try {
+          this.recordThrowReply(
+            chatId,
+            [...active.taken],
+            pending[0]?.seq ?? "chats:reply",
+            error,
+          );
+        } catch {
+          // The round's senders must still be settled.
+        }
+      } else if (!settled) {
+        try {
+          this.settleMessageOutcome(chatId, reply);
+        } catch {
+          // The round's senders must still be settled.
+        }
+      }
+      this.rejectMessageWaiters(chatId, [...active.taken], error);
+      throw error;
+    } finally {
+      active.ended = true;
+      active.resolveSession(undefined);
+      if (this.active.get(chatId) === active) this.active.delete(chatId);
+    }
+  }
+
+  private recordThrowReply(
+    chatId: string,
+    replyTo: readonly string[],
+    cause: number | string,
+    error: unknown,
+  ): void {
+    const replyId = this.newMessageId();
+    const detail = messageOf(error);
+    const payload = messageFactPayload({
+      id: replyId,
+      role: "agent",
+      text: "",
+      attachments: [],
+      replyTo,
+      failed: true,
+      failureReason: "failed",
+      ...(detail.length === 0 ? {} : { failureMessage: detail }),
+    });
+    this.store.append([
+      {
+        kind: MESSAGE_FACT,
+        payload,
+        cause,
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+      },
+    ]);
+  }
+
+  private async updateSession(chatId: string, sessionId: string): Promise<void> {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
+    if (stored === undefined) return;
+    const meta = decodeChatMeta(stored);
+    if (meta.sessionId === sessionId) return;
+    const next: ChatMeta = {
+      ...meta,
+      sessionId,
+      updatedAt: this.clock(),
+    };
+    this.store.put(CHAT_OBJECT_TYPE, chatId, encodeChatMeta(next), "chats:session");
+  }
+
+  private async recordQuestion(
+    chatId: string,
+    active: ActiveRun,
+    question: AgentQuestion,
+  ): Promise<void> {
+    const result = this.store.append([
+      {
+        kind: QUESTION_FACT,
+        payload: questionFactPayload(question),
+        cause: "chats:question",
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+      },
+    ]);
+    const fact = result.facts[0];
+    if (fact === undefined) return;
+    const choices = question.choices?.map((choice) => ({
+      label: choice.label,
+      ...(choice.description === undefined ? {} : { description: choice.description }),
+    }));
+    const pending: PendingQuestion = {
+      id: question.id,
+      chatId,
+      prompt: question.prompt,
+      ...(choices === undefined ? {} : { choices }),
+      ...(question.multiple === undefined ? {} : { multiple: question.multiple }),
+      ...(question.freeText === undefined ? {} : { freeText: question.freeText }),
+      askedAt: fact.time,
+      seq: fact.seq,
+    };
+    active.questions.delete(pending.id);
+    active.questions.set(pending.id, pending);
+  }
+
+  private endQuestion(
+    chatId: string,
+    active: ActiveRun,
+    questionId: string,
+    reason: "answered" | "closed",
+    answer?: AgentAnswer | undefined,
+  ): boolean {
+    if (!active.questions.has(questionId)) return false;
+    active.questions.delete(questionId);
+    this.store.append([
+      {
+        kind: QUESTION_END_FACT,
+        payload: questionEndFactPayload(questionId, reason, answer),
+        cause: reason === "answered" ? "chats:answer" : "chats:question-closed",
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+      },
+    ]);
+    return true;
+  }
+
+  private closeQuestions(chatId: string, active: ActiveRun): void {
+    for (const questionId of [...active.questions.keys()]) {
+      if (this.isQuestionClaimed(chatId, questionId)) continue;
+      this.endQuestion(chatId, active, questionId, "closed");
+    }
+  }
+}
+
+function requireText(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new ChatInputError(`${label} must be a non-empty string`);
+  }
+  return value;
+}
+
+function currentSessionId(meta: ChatMeta, messages: readonly ChatMessage[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "agent" && message.sessionId !== undefined) return message.sessionId;
+  }
+  return meta.sessionId;
+}
+
+/** Opens the chats module on a store. */
+export function openChats(options: ChatsOptions): Chats {
+  if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
+  if (options.store === undefined) throw new ChatInputError("openChats needs a store");
+  return new ChatService(options);
+}
+

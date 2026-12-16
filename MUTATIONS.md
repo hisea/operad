@@ -317,6 +317,35 @@ merge.
 | T-0008-M45 | src/projects/projects.ts | removed the whole task gate folder recursively instead of only its run folders | projects rework fixes > clearCheckGates removes only its run folders and never the parent recursively |
 | T-0008-M46 | src/projects/projects.ts | ignored the tree comparison when deciding whether passing checks found no work | projects rework fixes > main moving without a branch commit is not labelled as no work when the tree differs |
 | T-0008-M47 | src/projects/worktree.ts | kept the default origin remote when the project had no remote and no origin existed | projects rework fixes > a project without a remote setting and no origin works on local main |
+| T-0009-M1 | src/chats/chats.ts | ignored the stored session id and started a new session for every message | chats and their messages > a chat stores messages as facts and starts then resumes the agent's session |
+| T-0009-M2 | src/chats/chats.ts | stored an empty text for the agent's reply | chats and their messages > a chat stores messages as facts and starts then resumes the agent's session |
+| T-0009-M3 | src/chats/chats.ts | sent an empty mid-run message instead of the new message's text | chats and their messages > messages arriving during a reply go to an agent that takes them mid-run |
+| T-0009-M4 | src/chats/chats.ts | marked a message taken even when the agent refused it mid-run | chats and their messages > a message arriving during a reply waits for the next round when the agent takes no mid-run messages |
+| T-0009-M5 | src/chats/chats.ts | ignored the session id carried by the last agent reply after the chat object lost it | chats and their messages > after a restart a recorded reply is not given twice |
+| T-0009-M6 | src/chats/persistence.ts | cleared the text of a message event in the live stream | the chat's live stream > yields new messages and can replay from a sequence |
+| T-0009-M7 | src/chats/chats.ts | ended a question under a different id, leaving it pending | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M8 | src/chats/chats.ts | reported an answer without passing it to the agent session | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M9 | src/chats/chats.ts | recorded an agent-closed question as answered | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M10 | src/chats/attachments.ts | stored empty bytes for an attachment file | attachments > are stored with the message and named in the prompt |
+| T-0009-M11 | src/chats/persistence.ts | omitted a message's attachments from its stored fact | attachments > are stored with the message and named in the prompt |
+| T-0009-M12 | src/chats/chats.ts | left attachments out of the agent's prompt | attachments > are stored with the message and named in the prompt |
+| T-0009-M13 | src/chats/chats.ts | stopped the drain after one round and reused the finishing drain for a queued send | review regressions > a failed round still lets a message queued during it start its own round |
+| T-0009-M14 | src/chats/chats.ts | treated an unfinished agent round as a normal reply | review regressions > a failed round without text records a failed reply for the stream and sender and keeps its session |
+| T-0009-M15 | src/chats/chats.ts | wrote the reply without waiting for an in-flight mid-run message acceptance | review regressions > a mid-run message accepted after the session ends is not delivered again |
+| T-0009-M16 | src/chats/chats.ts | returned the running drain promise to a follow-up sent while the drain was finishing | review regressions > a follow-up sent from a watch listener on the reply is still answered |
+| T-0009-M17 | src/chats/chats.ts | closed a question from the agent's question-end event while its answer was in flight | review regressions > a person's answer is stored as answered even when the agent closes the question first |
+| T-0009-M18 | src/chats/chats.ts | returned a chat's open questions without closing stale ones after a restart | review regressions > a question left open by a crash is closed on restart |
+| T-0009-M19 | src/chats/chats.ts | rejected every waiter of the chat when a round threw instead of only the round's own messages | review regressions > a round that throws rejects only its own senders and the queued message gets its own round |
+| T-0009-M20 | src/chats/chats.ts | let a second concurrent answer replace the first question claim | review regressions > a second concurrent answer is refused without touching the first claim |
+| T-0009-M21 | src/chats/chats.ts | closed a claimed question when its session ended before the answer resolved | review regressions > a question has one answered end when the session ends while the answer is in flight |
+| T-0009-M22 | src/chats/chats.ts | skipped question recovery when the chats module started | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
+| T-0009-M23 | src/chats/chats.ts | closed open questions on a read instead of only at recovery | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
+| T-0009-M24 | src/chats/chats.ts | threw before the round's catch for a missing adapter and swallowed the drain failure | review regressions > a round that fails before its try block still rejects its senders |
+| T-0009-M25 | src/chats/chats.ts | released a claimed question on a rejected answer after the session ended without closing it | review regressions > a claimed question is closed when the adapter rejects after the session ends |
+| T-0009-M26 | src/chats/chats.ts | propagated a rejected mid-run delivery, failing its sender while leaving the message unanswered for a later round | review regressions > a rejected mid-run delivery leaves the message for the next round without failing its sender |
+| T-0009-M27 | src/chats/chats.ts | awaited the chat session update before assigning the recorded reply, so its failure appended a second failed reply | review regressions > a session update failure does not record a second failed reply |
+| T-0009-M28 | src/chats/chats.ts | skipped the asynchronous crash recovery pass at module start, relying only on the store watch replay | review regressions > crash recovery closes an open question when the module starts inside a store watch listener |
+| T-0009-M29 | src/chats/chats.ts | left a message sent while the session was starting for the next round | review regressions > a message sent while the session is starting is delivered once the session opens |
 
 | T-0003-M1 | src/agents/worker/local.ts | dropped the text event of each text_delta line | the claude adapter session > starts a session, streams text once, reports tools, usage, cost, context and ends done |
 | T-0003-M2 | src/agents/worker/local.ts | emitted the whole text again on text_end after the streamed deltas | the claude adapter session > starts a session, streams text once, reports tools, usage, cost, context and ends done |
