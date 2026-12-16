@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["tools/eval-merman", "tools/eval-mrsr", "tools/eval-oxmaid"]
+members = ["tools/eval-merman", "tools/eval-mrsr", "tools/eval-oxmaid", "tools/svg2png"]
 
 [workspace.package]
 edition = "2021"
