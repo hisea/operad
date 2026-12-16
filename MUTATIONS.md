@@ -67,3 +67,10 @@ merge.
 | T-0006-M35 | src/tasks/tasks.ts | ignore the merge port's commit point | rework regressions > a merger that commits main before its promise resolves is not undone by reply or close |
 | T-0006-M36 | src/tasks/tasks.ts | change a working task's queue without checking the target queue's places | rework regressions > changing the queue of a working task is refused when the target queue is full |
 | T-0006-M37 | src/tasks/tasks.ts | copy a done task's start rule onto its follow-up | rework regressions > a follow-up opened by a reply to a done repeating task does not repeat |
+| T-0006-M38 | src/tasks/tasks.ts | ignore the queue place limit when checks change on a pending task | rework 3 regressions > queue capacity has one source and a pending check change waits for a place |
+| T-0006-M39 | src/tasks/tasks.ts | ignore the places given to openTasks when deciding start | QueueCap: a queue never holds more places than it has |
+| T-0006-M40 | src/tasks/tasks.ts | let a changed:false round replace earlier unmerged changes | rework 3 regressions > changed code accumulates across work rounds until a merge |
+| T-0006-M41 | src/tasks/tasks.ts | accept any prepare outcome regardless of its run number | rework 3 regressions > a reply during prepare cancels the earlier run so its outcome is ignored |
+| T-0006-M42 | src/tasks/tasks.ts | leave a pending task pending with its old reason when checks change | rework regressions > changing checks on a pending task sends it back to check with its reason |
+| T-0006-M43 | src/tasks/tasks.ts | recompute the closed-earlier reason only before the first work revision | rework 3 regressions > the closed-earlier reason is recomputed on an after change whatever head is |
+| T-0006-M44 | src/tasks/tasks.ts | clear earlier changes on a reply | rework 3 regressions > changed code accumulates across work rounds until a merge |
