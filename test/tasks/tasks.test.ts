@@ -357,6 +357,7 @@ describe("the five states and the rules from the TLA+ pass", () => {
       expect(failedTwice.state).toBe("pending");
       expect(failedTwice.reason).toBe("check failed 2 times: still failing");
       expect(failedTwice.step).toBeUndefined();
+      expect(() => tasks.accept("a", "person")).toThrow(TaskStateError);
       expect(tasks.list().some((task) => task.state === ("failed" as unknown as Task["state"]))).toBe(
         false,
       );

@@ -30,3 +30,27 @@ merge.
 | T-0001-M20 | src/store/sqlite.ts | let a listener's exception escape delivery | a throwing listener does not fail a write or skip other listeners and facts; a throwing listener does not escape the poll timer or skip other watchers |
 | T-0001-M21 | src/store/sqlite.ts | record no removal fact when `remove` deletes the object row | objects on the same sqlite file > remove deletes the row and keeps the facts; removing a missing object is a no-op |
 | T-0001-M22 | src/store/sqlite.ts | restart the object version at 1 after a removal | objects on the same sqlite file > a put after remove continues the object's version and the log keeps the removal |
+| T-0006-M1 | src/tasks/persistence.ts | store a fixed queue instead of the task's queue | the task object and its fields > a task belongs to a project or a bot, records its opener and persists its rules |
+| T-0006-M2 | src/tasks/rules.ts | skip the check that an "after" task exists | the task object and its fields > a new task may name only existing tasks and rules are validated |
+| T-0006-M3 | src/tasks/rules.ts | skip throwing on a cycle in "after" | the task object and its fields > a change of after that would make a cycle is refused with the cycle named |
+| T-0006-M4 | src/tasks/tasks.ts | make a reply to a queued task send it to working | the five states and the rules from the TLA+ pass > a reply to a queued task keeps it queued and still waits for what it waits for |
+| T-0006-M5 | src/tasks/tasks.ts | treat every "after" dependency as finished when checking start | DepsOnMain: a task never starts or finishes before the tasks it comes after are done |
+| T-0006-M6 | src/tasks/tasks.ts | leave a waiting task queued instead of pending when its earlier task closes | the five states and the rules from the TLA+ pass > closing an earlier task makes the waiting task pending; a reply waives it into its queue |
+| T-0006-M7 | src/tasks/tasks.ts | do not mark a waived task as waived on its reply | the five states and the rules from the TLA+ pass > closing an earlier task makes the waiting task pending; a reply waives it into its queue |
+| T-0006-M8 | src/tasks/tasks.ts | never turn repeated check failures into pending | the five states and the rules from the TLA+ pass > a failed check sends the task back to work; repeated failures make it pending |
+| T-0006-M9 | src/tasks/tasks.ts | record checked as one revision before the head | CheckedOnMain: nothing merges before its checks pass on the latest work |
+| T-0006-M10 | src/tasks/tasks.ts | leave a working task at its old step on a reply | the five states and the rules from the TLA+ pass > a reply before the merge wrote main stops the merge and sends the task back to working |
+| T-0006-M11 | src/tasks/tasks.ts | record the merged revision as one before the head | DoneIsLatest: a done task's last instruction is what reached main |
+| T-0006-M12 | src/tasks/tasks.ts | open a follow-up task without coming after the done task | the five states and the rules from the TLA+ pass > a reply after main was written opens a new task that follows the done task |
+| T-0006-M13 | src/tasks/tasks.ts | allow an unauthorised opener to accept a task | checks, acceptance, authorisation, merge and the end > acceptance is by the person, or by the opener only when authorised |
+| T-0006-M14 | src/tasks/tasks.ts | accept a pending task without checks passing on the latest work | the five states and the rules from the TLA+ pass > a failed check sends the task back to work; repeated failures make it pending |
+| T-0006-M15 | src/tasks/tasks.ts | mark a task done on a merge conflict | checks, acceptance, authorisation, merge and the end > a merge conflict is not done: it goes back to work with the conflict as a message |
+| T-0006-M16 | src/tasks/tasks.ts | require a merge for a task that changed nothing | checks, acceptance, authorisation, merge and the end > a bot's task and a task that changed nothing end without a merge |
+| T-0006-M17 | src/tasks/tasks.ts | drop the answer when prepare finds nothing to do | checks, acceptance, authorisation, merge and the end > prepare runs before work and may end the task with its answer |
+| T-0006-M18 | src/tasks/rules.ts | treat every start time as already due | start times, repeats and the queue functions left for D8 > a task waits for its start time, and repeat rules give the next time |
+| T-0006-M19 | src/tasks/rules.ts | always return zero as the next repeat time | start times, repeats and the queue functions left for D8 > a task waits for its start time, and repeat rules give the next time |
+| T-0006-M20 | src/tasks/tasks.ts | ignore the queue place limit when starting | QueueCap: a queue never holds more places than it has |
+| T-0006-M21 | src/tasks/tasks.ts | count pending tasks as holding a queue place | QueueCap: a queue never holds more places than it has |
+| T-0006-M22 | src/tasks/tasks.ts | apply a stale async check result after a reply | checks, acceptance, authorisation, merge and the end > a stale async check result arrives after a reply and is ignored |
+| T-0006-M23 | src/tasks/tasks.ts | send a pending task straight to working on a reply | the five states and the rules from the TLA+ pass > a failed check sends the task back to work; repeated failures make it pending |
+| T-0006-M24 | src/tasks/tasks.ts | allow a reply to a closed task | the five states and the rules from the TLA+ pass > closing a task stops a merge or check, ends it and refuses a reply |
