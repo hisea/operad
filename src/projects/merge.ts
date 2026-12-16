@@ -476,9 +476,10 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
     }
     return;
   }
-  // A git error building the batch is tried one by one too, so one bad task
-  // does not send the others back to work.
-  for (const entry of entries) await processSingle(entry);
+  // A git error building the batch sends the same failure back to every task.
+  for (const entry of entries) {
+    settle(entry.request, { ok: false, conflict: attempt.message });
+  }
 }
 
 interface QueueState {
