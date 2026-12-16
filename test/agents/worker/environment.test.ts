@@ -48,8 +48,35 @@ describe("the explicit worker environment", () => {
     for (const name of names) expect(env[name]).toBe(`value-${name}`);
   });
 
+  test("keeps the cloud sign-in choices claude reads", () => {
+    const names = [
+      "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+      "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+      "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+      "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+      "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+      "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+      "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+      "CLAUDE_CODE_OAUTH_SCOPES",
+      "AZURE_CLIENT_ID",
+      "AZURE_TENANT_ID",
+      "AZURE_CLIENT_SECRET",
+      "CLOUDSDK_CONFIG",
+    ];
+    for (const name of names) setEnv(name, `value-${name}`);
+    const env = workerEnvironment();
+    for (const name of names) expect(env[name]).toBe(`value-${name}`);
+  });
+
   test("does not pass unrelated server secrets or custom credential-looking names", () => {
-    const names = ["DATABASE_PASSWORD", "STRIPE_SECRET_KEY", "NPM_TOKEN", "GITHUB_TOKEN", "CUSTOM_PROVIDER_KEY"];
+    const names = [
+      "DATABASE_PASSWORD",
+      "STRIPE_SECRET_KEY",
+      "NPM_TOKEN",
+      "GITHUB_TOKEN",
+      "CUSTOM_PROVIDER_KEY",
+      "CLAUDE_CODE_SKIP_OTHER_AUTH",
+    ];
     for (const name of names) setEnv(name, `secret-${name}`);
     const env = workerEnvironment();
     for (const name of names) expect(env[name]).toBeUndefined();

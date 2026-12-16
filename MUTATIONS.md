@@ -385,3 +385,5 @@ merge.
 | T-0003-M36 | src/agents/worker/environment.ts | compared override and delete names exactly instead of without case | the explicit worker environment > overrides and deletes compare names without case |
 | T-0003-M37 | src/agents/worker/process-session.ts | discarded the launcher fallback warning when no warn callback was given | the Windows worker process path > logs the launcher fallback notice when no warn callback is given |
 | T-0003-M38 | src/agents/worker/environment.ts | dropped the VERTEX_REGION_CLAUDE_* allowed prefix family | the explicit worker environment > keeps pi and vertex provider credentials and other provider keys |
+| T-0020-M1 | src/agents/worker/environment.ts | dropped CLAUDE_CODE_SKIP_BEDROCK_AUTH from the explicit list | the explicit worker environment > keeps the cloud sign-in choices claude reads |
+| T-0020-M2 | test/preload.ts | kept the provider names in the test environment | a test run and its children start without the machine's provider keys |

@@ -10,7 +10,8 @@
 import { readFileSync } from "node:fs";
 import { isRecord } from "../../platform/support.ts";
 
-const ALLOWED_NAMES = [
+/** What any process needs to start and reach the network. */
+const SYSTEM_NAMES = [
   "PATH",
   "HOME",
   "USERPROFILE",
@@ -72,6 +73,14 @@ const ALLOWED_NAMES = [
   "XDG_CACHE_HOME",
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
+];
+
+/**
+ * The names pi-ai, Claude Code and the cloud sign-in libraries they carry read
+ * to choose a provider and sign in to it. Tests remove them from their own
+ * environment (test/preload.ts), so none reaches a real provider with them.
+ */
+export const PROVIDER_NAMES: readonly string[] = [
   "AI_GATEWAY_API_KEY",
   "ANT_LING_API_KEY",
   "ANTHROPIC_API_KEY",
@@ -257,7 +266,53 @@ const ALLOWED_NAMES = [
   "CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS",
   "CLAUDE_CODE_USER_EMAIL",
   "CLOUD_ML_REGION",
-].map((name) => name.toLowerCase());
+  // Cloud sign-in left to a gateway or proxy.
+  "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+  "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+  "CLAUDE_CODE_SKIP_AWS_CRED_CACHE",
+  "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+  "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+  "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+  "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+  // A claude sign-in handed over in the environment.
+  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+  "CLAUDE_CODE_OAUTH_SCOPES",
+  "CLAUDE_CODE_OAUTH_CLIENT_ID",
+  "CLAUDE_CODE_ACCOUNT_UUID",
+  "CLAUDE_CODE_ORGANIZATION_UUID",
+  "CLAUDE_CODE_SUBSCRIPTION_TYPE",
+  // Azure's default credential (claude on Foundry).
+  "AZURE_CLIENT_ID",
+  "AZURE_TENANT_ID",
+  "AZURE_CLIENT_SECRET",
+  "AZURE_CLIENT_CERTIFICATE_PATH",
+  "AZURE_CLIENT_CERTIFICATE_PASSWORD",
+  "AZURE_CLIENT_SEND_CERTIFICATE_CHAIN",
+  "AZURE_FEDERATED_TOKEN_FILE",
+  "AZURE_AUTHORITY_HOST",
+  "AZURE_TOKEN_CREDENTIALS",
+  "AZURE_USERNAME",
+  "AZURE_PASSWORD",
+  "AZURE_POD_IDENTITY_AUTHORITY_HOST",
+  "IDENTITY_ENDPOINT",
+  "IDENTITY_HEADER",
+  "IDENTITY_SERVER_THUMBPRINT",
+  "IMDS_ENDPOINT",
+  "MSI_ENDPOINT",
+  "MSI_SECRET",
+  // Google's and AWS's own sign-in libraries.
+  "CLOUDSDK_CONFIG",
+  "CLOUDSDK_AUTH_ACCESS_TOKEN",
+  "GCE_METADATA_HOST",
+  "GCE_METADATA_IP",
+  "METADATA_SERVER_DETECTION",
+  "AWS_EC2_METADATA_DISABLED",
+  "AWS_ROLE_SESSION_NAME",
+  "AWS_MAX_ATTEMPTS",
+  "AWS_LOGIN_CACHE_DIRECTORY",
+];
+
+const ALLOWED_NAMES = [...SYSTEM_NAMES, ...PROVIDER_NAMES].map((name) => name.toLowerCase());
 
 /** The one allowed prefix family: Claude Code's Vertex per-model regions. */
 const VERTEX_PREFIX = "vertex_region_claude_";
