@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, JsonValue, Store } from "../store/index.ts";
@@ -46,6 +46,8 @@ export interface BotProposal {
   readonly changes: readonly ProposedFileChange[];
   readonly createdAt: number;
   readonly decidedAt?: number | undefined;
+  /** The chat whose agent made the proposal, when there is one. */
+  readonly chat?: string | undefined;
 }
 
 /** A memory file to write or remove: `content: null` removes it. */
@@ -120,7 +122,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
   };
 }
 
-function encodeProposal(proposal: BotProposal, chat?: string | undefined): JsonObject {
+function encodeProposal(proposal: BotProposal): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: proposal.id,
     bot: proposal.bot,
@@ -135,16 +137,20 @@ function encodeProposal(proposal: BotProposal, chat?: string | undefined): JsonO
     createdAt: proposal.createdAt,
     ...(proposal.decidedAt === undefined ? {} : { decidedAt: proposal.decidedAt }),
     ...(proposal.skill === undefined ? {} : { skill: proposal.skill }),
-    ...(chat === undefined ? {} : { chat }),
+    ...(proposal.chat === undefined ? {} : { chat: proposal.chat }),
   };
   return data;
+}
+
+function relativeToRoot(root: string, full: string): string {
+  return relative(root, full).split(sep).join("/");
 }
 
 function memoryTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
   const normalized = path.replace(/^memory\//u, "");
   const root = memoryDirectory(bot.folder);
   const full = safeChildPath(root, normalized);
-  return { full, relative: normalized };
+  return { full, relative: relativeToRoot(root, full) };
 }
 
 function skillTarget(bot: Bot, skill: string, path: string): { readonly full: string; readonly relative: string } {
@@ -154,7 +160,7 @@ function skillTarget(bot: Bot, skill: string, path: string): { readonly full: st
   }
   const root = join(skillsDirectory(bot.folder), skill);
   const full = safeChildPath(root, path);
-  return { full, relative: path };
+  return { full, relative: relativeToRoot(root, full) };
 }
 
 function normalizeMemoryChanges(
@@ -197,17 +203,22 @@ function normalizeSkillChanges(
   const entries = Object.entries(files);
   if (entries.length === 0) throw new ProposalError("a skill proposal needs at least one file");
   const changes: ProposedFileChange[] = [];
+  const seen = new Set<string>();
   let hasSkillMd = false;
   for (const [path, content] of entries) {
     if (content !== null && typeof content !== "string") {
       throw new ProposalError(`skill file "${path}" must be text or null`);
     }
     const { full, relative } = skillTarget(bot, skill, path);
+    if (seen.has(relative)) {
+      throw new ProposalError(`skill path "${path}" appears twice in one proposal`);
+    }
+    seen.add(relative);
     const before = readIfFile(full);
     if (before === null && content === null) {
       throw new ProposalError(`skill file "${path}" does not exist, so it cannot be removed`);
     }
-    if (path === "SKILL.md" && content !== null) {
+    if (relative === "SKILL.md" && content !== null) {
       hasSkillMd = true;
       if (content.trim().length === 0) throw new ProposalError("SKILL.md must not be empty");
     }
@@ -238,8 +249,9 @@ function storeProposal(
     ...(skill === undefined ? {} : { skill }),
     changes,
     createdAt: (options.clock ?? Date.now)(),
+    ...(options.chat === undefined ? {} : { chat: options.chat }),
   };
-  store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(proposal, options.chat), `bot.proposal:${id}`);
+  store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(proposal), `bot.proposal:${id}`);
   return proposal;
 }
 

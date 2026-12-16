@@ -224,6 +224,50 @@ describe("memory changes only through a proposal a person accepts", () => {
     const r = rig();
     expect(() => proposeMemoryFile(r.store, "nobody", "index.md", "x")).toThrow("no bot");
   });
+
+  test("approving or rejecting keeps the proposal's recorded source chat", () => {
+    const r = rig();
+    const approved = proposeMemoryFile(r.store, r.bot.id, "topics/approved.md", "A\n", {
+      chat: "C-1",
+    });
+    expect(approved.chat).toBe("C-1");
+    expect(getProposal(r.store, approved.id).chat).toBe("C-1");
+    const applied = approveProposal(r.store, approved.id);
+    expect(applied.chat).toBe("C-1");
+    expect(getProposal(r.store, approved.id).chat).toBe("C-1");
+
+    const rejectedProposal = proposeMemoryFile(r.store, r.bot.id, "topics/rejected.md", "B\n", {
+      chat: "C-2",
+    });
+    const rejected = rejectProposal(r.store, rejectedProposal.id);
+    expect(rejected.chat).toBe("C-2");
+    expect(getProposal(r.store, rejectedProposal.id).chat).toBe("C-2");
+  });
+
+  test("paths are normalised and a file named twice is refused when proposed", () => {
+    const r = rig();
+    expect(() =>
+      proposeMemoryChange(r.store, r.bot.id, [
+        { path: "topics/x.md", content: "one\n" },
+        { path: "topics/./x.md", content: "two\n" },
+      ]),
+    ).toThrow("appears twice");
+    expect(() =>
+      proposeSkillChange(r.store, r.bot.id, "brain", {
+        "SKILL.md": "# skill\n",
+        "scripts/./x.sh": "one\n",
+        "scripts/x.sh": "two\n",
+      }),
+    ).toThrow("appears twice");
+
+    const memory = proposeMemoryFile(r.store, r.bot.id, "topics/./x.md", "x\n");
+    expect(memory.changes[0]?.path).toBe("topics/x.md");
+    const skill = proposeSkillChange(r.store, r.bot.id, "brain", {
+      "./SKILL.md": "# skill\n",
+      "./scripts/x.sh": "echo x\n",
+    });
+    expect(skill.changes.map((change) => change.path)).toEqual(["SKILL.md", "scripts/x.sh"]);
+  });
 });
 
 describe("skill changes only through a proposal a person accepts", () => {
