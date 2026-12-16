@@ -761,14 +761,17 @@ class TaskService implements Tasks {
     this.abortActive(id);
     if (task.state === "working") {
       this.stopTaskSession(id);
-      const preparing = task.step === "prepare";
+      const preparing = task.step === "prepare" || task.prepareAgain === true;
       const next = changeTask(withMessage, now, {
         state: "working",
         step: preparing ? "prepare" : "work",
         reason: undefined,
         mergingRevision: undefined,
         ...(preparing
-          ? { prepareRun: task.prepareRun + 1, prepareCancelled: true }
+          ? {
+              prepareRun: task.prepareRun + 1,
+              prepareCancelled: task.step === "prepare" ? true : undefined,
+            }
           : { prepareCancelled: undefined }),
       });
       return saveTask(this.store, next, "tasks:reply");
@@ -1185,6 +1188,7 @@ class TaskService implements Tasks {
     const next = changeTask(task, now, {
       step: "work",
       prepareCancelled: undefined,
+      prepareAgain: undefined,
     });
     return saveTask(this.store, next, "tasks:prepared");
   }
@@ -1207,10 +1211,62 @@ class TaskService implements Tasks {
       agent: undefined,
       mergingRevision: undefined,
       prepareCancelled: undefined,
+      prepareAgain: undefined,
     });
     const saved = saveTask(this.store, next, "tasks:prepare-nothing");
     this.leaveWorking(id);
     return saved;
+  }
+
+  prepareFailed(id: string, reason: string, run?: number): Task {
+    const task = this.requireWorkingStep(id, "prepare");
+    if (!this.prepareOutcomeApplies(task, run)) return task;
+    const failure = requireText(reason, "prepare failure reason");
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "pending",
+      step: undefined,
+      reason: `prepare failed: ${failure}`,
+      fails: task.fails + 1,
+      lastFailure: failure,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+      prepareAgain: undefined,
+    });
+    return saveTask(this.store, next, "tasks:prepare-failed");
+  }
+
+  prepareConflicted(id: string, conflict: string, run?: number): Task {
+    const task = this.requireWorkingStep(id, "prepare");
+    if (run !== undefined && run !== task.prepareRun) return task;
+    const text = requireText(conflict, "conflict");
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "working",
+      step: "work",
+      reason: undefined,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+      prepareAgain: true,
+      messages: [...task.messages, { text, time: now }],
+    });
+    return saveTask(this.store, next, "tasks:prepare-conflict");
+  }
+
+  restartPrepare(id: string): Task {
+    const task = this.requireTask(id);
+    if (task.state !== "working") {
+      throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
+    }
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      step: "prepare",
+      reason: undefined,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+      prepareRun: task.step === "prepare" ? task.prepareRun : task.prepareRun + 1,
+    });
+    return saveTask(this.store, next, "tasks:prepare-again");
   }
 
   finishWork(id: string, result: WorkResult = {}): Task {
@@ -1234,7 +1290,7 @@ class TaskService implements Tasks {
         `check result is for revision ${revision}, but the task is at ${task.head}`,
       );
     }
-    return this.applyCheckPassed(task);
+    return this.applyCheckPassed(task, undefined);
   }
 
   checkFailed(id: string, reason: string, revision?: number): Task {
@@ -1275,7 +1331,7 @@ class TaskService implements Tasks {
     ) {
       return current;
     }
-    if (result.passed) return this.applyCheckPassed(current);
+    if (result.passed) return this.applyCheckPassed(current, result.changed);
     return this.applyCheckFailed(current, result.reason ?? "checks failed");
   }
 
@@ -1385,11 +1441,13 @@ class TaskService implements Tasks {
       );
     }
     const now = this.clock();
+    const again = task.prepareAgain === true;
     const next = changeTask(task, now, {
       state: "working",
-      step: "work",
+      step: again ? "prepare" : "work",
       reason: undefined,
       mergingRevision: undefined,
+      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
       messages: [...task.messages, { text, time: now }],
     });
     return saveTask(this.store, next, "tasks:merge-conflict");
@@ -1438,12 +1496,13 @@ class TaskService implements Tasks {
     return this.mergeConflicted(id, result.conflict, revision);
   }
 
-  private applyCheckPassed(task: Task): Task {
+  private applyCheckPassed(task: Task, changedByCheck?: boolean): Task {
     const now = this.clock();
     const passed = changeTask(task, now, {
       checked: task.head,
       fails: 0,
       lastFailure: undefined,
+      ...(changedByCheck === false ? { changed: false } : {}),
     });
     if (passed.rules.doneBy === "checks") {
       if (!needsMerge(passed)) {
@@ -1501,11 +1560,13 @@ class TaskService implements Tasks {
       this.leaveWorking(task.id);
       return saved;
     }
+    const again = task.prepareAgain === true;
     const next = changeTask(base, now, {
       state: "working",
-      step: "work",
+      step: again ? "prepare" : "work",
       reason: undefined,
       mergingRevision: undefined,
+      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
     });
     return saveTask(this.store, next, "tasks:check-failed");
   }
