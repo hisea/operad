@@ -226,6 +226,14 @@ describe("chats and their messages", () => {
       session.end("done", { sessionId: "session-1" });
       await first;
 
+      // Simulate a crash after the reply fact was recorded but before the chat
+      // object learned the session id: the reply fact still carries it.
+      const stored = f.store.get("chat", chat.id);
+      if (stored === undefined) throw new Error("chat missing");
+      const crashedData = { ...stored.data };
+      delete crashedData.sessionId;
+      f.store.put("chat", chat.id, crashedData, "test:crash");
+
       const restartedAdapter = new FakeAdapter("fake");
       let messageSeq = 10;
       const restarted = openChats({
@@ -235,7 +243,15 @@ describe("chats and their messages", () => {
         clock: () => 5_000,
         newMessageId: () => `m${messageSeq++}`,
       });
-      await restarted.run(chat.id);
+      let runDone = false;
+      const running = restarted.run(chat.id).then(() => {
+        runDone = true;
+      });
+      await waitUntil(() => runDone || restartedAdapter.sessions.length > 0);
+      if (!runDone) {
+        await Promise.all(restartedAdapter.sessions.map((extra) => extra.stop()));
+        await running;
+      }
       expect(restartedAdapter.starts).toHaveLength(0);
       expect(restartedAdapter.resumes).toHaveLength(0);
       expect(restartedAdapter.sessions).toHaveLength(0);
