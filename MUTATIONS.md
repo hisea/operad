@@ -232,3 +232,5 @@ merge.
 | T-0008-M38 | src/projects/projects.ts | read a nothing-to-do answer from every prepare round instead of only the first prepare with no earlier work | projects rework fixes > nothing to do is not read from a second prepare of a task with no work |
 | T-0008-M39 | src/tasks/tasks.ts | did not send a task back to prepare after a prepare conflict | rework 4 regressions > after a prepare conflict the next round runs prepare first |
 | T-0008-M40 | src/projects/projects.ts | bypassed the module's git helper with Bun.spawnSync | projects git helper > every git run goes through the module's git helper |
+| T-0008-M41 | src/projects/merge.ts | treated a branch with no commit of its own as already in main and finished it as merged | projects rework fixes > a branch with no commit of its own has no committed changes to merge |
+| T-0008-M42 | src/projects/projects.ts | used the same gate path for a superseded and a newer check run | projects rework fixes > a superseded check run does not remove the newer run's gate |
