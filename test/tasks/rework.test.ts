@@ -107,7 +107,7 @@ describe("rework findings for queues and starting", () => {
       tasks.confirm("report");
       expect(tasks.canStart("report")).toEqual({
         ok: false,
-        reason: "a repeating task opens new tasks at its times",
+        reason: "next at 1000",
         blockedBy: "start",
       });
       expect(() => tasks.start("report")).toThrow(TaskStartRefusedError);
@@ -297,7 +297,7 @@ describe("rework findings for queues and starting", () => {
 
       now.value = 2_000;
       tasks.tick();
-      expect(tasks.get("report")?.lastSkip).toContain("skipped repeat at 2000");
+      expect(tasks.get("report")?.lastSkip).toBe("skipped 1 times, next at 3000");
       tasks.reply("report", "and Y");
       tasks.finishWork(first.id);
       tasks.checkPassed(first.id);
@@ -355,6 +355,9 @@ describe("rework findings for queues and starting", () => {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
       expect(limiter.used("claude")).toBe(1);
+      const place = tasks.agentPlace("a");
+      expect(place).toBeDefined();
+      if (place === undefined) return;
 
       const adapter = new FakeAdapter("claude");
       const sessions = new AgentSessions({
@@ -364,7 +367,7 @@ describe("rework findings for queues and starting", () => {
       const session = await sessions.start(
         adapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { holder: "a" },
+        { place },
       );
       expect(session).toBeDefined();
       expect(adapter.starts).toHaveLength(1);
@@ -379,8 +382,9 @@ describe("rework findings for queues and starting", () => {
       fake.end("done");
       await reading;
       expect(seen.at(-1)).toBe("end");
-      // The session ending does not give the task's place back.
-      expect(limiter.used("claude")).toBe(1);
+      // The session ended, so its place is given back; the task still works.
+      expect(limiter.used("claude")).toBe(0);
+      expect(tasks.get("a")?.state).toBe("working");
 
       tasks.finishWork("a");
       tasks.checkPassed("a");

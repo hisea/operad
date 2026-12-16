@@ -1,6 +1,6 @@
 /** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
 
-import type { AgentLimiter, AgentsSettings } from "../agents/index.ts";
+import type { AgentLimiter, AgentPlace, AgentsSettings } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 
@@ -147,10 +147,6 @@ export interface OpenTaskInput {
   /** Its first message: what to do. */
   readonly message: string;
   readonly rules: TaskRuleInput;
-  /** Internal: the repeating task that opened this run. */
-  readonly seriesId?: string | undefined;
-  /** Internal: the term was waived by a person before this task opened. */
-  readonly waived?: boolean | undefined;
 }
 
 /** Filters for listing tasks. */
@@ -228,6 +224,8 @@ export interface RepeatSkip {
   readonly taskId: string;
   readonly time: number;
   readonly line: string;
+  /** How many repeating times one skip note counts. */
+  readonly count?: number | undefined;
 }
 
 /** What one pass of the scheduler did. */
@@ -273,6 +271,14 @@ export interface Tasks {
   open(input: OpenTaskInput): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
+  /** The agent place a task holds, to hand to its AgentSessions session. */
+  agentPlace(id: string): AgentPlace | undefined;
+  taskPlace(id: string): AgentPlace | undefined;
+  placeOf(id: string): AgentPlace | undefined;
+  placeFor(id: string): AgentPlace | undefined;
+  agentPlaceOf(id: string): AgentPlace | undefined;
+  takePlace(id: string): AgentPlace | undefined;
+  takeAgentPlace(id: string): AgentPlace | undefined;
   updateRules(id: string, changes: TaskRuleChanges): Task;
   setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */

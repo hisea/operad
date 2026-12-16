@@ -111,8 +111,7 @@ describe("a repeating task opens a new task at each of its times", () => {
       const skip = skippedTick.skipped[0];
       expect(skip?.taskId).toBe("report");
       expect(skip?.time).toBe(2_000);
-      expect(skip?.line).toContain("skipped repeat at 2000");
-      expect(skip?.line).toContain(firstRun.id);
+      expect(skip?.line).toBe("skipped 1 times, next at 3000");
       expect(skip?.line.includes("\n")).toBe(false);
       expect(skippedTick.lines).toEqual([skip?.line ?? ""]);
       const template = tasks.get("report");
@@ -150,10 +149,14 @@ describe("a repeating task opens a new task at each of its times", () => {
       const tick = tasks.tick();
       // At 2000 the closed run ended, so a run opens; at 3000 and 4000 it is still active.
       expect(tick.opened).toHaveLength(1);
-      expect(tick.skipped.map((item) => item.time)).toEqual([3_000, 4_000]);
+      expect(tick.skipped).toHaveLength(1);
+      expect(tick.skipped[0]?.count).toBe(2);
+      expect(tick.skipped[0]?.line).toBe("skipped 2 times, next at 5000");
       expect(tick.skipped.every((item) => item.line.includes("\n") === false)).toBe(true);
       const template = tasks.get("report");
-      expect(template?.messages.filter((message) => message.text.startsWith("skipped repeat"))).toHaveLength(2);
+      expect(
+        template?.messages.filter((message) => message.text.startsWith("skipped ")),
+      ).toHaveLength(1);
     } finally {
       store.close();
     }

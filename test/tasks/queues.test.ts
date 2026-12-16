@@ -103,7 +103,7 @@ function finishToDone(tasks: Tasks, id: string): Task {
 }
 
 describe("a project's queue settings", () => {
-  test("reads the default queue, each queue's agents in order and places, with aliases and errors", async () => {
+  test("reads the default queue, each queue's agents in order and places, and refuses alias names and errors", async () => {
     const dir = await tempRoot();
     const at = projectSettingsPath(dir);
     await mkdir(join(dir, ".operad"), { recursive: true });
@@ -113,7 +113,7 @@ describe("a project's queue settings", () => {
         defaultQueue: "code",
         queues: {
           code: { agents: ["claude", "pi"], places: 3 },
-          old: { workers: ["pi"], concurrency: 2 },
+          old: { agents: ["pi"], places: 2 },
         },
       }),
     );
@@ -156,6 +156,11 @@ describe("a project's queue settings", () => {
         "unknown queue field",
         JSON.stringify({ queues: { default: { agents: ["pi"], places: 1, extra: true } } }),
         "extra is not a queue setting",
+      ],
+      [
+        "alias queue field",
+        JSON.stringify({ queues: { default: { workers: ["pi"], concurrency: 1 } } }),
+        "workers is not a queue setting",
       ],
       [
         "unknown top field",

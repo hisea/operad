@@ -5,17 +5,14 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { DEFAULT_AGENT_NAMES } from "../agents/settings.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 
 /** The file name of the project settings under a project folder. */
 export const PROJECT_SETTINGS_FILE = ".operad/project.json";
 
-/** Other file names read when the primary one is missing, inside .operad only. */
-export const PROJECT_SETTINGS_CANDIDATES: readonly string[] = [
-  PROJECT_SETTINGS_FILE,
-  ".operad/settings.json",
-  ".operad/queues.json",
-];
+/** The project settings file names read under a project folder. */
+export const PROJECT_SETTINGS_CANDIDATES: readonly string[] = [PROJECT_SETTINGS_FILE];
 
 /** The queue a project has when its settings do not name one. */
 export const DEFAULT_PROJECT_QUEUE = "default";
@@ -44,7 +41,12 @@ export function projectSettingsPath(projectDir: string): string {
 
 /** The settings a missing or unreadable file falls back to. */
 export function emptyProjectSettings(): ProjectSettings {
-  return { defaultQueue: DEFAULT_PROJECT_QUEUE, queues: {} };
+  return {
+    defaultQueue: DEFAULT_PROJECT_QUEUE,
+    queues: {
+      [DEFAULT_PROJECT_QUEUE]: { agents: [...DEFAULT_AGENT_NAMES], places: 1 },
+    },
+  };
 }
 
 /** The settings of one queue, or undefined when the project has no such queue. */
@@ -87,24 +89,16 @@ function readAgentsList(value: unknown, at: string): readonly string[] | string 
 
 function readQueue(value: unknown, at: string): QueueSettings | string {
   if (!isRecord(value)) return `${at} must be an object`;
-  const allowed = new Set([
-    "agents",
-    "workers",
-    "places",
-    "tasks",
-    "concurrency",
-    "maxTasks",
-    "atOnce",
-  ]);
   for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) return `${at}.${key} is not a queue setting`;
+    if (key !== "agents" && key !== "places") {
+      return `${at}.${key} is not a queue setting`;
+    }
   }
-  const rawAgents = value["agents"] ?? value["workers"];
+  const rawAgents = value["agents"];
   if (rawAgents === undefined) return `${at}.agents must be a list of agent names`;
   const agents = readAgentsList(rawAgents, `${at}.agents`);
   if (typeof agents === "string") return agents;
-  const rawPlaces =
-    value["places"] ?? value["tasks"] ?? value["concurrency"] ?? value["maxTasks"] ?? value["atOnce"];
+  const rawPlaces = value["places"];
   let places = 1;
   if (rawPlaces !== undefined) {
     if (typeof rawPlaces !== "number" || !Number.isInteger(rawPlaces) || rawPlaces < 1) {
@@ -116,9 +110,9 @@ function readQueue(value: unknown, at: string): QueueSettings | string {
 }
 
 /**
- * Validates a project's queue settings. A missing file is empty settings; a
- * file that cannot be read, is not valid JSON or breaks the schema is reported
- * with the file's path and treated as empty.
+ * Validates a project's queue settings. A missing file is its default queue;
+ * a file that cannot be read, is not valid JSON or breaks the schema is
+ * reported with the file's path and treated as the default settings.
  */
 export async function readProjectSettings(projectPath: string): Promise<ProjectSettingsRead> {
   let path = projectPath;
