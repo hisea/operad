@@ -1,0 +1,500 @@
+/**
+ * Runs one worker in the adapter's process and exposes it as an AgentSession.
+ * The worker writes its old line shapes; this driver turns them into AgentEvent
+ * values, puts access and agent questions to the session's answerQuestion, and
+ * keeps the stream open until one end event has been delivered.
+ */
+
+import type {
+  AgentAnswer,
+  AgentEvent,
+  AgentQuestion,
+  AgentSession,
+  AgentUsage,
+} from "../adapter.ts";
+import type { AskQuestionAnswer } from "../access/index.ts";
+import { isRecord } from "../../platform/support.ts";
+import type {
+  CallAnswer,
+  CallQuestion,
+  FormAnswer,
+  FormQuestionRequest,
+  WorkerIo,
+} from "./io.ts";
+
+const ALLOW_CHOICES = new Set([
+  "allow",
+  "allow_once",
+  "allow_always",
+  "send_once",
+  "allow_target",
+  "yes",
+]);
+
+class EventStream {
+  private readonly queue: AgentEvent[] = [];
+  private readonly waiters: Array<(event: AgentEvent | undefined) => void> = [];
+  private ended = false;
+
+  push(event: AgentEvent): void {
+    if (this.ended) return;
+    if (event.type === "end") this.ended = true;
+    const waiter = this.waiters.shift();
+    if (waiter !== undefined) waiter(event);
+    else this.queue.push(event);
+  }
+
+  close(): void {
+    if (this.ended) return;
+    this.ended = true;
+    for (const waiter of this.waiters.splice(0)) waiter(undefined);
+  }
+
+  async *stream(): AsyncGenerator<AgentEvent> {
+    for (;;) {
+      const event = this.queue.shift();
+      if (event !== undefined) {
+        yield event;
+        if (event.type === "end") return;
+        continue;
+      }
+      if (this.ended) return;
+      const next = await new Promise<AgentEvent | undefined>((resolve) => {
+        this.waiters.push(resolve);
+      });
+      if (next === undefined) return;
+      yield next;
+      if (next.type === "end") return;
+    }
+  }
+}
+
+interface PendingCall {
+  readonly kind: "call";
+  readonly resolve: (answer: CallAnswer) => void;
+}
+
+interface FormQuestionState {
+  readonly id: string;
+  readonly originalId: string;
+  readonly freeText: boolean;
+  readonly hasChoices: boolean;
+  answer?: AgentAnswer | undefined;
+}
+
+interface PendingForm {
+  readonly kind: "form";
+  readonly questions: readonly FormQuestionState[];
+  readonly resolve: (answer: FormAnswer) => void;
+}
+
+type PendingQuestion = PendingCall | PendingForm;
+
+class QuestionBridge {
+  private readonly pending = new Map<string, PendingQuestion>();
+  private nextId = 1;
+  private emit: (event: AgentEvent) => void = () => undefined;
+
+  setEmit(emit: (event: AgentEvent) => void): void {
+    this.emit = emit;
+  }
+
+  private newId(): string {
+    const id = `q${this.nextId}`;
+    this.nextId += 1;
+    return id;
+  }
+
+  ask(call: CallQuestion): Promise<CallAnswer> {
+    const id = this.newId();
+    const shown = call.shown ?? call.value;
+    const prompt =
+      call.kind === "command"
+        ? `Run this command? ${shown}`
+        : `Let ${call.tool ?? "the tool"} use this path? ${shown}`;
+    const choices =
+      call.outward !== undefined
+        ? [{ label: "send_once" }, { label: "reject_once" }]
+        : [{ label: "allow_once" }, { label: "reject_once" }];
+    this.emit({
+      type: "question",
+      question: { id, prompt, choices, freeText: true },
+    });
+    return new Promise<CallAnswer>((resolve) => {
+      this.pending.set(id, { kind: "call", resolve });
+    });
+  }
+
+  askForm(form: FormQuestionRequest): Promise<FormAnswer> {
+    if (form.questions.length === 0) return Promise.resolve({ decision: "rejected" });
+    const base = this.newId();
+    const questions: FormQuestionState[] = [];
+    for (const [index, question] of form.questions.entries()) {
+      const id = `${base}:${index}`;
+      questions.push({
+        id,
+        originalId: question.id,
+        freeText: question.freeText === true,
+        hasChoices: (question.choices ?? []).length > 0,
+      });
+      const prompt =
+        question.body !== undefined && question.body.length > 0
+          ? `${question.text}\n\n${question.body}`
+          : question.text;
+      const agentQuestion: AgentQuestion = {
+        id,
+        prompt,
+        ...(question.choices === undefined
+          ? {}
+          : {
+              choices: question.choices.map((choice) => ({
+                label: choice.label,
+                ...(choice.description === undefined ? {} : { description: choice.description }),
+              })),
+            }),
+        ...(question.multiple === true ? { multiple: true } : {}),
+        ...(question.freeText === true ? { freeText: true } : {}),
+      };
+      this.emit({ type: "question", question: agentQuestion });
+    }
+    return new Promise<FormAnswer>((resolve) => {
+      const pending: PendingForm = { kind: "form", questions, resolve };
+      for (const question of questions) this.pending.set(question.id, pending);
+    });
+  }
+
+  answer(questionId: string, answer: AgentAnswer): boolean {
+    const pending = this.pending.get(questionId);
+    if (pending === undefined) return false;
+    if (pending.kind === "call") {
+      this.pending.delete(questionId);
+      pending.resolve(this.callAnswer(answer));
+      return true;
+    }
+    const state = pending.questions.find((question) => question.id === questionId);
+    if (state === undefined) return false;
+    state.answer = answer;
+    if (pending.questions.some((question) => question.answer === undefined)) return true;
+    for (const question of pending.questions) this.pending.delete(question.id);
+    pending.resolve(this.formAnswer(pending.questions));
+    return true;
+  }
+
+  private callAnswer(answer: AgentAnswer): CallAnswer {
+    if (answer.skipped === true) {
+      return { decision: "deny", reason: "nobody answered the question" };
+    }
+    const chosen = answer.choices ?? [];
+    if (chosen.some((choice) => ALLOW_CHOICES.has(choice.trim().toLowerCase()))) {
+      return { decision: "allow" };
+    }
+    if (chosen.length === 0 && typeof answer.text === "string") {
+      const text = answer.text.trim().toLowerCase();
+      if (ALLOW_CHOICES.has(text)) return { decision: "allow" };
+    }
+    const note = typeof answer.text === "string" && answer.text.trim().length > 0 ? answer.text.trim() : undefined;
+    const choice = chosen.find((value) => value.trim().length > 0);
+    return {
+      decision: "deny",
+      reason: note ?? (choice !== undefined ? `a person chose ${choice}` : "a person refused it"),
+    };
+  }
+
+  private formAnswer(states: readonly FormQuestionState[]): FormAnswer {
+    const answers: AskQuestionAnswer[] = [];
+    let note: string | undefined;
+    for (const state of states) {
+      const answer = state.answer;
+      if (answer === undefined || answer.skipped === true) {
+        answers.push({ id: state.originalId, skipped: true });
+        continue;
+      }
+      const choices = answer.choices;
+      const text = typeof answer.text === "string" && answer.text.length > 0 ? answer.text : undefined;
+      const noteAnswer = !state.freeText && state.hasChoices && text !== undefined;
+      if (noteAnswer) {
+        note = note === undefined ? text : `${note}\n${text}`;
+      }
+      answers.push({
+        id: state.originalId,
+        ...(choices === undefined ? {} : { choices }),
+        ...(text === undefined || noteAnswer ? {} : { text }),
+      });
+    }
+    return {
+      decision: "answered",
+      answers,
+      ...(note === undefined ? {} : { note }),
+    };
+  }
+
+  close(decision: "stop"): void {
+    for (const [id, pending] of [...this.pending.entries()]) {
+      this.emit({ type: "question-end", id });
+      if (pending.kind === "call") pending.resolve({ decision });
+      else pending.resolve({ decision: "stop" });
+    }
+    this.pending.clear();
+  }
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function usageOf(value: unknown): AgentUsage | undefined {
+  if (!isRecord(value)) return undefined;
+  const input = finiteNumber(value["input"]);
+  const output = finiteNumber(value["output"]);
+  const cacheRead = finiteNumber(value["cache_read"]);
+  const cacheWrite = finiteNumber(value["cache_write"]);
+  const inputTokens = input !== undefined ? input : finiteNumber(value["input_tokens"]);
+  const outputTokens = output !== undefined ? output : finiteNumber(value["output_tokens"]);
+  const cacheReadTokens = cacheRead !== undefined ? cacheRead : finiteNumber(value["cache_read_input_tokens"]);
+  const cacheWriteTokens = cacheWrite !== undefined ? cacheWrite : finiteNumber(value["cache_creation_input_tokens"]);
+  const usage: AgentUsage = {
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+    ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+  };
+  return Object.keys(usage).length === 0 ? undefined : usage;
+}
+
+function resultUsage(value: unknown): AgentUsage {
+  if (!isRecord(value)) return {};
+  const base = usageOf(value["usage"]) ?? {};
+  const cost = value["cost"];
+  const costMicros = isRecord(cost)
+    ? finiteNumber(cost["micros"]) ?? null
+    : cost === null
+      ? null
+      : undefined;
+  const context = isRecord(value["context"]) ? value["context"] : undefined;
+  const contextUsed = context === undefined ? undefined : finiteNumber(context["used"]);
+  const contextWindow = context === undefined ? undefined : finiteNumber(context["window"]);
+  return {
+    ...base,
+    ...(costMicros === undefined ? {} : { costMicros }),
+    ...(contextUsed === undefined ? {} : { contextUsed }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+  };
+}
+
+export interface LocalSessionOptions {
+  /** The one-time grants this session's profile passed. */
+  readonly grants?: readonly { readonly waitId: string }[] | undefined;
+  /** Runs the worker; resolves with its exit code. */
+  readonly run: (io: WorkerIo<unknown>, cancel: AbortSignal) => Promise<number>;
+}
+
+export interface LocalSession extends AgentSession {
+  /** Resolves when the worker run has fully settled. */
+  readonly done: Promise<void>;
+}
+
+export function createLocalSession(options: LocalSessionOptions): LocalSession {
+  const stream = new EventStream();
+  const controller = new AbortController();
+  const grants = new Set((options.grants ?? []).map((grant) => grant.waitId));
+  let stopRequested = false;
+  let ended = false;
+  let sessionId: string | null = null;
+  let handler: ((text: string) => void) | undefined;
+  const earlyMessages: string[] = [];
+  let textSinceMessage = false;
+  let anyText = false;
+  let resultSeen = false;
+  let resolveDone: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const emit = (event: AgentEvent): void => {
+    if (ended) return;
+    if (event.type === "text") anyText = true;
+    stream.push(event);
+    if (event.type === "end") {
+      ended = true;
+      bridge.close("stop");
+      stream.close();
+    }
+  };
+
+  const bridge = new QuestionBridge();
+  bridge.setEmit(emit);
+
+  const emitLine = (line: unknown): void => {
+    if (!isRecord(line)) return;
+    const type = line["type"];
+    if (typeof type !== "string") return;
+    switch (type) {
+      case "text_delta": {
+        const text = line["text"];
+        if (typeof text === "string" && text.length > 0) {
+          textSinceMessage = true;
+          emit({ type: "text", text });
+        }
+        return;
+      }
+      case "text_end": {
+        const text = line["text"];
+        if (!textSinceMessage && typeof text === "string" && text.length > 0) {
+          emit({ type: "text", text });
+        }
+        return;
+      }
+      case "thinking_delta":
+      case "thinking_end":
+      case "log":
+      case "blocked":
+      case "retry_start":
+      case "retry_end":
+      case "tool_output":
+      case "agent_settled":
+      case "rate_limit":
+        return;
+      case "session": {
+        const id = line["sessionId"];
+        if (typeof id === "string") sessionId = id;
+        return;
+      }
+      case "message_end": {
+        const usage = usageOf(line["usage"]);
+        if (usage !== undefined) emit({ type: "usage", usage });
+        textSinceMessage = false;
+        return;
+      }
+      case "tool_execution_start": {
+        const id = line["toolCallId"];
+        const name = line["toolName"];
+        if (typeof id !== "string" || typeof name !== "string") return;
+        const summary = line["input"];
+        emit({
+          type: "tool-start",
+          id,
+          name,
+          ...(typeof summary === "string" ? { summary } : {}),
+        });
+        return;
+      }
+      case "tool_execution_end": {
+        const id = line["toolCallId"];
+        if (typeof id !== "string") return;
+        const name = line["toolName"];
+        const isError = line["isError"] === true;
+        const error = line["error"];
+        const durationMs = finiteNumber(line["durationMs"]);
+        emit({
+          type: "tool-end",
+          id,
+          ...(typeof name === "string" ? { name } : {}),
+          ...(isError ? { error: typeof error === "string" ? error : "failed" } : {}),
+          ...(durationMs === undefined ? {} : { durationMs }),
+        });
+        return;
+      }
+      case "result": {
+        resultSeen = true;
+        const finalMessage = line["finalMessage"];
+        if (!anyText && typeof finalMessage === "string" && finalMessage.trim().length > 0) {
+          emit({ type: "text", text: finalMessage });
+        }
+        const rawName = line["result"];
+        let reason: "done" | "failed" | "cancelled" =
+          rawName === "done" ? "done" : rawName === "cancelled" ? "cancelled" : "failed";
+        if (stopRequested) reason = "cancelled";
+        const resultId = line["sessionId"];
+        if (typeof resultId === "string") sessionId = resultId;
+        const message = line["message"];
+        emit({
+          type: "end",
+          reason,
+          sessionId: typeof resultId === "string" ? resultId : sessionId,
+          ...(typeof message === "string" ? { message } : {}),
+          usage: resultUsage(line),
+        });
+        return;
+      }
+      default:
+        return;
+    }
+  };
+
+  const io: WorkerIo<unknown> = {
+    line: (line) => emitLine(line),
+    log: () => undefined,
+    useGrant: (waitId) => {
+      if (!grants.has(waitId)) return Promise.resolve(false);
+      grants.delete(waitId);
+      return Promise.resolve(true);
+    },
+    ask: (call) => bridge.ask(call),
+    askForm: (form) => bridge.askForm(form),
+    onMessage: (next) => {
+      handler = next;
+      for (const text of earlyMessages.splice(0)) next(text);
+    },
+  };
+
+  void (async () => {
+    try {
+      const code = await options.run(io, controller.signal);
+      if (!resultSeen && !ended) {
+        if (stopRequested) {
+          emit({ type: "end", reason: "cancelled", sessionId });
+        } else {
+          emit({
+            type: "end",
+            reason: "failed",
+            sessionId,
+            message: `the agent ended without a result (exit code ${code})`,
+          });
+        }
+      }
+    } catch (error) {
+      if (!resultSeen && !ended) {
+        emit({
+          type: "end",
+          reason: stopRequested ? "cancelled" : "failed",
+          sessionId,
+          ...(stopRequested
+            ? {}
+            : { message: error instanceof Error ? error.message : String(error) }),
+        });
+      }
+    } finally {
+      bridge.close("stop");
+      stream.close();
+      ended = true;
+      resolveDone();
+    }
+  })();
+
+  return {
+    events: { [Symbol.asyncIterator]: () => stream.stream() },
+    sendMessage: (text: string): Promise<boolean> => {
+      if (ended || stopRequested) return Promise.resolve(false);
+      if (handler !== undefined) {
+        handler(text);
+      } else {
+        earlyMessages.push(text);
+      }
+      return Promise.resolve(true);
+    },
+    answerQuestion: (questionId: string, answer: AgentAnswer): Promise<boolean> => {
+      if (ended || stopRequested) return Promise.resolve(false);
+      return Promise.resolve(bridge.answer(questionId, answer));
+    },
+    stop: async (): Promise<void> => {
+      if (ended) return;
+      if (!stopRequested) {
+        stopRequested = true;
+        bridge.close("stop");
+        controller.abort();
+      }
+      await done;
+    },
+    done,
+  };
+}
