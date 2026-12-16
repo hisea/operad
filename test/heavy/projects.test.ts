@@ -785,6 +785,31 @@ describe("projects rework fixes", () => {
     expect(readFileSync(result.log, "utf8")).toContain("bytes were cut from this log");
   });
 
+  test("a single infrastructure error rejects runMerge without sending the task back to work", async () => {
+    const { root, repo } = await makeRepo();
+    commitMain(repo, "shared.txt", "base\n", "base shared");
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "shared.txt", "from t1\n");
+      projects.tasks.finishWork("t1");
+      await projects.runChecks("t1");
+      writeFileSync(join(repo, "shared.txt"), "dirty local\n");
+      await expect(projects.runMerge("t1")).rejects.toThrow(/cannot move "main"/);
+      expect(projects.tasks.get("t1")?.step).toBe("merge");
+      expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe("do t1");
+    } finally {
+      store.close();
+    }
+  });
+
   test("a dirty main checkout is an error, not a conflict sent back to the task", async () => {
     const { root, repo } = await makeRepo();
     commitMain(repo, "shared.txt", "base\n", "base shared");

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   LOG_HEAD_BYTES,
@@ -8,6 +8,7 @@ import {
   TaskRuleError,
   capLogFile,
   capLogText,
+  createProjectLogger,
   defaultProjectSettings,
   logCutLine,
   openProjectTask,
@@ -247,5 +248,14 @@ describe("check log capping", () => {
     expect(cut).toContain("ghij");
     expect(cut).toContain("3 bytes were cut from this log.");
     expect(cut).not.toContain("def");
+  });
+
+  test("a very long log name is shortened so its file can be created", async () => {
+    const root = await tempRoot();
+    const logger = await createProjectLogger(root, "x".repeat(300));
+    await logger.write("hello\n");
+    expect(existsSync(logger.path)).toBe(true);
+    expect(logger.path.length).toBeLessThan(260);
+    expect(readFileSync(logger.path, "utf8")).toBe("hello\n");
   });
 });
