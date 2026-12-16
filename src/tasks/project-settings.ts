@@ -178,10 +178,13 @@ export function defaultQueueOf(settings: ProjectSettings): string {
 /** Resolves a possibly partial project settings value with all defaults. */
 export function resolveProjectSettings(settings: ProjectSettings): ResolvedProjectSettings {
   const defaults = defaultProjectSettings();
+  const hasRemote = Object.prototype.hasOwnProperty.call(settings, "remote");
   const remote =
     settings.remoteSet === true
       ? settings.remote
-      : settings.remote ?? defaults.remote;
+      : hasRemote
+        ? settings.remote
+        : defaults.remote;
   const queues =
     settings.queues === undefined || Object.keys(settings.queues).length === 0
       ? defaults.queues

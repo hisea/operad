@@ -1238,6 +1238,29 @@ describe("projects rework fixes", () => {
     }
   });
 
+  test("a project without a remote setting and no origin works on local main", async () => {
+    const { root, repo } = await makeRepo();
+    mkdirSync(join(repo, ".operad"), { recursive: true });
+    writeFileSync(
+      join(repo, ".operad", "project.json"),
+      `${JSON.stringify({ prepare: ["true"], checks: ["true"], doneBy: "checks" })}\n`,
+    );
+    const { store, projects } = openProject(root, repo);
+    try {
+      await prepareTaskForMerge(projects, "t1", "local.txt");
+      const merged = await projects.runMerge("t1");
+      expect(merged.state).toBe("done");
+      expect(readFileSync(join(repo, "local.txt"), "utf8")).toBe("line\n");
+
+      openTask(projects, "t2", ["true"]);
+      const prepared = await projects.prepare("t2");
+      expect(prepared.state).toBe("working");
+      expect(prepared.step).toBe("work");
+    } finally {
+      store.close();
+    }
+  });
+
   test("a prepare failure in the merge gate rejects the batch and leaves the tasks queued for merge", async () => {
     const { root, repo } = await makeRepo();
     const flag = join(root, "fail-prepare");

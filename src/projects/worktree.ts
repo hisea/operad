@@ -77,7 +77,7 @@ export function resolveRemote(
 ): ResolvedProjectSettings {
   const full = resolveProjectSettings(settings);
   const remote = effectiveRemote(projectPath, full);
-  return { ...full, ...(remote === undefined ? {} : { remote }) };
+  return { ...full, remote };
 }
 
 export type WorktreeResult =

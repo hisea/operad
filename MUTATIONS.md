@@ -316,3 +316,4 @@ merge.
 | T-0008-M44 | src/projects/merge.ts | did not finish a task whose every recorded work commit already reached main | projects rework fixes > commits merged by hand then a retry finish as merged |
 | T-0008-M45 | src/projects/projects.ts | removed the whole task gate folder recursively instead of only its run folders | projects rework fixes > clearCheckGates removes only its run folders and never the parent recursively |
 | T-0008-M46 | src/projects/projects.ts | ignored the tree comparison when deciding whether passing checks found no work | projects rework fixes > main moving without a branch commit is not labelled as no work when the tree differs |
+| T-0008-M47 | src/projects/worktree.ts | kept the default origin remote when the project had no remote and no origin existed | projects rework fixes > a project without a remote setting and no origin works on local main |
