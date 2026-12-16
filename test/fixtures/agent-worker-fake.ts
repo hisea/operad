@@ -49,6 +49,13 @@ function result(extra: Record<string, unknown> = {}): void {
 }
 
 switch (mode) {
+  case "env": {
+    // The values this child got for the names its MCP servers ask for.
+    const servers = input["mcpServers"] as { readonly envVars?: readonly string[] }[];
+    const got = servers.flatMap((server) => server.envVars ?? []).map((name) => [name, process.env[name] ?? null]);
+    result({ finalMessage: JSON.stringify(Object.fromEntries(got)) });
+    break;
+  }
   case "done":
     line({ type: "session", sessionId: "child-session" });
     line({ type: "retry_start", attempt: 1, maxAttempts: 3, delayMs: 200, reason: "overloaded" });

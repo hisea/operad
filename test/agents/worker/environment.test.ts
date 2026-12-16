@@ -128,6 +128,20 @@ describe("the explicit worker environment", () => {
     expect(env["COMMENT_ONLY_NAME"]).toBeUndefined();
   });
 
+  test("keeps the names an MCP server asks for, but no server marker or shell start file", () => {
+    setEnv("NOTES_MCP_TOKEN", "for-notes");
+    setEnv("OTHER_MCP_TOKEN", "not-asked");
+    setEnv("OPERAD_PRIVATE", "server-only");
+    setEnv("BASH_ENV", "/startup");
+    const env = workerEnvironment(undefined, {
+      mcpServers: [{ name: "notes", envVars: ["NOTES_MCP_TOKEN", "OPERAD_PRIVATE", "BASH_ENV"] }],
+    });
+    expect(env["NOTES_MCP_TOKEN"]).toBe("for-notes");
+    expect(env["OTHER_MCP_TOKEN"]).toBeUndefined();
+    expect(env["OPERAD_PRIVATE"]).toBeUndefined();
+    expect(env["BASH_ENV"]).toBeUndefined();
+  });
+
   test("takes profile env and overrides, and never passes shell start files or server markers", () => {
     setEnv("BASH_ENV", "/startup");
     setEnv("ENV", "/startup");

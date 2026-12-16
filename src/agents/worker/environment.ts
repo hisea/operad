@@ -1,8 +1,9 @@
 /**
  * The environment a worker child gets: an explicit list of names agents need
  * to start and sign in (the provider variables pi-ai and Claude Code read,
- * plus names interpolated from models.json), the profile's typed `env`, and
- * the adapter's configured overrides. Variables a shell or runtime would load
+ * plus names interpolated from models.json and names a request's MCP servers
+ * list in `envVars`), the profile's typed `env`, and the adapter's configured
+ * overrides. Variables a shell or runtime would load
  * on its own (BASH_ENV, ENV) and the server's private markers are never
  * included.
  */
@@ -319,10 +320,14 @@ const VERTEX_PREFIX = "vertex_region_claude_";
 
 const NEVER = ["bash_env", "env", "operad_run", "operad_run_home"];
 
+/** The server's own markers and the variables a shell loads on its own. */
+function isPrivate(lower: string): boolean {
+  return NEVER.includes(lower) || (lower.startsWith("operad_") && lower !== "operad_home");
+}
+
 function allowed(name: string): boolean {
   const lower = name.toLowerCase();
-  if (NEVER.includes(lower)) return false;
-  if (lower.startsWith("operad_") && lower !== "operad_home") return false;
+  if (isPrivate(lower)) return false;
   if (ALLOWED_NAMES.includes(lower)) return true;
   return lower.startsWith(VERTEX_PREFIX);
 }
@@ -372,6 +377,23 @@ function modelsEnvironmentNames(input: unknown): ReadonlySet<string> {
   return names;
 }
 
+/** Names the run's MCP servers ask for in `envVars`, in lower case. */
+function serverEnvironmentNames(input: unknown): ReadonlySet<string> {
+  const names = new Set<string>();
+  if (!isRecord(input)) return names;
+  const servers = input["mcpServers"];
+  if (!Array.isArray(servers)) return names;
+  for (const server of servers) {
+    if (!isRecord(server) || !Array.isArray(server["envVars"])) continue;
+    for (const name of server["envVars"]) {
+      if (typeof name !== "string") continue;
+      const lower = name.toLowerCase();
+      if (!isPrivate(lower)) names.add(lower);
+    }
+  }
+  return names;
+}
+
 function profileEnvironment(input: unknown): Readonly<Record<string, unknown>> {
   if (!isRecord(input)) return {};
   const access = input["access"];
@@ -404,9 +426,10 @@ export function workerEnvironment(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   const modelsNames = modelsEnvironmentNames(input);
+  const serverNames = serverEnvironmentNames(input);
   for (const [name, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
-    if (!allowed(name) && !modelsNames.has(name)) continue;
+    if (!allowed(name) && !modelsNames.has(name) && !serverNames.has(name.toLowerCase())) continue;
     env[name] = value;
   }
   for (const [name, value] of Object.entries(profileEnvironment(input))) {

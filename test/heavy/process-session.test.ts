@@ -463,4 +463,24 @@ describe("the child process worker session", () => {
       "from-access",
     );
   });
+
+  test("ClaudeAdapter gives the worker child the variables a server names in envVars", async () => {
+    const saved = process.env["NOTES_MCP_TOKEN"];
+    process.env["NOTES_MCP_TOKEN"] = "from-the-server";
+    try {
+      const claude = new ClaudeAdapter({ workerProgram: program("env") });
+      const server = { name: "notes", command: "/bin/notes", args: [], envVars: ["NOTES_MCP_TOKEN"] };
+      for (const mcpServers of [[server], { notes: server }]) {
+        const { events, end } = await runSession(
+          await claude.start({ cwd: process.cwd(), prompt: "hello", access: {}, mcpServers }),
+        );
+        expect(end.reason).toBe("done");
+        const said = events.find((event) => event.type === "text");
+        expect(said).toEqual({ type: "text", text: JSON.stringify({ NOTES_MCP_TOKEN: "from-the-server" }) });
+      }
+    } finally {
+      if (saved === undefined) delete process.env["NOTES_MCP_TOKEN"];
+      else process.env["NOTES_MCP_TOKEN"] = saved;
+    }
+  });
 });

@@ -430,3 +430,4 @@ merge.
 | T-0020-M4 | src/agents/claude/index.ts | left the request's MCP servers out of the worker input | the MCP servers of a request > reach claude from a named list |
 | T-0020-M5 | src/agents/claude/index.ts | started the session without servers when the request named one operad | the MCP servers of a request > are refused when one is named operad, and claude is not started |
 | T-0020-M6 | src/agents/pi/index.ts | ignored the request's MCP servers, as before the fix | the MCP servers of a request to pi > are refused with the reason, before the model is asked |
+| T-0020-M7 | src/agents/worker/environment.ts | left the names in a server's envVars out of the child's environment, as before the fix | the child process worker session > ClaudeAdapter gives the worker child the variables a server names in envVars |

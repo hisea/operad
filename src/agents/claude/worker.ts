@@ -672,7 +672,7 @@ class ClaudeSession {
                 : this.skillPlugin.names.map((name) => `${SKILLS_PLUGIN}:${name}`),
           }),
       // claude hands its own environment to a stdio server, so the names in
-      // `envVars` reach it without being set here.
+      // `envVars` reach it from there (workerEnvironment keeps them).
       ...(initial.mcpServers === undefined
         ? {}
         : {
