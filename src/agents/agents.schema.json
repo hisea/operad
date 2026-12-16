@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/agents.schema.json",
+  "title": "operad agents settings",
+  "description": "The agents in $OPERAD_HOME/agents.json: how many sessions of each agent may run at once and their time limits. They are the machine's and the subscriptions' limits, shared by every project.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "agents": {
+      "type": "object",
+      "default": {},
+      "description": "Agents keyed by name, each with its session count and time limits.",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions at once",
+            "minimum": 1,
+            "default": 1,
+            "description": "How many sessions of this agent may run at once across every project."
+          },
+          "wallTimeSecs": {
+            "type": "number",
+            "title": "Run time limit",
+            "minimum": 1,
+            "maximum": 28500,
+            "default": 3600,
+            "description": "The longest one session of this agent may take, in seconds."
+          },
+          "stallSecs": {
+            "type": "number",
+            "title": "Stall limit",
+            "minimum": 1,
+            "default": 600,
+            "description": "How long one session may go without an event while no tool call is open, in seconds."
+          }
+        }
+      }
+    }
+  }
+}

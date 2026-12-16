@@ -1,0 +1,148 @@
+/**
+ * The home's settings for agents, in `$OPERAD_HOME/agents.json`: how many
+ * sessions of each agent may run at once and their time limits. The file's
+ * shape and bounds are in `agents.schema.json` beside this module.
+ */
+
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+
+/** The file name of the agents settings under the operad home. */
+export const AGENTS_SETTINGS_FILE = "agents.json";
+
+/** How many sessions of an agent may run at once when its settings do not say. */
+export const DEFAULT_AGENT_SESSIONS = 1;
+
+/** How long one session may run before it is stopped, when its settings do not say. */
+export const DEFAULT_AGENT_WALL_TIME_SECS = 3600;
+
+/** How long one session may go without an event while no tool call is open. */
+export const DEFAULT_AGENT_STALL_SECS = 600;
+
+/** The longest wall time a session may ask for. */
+export const MAX_AGENT_WALL_TIME_SECS = 8 * 3600 - 300;
+
+/** The validated settings of one agent, with every default filled. */
+export interface AgentSettings {
+  readonly sessions: number;
+  readonly wallTimeSecs: number;
+  readonly stallSecs: number;
+}
+
+/** The validated home settings: the agents named in the file, each with its limits. */
+export interface AgentsSettings {
+  readonly agents: Readonly<Record<string, AgentSettings>>;
+}
+
+/** What reading the home settings returned. */
+export type AgentsSettingsRead =
+  | { readonly ok: true; readonly settings: AgentsSettings }
+  | { readonly ok: false; readonly settings: AgentsSettings; readonly message: string };
+
+/** The file of the agents settings in an operad home. */
+export function agentsSettingsPath(home: string): string {
+  return join(home, AGENTS_SETTINGS_FILE);
+}
+
+/** The empty settings a missing or unreadable file falls back to. */
+export function emptyAgentsSettings(): AgentsSettings {
+  return { agents: {} };
+}
+
+function defaultAgentSettings(): AgentSettings {
+  return {
+    sessions: DEFAULT_AGENT_SESSIONS,
+    wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
+    stallSecs: DEFAULT_AGENT_STALL_SECS,
+  };
+}
+
+/** The settings of one agent; an agent the file does not name gets the defaults. */
+export function agentSettingsFor(settings: AgentsSettings, agent: string): AgentSettings {
+  return settings.agents[agent] ?? defaultAgentSettings();
+}
+
+function invalid(path: string, detail: string): AgentsSettingsRead {
+  return {
+    ok: false,
+    settings: emptyAgentsSettings(),
+    message: `the agents settings file "${path}" ${detail}`,
+  };
+}
+
+function positiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function readAgentSettings(name: string, value: unknown): AgentSettings | string {
+  const at = `agents.${name}`;
+  if (!isRecord(value)) return `${at} must be an object`;
+  for (const key of Object.keys(value)) {
+    if (key !== "sessions" && key !== "wallTimeSecs" && key !== "stallSecs") {
+      return `${at}.${key} is not an agent setting`;
+    }
+  }
+  const defaults = defaultAgentSettings();
+  let sessions = defaults.sessions;
+  if (value["sessions"] !== undefined) {
+    const found = value["sessions"];
+    if (typeof found !== "number" || !Number.isInteger(found) || found < 1) {
+      return `${at}.sessions must be an integer of 1 or more`;
+    }
+    sessions = found;
+  }
+  let wallTimeSecs = defaults.wallTimeSecs;
+  if (value["wallTimeSecs"] !== undefined) {
+    const found = value["wallTimeSecs"];
+    if (!positiveNumber(found)) return `${at}.wallTimeSecs must be a positive number of seconds`;
+    if (found > MAX_AGENT_WALL_TIME_SECS) {
+      return `${at}.wallTimeSecs must be at most ${MAX_AGENT_WALL_TIME_SECS}`;
+    }
+    wallTimeSecs = found;
+  }
+  let stallSecs = defaults.stallSecs;
+  if (value["stallSecs"] !== undefined) {
+    const found = value["stallSecs"];
+    if (!positiveNumber(found)) return `${at}.stallSecs must be a positive number of seconds`;
+    stallSecs = found;
+  }
+  return { sessions, wallTimeSecs, stallSecs };
+}
+
+/**
+ * Validates the home's agents settings. A missing file is empty settings; a
+ * file that cannot be read, is not valid JSON or breaks the schema is reported
+ * with the file's path and treated as empty.
+ */
+export async function readAgentsSettings(home: string): Promise<AgentsSettingsRead> {
+  const path = agentsSettingsPath(home);
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return { ok: true, settings: emptyAgentsSettings() };
+    return invalid(path, `cannot be read: ${messageOf(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return invalid(path, `is not valid JSON: ${messageOf(error)}`);
+  }
+  if (!isRecord(raw)) return invalid(path, "must be a JSON object");
+  for (const key of Object.keys(raw)) {
+    if (key !== "agents") return invalid(path, `has unknown field "${key}"`);
+  }
+  const rawAgents = raw["agents"];
+  if (rawAgents === undefined) return { ok: true, settings: emptyAgentsSettings() };
+  if (!isRecord(rawAgents)) return invalid(path, "agents must be an object");
+  const agents: Record<string, AgentSettings> = {};
+  for (const [name, value] of Object.entries(rawAgents)) {
+    if (name.length === 0) return invalid(path, "an agent name must be a non-empty string");
+    const read = readAgentSettings(name, value);
+    if (typeof read === "string") return invalid(path, read);
+    agents[name] = read;
+  }
+  return { ok: true, settings: { agents } };
+}

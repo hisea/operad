@@ -1,0 +1,118 @@
+/**
+ * The one interface every agent implements. A chat or a task starts a session
+ * in a folder with a prompt and an access profile, reads its events in order,
+ * may send a message or answer a question while it runs, may resume it later,
+ * and may stop it. The interface stays small: what every current agent can do,
+ * with the parts an agent does not support answering false.
+ */
+
+import type { AccessProfile } from "./access/index.ts";
+
+/** One choice a session's question offers a person. */
+export interface AgentQuestionChoice {
+  readonly label: string;
+  readonly description?: string | undefined;
+}
+
+/** A question a session asks a person while it runs. */
+export interface AgentQuestion {
+  readonly id: string;
+  readonly prompt: string;
+  readonly choices?: readonly AgentQuestionChoice[] | undefined;
+  readonly multiple?: boolean | undefined;
+  readonly freeText?: boolean | undefined;
+}
+
+/** A person's answer to one question. */
+export interface AgentAnswer {
+  readonly choices?: readonly string[] | undefined;
+  readonly text?: string | undefined;
+  readonly skipped?: boolean | undefined;
+}
+
+/** What one session used, as far as its agent reports it. */
+export interface AgentUsage {
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
+  readonly cacheReadTokens?: number | undefined;
+  readonly cacheWriteTokens?: number | undefined;
+  /** The cost in millionths of a currency unit; null when the agent does not know it. */
+  readonly costMicros?: number | null | undefined;
+  readonly contextUsed?: number | undefined;
+  readonly contextWindow?: number | undefined;
+}
+
+/** Why a session ended. */
+export type AgentEndReason = "done" | "failed" | "cancelled" | "wall" | "stall";
+
+/** One event of a session's stream. */
+export type AgentEvent =
+  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "tool-start";
+      readonly id: string;
+      readonly name: string;
+      readonly input?: unknown;
+      readonly summary?: string | undefined;
+    }
+  | {
+      readonly type: "tool-end";
+      readonly id: string;
+      readonly name?: string | undefined;
+      readonly error?: string | undefined;
+      readonly durationMs?: number | undefined;
+    }
+  | { readonly type: "question"; readonly question: AgentQuestion }
+  | {
+      /** The agent closed its own question, by resolving it or letting it time out. */
+      readonly type: "question-end";
+      readonly id: string;
+    }
+  | { readonly type: "usage"; readonly usage: AgentUsage }
+  | { readonly type: "stuck"; readonly message: string }
+  | {
+      readonly type: "end";
+      readonly reason: AgentEndReason;
+      readonly sessionId?: string | null | undefined;
+      readonly message?: string | undefined;
+      readonly usage?: AgentUsage | undefined;
+    };
+
+/** What starts a new session: a folder, a prompt and the access profile in force. */
+export interface AgentStartRequest {
+  readonly cwd: string;
+  readonly prompt: string;
+  readonly access: AccessProfile;
+}
+
+/** What resumes an earlier session: the same start fields and the session's id. */
+export interface AgentResumeRequest extends AgentStartRequest {
+  readonly sessionId: string;
+}
+
+/** One running (or finished) agent session. */
+export interface AgentSession {
+  /** The stream of events in order, ending with one `end` event. */
+  readonly events: AsyncIterable<AgentEvent>;
+  /**
+   * Sends the person's message to a running session. False when this agent
+   * cannot take mid-run messages, or the session can no longer take one.
+   */
+  sendMessage(text: string): Promise<boolean>;
+  /**
+   * Answers an open question. False when the question id is not open on this
+   * session (for example after its `question-end` event) or the session has
+   * already ended.
+   */
+  answerQuestion(questionId: string, answer: AgentAnswer): Promise<boolean>;
+  /** Stops the session; it ends with a `cancelled` event. Idempotent. */
+  stop(): Promise<void>;
+}
+
+/** One agent: it starts and resumes sessions, each as its own stream. */
+export interface AgentAdapter {
+  /** The name the home's settings use for this agent. */
+  readonly name: string;
+  start(request: AgentStartRequest): Promise<AgentSession>;
+  resume(request: AgentResumeRequest): Promise<AgentSession>;
+}
