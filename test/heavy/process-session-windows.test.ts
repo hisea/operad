@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
-import type { JobHandle, JobKernel } from "../../src/platform/index.ts";
+import { WINDOWS_NO_JOB_NOTICE, type JobHandle, type JobKernel } from "../../src/platform/index.ts";
 import { createWorkerProcessSession, type WorkerProcessProgram } from "../../src/agents/worker/process-session.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForPid } from "../support.ts";
 
@@ -96,6 +96,32 @@ describe("the Windows worker process path", () => {
     expect(end).toMatchObject({ type: "end", reason: "cancelled", sessionId: "win-session" });
     expect(job?.terminated).toBe(true);
     expect(job?.closed).toBe(true);
+  }, 20_000);
+
+  test("logs the launcher fallback notice when no warn callback is given", async () => {
+    const kernel = new FakeKernel();
+    const messages: string[] = [];
+    const previous = console.error;
+    console.error = (...args: unknown[]): void => {
+      messages.push(args.map(String).join(" "));
+    };
+    try {
+      const session = createWorkerProcessSession({
+        agent: "claude",
+        input: { cwd: process.cwd(), prompt: "hello", access: {} },
+        cwd: process.cwd(),
+        env: { FAKE_LAUNCHER_FALLBACK: "1" },
+        workerProgram: program("done"),
+        platform: "win32",
+        jobKernel: kernel,
+        launcherPath: FAKE_LAUNCHER,
+      });
+      const { end } = await runCollect(session);
+      expect(end.reason).toBe("done");
+      expect(messages).toContain(WINDOWS_NO_JOB_NOTICE);
+    } finally {
+      console.error = previous;
+    }
   }, 20_000);
 
   test("a worker that ignores the stop line is ended only after the grace period", async () => {

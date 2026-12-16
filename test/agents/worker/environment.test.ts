@@ -7,17 +7,20 @@ import { cleanupTempRoots, tempRoot } from "../../support.ts";
 
 afterAll(cleanupTempRoots);
 
-afterEach(() => {
-  for (const name of saved) delete process.env[name];
-  saved.clear();
-});
-
-const saved = new Set<string>();
+const saved = new Map<string, string | undefined>();
 
 function setEnv(name: string, value: string): void {
-  saved.add(name);
+  if (!saved.has(name)) saved.set(name, process.env[name]);
   process.env[name] = value;
 }
+
+afterEach(() => {
+  for (const [name, value] of saved) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  saved.clear();
+});
 
 describe("the explicit worker environment", () => {
   test("keeps pi and vertex provider credentials and other provider keys", () => {
@@ -32,14 +35,24 @@ describe("the explicit worker environment", () => {
       "FIREWORKS_API_KEY",
       "TOGETHER_API_KEY",
       "CLOUDFLARE_API_KEY",
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CLOUDFLARE_GATEWAY_ID",
       "AI_GATEWAY_API_KEY",
       "COPILOT_GITHUB_TOKEN",
       "CLOUD_ML_REGION",
-      "CUSTOM_PROVIDER_KEY",
+      "GCLOUD_PROJECT",
+      "VERTEX_REGION_CLAUDE_3_5_SONNET",
     ];
     for (const name of names) setEnv(name, `value-${name}`);
     const env = workerEnvironment();
     for (const name of names) expect(env[name]).toBe(`value-${name}`);
+  });
+
+  test("does not pass unrelated server secrets or custom credential-looking names", () => {
+    const names = ["DATABASE_PASSWORD", "STRIPE_SECRET_KEY", "NPM_TOKEN", "GITHUB_TOKEN", "CUSTOM_PROVIDER_KEY"];
+    for (const name of names) setEnv(name, `secret-${name}`);
+    const env = workerEnvironment();
+    for (const name of names) expect(env[name]).toBeUndefined();
   });
 
   test("matches the environment names without case on every system", () => {
@@ -50,27 +63,42 @@ describe("the explicit worker environment", () => {
     expect(env["bash_env"]).toBeUndefined();
   });
 
-  test("keeps environment names interpolated from models.json", async () => {
+  test("overrides and deletes compare names without case", () => {
+    setEnv("ZAI_API_KEY", "base");
+    const overridden = workerEnvironment({ zai_api_key: "override" });
+    expect(overridden["zai_api_key"]).toBe("override");
+    expect(overridden["ZAI_API_KEY"]).toBeUndefined();
+    const deleted = workerEnvironment({ zai_api_key: undefined });
+    expect(deleted["ZAI_API_KEY"]).toBeUndefined();
+    expect(deleted["zai_api_key"]).toBeUndefined();
+  });
+
+  test("keeps environment names interpolated from commented models.json", async () => {
     const root = await tempRoot();
     const modelsPath = join(root, "models.json");
     writeFileSync(
       modelsPath,
-      JSON.stringify({
-        providers: {
-          custom: {
-            apiKey: "$CUSTOM_MODELS_KEY",
-            headers: { "X-Custom": "Bearer ${CUSTOM_HEADER_VALUE}" },
-          },
-        },
-      }),
+      [
+        "// comment names $COMMENT_ONLY_NAME",
+        "{",
+        '  "providers": {',
+        '    "custom": {',
+        '      "apiKey": "$CUSTOM_MODELS_KEY",',
+        '      "headers": { "X-Custom": "Bearer ${CUSTOM_HEADER_VALUE}" },',
+        "    },",
+        "  },",
+        "}",
+      ].join("\n"),
     );
     setEnv("CUSTOM_MODELS_KEY", "from-models-key");
     setEnv("CUSTOM_HEADER_VALUE", "from-models-header");
     setEnv("CUSTOM_UNREFERENCED_VALUE", "leave-out");
+    setEnv("COMMENT_ONLY_NAME", "leave-comment");
     const env = workerEnvironment(undefined, { modelsPath });
     expect(env["CUSTOM_MODELS_KEY"]).toBe("from-models-key");
     expect(env["CUSTOM_HEADER_VALUE"]).toBe("from-models-header");
     expect(env["CUSTOM_UNREFERENCED_VALUE"]).toBeUndefined();
+    expect(env["COMMENT_ONLY_NAME"]).toBeUndefined();
   });
 
   test("takes profile env and overrides, and never passes shell start files or server markers", () => {

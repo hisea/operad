@@ -118,6 +118,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
       const env = workerEnvironment(options.env, options.input);
       const platform = options.platform ?? process.platform;
       const windows = platform === "win32";
+      const warn = options.warn ?? ((message: string): void => console.error(message));
       let kernel: JobKernel | undefined = options.jobKernel;
       const getKernel = (): JobKernel => (kernel ??= realJobKernel());
       const errorPath = join(safeDir, "stderr");
@@ -132,7 +133,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
             env,
             kernel: options.jobKernel,
             launcherPath: options.launcherPath,
-            warn: options.warn,
+            warn,
           });
           child = started.child;
         } else {
@@ -347,7 +348,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
             const line = await reader.next();
             if (line === null) break;
             if (line === "fallback") {
-              options.warn?.(WINDOWS_NO_JOB_NOTICE);
+              warn(WINDOWS_NO_JOB_NOTICE);
               continue;
             }
             const status = endStatus(line);
