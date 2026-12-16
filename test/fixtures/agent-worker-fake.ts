@@ -143,13 +143,14 @@ switch (mode) {
     process.exit(0);
     break;
   case "cleanup":
-    if (marker !== undefined) writeFileSync(`${marker}.started`, String(process.pid));
-    line({ type: "session", sessionId: "clean-session" });
+    // The handler is in place before the test is told it may stop the child.
     process.on("SIGTERM", () => {
       if (marker !== undefined) writeFileSync(marker, "cleaned");
       line({ type: "result", result: "cancelled", sessionId: "clean-session", usage: {}, cost: null, finalMessage: null });
       process.exit(0);
     });
+    line({ type: "session", sessionId: "clean-session" });
+    if (marker !== undefined) writeFileSync(`${marker}.started`, String(process.pid));
     setInterval(() => undefined, 1000);
     await new Promise<void>(() => undefined);
     break;
