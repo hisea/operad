@@ -247,7 +247,8 @@ function watchEvents(
   let wallTimer: unknown;
   let stallTimer: unknown;
   let retryTimer: unknown;
-  let stoppedFor: "wall" | "stall" | "cancelled" | undefined;
+  let hangTimer: unknown;
+  let stoppedFor: "wall" | "stall" | "cancelled" | "failed" | undefined;
   let stopLoopStarted = false;
   let stopAttempts = 0;
   let lastStopError: unknown;
@@ -295,10 +296,16 @@ function watchEvents(
     clock.clearTimeout(retryTimer);
     retryTimer = undefined;
   };
+  const clearHangTimer = (): void => {
+    if (hangTimer === undefined) return;
+    clock.clearTimeout(hangTimer);
+    hangTimer = undefined;
+  };
   const clearAllTimers = (): void => {
     clearWallTimer();
     clearStallTimer();
     clearRetryTimer();
+    clearHangTimer();
   };
   const closeIterator = (): void => {
     if (iteratorClosed) return;
@@ -332,6 +339,15 @@ function watchEvents(
           type: "stuck",
           message: `the session is stuck stopping (attempt ${stopAttempts})`,
         });
+      } else {
+        hangTimer = clock.setTimeout(() => {
+          hangTimer = undefined;
+          if (finished) return;
+          pushEvent({
+            type: "stuck",
+            message: `the session is stuck stopping (attempt ${stopAttempts})`,
+          });
+        }, retryMs);
       }
       let attempt: Promise<void>;
       try {
@@ -346,6 +362,7 @@ function watchEvents(
         ),
         ended.then(() => ({ kind: "ended" as const })),
       ]);
+      clearHangTimer();
       if (finished || outcome.kind === "ended") return;
       if (outcome.kind === "rejected") {
         lastStopError = outcome.error;
@@ -364,7 +381,7 @@ function watchEvents(
     stopLoopStarted = true;
     void runStopLoop();
   };
-  const startStopping = (reason: "wall" | "stall" | "cancelled"): void => {
+  const startStopping = (reason: "wall" | "stall" | "cancelled" | "failed"): void => {
     if (finished || stoppedFor !== undefined) return;
     stoppedFor = reason;
     clearWallTimer();
@@ -409,35 +426,39 @@ function watchEvents(
     return answered;
   };
 
+  const streamLost = (error: unknown): void => {
+    if (finished) return;
+    if (error !== undefined) lastStopError = error;
+    pushEvent({
+      type: "stuck",
+      message:
+        error === undefined
+          ? "the session stream ended without an end event"
+          : `the session stream failed: ${messageOf(error)}`,
+    });
+    if (stoppedFor === undefined) startStopping("failed");
+  };
   const pump = async (): Promise<void> => {
     try {
       for (;;) {
-        const result = await iterator.next();
-        if (finished) break;
+        let result: IteratorResult<AgentEvent>;
+        try {
+          result = await iterator.next();
+        } catch (error) {
+          streamLost(error);
+          return;
+        }
+        if (finished) return;
         if (result.done) {
-          if (stoppedFor !== undefined) {
-            finishWith({
-              type: "end",
-              reason: stoppedFor,
-              ...(lastStopError === undefined
-                ? {}
-                : { message: `stopping the session failed: ${messageOf(lastStopError)}` }),
-            });
-          } else {
-            finishWith({
-              type: "end",
-              reason: "failed",
-              message: "the session ended without an end event",
-            });
-          }
-          break;
+          streamLost(undefined);
+          return;
         }
         const event = result.value;
         if (event.type === "end") {
           const mapped =
             stoppedFor === undefined ? event : { ...event, reason: stoppedFor };
           finishWith(mapped);
-          break;
+          return;
         }
         if (event.type === "tool-start") {
           openTools.add(event.id);
@@ -452,15 +473,7 @@ function watchEvents(
         pushEvent(event);
       }
     } catch (error) {
-      finishWith({ type: "end", reason: "failed", message: messageOf(error) });
-    } finally {
-      if (!finished) {
-        finishWith({
-          type: "end",
-          reason: stoppedFor ?? "failed",
-          message: "the session ended",
-        });
-      }
+      streamLost(error);
     }
   };
 
