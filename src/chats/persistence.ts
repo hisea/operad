@@ -1,0 +1,318 @@
+/** Encoding chats, messages and questions as store facts and objects. */
+
+import type {
+  AccessProfile,
+  AgentAnswer,
+  AgentQuestion,
+} from "../agents/index.ts";
+import { isRecord } from "../platform/support.ts";
+import type { Fact, JsonObject, JsonValue, StoredObject } from "../store/index.ts";
+import { decodeAttachments } from "./attachments.ts";
+import { ChatInputError } from "./errors.ts";
+import {
+  CHAT_OBJECT_TYPE,
+  MESSAGE_FACT,
+  QUESTION_END_FACT,
+  QUESTION_FACT,
+  type Chat,
+  type ChatEvent,
+  type ChatMessage,
+  type ChatMessageRole,
+  type PendingQuestion,
+} from "./types.ts";
+
+/** The metadata a chat object row holds. */
+export interface ChatMeta {
+  readonly agent: string;
+  readonly folder: string;
+  readonly access: AccessProfile;
+  readonly sessionId?: string | undefined;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+function text(value: unknown, label: string): string {
+  if (typeof value !== "string") throw new ChatInputError(`${label} in the stored chat is not a string`);
+  return value;
+}
+
+function nonEmpty(value: unknown, label: string): string {
+  const found = text(value, label);
+  if (found.length === 0) throw new ChatInputError(`${label} in the stored chat is empty`);
+  return found;
+}
+
+function number(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new ChatInputError(`${label} in the stored chat is not a number`);
+  }
+  return value;
+}
+
+function encodeAccess(access: AccessProfile): JsonObject {
+  const raw: unknown = JSON.parse(JSON.stringify(access));
+  if (!isRecord(raw)) throw new ChatInputError("a chat's access profile must be a JSON object");
+  return raw as JsonObject;
+}
+
+function decodeAccess(value: unknown): AccessProfile {
+  if (!isRecord(value)) throw new ChatInputError("access in the stored chat is not an object");
+  return value as unknown as AccessProfile;
+}
+
+/** Encodes the fields of a chat object row. */
+export function encodeChatMeta(meta: ChatMeta): JsonObject {
+  const data: { [key: string]: JsonValue } = {
+    agent: meta.agent,
+    folder: meta.folder,
+    access: encodeAccess(meta.access),
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+  };
+  if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
+  return data;
+}
+
+/** Reads the fields of a chat object row. */
+export function decodeChatMeta(stored: StoredObject): ChatMeta {
+  if (stored.type !== CHAT_OBJECT_TYPE) {
+    throw new ChatInputError(`object "${stored.id}" is not a chat`);
+  }
+  const data = stored.data;
+  const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
+  return {
+    agent: nonEmpty(data.agent, "agent"),
+    folder: nonEmpty(data.folder, "folder"),
+    access: decodeAccess(data.access),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    createdAt: number(data.createdAt, "createdAt"),
+    updatedAt: number(data.updatedAt, "updatedAt"),
+  };
+}
+
+function encodeMessagePayload(message: {
+  readonly id: string;
+  readonly role: ChatMessageRole;
+  readonly text: string;
+  readonly attachments: ChatMessage["attachments"];
+  readonly replyTo?: readonly string[] | undefined;
+  readonly sessionId?: string | undefined;
+}): JsonObject {
+  const data: { [key: string]: JsonValue } = {
+    id: message.id,
+    role: message.role,
+    text: message.text,
+    attachments: message.attachments.map((attachment) => ({
+      path: attachment.path,
+      name: attachment.name,
+      type: attachment.type,
+      size: attachment.size,
+      ...(attachment.caption === undefined ? {} : { caption: attachment.caption }),
+    })),
+  };
+  if (message.replyTo !== undefined) data.replyTo = [...message.replyTo];
+  if (message.sessionId !== undefined) data.sessionId = message.sessionId;
+  return data;
+}
+
+/** Encodes a person or agent message for a `chat.message` fact. */
+export function messageFactPayload(message: {
+  readonly id: string;
+  readonly role: ChatMessageRole;
+  readonly text: string;
+  readonly attachments: ChatMessage["attachments"];
+  readonly replyTo?: readonly string[] | undefined;
+  readonly sessionId?: string | undefined;
+}): JsonObject {
+  return encodeMessagePayload(message);
+}
+
+function decodeMessage(fact: Fact): ChatMessage | undefined {
+  if (fact.kind !== MESSAGE_FACT || !isRecord(fact.payload)) return undefined;
+  const data = fact.payload;
+  if (typeof data.id !== "string" || data.id.length === 0) return undefined;
+  if (typeof data.text !== "string") return undefined;
+  if (data.role !== "person" && data.role !== "agent") return undefined;
+  const replyTo =
+    Array.isArray(data.replyTo) && data.replyTo.every((id): id is string => typeof id === "string")
+      ? [...data.replyTo]
+      : undefined;
+  const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
+  return {
+    id: data.id,
+    role: data.role,
+    text: data.text,
+    attachments: decodeAttachments(data.attachments),
+    ...(replyTo === undefined ? {} : { replyTo }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    time: fact.time,
+    seq: fact.seq,
+  };
+}
+
+/** Encodes the payload of a `chat.question` fact. */
+export function questionFactPayload(question: AgentQuestion): JsonObject {
+  const data: { [key: string]: JsonValue } = {
+    id: question.id,
+    prompt: question.prompt,
+  };
+  if (question.choices !== undefined) {
+    data.choices = question.choices.map((choice) => ({
+      label: choice.label,
+      ...(choice.description === undefined ? {} : { description: choice.description }),
+    }));
+  }
+  if (question.multiple !== undefined) data.multiple = question.multiple;
+  if (question.freeText !== undefined) data.freeText = question.freeText;
+  return data;
+}
+
+function decodeChoices(value: unknown): AgentQuestion["choices"] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const choices: { readonly label: string; readonly description?: string | undefined }[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.label !== "string") continue;
+    choices.push({
+      label: item.label,
+      ...(typeof item.description === "string" ? { description: item.description } : {}),
+    });
+  }
+  return choices;
+}
+
+function decodeQuestion(fact: Fact): PendingQuestion | undefined {
+  if (fact.kind !== QUESTION_FACT || !isRecord(fact.payload)) return undefined;
+  const data = fact.payload;
+  if (typeof data.id !== "string" || data.id.length === 0) return undefined;
+  if (typeof data.prompt !== "string") return undefined;
+  const chatId = fact.object?.id;
+  if (chatId === undefined) return undefined;
+  const choices = decodeChoices(data.choices);
+  return {
+    id: data.id,
+    chatId,
+    prompt: data.prompt,
+    ...(choices === undefined ? {} : { choices }),
+    ...(typeof data.multiple === "boolean" ? { multiple: data.multiple } : {}),
+    ...(typeof data.freeText === "boolean" ? { freeText: data.freeText } : {}),
+    askedAt: fact.time,
+    seq: fact.seq,
+  };
+}
+
+/** Encodes the payload of a `chat.question-end` fact. */
+export function questionEndFactPayload(
+  questionId: string,
+  reason: "answered" | "closed",
+  answer?: AgentAnswer | undefined,
+): JsonObject {
+  const data: { [key: string]: JsonValue } = { id: questionId, reason };
+  if (answer !== undefined) {
+    data.answer = {
+      ...(answer.choices === undefined ? {} : { choices: [...answer.choices] }),
+      ...(answer.text === undefined ? {} : { text: answer.text }),
+      ...(answer.skipped === true ? { skipped: true } : {}),
+    };
+  }
+  return data;
+}
+
+function decodeAnswer(value: unknown): AgentAnswer | undefined {
+  if (!isRecord(value)) return undefined;
+  const choices =
+    Array.isArray(value.choices) && value.choices.every((choice): choice is string => typeof choice === "string")
+      ? [...value.choices]
+      : undefined;
+  const text = typeof value.text === "string" ? value.text : undefined;
+  const skipped = value.skipped === true ? true : undefined;
+  if (choices === undefined && text === undefined && skipped === undefined) return undefined;
+  return {
+    ...(choices === undefined ? {} : { choices }),
+    ...(text === undefined ? {} : { text }),
+    ...(skipped === undefined ? {} : { skipped }),
+  };
+}
+
+/** What a scan of one chat's facts found. */
+export interface ChatFactRead {
+  readonly messages: readonly ChatMessage[];
+  readonly pending: readonly PendingQuestion[];
+}
+
+/** Reads messages and open questions out of one chat's facts, oldest first. */
+export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
+  const messages: ChatMessage[] = [];
+  const openQuestions = new Map<string, PendingQuestion>();
+  for (const fact of facts) {
+    if (fact.kind === MESSAGE_FACT) {
+      const message = decodeMessage(fact);
+      if (message !== undefined) messages.push(message);
+      continue;
+    }
+    if (fact.kind === QUESTION_FACT) {
+      const question = decodeQuestion(fact);
+      if (question === undefined) continue;
+      openQuestions.delete(question.id);
+      openQuestions.set(question.id, question);
+      continue;
+    }
+    if (fact.kind === QUESTION_END_FACT && isRecord(fact.payload)) {
+      const id = fact.payload.id;
+      if (typeof id === "string") openQuestions.delete(id);
+    }
+  }
+  return { messages, pending: [...openQuestions.values()] };
+}
+
+/** The person messages no agent reply answers yet, oldest first. */
+export function unansweredMessages(messages: readonly ChatMessage[]): readonly ChatMessage[] {
+  const answered = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "agent" || message.replyTo === undefined) continue;
+    for (const id of message.replyTo) answered.add(id);
+  }
+  return messages.filter((message) => message.role === "person" && !answered.has(message.id));
+}
+
+/** Builds a chat from its object row and its facts. */
+export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Chat {
+  const meta = decodeChatMeta(stored);
+  const read = readChatFacts(facts);
+  return {
+    id: stored.id,
+    agent: meta.agent,
+    folder: meta.folder,
+    access: meta.access,
+    ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
+    messages: read.messages,
+    pending: read.pending,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+  };
+}
+
+/** Turns one new chat fact into a live event, or undefined for another fact. */
+export function chatEventOfFact(fact: Fact): ChatEvent | undefined {
+  if (fact.kind === MESSAGE_FACT) {
+    const message = decodeMessage(fact);
+    return message === undefined ? undefined : { type: "message", seq: fact.seq, message };
+  }
+  if (fact.kind === QUESTION_FACT) {
+    const question = decodeQuestion(fact);
+    return question === undefined ? undefined : { type: "question", seq: fact.seq, question };
+  }
+  if (fact.kind === QUESTION_END_FACT && isRecord(fact.payload)) {
+    const id = fact.payload.id;
+    if (typeof id !== "string" || id.length === 0) return undefined;
+    const reason = fact.payload.reason === "answered" ? "answered" : "closed";
+    const answer = decodeAnswer(fact.payload.answer);
+    return {
+      type: "question-end",
+      seq: fact.seq,
+      questionId: id,
+      reason,
+      ...(answer === undefined ? {} : { answer }),
+    };
+  }
+  return undefined;
+}

@@ -8,3 +8,4 @@ export * from "./agents/index.ts";
 export * from "./store/index.ts";
 export * from "./bots/index.ts";
 export * from "./tasks/index.ts";
+export * from "./chats/index.ts";

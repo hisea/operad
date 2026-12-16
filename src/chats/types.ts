@@ -1,0 +1,165 @@
+/** The public shapes of the chats module: messages, questions, attachments and events. */
+
+import type { AgentAdapter, AgentAnswer, AgentQuestion, AgentSessions } from "../agents/index.ts";
+import type { AccessProfile } from "../agents/index.ts";
+import type { Store } from "../store/index.ts";
+
+/** The store object type of a chat. */
+export const CHAT_OBJECT_TYPE = "chat";
+
+/** The fact kind of one message on a chat, from the person or the agent. */
+export const MESSAGE_FACT = "chat.message";
+
+/** The fact kind of a question an agent asks while it runs. */
+export const QUESTION_FACT = "chat.question";
+
+/** The fact kind of a question that was answered or closed. */
+export const QUESTION_END_FACT = "chat.question-end";
+
+/** Who wrote a message. */
+export type ChatMessageRole = "person" | "agent";
+
+/** One file stored with a message. */
+export interface Attachment {
+  readonly path: string;
+  readonly name: string;
+  readonly type: string;
+  readonly size: number;
+  readonly caption?: string | undefined;
+}
+
+/** A file a caller sends with a message. Exactly one of `path` and `bytes` is given. */
+export interface AttachmentInput {
+  /** A file on disk to copy into the chat's attachment folder. */
+  readonly path?: string | undefined;
+  /** The file's bytes, when it is not on disk. */
+  readonly bytes?: Uint8Array | undefined;
+  /** The name shown to the person; defaults to the source file's name. */
+  readonly name?: string | undefined;
+  /** The media type; defaults to one guessed from the name. */
+  readonly type?: string | undefined;
+  readonly caption?: string | undefined;
+}
+
+/** One message of a chat, stored as a fact. */
+export interface ChatMessage {
+  readonly id: string;
+  readonly role: ChatMessageRole;
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+  /** The person messages an agent reply answers; absent on a person message. */
+  readonly replyTo?: readonly string[] | undefined;
+  /** The agent session the reply ended in, when the agent named one. */
+  readonly sessionId?: string | undefined;
+  readonly time: number;
+  readonly seq: number;
+}
+
+/** A question an agent asked during a reply and that still waits for a person. */
+export interface PendingQuestion {
+  readonly id: string;
+  readonly chatId: string;
+  readonly prompt: string;
+  readonly choices?: AgentQuestion["choices"] | undefined;
+  readonly multiple?: boolean | undefined;
+  readonly freeText?: boolean | undefined;
+  readonly askedAt: number;
+  readonly seq: number;
+}
+
+/** A chat with its agent, folder, messages and pending questions. */
+export interface Chat {
+  readonly id: string;
+  readonly agent: string;
+  readonly folder: string;
+  readonly access: AccessProfile;
+  readonly sessionId?: string | undefined;
+  readonly messages: readonly ChatMessage[];
+  readonly pending: readonly PendingQuestion[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** What to open a chat with. */
+export interface OpenChatInput {
+  readonly id?: string | undefined;
+  readonly agent: string;
+  /** The folder the agent works in. */
+  readonly folder: string;
+  readonly access?: AccessProfile | undefined;
+}
+
+/** What a person sends in a message. */
+export interface SendMessageInput {
+  readonly text?: string | undefined;
+  readonly attachments?: readonly AttachmentInput[] | undefined;
+}
+
+/** One event of a chat's live stream. */
+export type ChatEvent =
+  | { readonly type: "message"; readonly seq: number; readonly message: ChatMessage }
+  | { readonly type: "question"; readonly seq: number; readonly question: PendingQuestion }
+  | {
+      readonly type: "question-end";
+      readonly seq: number;
+      readonly questionId: string;
+      readonly reason: "answered" | "closed";
+      readonly answer?: AgentAnswer | undefined;
+    };
+
+/** A live stream of a chat's new events; close it or break out of the loop when done. */
+export interface ChatEventStream extends AsyncIterable<ChatEvent> {
+  close(): void;
+}
+
+/** Options for reading a chat's events from a position. */
+export interface ChatStreamOptions {
+  /** The last sequence already seen; only events with a greater sequence are read. */
+  readonly after?: number | undefined;
+}
+
+/** What the chats module needs to know. */
+export interface ChatsOptions {
+  readonly store: Store;
+  /** The agents the module may start sessions with, named by `adapter.name`. */
+  readonly adapters: readonly AgentAdapter[];
+  /** Where stored attachments live; required only when a message carries one. */
+  readonly attachmentsDir?: string | undefined;
+  /** The limits and places sessions run under; defaults to a new AgentSessions. */
+  readonly sessions?: AgentSessions | undefined;
+  readonly clock?: (() => number) | undefined;
+  /** Generates a chat id; defaults to a random id. */
+  readonly newId?: (() => string) | undefined;
+  /** Generates a message id; defaults to a random id. */
+  readonly newMessageId?: (() => string) | undefined;
+}
+
+/** The chats module on one store. */
+export interface Chats {
+  open(input: OpenChatInput): Chat;
+  get(id: string): Promise<Chat | undefined>;
+  list(): Promise<readonly Chat[]>;
+  messages(id: string): Promise<readonly ChatMessage[]>;
+  pending(id: string): Promise<readonly PendingQuestion[]>;
+
+  /**
+   * Stores a person's message and answers it through the chat's agent, along
+   * with any earlier messages still unanswered. Resolves when the rounds end.
+   */
+  sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage>;
+  /** Answers any messages still unanswered, without adding a new one. */
+  run(id: string): Promise<void>;
+  /**
+   * Answers a pending question on the running session. False when the chat is
+   * not running, the question is not open, or the agent refused the answer.
+   */
+  answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean>;
+
+  /** A live stream of the chat's new events, optionally from a sequence. */
+  stream(id: string, options?: ChatStreamOptions): ChatEventStream;
+}
+
+/** The shape stored in the store's `chat` objects. */
+export interface StoredChatData {
+  readonly [key: string]: unknown;
+}
