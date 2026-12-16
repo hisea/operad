@@ -114,6 +114,41 @@ export class AgentLimiter {
     return [...places.values()].filter((holder): holder is string => holder !== undefined);
   }
 
+  private borrowedBy(agent: string, holder: string | undefined): AgentPlace | undefined {
+    if (holder === undefined) return undefined;
+    const places = this.held.get(agent);
+    if (places === undefined) return undefined;
+    for (const existing of places.values()) {
+      if (existing === holder) return { agent, release: () => undefined };
+    }
+    return undefined;
+  }
+
+  /**
+   * Takes over an existing place with the same holder so the caller can
+   * release it. Returns undefined when no such place is held.
+   */
+  adopt(agent: string, holder: string): AgentPlace | undefined {
+    const places = this.held.get(agent);
+    if (places === undefined) return undefined;
+    for (const [token, existing] of places) {
+      if (existing !== holder) continue;
+      let released = false;
+      return {
+        agent,
+        release: () => {
+          if (released) return;
+          released = true;
+          const current = this.held.get(agent);
+          if (current === undefined || !current.delete(token)) return;
+          if (current.size === 0) this.held.delete(agent);
+          this.wake();
+        },
+      };
+    }
+    return undefined;
+  }
+
   private take(agent: string, holder: string | undefined): AgentPlace | undefined {
     if (this.used(agent) >= this.limitOf(agent)) return undefined;
     const token = this.nextToken;
@@ -150,6 +185,8 @@ export class AgentLimiter {
    */
   tryAcquire(agent: string, options: Pick<AcquireOptions, "holder" | "signal"> = {}): AgentPlace | undefined {
     if (options.signal?.aborted === true) return undefined;
+    const borrowed = this.borrowedBy(agent, options.holder);
+    if (borrowed !== undefined) return borrowed;
     return this.take(agent, options.holder);
   }
 

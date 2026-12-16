@@ -11,7 +11,7 @@ import {
   type AgentPlace,
   type AgentsSettings,
 } from "../agents/index.ts";
-import { isRecord } from "../platform/support.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
   MergeCancelledError,
@@ -56,6 +56,7 @@ import type {
   TaskDoneRule,
   TaskFilter,
   TaskMerger,
+  TaskMessage,
   TaskOwner,
   TaskRuleChanges,
   TaskRuleInput,
@@ -183,6 +184,10 @@ function isEnded(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }
 
+function isRepeatNote(text: string): boolean {
+  return text.startsWith("skipped repeat at ") || text.startsWith("could not open repeat at ");
+}
+
 function lastDueBefore(task: Task, now: number): number | undefined {
   const start = task.rules.start;
   if (start === undefined || start.kind !== "repeat") return undefined;
@@ -259,6 +264,17 @@ class TaskService implements Tasks {
     this.limiter =
       providedLimiter ??
       new AgentLimiter({ settings: this.agentSettingsFrom(options) });
+    this.reconcileWorkingAgents();
+  }
+
+  private reconcileWorkingAgents(): void {
+    for (const task of this.list({ state: "working" })) {
+      if (task.agent === undefined) continue;
+      const place =
+        this.limiter.adopt(task.agent, task.id) ??
+        this.limiter.tryAcquire(task.agent, { holder: task.id });
+      if (place !== undefined) this.agentPlaces.set(task.id, place);
+    }
   }
 
   private agentSettingsFrom(options: TasksOptions): AgentsSettings {
@@ -304,8 +320,7 @@ class TaskService implements Tasks {
   }
 
   private settingsFor(task: Task): ProjectSettings | undefined {
-    if (task.owner.type === "project") return this.settingsForOwner(task.owner);
-    return this.globalProjectSettings;
+    return this.settingsForOwner(task.owner);
   }
 
   private queueConfigFor(task: Task): QueueSettings | undefined {
@@ -321,7 +336,11 @@ class TaskService implements Tasks {
     return this.openAt(input, undefined);
   }
 
-  private openAt(input: OpenTaskInput, at: number | undefined): Task {
+  private openAt(
+    input: OpenTaskInput,
+    at: number | undefined,
+    seededMessages?: readonly TaskMessage[],
+  ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
     assertOpener(input.opener);
@@ -361,12 +380,13 @@ class TaskService implements Tasks {
       opener: input.opener,
       rules,
       state: "queued",
-      messages: [{ text: message, time: now }],
+      messages:
+        seededMessages !== undefined ? [...seededMessages] : [{ text: message, time: now }],
       head: 0,
       checked: -1,
       merged: -1,
       fails: 0,
-      waived: false,
+      waived: input.waived === true,
       accepted: false,
       prepareRun: 0,
       createdAt: now,
@@ -726,6 +746,16 @@ class TaskService implements Tasks {
         blockedBy: "state",
       };
     }
+    if (isRepeatTemplate(task)) {
+      return {
+        ok: false,
+        reason:
+          task.confirmed === true
+            ? "a repeating task opens new tasks at its times"
+            : "waiting for confirmation",
+        blockedBy: "start",
+      };
+    }
     const map = taskMap(this.store);
     const closed = closedAfter(task, map);
     if (!task.waived && closed.length > 0) {
@@ -821,19 +851,45 @@ class TaskService implements Tasks {
       )
       .slice()
       .sort(compareQueueTasks);
+    const now = options.now ?? this.clock();
+    let chosen: Task | undefined;
     for (const task of queued) {
       const decision = this.canStart(task.id, {
         ...(options.now === undefined ? {} : { now: options.now }),
       });
       if (decision.ok) {
-        return this.start(task.id, {
-          ...(options.now === undefined ? {} : { now: options.now }),
-          ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
-        });
+        if (chosen === undefined) chosen = task;
+        continue;
       }
-      if (decision.blockedBy === "queue" || decision.blockedBy === "agent") return undefined;
+      if (task.state === "queued" && task.reason !== decision.reason) {
+        saveTask(
+          this.store,
+          changeTask(task, now, { reason: decision.reason }),
+          "tasks:waiting",
+        );
+      }
     }
-    return undefined;
+    if (chosen === undefined) return undefined;
+    const started = this.start(chosen.id, {
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
+    });
+    for (const task of queued) {
+      if (task.id === chosen.id) continue;
+      const current = this.requireTask(task.id);
+      if (current.state !== "queued") continue;
+      const decision = this.canStart(task.id, {
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+      if (!decision.ok && current.reason !== decision.reason) {
+        saveTask(
+          this.store,
+          changeTask(current, now, { reason: decision.reason }),
+          "tasks:waiting",
+        );
+      }
+    }
+    return started;
   }
 
   queuePlacesUsed(queue: string): number {
@@ -866,7 +922,7 @@ class TaskService implements Tasks {
     const skipped: RepeatSkip[] = [];
     const lines: string[] = [];
     const templates = this.list()
-      .filter((task) => isRepeatTemplate(task) && !isEnded(task))
+      .filter((task) => isRepeatTemplate(task) && task.state === "queued")
       .slice()
       .sort(compareQueueTasks);
     for (const initial of templates) {
@@ -900,29 +956,50 @@ class TaskService implements Tasks {
           skipped.push(skip);
           lines.push(line);
         } else {
-          const message = template.messages[0]?.text ?? "";
-          const child = this.openAt(
-            {
-              owner: template.owner,
-              opener: template.opener,
-              message,
-              seriesId: template.id,
-              rules: {
-                after: template.rules.after,
-                queue: template.rules.queue,
-                checks: template.rules.checks,
-                doneBy: template.rules.doneBy,
-                openerAuthorised: template.rules.openerAuthorised,
+          const instructions = template.messages.filter((item) => !isRepeatNote(item.text));
+          const seeded =
+            instructions.length > 0
+              ? instructions
+              : [{ text: template.messages[0]?.text ?? "", time: at }];
+          const message = seeded[0]?.text ?? "";
+          try {
+            const child = this.openAt(
+              {
+                owner: template.owner,
+                opener: template.opener,
+                message,
+                seriesId: template.id,
+                waived: template.waived,
+                rules: {
+                  after: template.rules.after,
+                  queue: template.rules.queue,
+                  checks: template.rules.checks,
+                  doneBy: template.rules.doneBy,
+                  openerAuthorised: template.rules.openerAuthorised,
+                },
               },
-            },
-            at,
-          );
-          opened.push(child);
-          template = saveTask(
-            this.store,
-            changeTask(template, at, { repeatAfter: due, lastRunId: child.id }),
-            "tasks:repeat-open",
-          );
+              at,
+              seeded,
+            );
+            opened.push(child);
+            template = saveTask(
+              this.store,
+              changeTask(template, at, { repeatAfter: due, lastRunId: child.id }),
+              "tasks:repeat-open",
+            );
+          } catch (error) {
+            const line = `could not open repeat at ${due}: ${messageOf(error)}`;
+            template = saveTask(
+              this.store,
+              changeTask(template, at, {
+                repeatAfter: due,
+                lastSkip: line,
+                messages: [...template.messages, { text: line, time: at }],
+              }),
+              "tasks:repeat-failed",
+            );
+            lines.push(line);
+          }
         }
         due = nextRepeatTime(template, due);
       }
@@ -1381,6 +1458,17 @@ class TaskService implements Tasks {
         readonly reason: string;
         readonly blockedBy: "queue" | "agent";
       } {
+    if (this.queueConfigFor(task) === undefined) {
+      const settings = this.settingsFor(task);
+      return {
+        ok: false,
+        reason:
+          settings === undefined
+            ? `queue "${task.rules.queue}" has no settings`
+            : `queue "${task.rules.queue}" is not in the project settings`,
+        blockedBy: "queue",
+      };
+    }
     const places = this.placesFor(task.rules.queue, task);
     if (places !== undefined && this.usedPlaces(task.rules.queue, map, task) >= places) {
       return { ok: false, reason: `queue "${task.rules.queue}" is full`, blockedBy: "queue" };

@@ -149,6 +149,8 @@ export interface OpenTaskInput {
   readonly rules: TaskRuleInput;
   /** Internal: the repeating task that opened this run. */
   readonly seriesId?: string | undefined;
+  /** Internal: the term was waived by a person before this task opened. */
+  readonly waived?: boolean | undefined;
 }
 
 /** Filters for listing tasks. */

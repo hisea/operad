@@ -29,6 +29,13 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     store,
     clock: () => now.value,
     newId: () => `t${next++}`,
+    projectSettings: {
+      defaultQueue: "default",
+      queues: { default: { agents: ["fake"], places: 100 } },
+    },
+    agents: {
+      agents: { fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 } },
+    },
     ...options,
   });
   return { tasks, store, now };
