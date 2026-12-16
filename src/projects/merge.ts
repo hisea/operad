@@ -1,0 +1,663 @@
+/**
+ * The merge queue and the check of the merged main branch. Merges of one
+ * project run one batch at a time. A batch covers up to the configured number
+ * of tasks with one check; when that check fails, each task is built and
+ * checked alone again and only a task that fails alone goes back to work.
+ * Main is written only after the merged-branch check passed.
+ */
+
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
+import { releaseFolder } from "../platform/index.ts";
+import { messageOf } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
+import type {
+  MergeRunResult,
+  Task,
+  TaskMerger,
+} from "../tasks/types.ts";
+import { runCheckCommands, runPrepareCommands } from "./commands.ts";
+import {
+  baseName,
+  baseRef,
+  canonicalPath,
+  commitOf,
+  conflictedFiles,
+  currentBranch,
+  effectiveRemote,
+  fetchRemote,
+  git,
+  headOf,
+  isAncestor,
+  isRegistered,
+  mergeCommit,
+  mergeInProgress,
+  treeOf,
+} from "./git.ts";
+import type { ProjectSettings } from "./settings.ts";
+import { readCheckRecord } from "./state.ts";
+import { gateWorktreePath, resolveRemote, workBranch } from "./worktree.ts";
+
+/** How many times a moved main makes a candidate build again. */
+export const MAX_MERGE_ROUNDS = 3;
+
+export interface MergeContext {
+  readonly projectPath: string;
+  readonly settings: ProjectSettings;
+  readonly store?: Store | undefined;
+  readonly logDirectory: string;
+  readonly home?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
+}
+
+interface MergeEntry {
+  readonly request: MergeRequest;
+  readonly sha: string;
+  readonly task: Task;
+}
+
+interface MergeRequest {
+  readonly task: Task;
+  readonly signal: AbortSignal;
+  readonly commit: () => void;
+  readonly context: MergeContext;
+  readonly resolve: (result: MergeRunResult) => void;
+  settled: boolean;
+  abortListener?: (() => void) | undefined;
+}
+
+type AttemptResult =
+  | { readonly kind: "ok" }
+  | {
+      readonly kind: "conflict";
+      readonly index: number;
+      readonly files: readonly string[];
+      readonly message: string;
+    }
+  | { readonly kind: "check-failed"; readonly reason: string; readonly log: string }
+  | { readonly kind: "cancelled"; readonly cancelled: readonly number[] }
+  | { readonly kind: "error"; readonly message: string };
+
+function shortSha(sha: string): string {
+  return sha.slice(0, 7);
+}
+
+function clearConflict(path: string): void {
+  if (mergeInProgress(path)) git(path, ["merge", "--abort"]);
+  git(path, ["reset", "--hard", "HEAD"]);
+}
+
+async function recreateGateWorktree(
+  projectPath: string,
+  gate: string,
+  base: string,
+  home: string | undefined,
+): Promise<string | undefined> {
+  if (existsSync(gate) || isRegistered(projectPath, gate)) {
+    if (home !== undefined) await releaseFolder(home, gate);
+    if (isRegistered(projectPath, gate)) {
+      const removed = git(projectPath, ["worktree", "remove", "--force", gate]);
+      if (!removed.ok) {
+        rmSync(gate, { recursive: true, force: true });
+        git(projectPath, ["worktree", "prune"]);
+      }
+    } else {
+      rmSync(gate, { recursive: true, force: true });
+    }
+  }
+  git(projectPath, ["worktree", "prune"]);
+  mkdirSync(dirname(gate), { recursive: true });
+  const add = git(projectPath, ["worktree", "add", "--detach", gate, base]);
+  if (!add.ok) {
+    return `cannot check out ${base} at ${gate}: ${add.err || add.out}`;
+  }
+  return undefined;
+}
+
+async function removeGate(
+  projectPath: string,
+  gate: string,
+  home: string | undefined,
+): Promise<void> {
+  if (home !== undefined) await releaseFolder(home, gate);
+  if (isRegistered(projectPath, gate)) {
+    const removed = git(projectPath, ["worktree", "remove", "--force", gate]);
+    if (!removed.ok) {
+      rmSync(gate, { recursive: true, force: true });
+      git(projectPath, ["worktree", "prune"]);
+    }
+  } else {
+    rmSync(gate, { recursive: true, force: true });
+  }
+}
+
+function checkFailureText(reason: string, log: string): string {
+  return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
+}
+
+function conflictText(files: readonly string[], heading: string): string {
+  const list =
+    files.length === 0 ? "" : ` in these files:\n${files.map((file) => `- ${file}`).join("\n")}`;
+  return [
+    `The task conflicts with the latest ${heading}${list}.`,
+    "Merge the latest main into the task branch, resolve the conflict, and continue.",
+  ].join("\n\n");
+}
+
+function writeLocalMain(
+  projectPath: string,
+  settings: ProjectSettings,
+  base: string,
+  head: string,
+): { readonly ok: true } | { readonly ok: false; readonly message: string } {
+  if (currentBranch(projectPath) === settings.mainBranch) {
+    const merged = git(projectPath, ["merge", "--ff-only", head]);
+    if (!merged.ok) {
+      return {
+        ok: false,
+        message: `cannot move "${settings.mainBranch}": ${merged.err || merged.out || "git failed"}`,
+      };
+    }
+    return { ok: true };
+  }
+  const moved = git(projectPath, [
+    "update-ref",
+    baseRef(settings),
+    head,
+    base,
+  ]);
+  if (!moved.ok) {
+    return {
+      ok: false,
+      message: `cannot move "${settings.mainBranch}": ${moved.err || moved.out || "git failed"}`,
+    };
+  }
+  return { ok: true };
+}
+
+function pushMain(
+  gate: string,
+  settings: ProjectSettings,
+): { readonly ok: true } | { readonly ok: false; readonly message: string } {
+  if (settings.remote === undefined) {
+    return { ok: true };
+  }
+  const pushed = git(
+    gate,
+    ["push", settings.remote, `HEAD:refs/heads/${settings.mainBranch}`],
+    { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+  );
+  if (!pushed.ok) {
+    return {
+      ok: false,
+      message: `cannot push "${settings.mainBranch}" to "${settings.remote}": ${
+        pushed.err || pushed.out || "git push failed"
+      }`,
+    };
+  }
+  return { ok: true };
+}
+
+function followLocalMainAfterPush(
+  projectPath: string,
+  settings: ProjectSettings,
+  head: string,
+): void {
+  const localMain = commitOf(projectPath, settings.mainBranch);
+  if (localMain === undefined || localMain === head || !isAncestor(projectPath, localMain, head)) {
+    return;
+  }
+  if (currentBranch(projectPath) === settings.mainBranch) {
+    const status = git(projectPath, ["status", "--porcelain", "--untracked-files=no"]);
+    if (status.ok && status.out.length === 0) {
+      git(projectPath, ["merge", "--ff-only", head]);
+    }
+  } else {
+    git(projectPath, ["update-ref", `refs/heads/${settings.mainBranch}`, head, localMain]);
+  }
+}
+
+async function attemptLand(
+  entries: readonly MergeEntry[],
+  settings: ProjectSettings,
+  context: MergeContext,
+  logName: string,
+): Promise<AttemptResult> {
+  const projectPath = context.projectPath;
+  const resolved = resolveRemote(projectPath, settings);
+  const gate = gateWorktreePath(projectPath, resolved, "merge");
+  let lastError = "";
+  for (let round = 0; round < MAX_MERGE_ROUNDS; round += 1) {
+    if (resolved.remote !== undefined) {
+      const fetched = fetchRemote(projectPath, resolved);
+      if (!fetched.ok) {
+        return {
+          kind: "error",
+          message: `cannot fetch "${resolved.remote}": ${
+            fetched.err || fetched.out || "git fetch failed"
+          }`,
+        };
+      }
+    }
+    const ref = baseRef(resolved);
+    const base = commitOf(projectPath, ref);
+    if (base === undefined) {
+      return {
+        kind: "error",
+        message:
+          resolved.remote === undefined
+            ? `the branch "${resolved.mainBranch}" does not exist`
+            : `"${baseName(resolved)}" does not exist after the fetch`,
+      };
+    }
+    const recreated = await recreateGateWorktree(projectPath, gate, base, context.home);
+    if (recreated !== undefined) return { kind: "error", message: recreated };
+
+    let treeBefore = treeOf(gate, "HEAD");
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (entry === undefined) continue;
+      const message = `Merge work/${entry.task.id} (${shortSha(entry.sha)})`;
+      const merged = mergeCommit(gate, entry.sha, message);
+      if (!merged.ok) {
+        const files = conflictedFiles(gate);
+        clearConflict(gate);
+        if (files.length > 0 || merged.err.includes("CONFLICT") || merged.out.includes("CONFLICT")) {
+          return {
+            kind: "conflict",
+            index,
+            files,
+            message: conflictText(files, baseName(resolved)),
+          };
+        }
+        return {
+          kind: "error",
+          message: `cannot merge ${entry.sha}: ${merged.err || merged.out}`,
+        };
+      }
+      // A merge that leaves the tree unchanged means the change already
+      // reached main; it is still fine to record the task as merged.
+      treeBefore = treeOf(gate, "HEAD");
+      void treeBefore;
+    }
+
+    const prepared = await runPrepareCommands({
+      cwd: gate,
+      commands: resolved.prepare,
+      logDirectory: context.logDirectory,
+      logName: `${logName}-prepare`,
+      timeoutSecs: resolved.commandTimeoutSecs,
+      ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
+      ...(context.env === undefined ? {} : { env: context.env }),
+    });
+    if (prepared.kind === "failed") {
+      return {
+        kind: "check-failed",
+        reason: prepared.reason ?? "prepare failed",
+        log: prepared.log ?? "",
+      };
+    }
+
+    const check = await runCheckCommands({
+      cwd: gate,
+      commands: resolved.mergedCheck.commands,
+      logDirectory: context.logDirectory,
+      logName,
+      timeoutSecs: resolved.commandTimeoutSecs,
+      ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
+      rerun: resolved.check.rerun,
+      ...(context.env === undefined ? {} : { env: context.env }),
+      ...(context.store === undefined ? {} : { store: context.store }),
+      repository: projectPath,
+      projectPath,
+      taskId: entries[0]?.task.id ?? "merge",
+      flakyTask: resolved.check.flakyTask,
+      ...(context.clock === undefined ? {} : { now: context.clock }),
+    });
+    if (!check.passed) {
+      return {
+        kind: "check-failed",
+        reason: check.reason || "the merged branch check failed",
+        log: check.log,
+      };
+    }
+
+    const cancelled: number[] = [];
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (entry?.request.signal.aborted === true) cancelled.push(index);
+    }
+    if (cancelled.length > 0) {
+      return { kind: "cancelled", cancelled };
+    }
+
+    const head = headOf(gate);
+    if (head === undefined) {
+      return { kind: "error", message: "the merged candidate has no commit" };
+    }
+
+    if (resolved.remote === undefined) {
+      const written = writeLocalMain(projectPath, resolved, base, head);
+      if (!written.ok) {
+        // The local main may have moved; rebuild only when it moved.
+        const now = commitOf(projectPath, baseRef(resolved));
+        if (now !== undefined && now !== base) {
+          lastError = written.message;
+          continue;
+        }
+        return { kind: "error", message: written.message };
+      }
+      return { kind: "ok" };
+    }
+
+    const pushed = pushMain(gate, resolved);
+    if (pushed.ok) {
+      followLocalMainAfterPush(projectPath, resolved, head);
+      return { kind: "ok" };
+    }
+    fetchRemote(projectPath, resolved);
+    const now = commitOf(projectPath, baseRef(resolved));
+    if (now !== undefined && (now === head || isAncestor(projectPath, head, now))) {
+      followLocalMainAfterPush(projectPath, resolved, head);
+      return { kind: "ok" };
+    }
+    if (now !== undefined && now !== base) {
+      lastError = pushed.message;
+      continue;
+    }
+    return { kind: "error", message: pushed.message };
+  }
+  return {
+    kind: "error",
+    message: `main moved ${MAX_MERGE_ROUNDS} times while the candidate was built; ${lastError}`,
+  };
+}
+
+function settle(request: MergeRequest, result: MergeRunResult): void {
+  if (request.settled) return;
+  request.settled = true;
+  if (request.abortListener !== undefined) {
+    request.signal.removeEventListener("abort", request.abortListener);
+  }
+  request.resolve(result);
+}
+
+function commitResult(request: MergeRequest): MergeRunResult {
+  try {
+    request.commit();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, conflict: messageOf(error) };
+  }
+}
+
+async function processSingle(entry: MergeEntry): Promise<void> {
+  const { request } = entry;
+  if (request.signal.aborted) {
+    settle(request, { ok: false, conflict: "cancelled" });
+    return;
+  }
+  const attempt = await attemptLand(
+    [entry],
+    request.context.settings,
+    request.context,
+    `merge-${entry.task.id}-r${request.task.head}`,
+  );
+  if (attempt.kind === "ok") {
+    settle(request, commitResult(request));
+    return;
+  }
+  if (attempt.kind === "conflict") {
+    settle(request, { ok: false, conflict: attempt.message });
+    return;
+  }
+  if (attempt.kind === "check-failed") {
+    settle(request, {
+      ok: false,
+      conflict: checkFailureText(attempt.reason, attempt.log),
+    });
+    return;
+  }
+  if (attempt.kind === "cancelled") {
+    settle(request, { ok: false, conflict: "cancelled" });
+    return;
+  }
+  settle(request, { ok: false, conflict: attempt.message });
+}
+
+async function processBatch(entries: readonly MergeEntry[], batchSize: number): Promise<void> {
+  if (entries.length === 1) {
+    const only = entries[0];
+    if (only !== undefined) await processSingle(only);
+    return;
+  }
+  const leader = entries[0];
+  if (leader === undefined) return;
+  const context = leader.request.context;
+  const settings = context.settings;
+  const logName = `merge-batch-${entries.map((entry) => entry.task.id).join("-")}`;
+  const attempt = await attemptLand(entries, settings, context, logName);
+
+  if (attempt.kind === "ok") {
+    for (const entry of entries) settle(entry.request, commitResult(entry.request));
+    return;
+  }
+  if (attempt.kind === "cancelled") {
+    const cancelled = new Set(attempt.cancelled);
+    const live: MergeEntry[] = [];
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (entry === undefined) continue;
+      if (cancelled.has(index)) settle(entry.request, { ok: false, conflict: "cancelled" });
+      else live.push(entry);
+    }
+    if (live.length > 0) await processBatch(live.slice(0, batchSize), batchSize);
+    return;
+  }
+  // A conflict or a failed merged-branch check in a batch falls back to
+  // checking each task alone. Only a task that fails alone goes back to work.
+  if (attempt.kind === "conflict" || attempt.kind === "check-failed") {
+    for (const entry of entries) {
+      if (entry.request.signal.aborted) {
+        settle(entry.request, { ok: false, conflict: "cancelled" });
+        continue;
+      }
+      await processSingle(entry);
+    }
+    return;
+  }
+  // A git error building the batch is tried one by one too, so one bad task
+  // does not send the others back to work.
+  for (const entry of entries) await processSingle(entry);
+}
+
+interface QueueState {
+  pending: MergeRequest[];
+  running: boolean;
+}
+
+const queues = new Map<string, QueueState>();
+
+/**
+ * Submits one merge request to the project's merge queue. A batch collects the
+ * requests already waiting when the turn starts, up to the configured count.
+ */
+function enqueue(request: MergeRequest, batchSize: number): void {
+  const key = canonicalPath(request.context.projectPath);
+  let state = queues.get(key);
+  if (state === undefined) {
+    state = { pending: [], running: false };
+    queues.set(key, state);
+  }
+  state.pending.push(request);
+  const onAbort = (): void => {
+    const index = state.pending.indexOf(request);
+    if (index >= 0) state.pending.splice(index, 1);
+    settle(request, { ok: false, conflict: "cancelled" });
+  };
+  request.abortListener = onAbort;
+  request.signal.addEventListener("abort", onAbort, { once: true });
+  if (!state.running) {
+    state.running = true;
+    void runQueue(key, state, batchSize);
+  }
+}
+
+async function runQueue(key: string, state: QueueState, initialBatch: number): Promise<void> {
+  // Let all merges started in the same turn join the batch before choosing it.
+  await new Promise<void>((resolveTurn) => {
+    const timer = setTimeout(resolveTurn, 0);
+    void timer;
+  });
+  try {
+    for (;;) {
+      state.pending = state.pending.filter((request) => !request.settled);
+      if (state.pending.length === 0) return;
+      const first = state.pending.shift();
+      if (first === undefined) return;
+      if (first.signal.aborted) {
+        settle(first, { ok: false, conflict: "cancelled" });
+        continue;
+      }
+      const settings = first.context.settings;
+      const batchSize = Math.max(1, settings.mergedCheck.batch || initialBatch);
+      const entries: MergeEntry[] = [];
+      const firstEntry = await entryFor(first);
+      if (firstEntry.kind === "failed") {
+        settle(first, { ok: false, conflict: firstEntry.message });
+        continue;
+      }
+      entries.push(firstEntry.entry);
+      while (entries.length < batchSize && state.pending.length > 0) {
+        const next = state.pending.shift();
+        if (next === undefined) break;
+        if (next.settled) continue;
+        if (next.signal.aborted) {
+          settle(next, { ok: false, conflict: "cancelled" });
+          continue;
+        }
+        const built = await entryFor(next);
+        if (built.kind === "failed") {
+          settle(next, { ok: false, conflict: built.message });
+          continue;
+        }
+        entries.push(built.entry);
+      }
+      await processBatch(entries, batchSize);
+    }
+  } finally {
+    state.running = false;
+    state.pending = state.pending.filter((request) => !request.settled);
+    if (state.pending.length > 0) {
+      const next = state.pending[0];
+      if (next !== undefined) {
+        state.running = true;
+        void runQueue(key, state, Math.max(1, next.context.settings.mergedCheck.batch));
+      } else {
+        queues.delete(key);
+      }
+    } else {
+      queues.delete(key);
+    }
+  }
+}
+
+async function entryFor(
+  request: MergeRequest,
+): Promise<{ readonly kind: "entry"; readonly entry: MergeEntry } | { readonly kind: "failed"; readonly message: string }> {
+  const task = request.task;
+  if (request.signal.aborted) return { kind: "failed", message: "cancelled" };
+  if (task.checked !== task.head || task.head < 1) {
+    return {
+      kind: "failed",
+      message: "The task cannot merge until its checks passed on the latest work.",
+    };
+  }
+  if (
+    task.owner.type === "project" &&
+    task.changed !== false &&
+    task.rules.checks.length === 0
+  ) {
+    return {
+      kind: "failed",
+      message: "A task that changes code needs at least one check before it can merge.",
+    };
+  }
+  const context = request.context;
+  const record =
+    context.store === undefined
+      ? undefined
+      : readCheckRecord(context.store, context.projectPath, task.id);
+  let sha: string | undefined;
+  if (record !== undefined) {
+    if (record.revision !== task.head) {
+      return {
+        kind: "failed",
+        message: "The task's checks did not pass on the revision to merge; run them again.",
+      };
+    }
+    if (!record.passed) {
+      return {
+        kind: "failed",
+        message: `The task's checks did not pass on the revision to merge: ${
+          record.reason ?? "checks failed"
+        }`,
+      };
+    }
+    sha = record.commit;
+  } else {
+    sha = commitOf(context.projectPath, workBranch(task.id));
+  }
+  if (sha === undefined || sha.length === 0) {
+    return {
+      kind: "failed",
+      message: "The task has no commit to merge.",
+    };
+  }
+  return { kind: "entry", entry: { request, sha, task } };
+}
+
+/** The context a merger and check runner share for one project. */
+export function mergeContextOf(options: {
+  readonly projectPath: string;
+  readonly settings: ProjectSettings;
+  readonly store?: Store | undefined;
+  readonly logDirectory: string;
+  readonly home?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly clock?: (() => number) | undefined;
+}): MergeContext {
+  return {
+    projectPath: options.projectPath,
+    settings: options.settings,
+    ...(options.store === undefined ? {} : { store: options.store }),
+    logDirectory: options.logDirectory,
+    ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  };
+}
+
+/** Creates a task merger for a project. */
+export function createProjectMerger(context: MergeContext): TaskMerger {
+  return {
+    merge(task, signal, commit): Promise<MergeRunResult> {
+      return new Promise<MergeRunResult>((resolve) => {
+        const request: MergeRequest = {
+          task,
+          signal,
+          commit,
+          context,
+          resolve,
+          settled: false,
+        };
+        const batchSize = Math.max(1, context.settings.mergedCheck.batch);
+        enqueue(request, batchSize);
+      });
+    },
+  };
+}
+
+export { removeGate };

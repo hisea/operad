@@ -626,6 +626,23 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:prepare-nothing");
   }
 
+  prepareFailed(id: string, reason: string, run?: number): Task {
+    const task = this.requireWorkingStep(id, "prepare");
+    if (!this.prepareOutcomeApplies(task, run)) return task;
+    const failure = requireText(reason, "prepare failure reason");
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "pending",
+      step: undefined,
+      reason: `prepare failed: ${failure}`,
+      fails: task.fails + 1,
+      lastFailure: failure,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+    });
+    return saveTask(this.store, next, "tasks:prepare-failed");
+  }
+
   finishWork(id: string, result: WorkResult = {}): Task {
     const task = this.requireWorkingStep(id, "work");
     const now = this.clock();

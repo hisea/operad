@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/project.schema.json",
+  "title": "operad project settings",
+  "description": "A project's settings in .operad/project.json: prepare commands, default checks, the check of the merged main branch and how many tasks it covers at once, queues, and whether a task becomes done by itself or waits to be accepted.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "checkCommand": {
+      "description": "A check command: a shell line, or an object with how a failed test is found and run again alone.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run": { "type": "string", "minLength": 1 },
+            "failed": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "match": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A regular expression with exactly one capture group, matched per log line: the failed test's name."
+                },
+                "rerun": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The command that runs one failed test alone; {name} is replaced by the shell-quoted name and {pattern} by the shell-quoted anchored pattern."
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "default": 10,
+                  "description": "The most failed tests run again alone; more fails the check."
+                },
+                "stress": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The command that reproduces a flaky test; {name}, {pattern} and {file} are replaced."
+                },
+                "rule": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A path inside the project to its rule for flaky tests."
+                }
+              },
+              "required": ["match", "rerun"]
+            }
+          },
+          "required": ["run"]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1 },
+    "remote": {
+      "type": ["string", "null"],
+      "description": "The git remote task branches are fetched from and pushed to. Null means the local main branch only; unset tries origin when the project has one."
+    },
+    "mainBranch": {
+      "type": "string",
+      "minLength": 1,
+      "default": "main",
+      "description": "The branch a task branch starts from and merges into."
+    },
+    "worktreeRoot": {
+      "type": "string",
+      "minLength": 1,
+      "default": ".operad-worktrees",
+      "description": "The directory task worktrees are kept in, relative to the project folder and inside it."
+    },
+    "prepare": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": [],
+      "description": "Commands run in each checkout before it is used. A prepare command that exits 10 (or prints NOTHING_TO_DO: <answer> or NOTHING_TO_DO and exits 0) says there is nothing to do; the task then ends with that last line as its answer and its agent does not start."
+    },
+    "checks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/checkCommand" },
+      "default": [],
+      "description": "The checks a task gets when it names none. A task that changes code always has at least one check."
+    },
+    "mergedCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/checkCommand" },
+          "default": [],
+          "description": "The check commands run on the merged main branch before it is written."
+        },
+        "batch": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "How many tasks one merged-branch check covers at once. When it fails, each task is checked alone again and only a task that fails alone goes back to work."
+        }
+      },
+      "default": { "commands": [], "batch": 1 }
+    },
+    "queues": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "default": [],
+            "description": "The agents that work on this queue, in the order they are tried."
+          },
+          "places": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "How many tasks of this queue run at once."
+          }
+        }
+      },
+      "default": { "default": { "agents": [], "places": 1 } }
+    },
+    "defaultQueue": {
+      "type": "string",
+      "minLength": 1,
+      "default": "default",
+      "description": "The queue a task belongs to when it names none."
+    },
+    "doneBy": {
+      "type": "string",
+      "enum": ["checks", "accept"],
+      "default": "accept",
+      "description": "Whether a task becomes done by itself once its checks pass (checks) or waits to be accepted (accept)."
+    },
+    "commandTimeoutSecs": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1800,
+      "description": "The longest one check or prepare command may run."
+    },
+    "stallSecs": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "How long a command may write nothing before it is stopped; unset turns it off."
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rerun": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1,
+          "description": "How many times a plain failed check command runs again; 0 turns it off."
+        },
+        "flakyTask": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "How many passes on rerun make a test flaky; 0 turns tracking off."
+        },
+        "loadLimit": { "type": "number", "exclusiveMinimum": 0 },
+        "flakyLoadLimit": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    }
+  }
+}

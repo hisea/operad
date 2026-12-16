@@ -1,0 +1,15 @@
+/**
+ * The projects module: worktrees, prepare commands, checks, the merge queue
+ * and the check of the merged main branch (ADR 0002 D3, D5, D9).
+ */
+
+export * from "./errors.ts";
+export * from "./settings.ts";
+export * from "./log.ts";
+export * from "./git.ts";
+export * from "./flaky.ts";
+export * from "./commands.ts";
+export * from "./worktree.ts";
+export * from "./state.ts";
+export * from "./merge.ts";
+export * from "./projects.ts";

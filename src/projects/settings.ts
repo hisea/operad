@@ -1,0 +1,597 @@
+/**
+ * A project's settings, in `<project>/.operad/project.json` (ADR 0002 D9).
+ * The file's shape and bounds are in `project.schema.json` beside this module.
+ * An older `.operad/dev.json` in the same folder is read when the primary file
+ * is missing, so settings copied from the old repository still load.
+ */
+
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { isAbsolute, join, normalize, sep } from "node:path";
+import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import type { TaskDoneRule } from "../tasks/types.ts";
+import { ProjectSettingsError } from "./errors.ts";
+
+/** The file name of the project settings under a project folder. */
+export const PROJECT_SETTINGS_FILE = ".operad/project.json";
+
+/** Older names read only when the primary file is missing. */
+export const PROJECT_SETTINGS_CANDIDATES: readonly string[] = [
+  PROJECT_SETTINGS_FILE,
+  ".operad/dev.json",
+];
+
+/** The `$id` of the shipped schema. */
+export const PROJECT_SETTINGS_SCHEMA = "https://operad.io/schemas/project.schema.json";
+
+/** The queue a project has when its settings do not name one. */
+export const DEFAULT_PROJECT_QUEUE = "default";
+
+/** How long one check command may run when the settings do not say. */
+export const DEFAULT_COMMAND_TIMEOUT_SECS = 1800;
+
+/** How many failed tests one command reruns alone before it just fails. */
+export const DEFAULT_FAILED_RERUN_MAX = 10;
+
+/** How a failed check command finds its failed tests and runs them again. */
+export interface FailedRerun {
+  /** A regex with exactly one capture group: the failed test's name. */
+  readonly match: string;
+  /** The command that runs one failed test; `{name}` and `{pattern}` are replaced. */
+  readonly rerun: string;
+  /** The most failed tests that are run again alone. */
+  readonly max: number;
+  /** The command that reproduces a flaky test; `{name}`, `{pattern}`, `{file}` are replaced. */
+  readonly stress?: string | undefined;
+  /** A path inside the project to its rule for flaky tests. */
+  readonly rule?: string | undefined;
+}
+
+/** A check command: a shell line, or a line with a failed-test rerun. */
+export type CheckCommand =
+  | string
+  | { readonly run: string; readonly failed?: FailedRerun | undefined };
+
+/** A project's queues: the agents tried in order and how many tasks run at once. */
+export interface QueueSettings {
+  readonly agents: readonly string[];
+  readonly places: number;
+}
+
+/** The check of the merged main branch and how many tasks it covers at once. */
+export interface MergedCheckSettings {
+  readonly commands: readonly CheckCommand[];
+  readonly batch: number;
+}
+
+/** How failed checks are retried and counted as flaky. */
+export interface ProjectCheckSettings {
+  /** How many times a plain failed command runs again; 0 turns it off. */
+  readonly rerun: number;
+  /** How many passes on rerun make a test flaky; 0 turns tracking off. */
+  readonly flakyTask: number;
+  /** The 1-minute load average below which a failed check is trusted. */
+  readonly loadLimit?: number | undefined;
+  /** The load above which a failure seen under load is not counted as flaky. */
+  readonly flakyLoadLimit?: number | undefined;
+}
+
+/** The validated settings of one project, with every default filled. */
+export interface ProjectSettings {
+  readonly name?: string | undefined;
+  /** The remote task branches are fetched from; undefined means local main only. */
+  readonly remote?: string | undefined;
+  /** True when the file itself named `remote` (including null to turn it off). */
+  readonly remoteSet: boolean;
+  readonly mainBranch: string;
+  readonly worktreeRoot: string;
+  readonly prepare: readonly string[];
+  /** The default checks a task gets when it names none. */
+  readonly checks: readonly CheckCommand[];
+  /** The check of the merged main branch and how many tasks it covers at once. */
+  readonly mergedCheck: MergedCheckSettings;
+  readonly queues: Readonly<Record<string, QueueSettings>>;
+  readonly defaultQueue: string;
+  /** Whether a task becomes done by itself or waits to be accepted. */
+  readonly doneBy: TaskDoneRule;
+  readonly commandTimeoutSecs: number;
+  readonly stallSecs?: number | undefined;
+  readonly check: ProjectCheckSettings;
+}
+
+/** What reading a project's settings returned. */
+export type ProjectSettingsRead =
+  | { readonly ok: true; readonly settings: ProjectSettings; readonly path: string }
+  | {
+      readonly ok: false;
+      readonly settings: ProjectSettings;
+      readonly path: string;
+      readonly message: string;
+    };
+
+/** The primary settings file of a project folder. */
+export function projectSettingsPath(projectPath: string): string {
+  return join(projectPath, PROJECT_SETTINGS_FILE);
+}
+
+/** The default settings of a project whose file sets nothing. */
+export function defaultProjectSettings(): ProjectSettings {
+  return {
+    remote: "origin",
+    remoteSet: false,
+    mainBranch: "main",
+    worktreeRoot: ".operad-worktrees",
+    prepare: [],
+    checks: [],
+    mergedCheck: { commands: [], batch: 1 },
+    queues: { [DEFAULT_PROJECT_QUEUE]: { agents: [], places: 1 } },
+    defaultQueue: DEFAULT_PROJECT_QUEUE,
+    doneBy: "accept",
+    commandTimeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
+    check: { rerun: 1, flakyTask: 2 },
+  };
+}
+
+function fail(field: string, detail: string): never {
+  throw new ProjectSettingsError(field, detail);
+}
+
+function nonEmpty(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    fail(field, "must be a non-empty string");
+  }
+  return value;
+}
+
+function positiveNumber(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    fail(field, "must be a positive number");
+  }
+  return value;
+}
+
+function nonNegativeInteger(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    fail(field, "must be a whole number of 0 or more");
+  }
+  return value;
+}
+
+function positiveInteger(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    fail(field, "must be a whole number of 1 or more");
+  }
+  return value;
+}
+
+function relativePath(value: unknown, field: string): string {
+  const path = nonEmpty(value, field);
+  if (isAbsolute(path)) fail(field, "must be relative to the project");
+  const normalized = normalize(path);
+  if (normalized === ".." || normalized.startsWith(`..${sep}`)) {
+    fail(field, "must stay inside the project");
+  }
+  return path;
+}
+
+function hasOneCaptureGroup(pattern: RegExp): boolean {
+  // `pattern.source` has exactly one unescaped opening capture group; groups
+  // inside escaped or character-class text do not count.
+  let groups = 0;
+  let inClass = false;
+  for (let index = 0; index < pattern.source.length; index += 1) {
+    const char = pattern.source[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "[") {
+      inClass = true;
+      continue;
+    }
+    if (char === "]") {
+      inClass = false;
+      continue;
+    }
+    if (inClass || char !== "(") continue;
+    if (pattern.source[index + 1] === "?") {
+      const rest = pattern.source.slice(index + 2);
+      // Named groups capture too; lookarounds and non-capturing groups do not.
+      if (rest.startsWith("<") && !rest.startsWith("<=") && !rest.startsWith("<!")) {
+        groups += 1;
+      }
+      continue;
+    }
+    groups += 1;
+  }
+  return groups === 1;
+}
+
+function failedRerun(value: unknown, field: string): FailedRerun {
+  if (!isRecord(value)) fail(field, "must be an object");
+  const raw = value;
+  for (const key of Object.keys(raw)) {
+    if (
+      key !== "match" &&
+      key !== "rerun" &&
+      key !== "max" &&
+      key !== "stress" &&
+      key !== "rule"
+    ) {
+      fail(`${field}.${key}`, "is not a failed-test setting");
+    }
+  }
+  const match = nonEmpty(raw["match"], `${field}.match`);
+  let pattern: RegExp;
+  try {
+    pattern = new RegExp(match);
+  } catch {
+    fail(`${field}.match`, "must be a valid regular expression");
+  }
+  if (!hasOneCaptureGroup(pattern)) {
+    fail(`${field}.match`, "must have exactly one capture group");
+  }
+  const rerun = nonEmpty(raw["rerun"], `${field}.rerun`);
+  let max = DEFAULT_FAILED_RERUN_MAX;
+  if (raw["max"] !== undefined) max = positiveInteger(raw["max"], `${field}.max`);
+  let stress: string | undefined;
+  if (raw["stress"] !== undefined) stress = nonEmpty(raw["stress"], `${field}.stress`);
+  let rule: string | undefined;
+  if (raw["rule"] !== undefined) rule = relativePath(raw["rule"], `${field}.rule`);
+  return {
+    match,
+    rerun,
+    max,
+    ...(stress === undefined ? {} : { stress }),
+    ...(rule === undefined ? {} : { rule }),
+  };
+}
+
+function checkCommand(value: unknown, field: string): CheckCommand {
+  if (typeof value === "string") return nonEmpty(value, field);
+  if (!isRecord(value)) fail(field, "must be a command string or an object");
+  const raw = value;
+  for (const key of Object.keys(raw)) {
+    if (key !== "run" && key !== "failed") {
+      fail(`${field}.${key}`, "is not a check command setting");
+    }
+  }
+  const run = nonEmpty(raw["run"], `${field}.run`);
+  if (raw["failed"] === undefined) return { run };
+  return { run, failed: failedRerun(raw["failed"], `${field}.failed`) };
+}
+
+function checkCommands(value: unknown, field: string): readonly CheckCommand[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) fail(field, "must be an array of check commands");
+  return value.map((item, index) => checkCommand(item, `${field}[${index}]`));
+}
+
+function mergedCheckOf(raw: Record<string, unknown>): MergedCheckSettings {
+  const integration = isRecord(raw["integration"]) ? raw["integration"] : undefined;
+  const rawMerged =
+    raw["mergedCheck"] ??
+    raw["mergeCheck"] ??
+    raw["mergedMainCheck"] ??
+    raw["merged"] ??
+    raw["mainCheck"];
+  let commands: readonly CheckCommand[] = [];
+  let batch = 1;
+  if (rawMerged !== undefined) {
+    if (Array.isArray(rawMerged)) {
+      commands = checkCommands(rawMerged, "mergedCheck");
+    } else if (isRecord(rawMerged)) {
+      const merged = rawMerged;
+      for (const key of Object.keys(merged)) {
+        if (
+          key !== "commands" &&
+          key !== "checks" &&
+          key !== "keyCommands" &&
+          key !== "batch" &&
+          key !== "tasksAtOnce" &&
+          key !== "maxTasks" &&
+          key !== "commandTimeoutSecs" &&
+          key !== "stallSecs"
+        ) {
+          fail(`mergedCheck.${key}`, "is not a merged check setting");
+        }
+      }
+      const listed = merged["commands"] ?? merged["checks"] ?? merged["keyCommands"];
+      commands = checkCommands(listed, "mergedCheck.commands");
+      const rawBatch = merged["batch"] ?? merged["tasksAtOnce"] ?? merged["maxTasks"];
+      if (rawBatch !== undefined) batch = positiveInteger(rawBatch, "mergedCheck.batch");
+    } else {
+      fail("mergedCheck", "must be an object or an array of check commands");
+    }
+  } else if (integration !== undefined) {
+    commands = checkCommands(integration["keyCommands"], "integration.keyCommands");
+    if (integration["batch"] !== undefined) {
+      batch = positiveInteger(integration["batch"], "integration.batch");
+    }
+  }
+  return { commands, batch };
+}
+
+function queuesOf(raw: Record<string, unknown>): {
+  readonly queues: Readonly<Record<string, QueueSettings>>;
+  readonly defaultQueue: string;
+} {
+  const rawQueues = raw["queues"];
+  const queues: Record<string, QueueSettings> = {};
+  if (rawQueues !== undefined) {
+    if (!isRecord(rawQueues)) fail("queues", "must be an object of queues");
+    const names = Object.keys(rawQueues);
+    if (names.length === 0) fail("queues", "must name at least one queue");
+    for (const [name, value] of Object.entries(rawQueues)) {
+      if (name.trim().length === 0) fail("queues", "a queue name must be a non-empty string");
+      const at = `queues.${name}`;
+      if (!isRecord(value)) fail(at, "must be an object");
+      const queue = value;
+      const rawAgents = queue["agents"] ?? queue["workers"];
+      const agents: string[] = [];
+      if (rawAgents !== undefined) {
+        if (!Array.isArray(rawAgents) || rawAgents.length === 0) {
+          fail(`${at}.agents`, "must be a non-empty list of agent names");
+        }
+        const seen = new Set<string>();
+        for (const [index, item] of rawAgents.entries()) {
+          const agent = nonEmpty(item, `${at}.agents[${index}]`);
+          if (seen.has(agent)) fail(`${at}.agents`, `names "${agent}" more than once`);
+          seen.add(agent);
+          agents.push(agent);
+        }
+      }
+      for (const key of Object.keys(queue)) {
+        if (
+          key !== "agents" &&
+          key !== "workers" &&
+          key !== "places" &&
+          key !== "tasks" &&
+          key !== "concurrency" &&
+          key !== "maxTasks" &&
+          key !== "atOnce"
+        ) {
+          fail(`${at}.${key}`, "is not a queue setting");
+        }
+      }
+      const rawPlaces =
+        queue["places"] ??
+        queue["tasks"] ??
+        queue["concurrency"] ??
+        queue["maxTasks"] ??
+        queue["atOnce"];
+      const places =
+        rawPlaces === undefined ? 1 : positiveInteger(rawPlaces, `${at}.places`);
+      queues[name] = { agents, places };
+    }
+  } else {
+    queues[DEFAULT_PROJECT_QUEUE] = { agents: [], places: 1 };
+  }
+  let defaultQueue = DEFAULT_PROJECT_QUEUE;
+  if (raw["defaultQueue"] !== undefined) {
+    defaultQueue = nonEmpty(raw["defaultQueue"], "defaultQueue");
+  }
+  if (queues[defaultQueue] === undefined) {
+    fail("defaultQueue", `"${defaultQueue}" is not one of the project's queues`);
+  }
+  return { queues, defaultQueue };
+}
+
+/** Validates a project settings value, filling every default. */
+export function validateProjectSettings(value: unknown): ProjectSettings {
+  if (!isRecord(value)) fail("settings", "must be a JSON object");
+  const raw = value;
+  const defaults = defaultProjectSettings();
+  const known = new Set([
+    "$schema",
+    "name",
+    "remote",
+    "mainBranch",
+    "worktreeRoot",
+    "worktrees",
+    "prepare",
+    "checks",
+    "checkCommands",
+    "commands",
+    "gate",
+    "check",
+    "checksConfig",
+    "mergedCheck",
+    "mergeCheck",
+    "mergedMainCheck",
+    "merged",
+    "mainCheck",
+    "integration",
+    "queues",
+    "defaultQueue",
+    "doneBy",
+    "done",
+    "doneRule",
+    "defaultDoneBy",
+    "commandTimeoutSecs",
+    "timeoutSecs",
+    "stallSecs",
+    "flakyTask",
+    "flakyLoadLimit",
+    "loadLimit",
+  ]);
+  for (const key of Object.keys(raw)) {
+    if (!known.has(key)) fail(key, "is not a project setting");
+  }
+
+  let name: string | undefined;
+  if (raw["name"] !== undefined) name = nonEmpty(raw["name"], "name");
+
+  let remote = defaults.remote;
+  let remoteSet = false;
+  if (raw["remote"] !== undefined) {
+    remoteSet = true;
+    if (raw["remote"] === null || raw["remote"] === "") remote = undefined;
+    else remote = nonEmpty(raw["remote"], "remote");
+  }
+
+  const mainBranch =
+    raw["mainBranch"] === undefined
+      ? defaults.mainBranch
+      : nonEmpty(raw["mainBranch"], "mainBranch");
+  const worktreeRoot =
+    raw["worktreeRoot"] !== undefined
+      ? relativePath(raw["worktreeRoot"], "worktreeRoot")
+      : raw["worktrees"] !== undefined
+        ? relativePath(raw["worktrees"], "worktrees")
+        : defaults.worktreeRoot;
+
+  let prepare: readonly string[] = [];
+  if (raw["prepare"] !== undefined) {
+    if (!Array.isArray(raw["prepare"])) fail("prepare", "must be an array of commands");
+    prepare = raw["prepare"].map((line, index) => nonEmpty(line, `prepare[${index}]`));
+  }
+
+  const gate = isRecord(raw["gate"]) ? raw["gate"] : undefined;
+  const rawChecks = raw["checks"] ?? raw["checkCommands"] ?? gate?.["commands"] ?? raw["commands"];
+  const checks = checkCommands(
+    rawChecks,
+    raw["checks"] === undefined ? "gate.commands" : "checks",
+  );
+
+  let commandTimeoutSecs = defaults.commandTimeoutSecs;
+  const rawTimeout =
+    raw["commandTimeoutSecs"] ?? raw["timeoutSecs"] ?? gate?.["commandTimeoutSecs"];
+  if (rawTimeout !== undefined) {
+    commandTimeoutSecs = positiveNumber(rawTimeout, "commandTimeoutSecs");
+  }
+  let stallSecs: number | undefined;
+  const rawStall = raw["stallSecs"] ?? gate?.["stallSecs"];
+  if (rawStall !== undefined) stallSecs = positiveNumber(rawStall, "stallSecs");
+
+  const checkRaw = isRecord(raw["check"])
+    ? raw["check"]
+    : isRecord(raw["checksConfig"])
+      ? raw["checksConfig"]
+      : {};
+  let rerun = defaults.check.rerun;
+  if (checkRaw["rerun"] !== undefined) {
+    rerun = nonNegativeInteger(checkRaw["rerun"], "check.rerun");
+  }
+  let flakyTask = defaults.check.flakyTask;
+  const rawFlakyTask = checkRaw["flakyTask"] ?? raw["flakyTask"];
+  if (rawFlakyTask !== undefined) {
+    flakyTask = nonNegativeInteger(rawFlakyTask, "check.flakyTask");
+  }
+  let loadLimit: number | undefined;
+  const rawLoadLimit = checkRaw["loadLimit"] ?? raw["loadLimit"];
+  if (rawLoadLimit !== undefined) loadLimit = positiveNumber(rawLoadLimit, "check.loadLimit");
+  let flakyLoadLimit: number | undefined;
+  const rawFlakyLoad = checkRaw["flakyLoadLimit"] ?? raw["flakyLoadLimit"];
+  if (rawFlakyLoad !== undefined) {
+    flakyLoadLimit = positiveNumber(rawFlakyLoad, "check.flakyLoadLimit");
+  }
+
+  let doneBy: TaskDoneRule = defaults.doneBy;
+  const rawDoneBy = raw["doneBy"] ?? raw["done"] ?? raw["doneRule"] ?? raw["defaultDoneBy"];
+  if (rawDoneBy !== undefined) {
+    if (rawDoneBy !== "checks" && rawDoneBy !== "accept") {
+      fail("doneBy", 'must be "checks" or "accept"');
+    }
+    doneBy = rawDoneBy;
+  }
+
+  const { queues, defaultQueue } = queuesOf(raw);
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(remote === undefined ? {} : { remote }),
+    remoteSet,
+    mainBranch,
+    worktreeRoot,
+    prepare,
+    checks,
+    mergedCheck: mergedCheckOf(raw),
+    queues,
+    defaultQueue,
+    doneBy,
+    commandTimeoutSecs,
+    ...(stallSecs === undefined ? {} : { stallSecs }),
+    check: {
+      rerun,
+      flakyTask,
+      ...(loadLimit === undefined ? {} : { loadLimit }),
+      ...(flakyLoadLimit === undefined ? {} : { flakyLoadLimit }),
+    },
+  };
+}
+
+/** Parses settings text. A problem is thrown as ProjectSettingsError. */
+export function projectSettingsFromText(text: string, source = "settings"): ProjectSettings {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new ProjectSettingsError(source, `is not valid JSON: ${messageOf(error)}`);
+  }
+  return validateProjectSettings(raw);
+}
+
+function invalid(path: string, detail: string): ProjectSettingsRead {
+  return {
+    ok: false,
+    settings: defaultProjectSettings(),
+    path,
+    message: `the project settings file "${path}" ${detail}`,
+  };
+}
+
+/**
+ * Reads a project's settings file. A missing file means the documented
+ * defaults; a file that cannot be read, is not JSON or breaks the schema is
+ * reported with its path and treated as the defaults.
+ */
+export async function readProjectSettings(projectPath: string): Promise<ProjectSettingsRead> {
+  let path: string | undefined;
+  let text = "";
+  for (const candidate of PROJECT_SETTINGS_CANDIDATES) {
+    const full = join(projectPath, candidate);
+    try {
+      text = await readFile(full, "utf8");
+      path = full;
+      break;
+    } catch (error) {
+      if (isMissingFile(error)) continue;
+      return invalid(full, `cannot be read: ${messageOf(error)}`);
+    }
+  }
+  if (path === undefined) {
+    return {
+      ok: true,
+      settings: defaultProjectSettings(),
+      path: projectSettingsPath(projectPath),
+    };
+  }
+  try {
+    return { ok: true, settings: projectSettingsFromText(text, path), path };
+  } catch (error) {
+    return invalid(path, messageOf(error).replace(`${path}: `, ""));
+  }
+}
+
+/** Reads settings synchronously and throws when the file is invalid. */
+export function loadProjectSettingsSync(projectPath: string): ProjectSettings {
+  for (const candidate of PROJECT_SETTINGS_CANDIDATES) {
+    const full = join(projectPath, candidate);
+    let text: string;
+    try {
+      text = readFileSync(full, "utf8");
+    } catch (error) {
+      if (isMissingFile(error)) continue;
+      throw new ProjectSettingsError(full, `cannot be read: ${messageOf(error)}`);
+    }
+    return projectSettingsFromText(text, full);
+  }
+  return defaultProjectSettings();
+}
+
+/** Reads settings and throws when the file is invalid. */
+export async function loadProjectSettings(projectPath: string): Promise<ProjectSettings> {
+  const read = await readProjectSettings(projectPath);
+  if (!read.ok) throw new ProjectSettingsError("settings", read.message);
+  return read.settings;
+}

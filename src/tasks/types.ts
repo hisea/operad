@@ -234,6 +234,8 @@ export interface Tasks {
 
   finishPrepare(id: string, run?: number): Task;
   prepareNothingToDo(id: string, answer: string, run?: number): Task;
+  /** A prepare command failed; the task waits for a person with the reason. */
+  prepareFailed(id: string, reason: string, run?: number): Task;
   finishWork(id: string, result?: WorkResult): Task;
   checkPassed(id: string, revision?: number): Task;
   checkFailed(id: string, reason: string, revision?: number): Task;
