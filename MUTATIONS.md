@@ -293,3 +293,5 @@ merge.
 | T-0009-M21 | src/chats/chats.ts | closed a claimed question when its session ended before the answer resolved | review regressions > a question has one answered end when the session ends while the answer is in flight |
 | T-0009-M22 | src/chats/chats.ts | skipped question recovery when the chats module started | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
 | T-0009-M23 | src/chats/chats.ts | closed open questions on a read instead of only at recovery | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
+| T-0009-M24 | src/chats/chats.ts | threw before the round's catch for a missing adapter and swallowed the drain failure | review regressions > a round that fails before its try block still rejects its senders |
+| T-0009-M25 | src/chats/chats.ts | released a claimed question on a rejected answer after the session ended without closing it | review regressions > a claimed question is closed when the adapter rejects after the session ends |
