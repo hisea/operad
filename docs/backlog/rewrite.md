@@ -50,6 +50,23 @@ A new small core is built in this repository, and the parts of the old repositor
 
 This grouping is from each ADR's title and index line only.
 
+## From Noop (huacnlee/noop, read 2026-12-16)
+
+Noop is a Bun + TypeScript server with a Native Shell client, by the author of Native Shell. Taken:
+
+- The server is a system service (launchd, systemd, a Windows scheduled task) that outlives any app; the apps never start it (T-0017, owner 2026-12-16). This also removes Native Shell's gap that a process an app starts ends with the app.
+- For step 7: a decision card for a question (one row per choice, the recommended one marked, an "other" reply, read-only once answered), which maps to our pending items; task ids in a message shown as small chips with the task's state that open the task (TextView renderCustom); a tray item that shows how many things wait for the person; a timeline list that rests at the bottom and keeps its place while a reply grows (List alignment "bottom" with maintainVisibleContentPosition); client code updated in the background as a signed package, separate from updates of the app itself.
+- If the desktop moves to Native Shell: logic (the protocol, state) in plain modules tested with bun:test, views tested with `nsh test`; the test rules then need a desktop exception (no real-time waits stays).
+
+Not there to copy: tool calls, token-by-token streaming, code highlighting, mermaid, a keychain (Noop keeps its token in plain storage).
+
+## Later, after dogfooding
+
+The first goal is dogfooding: this repository's own tasks run on this server, led over MCP (tasks T-0015 to T-0018). These come after it.
+
+- Built-in tailnet node (step 6, connection): copy the old repository's `packages/tailscale` (libtailscale through bun:ffi, about 2400 lines, hand-tested 2026-12-13/14: login link as a pending item, ts.net certificate, tailnet users limited to the owner, the pairing token still required) into `src/connection/tailnet/` as part of the connection module, with its tests and prebuilt libraries per platform; then the same hand test on the phone over cellular. Windows was never built: try it on the Windows test machine. iOS keeps its embedded TailscaleKit (step 7). The desktop needs a node only when it reaches a server on another computer: with Electrobun it reuses the server's bun:ffi code, with Native Shell it would call the same library from its Rust module; until then such a desktop uses the Tailscale app.
+- Open question (owner, 2026-12-16): should the server move to Rust? Decide after dogfooding, from measurements of the TypeScript server (CPU and memory of serve with real tasks, start time, the size of what is shipped with Bun included) and the cost of the agents' libraries that are TypeScript only (pi runs in process today).
+
 ## Open questions for the owner
 
 1. Decided by the owner on 2026-12-15: the terminal client (TUI) is dropped; Telegram stays; Usage is built in and follows the agents' settings; trigger rules are dropped (confirmed by the owner on 2026-12-16: "trigger先去掉，以后需要再说"; an outside event can open a task through the HTTP or MCP task tools if it is ever needed). The Terminal page stays (owner, 2026-12-16).
@@ -59,7 +76,7 @@ This grouping is from each ADR's title and index line only.
 5. Decided by the owner on 2026-12-16: the new core lives in its own repository, hisea/operad (local `~/Code/operad-next`), not beside the old code. The old system keeps doing the daily work until the switch; then this repository takes the product name and the old one is archived.
 6. Settings: 225 today. Which stay is decided module by module as each moves.
 7. (Answered: agents and queues; a task is moved to the front of its queue. The word queue / 队列 is taken as approved by the owner's own proposal; confirm.)
-8. Review is a task the project chat's agent opens (decided). Still open: should accepting a reviewed task be refused when its review covered an older version than the one to be merged? The lead suggests yes.
+8. Review is a task the project chat's agent opens (decided). Answered 2026-12-16: accepting a reviewed task is refused when its latest review read an older commit than the one to be merged (ADR 0002 D6).
 9. Client framework (decided by the owner on 2026-12-15 after the pilot): the two clients are built apart. The desktop stays React on Electrobun, iOS stays Swift; both rewrite their pages for the new interface. The desktop must support Windows, which rules out SwiftUI for both. The Native Shell pilot stopped after its first pass (docs/research/2026-12-15-native-shell-pilot.md); GPUI Kit, Lynx and the others were looked at and not chosen. Follow-ups: an early desktop task builds and runs the app on the Windows test machine (tray, starting serve, updates, the terminal page in WebView2, signing); if Electrobun fails there, only the shell changes (Tauri or Electron) and the pages stay. Desktop ADR 0003 says macOS only and has to change. The interface is described once and the TypeScript and Swift types and requests are generated from it.
 
 ## Risks
@@ -98,3 +115,15 @@ From a screenshot of the Wanda Bot app (shared by the owner, 2026-12-16), for st
 
 - The home shows counts split by what the person has to do: waiting for input, running, waiting to be looked at, then done and archived. In our words: pending split by its reason (a question or reply wanted, or acceptance wanted), working, and done. No new state is needed, only counts by pending reason.
 - A task opened from a chat reports back into that chat (D4's opener): each progress report and each state change of the child task appears there as a card with the task's state and title, and opens the task when tapped. One chat ("Kickoff") leads tasks in two repositories this way.
+
+## From Cindy (makecindy/cindy, read 2026-12-16)
+
+Its team feature (a lead session opens worker sessions through MCP tools; workers report back with a tool; templates of roles) is close to our opener model. Taken, by the owner's decision the same day:
+
+- A stale review does not count (ADR 0002 D6).
+- The opener is told of a task's end even when the agent forgets to report: the server sends the last message with the event (T-0016).
+- Opening a task returns a receipt that says whether it is queued (and why) or working (T-0016).
+- A report can be silent: recorded, but no notification to a person (T-0016; the same as Wanda Bot's "nothing to tell" mark).
+- Step 7: the queue settings page sets each agent of a queue by agent, model, effort and folder, grouped by computer, as Cindy's team dialog does. The words "team" and "template" are not taken: queues and a project's defaults say the same.
+
+Not taken: merging with no check at all (Cindy relies on agent roles and remote CI), devices linked through an account and a hosted relay (we pair a phone to one home server over LAN or the tailnet), and long lead prompts full of queue rules (our rules live in the server).
