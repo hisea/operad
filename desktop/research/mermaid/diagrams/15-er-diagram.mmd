@@ -1,0 +1,28 @@
+erDiagram
+  PROJECT ||--o{ TASK : contains
+  TASK ||--o{ RUN : executes
+  CHAT ||--|{ MESSAGE : has
+  BOT ||--o{ CHAT : answers
+  PROJECT {
+    string id PK
+    string name
+    datetime created_at
+  }
+  TASK {
+    string id PK
+    string project_id FK
+    string title
+    string state
+  }
+  RUN {
+    string id PK
+    string task_id FK
+    string agent
+    datetime started_at
+  }
+  MESSAGE {
+    string id PK
+    string chat_id FK
+    string role
+    string text
+  }
