@@ -63,7 +63,7 @@ describe("the stdio bridge", () => {
     await f.stop();
   });
 
-  test("opens the event stream again when it ends, and hears what it missed", async () => {
+  test("opens the event stream again when it ends", async () => {
     const f = await fixture();
     const io = pipes();
     let reconnect: () => void = () => undefined;
@@ -89,10 +89,11 @@ describe("the stdio bridge", () => {
     // A newer stream of the session ends the bridge's.
     const other = await listen(f);
     await streamLost;
-    other.close();
+    reconnect();
+    // The bridge's new stream has replaced the other one once that one ends.
+    expect(await other.next()).toBeUndefined();
     const second = await open(f, "two");
     f.alpha.tasks.close(second);
-    reconnect();
     expect(await io.next()).toMatchObject({ params: { meta: { id: second } } });
     await io.end();
     await done;
