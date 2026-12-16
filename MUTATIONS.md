@@ -190,3 +190,4 @@ merge.
 | T-0014-M2 | src/tasks/tasks.ts | drop the check step when checks change on a queued task | task gaps from the T-0006 review > a check change on an accepted task waiting for a place keeps a check step |
 | T-0014-M3 | src/tasks/tasks.ts | move only queued tasks to pending when an earlier task closes | task gaps from the T-0006 review > closing an earlier task makes every task after it pending with that reason |
 | T-0014-M4 | src/tasks/tasks.ts | treat any waiver as waiving every closed earlier task | task gaps from the T-0006 review > go on without it is recorded per closed task, so a newly added closed task makes it pending again |
+| T-0014-M5 | src/tasks/tasks.ts | force a check step on any queued task whose checks change | task gaps from the T-0006 review > a reply cleared before a check change is still worked on before checking |
