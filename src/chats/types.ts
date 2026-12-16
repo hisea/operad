@@ -1,6 +1,6 @@
 /** The public shapes of the chats module: messages, questions, attachments and events. */
 
-import type { AgentAdapter, AgentAnswer, AgentQuestion, AgentSessions } from "../agents/index.ts";
+import type { AgentAdapter, AgentAnswer, AgentEndReason, AgentQuestion, AgentSessions } from "../agents/index.ts";
 import type { AccessProfile } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 
@@ -51,6 +51,12 @@ export interface ChatMessage {
   readonly replyTo?: readonly string[] | undefined;
   /** The agent session the reply ended in, when the agent named one. */
   readonly sessionId?: string | undefined;
+  /** True when the agent ended the round without finishing normally. */
+  readonly failed?: boolean | undefined;
+  /** Why the agent ended a failed round. */
+  readonly failureReason?: AgentEndReason | undefined;
+  /** The detail the agent gave for a failed round, when it gave one. */
+  readonly failureMessage?: string | undefined;
   readonly time: number;
   readonly seq: number;
 }

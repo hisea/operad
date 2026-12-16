@@ -3,6 +3,7 @@
 import type {
   AccessProfile,
   AgentAnswer,
+  AgentEndReason,
   AgentQuestion,
 } from "../agents/index.ts";
 import { isRecord } from "../platform/support.ts";
@@ -97,6 +98,9 @@ function encodeMessagePayload(message: {
   readonly attachments: ChatMessage["attachments"];
   readonly replyTo?: readonly string[] | undefined;
   readonly sessionId?: string | undefined;
+  readonly failed?: boolean | undefined;
+  readonly failureReason?: AgentEndReason | undefined;
+  readonly failureMessage?: string | undefined;
 }): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: message.id,
@@ -112,6 +116,9 @@ function encodeMessagePayload(message: {
   };
   if (message.replyTo !== undefined) data.replyTo = [...message.replyTo];
   if (message.sessionId !== undefined) data.sessionId = message.sessionId;
+  if (message.failed === true) data.failed = true;
+  if (message.failureReason !== undefined) data.failureReason = message.failureReason;
+  if (message.failureMessage !== undefined) data.failureMessage = message.failureMessage;
   return data;
 }
 
@@ -123,8 +130,18 @@ export function messageFactPayload(message: {
   readonly attachments: ChatMessage["attachments"];
   readonly replyTo?: readonly string[] | undefined;
   readonly sessionId?: string | undefined;
+  readonly failed?: boolean | undefined;
+  readonly failureReason?: AgentEndReason | undefined;
+  readonly failureMessage?: string | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
+}
+
+function decodeEndReason(value: unknown): AgentEndReason | undefined {
+  if (value === "done" || value === "failed" || value === "cancelled" || value === "wall" || value === "stall") {
+    return value;
+  }
+  return undefined;
 }
 
 function decodeMessage(fact: Fact): ChatMessage | undefined {
@@ -138,6 +155,11 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
       ? [...data.replyTo]
       : undefined;
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
+  const failureReason = decodeEndReason(data.failureReason);
+  const failureMessage =
+    typeof data.failureMessage === "string" && data.failureMessage.length > 0
+      ? data.failureMessage
+      : undefined;
   return {
     id: data.id,
     role: data.role,
@@ -145,6 +167,9 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     attachments: decodeAttachments(data.attachments),
     ...(replyTo === undefined ? {} : { replyTo }),
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...(data.failed === true ? { failed: true } : {}),
+    ...(failureReason === undefined ? {} : { failureReason }),
+    ...(failureMessage === undefined ? {} : { failureMessage }),
     time: fact.time,
     seq: fact.seq,
   };
