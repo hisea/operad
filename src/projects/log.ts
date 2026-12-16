@@ -30,6 +30,8 @@ export function logCutLine(cutBytes: number): string {
 export interface CapLogOptions {
   readonly headBytes?: number | undefined;
   readonly tailBytes?: number | undefined;
+  /** The original byte count when a streaming writer has already capped the file. */
+  readonly totalBytes?: number | undefined;
 }
 
 /** The text with its middle cut when it is longer than the head and tail. */
@@ -63,8 +65,10 @@ export async function capLogFile(path: string, options: CapLogOptions = {}): Pro
     return 0;
   }
   const limit = headBytes + tailBytes;
+  const total = options.totalBytes ?? size;
+  if (size <= limit && total <= limit) return 0;
   if (size <= limit) return 0;
-  const cutBytes = size - limit;
+  const cutBytes = Math.max(1, total - limit);
   const handle = await open(path, "r");
   let head: Buffer;
   let tail: Buffer;
@@ -135,6 +139,7 @@ export async function createProjectLogger(
   const path = join(directory, `${safe}.log`);
   await writeFile(path, "");
   const limit = (options.headBytes ?? LOG_HEAD_BYTES) + (options.tailBytes ?? LOG_TAIL_BYTES);
+  let written = 0;
   let chain: Promise<void> = Promise.resolve();
   const cap = (): Promise<number> => {
     const next = chain.then(async () => {
@@ -144,8 +149,8 @@ export async function createProjectLogger(
       } catch {
         return 0;
       }
-      if (size <= limit) return 0;
-      return capLogFile(path, options);
+      if (size <= limit && written <= limit) return 0;
+      return capLogFile(path, { ...options, totalBytes: written });
     });
     chain = next.then(
       () => undefined,
@@ -159,13 +164,16 @@ export async function createProjectLogger(
       const next = chain.then(async () => {
         await mkdir(dirname(path), { recursive: true });
         await appendFile(path, text, "utf8");
+        written += Buffer.byteLength(text, "utf8");
         let size = 0;
         try {
           size = (await stat(path)).size;
         } catch {
           size = 0;
         }
-        if (size > limit) await capLogFile(path, options);
+        if (size > limit || written > limit) {
+          await capLogFile(path, { ...options, totalBytes: written });
+        }
       });
       chain = next.then(
         () => undefined,
