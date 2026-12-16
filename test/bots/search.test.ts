@@ -277,6 +277,20 @@ describe("the full-text index", () => {
     r.search.close();
   });
 
+  test("a write elsewhere in the store leaves an unchanged chat unindexed", async () => {
+    const r = rig();
+    r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");
+    message(r.store, "C-1", "m1", "the first line");
+    await r.search.refresh(r.store);
+
+    r.store.put("unrelated", "U-1", { note: "something else" }, "test");
+    const stats = await r.search.refresh(r.store);
+    expect(stats.indexed).toBe(0);
+    expect(stats.unchanged).toBe(1);
+    expect(r.search.search({ text: "first", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
+    r.search.close();
+  });
+
   test("read returns the document by id and the asked line range", async () => {
     const r = rig();
     file(join(r.home, "wiki", "lines.md"), "# Lines\n\nsecond line\nthird line\nfourth line\n");

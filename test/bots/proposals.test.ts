@@ -140,6 +140,62 @@ describe("memory changes only through a proposal a person accepts", () => {
     expect(readFileSync(path, "utf8")).toBe("OLD_TEXT\n");
   });
 
+  test("proposal review shows the body of new, removed and changed files", () => {
+    const r = rig();
+    const oldPath = memoryPath(r.bot, "topics/old.md");
+    mkdirSync(join(oldPath, ".."), { recursive: true });
+    writeFileSync(oldPath, "REMOVED BODY LINE\n");
+    const memory = proposeMemoryChange(r.store, r.bot.id, [
+      { path: "topics/new.md", content: "NEW TOPIC BODY LINE\n" },
+      { path: "topics/old.md", content: null },
+    ]);
+    const memoryReview = reviewProposal(memory);
+    expect(memoryReview).toContain("NEW TOPIC BODY LINE");
+    expect(memoryReview).toContain("REMOVED BODY LINE");
+
+    const skill = proposeSkillChange(r.store, r.bot.id, "brain", {
+      "SKILL.md": "NEW SKILL BODY\n",
+      "scripts/save.sh": "echo SCRIPT BODY\n",
+    });
+    const skillReview = reviewProposal(skill);
+    expect(skillReview).toContain("NEW SKILL BODY");
+    expect(skillReview).toContain("echo SCRIPT BODY");
+  });
+
+  test("approving a stale proposal is refused and overwrites nothing", () => {
+    const r = rig();
+    const path = memoryPath(r.bot, "index.md");
+    writeFileSync(path, "ORIGINAL\n");
+    const first = proposeMemoryFile(r.store, r.bot.id, "index.md", "FIRST\n");
+    const second = proposeMemoryFile(r.store, r.bot.id, "index.md", "SECOND\n");
+    approveProposal(r.store, first.id);
+    expect(() => approveProposal(r.store, second.id)).toThrow("stale");
+    expect(readFileSync(path, "utf8")).toBe("FIRST\n");
+    expect(getProposal(r.store, second.id).state).toBe("pending");
+
+    writeFileSync(path, "EXTERNAL EDIT\n");
+    const third = proposeMemoryFile(r.store, r.bot.id, "index.md", "THIRD\n");
+    writeFileSync(path, "ANOTHER EXTERNAL EDIT\n");
+    expect(() => approveProposal(r.store, third.id)).toThrow("stale");
+    expect(readFileSync(path, "utf8")).toBe("ANOTHER EXTERNAL EDIT\n");
+  });
+
+  test("a stale multi-file proposal applies none of its changes", () => {
+    const r = rig();
+    const firstPath = memoryPath(r.bot, "topics/first.md");
+    const secondPath = memoryPath(r.bot, "topics/second.md");
+    mkdirSync(join(firstPath, ".."), { recursive: true });
+    writeFileSync(secondPath, "SECOND BEFORE\n");
+    const proposal = proposeMemoryChange(r.store, r.bot.id, [
+      { path: "topics/first.md", content: "FIRST AFTER\n" },
+      { path: "topics/second.md", content: "SECOND AFTER\n" },
+    ]);
+    writeFileSync(secondPath, "SECOND EXTERNAL\n");
+    expect(() => approveProposal(r.store, proposal.id)).toThrow("stale");
+    expect(existsSync(firstPath)).toBe(false);
+    expect(readFileSync(secondPath, "utf8")).toBe("SECOND EXTERNAL\n");
+  });
+
   test("a proposal for an unknown bot is refused", () => {
     const r = rig();
     expect(() => proposeMemoryFile(r.store, "nobody", "index.md", "x")).toThrow("no bot");

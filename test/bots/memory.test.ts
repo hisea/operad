@@ -20,6 +20,7 @@ import {
   readTopic,
   sessionMemoryFor,
   sessionMemoryPrompt,
+  topicNamedInText,
   topicsNamedInMessage,
   type Bot,
 } from "../../src/bots/index.ts";
@@ -246,5 +247,18 @@ describe("topic loading on demand", () => {
     const r = rig();
     writeMemory(r.bot, `${TOPICS_DIR}/记忆.md`, "---\ntitle: 记忆方法\n---\n\n记下来。\n");
     expect(topicsNamedInMessage(r.bot, "说说你的记忆方法")).toHaveLength(1);
+  });
+
+  test("a Latin topic name written directly against Chinese text is recognised", () => {
+    const r = rig();
+    writeMemory(r.bot, `${TOPICS_DIR}/operad.md`, "---\ntitle: Operad\n---\n\nThe project notes.\n");
+    const topic = listTopics(r.bot)[0];
+    expect(topic).toBeDefined();
+    if (topic === undefined) return;
+    expect(topicNamedInText(topic, "看下operad的进度")).toBe(true);
+    expect(topicsNamedInMessage(r.bot, "看下operad的进度").map((topic) => topic.name)).toEqual([
+      "operad",
+    ]);
+    expect(topicsNamedInMessage(r.bot, "operadx")).toEqual([]);
   });
 });

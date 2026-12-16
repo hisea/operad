@@ -358,8 +358,12 @@ export function loadMemorySnapshot(bot: BotFolder, options: SnapshotOptions = {}
 /** Alias for a new session's snapshot. */
 export const sessionSnapshot = loadMemorySnapshot;
 
-function escapePattern(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+function wordCharacter(character: string | undefined): boolean {
+  return (
+    character !== undefined &&
+    /[\p{L}\p{N}_]/u.test(character) &&
+    !/\p{Script=Han}/u.test(character)
+  );
 }
 
 function mentions(text: string, candidate: string): boolean {
@@ -367,11 +371,14 @@ function mentions(text: string, candidate: string): boolean {
   if (needle.length < 2) return false;
   const haystack = text.normalize("NFKC").toLowerCase();
   if (/\p{Script=Han}/u.test(needle)) return haystack.includes(needle);
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}])${escapePattern(needle)}(?![\\p{L}\\p{N}])`,
-    "u",
-  );
-  return pattern.test(haystack);
+  let at = haystack.indexOf(needle);
+  while (at >= 0) {
+    const before = [...haystack.slice(0, at)].at(-1);
+    const after = [...haystack.slice(at + needle.length)].at(0);
+    if (!wordCharacter(before) && !wordCharacter(after)) return true;
+    at = haystack.indexOf(needle, at + needle.length);
+  }
+  return false;
 }
 
 function readTopicHeaderName(file: string): string | undefined {

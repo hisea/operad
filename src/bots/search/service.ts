@@ -177,6 +177,9 @@ export class MemorySearch {
   private readonly settings: Readonly<Record<string, JsonValue>>;
   private readonly options: OpenSearchOptions;
   private readonly chatCache = new Map<string, readonly IndexedChatMessage[]>();
+  private readonly chatRevisions = new Map<string, number>();
+  private readonly knownChatRevisions = new Map<string, number>();
+  private lastSeenSeq = 0;
 
   constructor(home: string, settings: Readonly<Record<string, JsonValue>> = {}, options: OpenSearchOptions = {}) {
     this.home = home;
@@ -321,12 +324,21 @@ export class MemorySearch {
     this.backend.setLinkTargets(updates);
   }
 
+  /** Updates the per-chat latest fact sequence from the facts since the last refresh. */
+  private async readChatRevisions(store: Store): Promise<void> {
+    for await (const fact of store.read({ after: this.lastSeenSeq })) {
+      this.lastSeenSeq = Math.max(this.lastSeenSeq, fact.seq);
+      const object = fact.object;
+      if (object?.type === "chat") this.chatRevisions.set(object.id, fact.seq);
+    }
+  }
+
   private async refreshChats(store: Store): Promise<RefreshStats> {
+    await this.readChatRevisions(store);
     const seen = new Set<string>();
     let indexed = 0;
     let unchanged = 0;
     let cursor: string | undefined;
-    const revision = store.lastSeq();
     do {
       const page = store.list("chat", {
         ...(cursor === undefined ? {} : { cursor }),
@@ -338,8 +350,13 @@ export class MemorySearch {
         const id = `chat:${object.id}`;
         seen.add(id);
         const before = this.backend.get(id);
-        // An unchanged store sequence and cached messages mean the chat is left alone.
-        if (before?.mtimeNs === String(revision) && this.chatCache.has(object.id)) {
+        const revision = this.chatRevisions.get(object.id) ?? 0;
+        // Only this chat's own sequence matters: a write elsewhere leaves it alone.
+        if (
+          (before?.mtimeNs === String(revision) ||
+            this.knownChatRevisions.get(object.id) === revision) &&
+          this.chatCache.has(object.id)
+        ) {
           unchanged += 1;
           continue;
         }
@@ -348,7 +365,8 @@ export class MemorySearch {
         this.chatCache.set(object.id, messages);
         const text = chatDocument(object.id, title, messages);
         const digest = digestOf(text);
-        if (before?.digest === digest && before.mtimeNs === String(revision)) {
+        if (before?.digest === digest) {
+          this.knownChatRevisions.set(object.id, revision);
           unchanged += 1;
           continue;
         }
@@ -365,6 +383,7 @@ export class MemorySearch {
           digest,
           mtimeNs: String(revision),
         });
+        this.knownChatRevisions.set(object.id, revision);
         indexed += 1;
       }
       cursor = page.next;
@@ -372,7 +391,10 @@ export class MemorySearch {
     let removed = 0;
     for (const key of this.backend.keys()) {
       if (key.scope !== "chats" || seen.has(key.id)) continue;
+      const chatId = key.id.slice("chat:".length);
       this.backend.remove(key.id);
+      this.chatCache.delete(chatId);
+      this.knownChatRevisions.delete(chatId);
       removed += 1;
     }
     return { indexed, removed, unchanged };

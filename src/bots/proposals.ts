@@ -347,8 +347,20 @@ export function approveProposal(
   // Resolve every path before writing any file, so an unsafe proposal applies nothing.
   const resolved = proposal.changes.map((change) => ({
     full: targetPath(bot, proposal.kind, proposal.skill, change.path),
+    path: change.path,
+    before: change.before,
     after: change.after,
   }));
+  // Refuse a stale proposal before writing any file, so changes the person
+  // never reviewed are neither overwritten nor deleted.
+  for (const change of resolved) {
+    const current = readIfFile(change.full);
+    if (current !== change.before) {
+      throw new ProposalError(
+        `proposal "${id}" is stale: ${change.path} changed since it was proposed`,
+      );
+    }
+  }
   for (const { full, after } of resolved) applyChange(full, after);
   const applied: BotProposal = {
     ...proposal,
@@ -378,7 +390,11 @@ export function rejectProposal(
   return rejected;
 }
 
-/** A short unified-style review of each change, for a person reading a proposal. */
+function prefixedLines(text: string, prefix: string): string[] {
+  return text.length === 0 ? [`${prefix}(empty)`] : text.split(/\r?\n/u).map((line) => `${prefix}${line}`);
+}
+
+/** A full review of each change, with the content a person is accepting. */
 export function reviewProposal(proposal: BotProposal): string {
   const lines: string[] = [`# ${proposal.title}`, "", `Bot: ${proposal.bot}`, `Kind: ${proposal.kind}`];
   if (proposal.skill !== undefined) lines.push(`Skill: ${proposal.skill}`);
@@ -386,10 +402,15 @@ export function reviewProposal(proposal: BotProposal): string {
     lines.push("", `## ${change.path}`);
     if (change.before === null) {
       lines.push("(new file)");
+      if (change.after !== null) lines.push(...prefixedLines(change.after, "+"));
     } else if (change.after === null) {
       lines.push("(removed)");
+      lines.push(...prefixedLines(change.before, "-"));
     } else {
-      lines.push("--- before", change.before, "+++ after", change.after);
+      lines.push("--- before");
+      lines.push(...prefixedLines(change.before, "-"));
+      lines.push("+++ after");
+      lines.push(...prefixedLines(change.after, "+"));
     }
   }
   return lines.join("\n");
