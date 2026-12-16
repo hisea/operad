@@ -80,7 +80,13 @@ export interface ReadOptions {
 }
 
 /** Options for watching new facts for a live stream. */
-export type WatchOptions = ReadOptions;
+export interface WatchOptions extends ReadOptions {
+  /**
+   * Called once when a poll meets an error that is not a busy retry, after
+   * which the watch ends. Without it the watch ends silently.
+   */
+  readonly onError?: ((error: unknown) => void) | undefined;
+}
 
 /** Options for listing objects of one type with equality filters on top-level fields. */
 export interface ListOptions {

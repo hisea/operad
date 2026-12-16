@@ -96,6 +96,7 @@ interface AppendRow {
 
 interface WatchEntry {
   readonly listener: (fact: Fact) => void;
+  readonly onError: ((error: unknown) => void) | undefined;
   readonly object: ObjectRef | undefined;
   cursor: number;
 }
@@ -199,7 +200,19 @@ class SqliteStore implements Store {
     if (!Array.isArray(facts) || facts.length === 0) {
       throw new InvalidPayloadError("an append needs at least one fact");
     }
-    for (const fact of facts) validateNewFact(fact);
+    for (const fact of facts) {
+      validateNewFact(fact);
+      if (fact.kind === OBJECT_PUT_FACT) {
+        throw new InvalidPayloadError(
+          `fact kind "${OBJECT_PUT_FACT}" is reserved; use put() to write it`,
+        );
+      }
+      if (fact.kind === OBJECT_REMOVE_FACT) {
+        throw new InvalidPayloadError(
+          `fact kind "${OBJECT_REMOVE_FACT}" is reserved; use remove() to write it`,
+        );
+      }
+    }
     if (options.expectedSeq !== undefined) assertPosition(options.expectedSeq, "expectedSeq");
     if (options.idempotencyKey !== undefined) {
       assertName(options.idempotencyKey, "idempotencyKey");
@@ -257,12 +270,16 @@ class SqliteStore implements Store {
       throw new InvalidPayloadError("watch listener must be a function");
     }
     this.assertReadOptions(options);
+    if (options.onError !== undefined && typeof options.onError !== "function") {
+      throw new InvalidPayloadError("watch error callback must be a function");
+    }
     this.assertOpen();
     this.ensureFollow();
     const latest = this.maxSeq();
     const start = options.after ?? latest;
     const entry: WatchEntry = {
       listener,
+      onError: options.onError,
       object: options.object,
       cursor: start,
     };
@@ -557,33 +574,40 @@ class SqliteStore implements Store {
 
   private poll(): void {
     if (this.closed || this.listeners.size === 0) return;
-    let version: number;
     try {
-      version = this.readDataVersion();
-    } catch {
-      return;
-    }
-    if (version === this.dataVersion) return;
-    this.dataVersion = version;
-
-    const after = this.polledSeq ?? 0;
-    let rows: FactRow[];
-    try {
+      const version = this.readDataVersion();
+      if (version === this.dataVersion) return;
+      const after = this.polledSeq ?? 0;
       this.schema.check();
       const sql =
         "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts " +
         "WHERE seq > ? ORDER BY seq";
       this.onQuery?.(sql);
-      rows = this.database.query<FactRow, [number]>(sql).all(after);
+      const rows = this.database.query<FactRow, [number]>(sql).all(after);
+      const facts = rows.map(factOfRow);
+      this.dataVersion = version;
+      if (facts.length === 0) return;
+      const last = facts[facts.length - 1];
+      if (last !== undefined) this.polledSeq = Math.max(after, last.seq);
+      this.enqueue(facts.map((fact) => ({ fact, target: undefined })));
     } catch (error) {
       if (isBusy(error)) return;
-      throw error;
+      this.failWatch(error);
     }
-    if (rows.length === 0) return;
-    const facts = rows.map(factOfRow);
-    const last = facts[facts.length - 1];
-    if (last !== undefined) this.polledSeq = Math.max(after, last.seq);
-    this.enqueue(facts.map((fact) => ({ fact, target: undefined })));
+  }
+
+  private failWatch(error: unknown): void {
+    const entries = [...this.listeners];
+    this.stopNotifications();
+    this.listeners.clear();
+    for (const entry of entries) {
+      if (entry.onError === undefined) continue;
+      try {
+        entry.onError(error);
+      } catch {
+        // An error callback must not throw out of a timer or watch callback.
+      }
+    }
   }
 
   /**
@@ -633,11 +657,16 @@ class SqliteStore implements Store {
 
   private deliver(item: QueueItem): void {
     const { fact, target } = item;
+    if (this.closed) return;
     if (target !== undefined) {
       if (this.listeners.has(target)) this.deliverTo(target, fact);
       return;
     }
-    for (const entry of [...this.listeners]) this.deliverTo(entry, fact);
+    for (const entry of [...this.listeners]) {
+      if (this.closed) return;
+      if (!this.listeners.has(entry)) continue;
+      this.deliverTo(entry, fact);
+    }
   }
 
   private deliverTo(entry: WatchEntry, fact: Fact): void {

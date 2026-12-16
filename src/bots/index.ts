@@ -1,0 +1,11 @@
+/**
+ * The bots module: a bot is a chat that does not end, with its own folder,
+ * memory and knowledge base (ADR 0002 D1, D12), on the store.
+ */
+
+export * from "./errors.ts";
+export * from "./memory.ts";
+export * from "./bots.ts";
+export * from "./proposals.ts";
+export * from "./links.ts";
+export * from "./search/index.ts";
