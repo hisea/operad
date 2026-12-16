@@ -7,6 +7,7 @@
 
 import {
   AgentLimiter,
+  DEFAULT_AGENT_NAMES,
   agentPlaceClaimed,
   defaultAgentNames,
   stopAgentPlace,
@@ -346,7 +347,16 @@ class TaskService implements Tasks {
   private queueConfigFor(task: Task): QueueSettings | undefined {
     const settings = this.settingsFor(task);
     const configured = settings?.queues[task.rules.queue];
-    if (configured !== undefined) return configured;
+    if (configured !== undefined) {
+      if (
+        configured.agents === DEFAULT_AGENT_NAMES &&
+        task.owner.type === "project" &&
+        task.rules.queue === settings?.defaultQueue
+      ) {
+        return { ...configured, agents: defaultAgentNames(this.homeAgents) };
+      }
+      return configured;
+    }
     const noQueues =
       settings === undefined || Object.keys(settings.queues).length === 0;
     if (

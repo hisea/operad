@@ -476,6 +476,29 @@ describe("rework 3: owned places, template reasons and defaults", () => {
     } finally {
       store.close();
     }
+
+    const customPath = join(await tempRoot(), "customhome.sqlite");
+    const customStore = openStore({ path: customPath });
+    try {
+      let next = 1;
+      const custom = openTasks({
+        store: customStore,
+        clock: () => 1_000,
+        newId: () => `c${next++}`,
+        projectSettings: read.settings,
+        agents: agentSettings({ fake: 1 }),
+      });
+      custom.open({
+        id: "a",
+        owner: PROJECT,
+        opener: OPENER,
+        message: "do a",
+        rules: { checks: ["check"], doneBy: "checks" },
+      });
+      expect(custom.tick().started.map((item) => [item.id, item.agent])).toEqual([["a", "fake"]]);
+    } finally {
+      customStore.close();
+    }
   });
 
   test("there is one project settings schema and it names only canonical fields", async () => {

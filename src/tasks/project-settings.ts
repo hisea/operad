@@ -44,7 +44,7 @@ export function emptyProjectSettings(): ProjectSettings {
   return {
     defaultQueue: DEFAULT_PROJECT_QUEUE,
     queues: {
-      [DEFAULT_PROJECT_QUEUE]: { agents: [...DEFAULT_AGENT_NAMES], places: 1 },
+      [DEFAULT_PROJECT_QUEUE]: { agents: DEFAULT_AGENT_NAMES, places: 1 },
     },
   };
 }
@@ -186,5 +186,3 @@ export async function readProjectSettings(projectPath: string): Promise<ProjectS
   return { ok: true, settings: { defaultQueue, queues } };
 }
 
-/** Reads a home or project settings file path when the caller already has one. */
-export const readQueuesSettings = readProjectSettings;
