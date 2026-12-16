@@ -224,6 +224,78 @@ describe("memory changes only through a proposal a person accepts", () => {
     const r = rig();
     expect(() => proposeMemoryFile(r.store, "nobody", "index.md", "x")).toThrow("no bot");
   });
+
+  test("approving or rejecting keeps the proposal's recorded source chat", () => {
+    const r = rig();
+    const approved = proposeMemoryFile(r.store, r.bot.id, "topics/approved.md", "A\n", {
+      chat: "C-1",
+    });
+    expect(approved.chat).toBe("C-1");
+    expect(getProposal(r.store, approved.id).chat).toBe("C-1");
+    const applied = approveProposal(r.store, approved.id);
+    expect(applied.chat).toBe("C-1");
+    expect(getProposal(r.store, approved.id).chat).toBe("C-1");
+
+    const rejectedProposal = proposeMemoryFile(r.store, r.bot.id, "topics/rejected.md", "B\n", {
+      chat: "C-2",
+    });
+    const rejected = rejectProposal(r.store, rejectedProposal.id);
+    expect(rejected.chat).toBe("C-2");
+    expect(getProposal(r.store, rejectedProposal.id).chat).toBe("C-2");
+  });
+
+  test("paths are normalised and a file named twice is refused when proposed", () => {
+    const r = rig();
+    expect(() =>
+      proposeMemoryChange(r.store, r.bot.id, [
+        { path: "topics/x.md", content: "one\n" },
+        { path: "topics/./x.md", content: "two\n" },
+      ]),
+    ).toThrow("appears twice");
+    expect(() =>
+      proposeSkillChange(r.store, r.bot.id, "brain", {
+        "SKILL.md": "# skill\n",
+        "scripts/./x.sh": "one\n",
+        "scripts/x.sh": "two\n",
+      }),
+    ).toThrow("appears twice");
+
+    const memory = proposeMemoryFile(r.store, r.bot.id, "topics/./x.md", "x\n");
+    expect(memory.changes[0]?.path).toBe("topics/x.md");
+    const skill = proposeSkillChange(r.store, r.bot.id, "brain", {
+      "./SKILL.md": "# skill\n",
+      "./scripts/x.sh": "echo x\n",
+    });
+    expect(skill.changes.map((change) => change.path)).toEqual(["SKILL.md", "scripts/x.sh"]);
+  });
+
+  test("memory paths with a memory prefix resolve to the same file when proposed and approved", () => {
+    const r = rig();
+    const nestedPath = memoryPath(r.bot, "memory/a.md");
+    mkdirSync(join(nestedPath, ".."), { recursive: true });
+    writeFileSync(nestedPath, "NESTED OLD\n");
+    const nested = proposeMemoryFile(r.store, r.bot.id, "memory/memory/a.md", "NESTED NEW\n");
+    expect(nested.changes).toEqual([
+      { path: "memory/a.md", before: "NESTED OLD\n", after: "NESTED NEW\n" },
+    ]);
+    approveProposal(r.store, nested.id);
+    expect(readFileSync(nestedPath, "utf8")).toBe("NESTED NEW\n");
+    expect(existsSync(memoryPath(r.bot, "a.md"))).toBe(false);
+
+    const rootPath = memoryPath(r.bot, "a.md");
+    writeFileSync(rootPath, "ROOT OLD\n");
+    const dot = proposeMemoryFile(r.store, r.bot.id, "./memory/a.md", "ROOT NEW\n");
+    expect(dot.changes).toEqual([{ path: "a.md", before: "ROOT OLD\n", after: "ROOT NEW\n" }]);
+    approveProposal(r.store, dot.id);
+    expect(readFileSync(rootPath, "utf8")).toBe("ROOT NEW\n");
+
+    expect(() =>
+      proposeMemoryChange(r.store, r.bot.id, [
+        { path: "d.md", content: "one\n" },
+        { path: "./memory/d.md", content: "two\n" },
+      ]),
+    ).toThrow("appears twice");
+  });
 });
 
 describe("skill changes only through a proposal a person accepts", () => {
