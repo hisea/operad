@@ -2,9 +2,20 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClaudeAdapter } from "../../../src/agents/claude/index.ts";
+import { ClaudeAdapter, type ClaudeAdapterOptions } from "../../../src/agents/claude/index.ts";
+import type { AccessProfile } from "../../../src/agents/access/index.ts";
 import type { AgentEvent, AgentQuestion, AgentSession } from "../../../src/agents/index.ts";
-import { fakeSpawn, SESSION, assistant, result, systemInit, streamBlock, type FakeScript, type FakeStep } from "./fake-claude.ts";
+import {
+  fakeSpawn,
+  SESSION,
+  assistant,
+  rateLimit,
+  result,
+  systemInit,
+  streamBlock,
+  type FakeScript,
+  type FakeStep,
+} from "./fake-claude.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -27,7 +38,12 @@ interface Harness {
 
 function setup(
   script: FakeScript,
-  options: { readonly env?: Record<string, string | undefined> } = {},
+  options: {
+    readonly env?: Record<string, string | undefined>;
+    readonly adapter?: Partial<
+      Omit<ClaudeAdapterOptions, "env" | "spawnClaudeCodeProcess">
+    >;
+  } = {},
 ): Harness {
   const root = tempDir();
   const work = join(root, "work");
@@ -41,6 +57,7 @@ function setup(
   const adapter = new ClaudeAdapter({
     env: { ...process.env, ...extraEnv },
     spawnClaudeCodeProcess: fakeSpawn(script, record, log),
+    ...options.adapter,
   });
   return {
     root,
@@ -72,9 +89,15 @@ async function runSession(
   return { events, end };
 }
 
-function request(cwd: string, access = {}) {
+function request(cwd: string, access: AccessProfile = {}) {
   return { cwd, prompt: "hello", access };
 }
+
+const signedOut = (id: string, fields: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ...assistant(id, "Not logged in · Please run /login"),
+  error: "authentication_failed",
+  ...fields,
+});
 
 function logWaiter(): {
   readonly log: (text: string) => void;
@@ -368,6 +391,315 @@ describe("the claude adapter session", () => {
     });
     expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
     expect(await session.sendMessage("too late")).toBe(false);
+  });
+
+  test("an invalid access profile refuses the run before claude starts", async () => {
+    const h = setup({ steps: doneSteps });
+    const session = await h.adapter.start(
+      request(join(h.root, "work"), { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
+    );
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("access.level");
+    expect(h.lines()).toEqual([]);
+  });
+
+  test("a message sent right after start is queued and sent as a user turn once claude starts", async () => {
+    const waiter = logWaiter();
+    const h = setup({ steps: [{ say: systemInit() }, { hang: true }] }, {});
+    const adapter = new ClaudeAdapter({
+      env: { ...process.env },
+      spawnClaudeCodeProcess: fakeSpawn(
+        { steps: [{ say: systemInit() }, { hang: true }] },
+        h.record,
+        waiter.log,
+      ),
+    });
+    const session = await adapter.start(request(join(h.root, "work")));
+    expect(await session.sendMessage("early message")).toBe(true);
+    const running = (async () => {
+      for await (const _event of session.events) {
+        // drain
+      }
+    })();
+    await waiter.waitFor("fake-claude-user-later");
+    await session.stop();
+    await running;
+    const lines = readFileSync(h.record, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.find((entry) => "userLater" in entry)).toMatchObject({
+      userLater: { role: "user", content: "early message" },
+    });
+  });
+
+  test("a grant is used once across sessions and the host callback is told", async () => {
+    const used: string[] = [];
+    const h = setup(
+      {
+        steps: [
+          { say: systemInit() },
+          { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "rm -rf build" } } },
+          { say: result() },
+        ],
+      },
+      {
+        adapter: {
+          useGrant: (waitId) => {
+            used.push(waitId);
+            return true;
+          },
+        },
+      },
+    );
+    const profile: AccessProfile = {
+      denyCommands: ["rm"],
+      grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
+    };
+    const first = await runSession(await h.adapter.start(request(join(h.root, "work"), profile)));
+    expect(first.end.reason).toBe("done");
+    const second = await runSession(await h.adapter.start(request(join(h.root, "work"), profile)));
+    expect(second.end.reason).toBe("done");
+    expect(used).toEqual(["w1"]);
+    const replies = h.lines().filter((entry) => "askReply" in entry);
+    expect(replies).toHaveLength(2);
+    expect(replies[0]?.["answer"]).toMatchObject({ behavior: "allow" });
+    expect(replies[1]?.["answer"]).toMatchObject({ behavior: "deny" });
+  });
+
+  test("a claude that could not authenticate failed with its sign-in command", async () => {
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        { say: signedOut("m1") },
+        { say: result({ is_error: true, result: "Not logged in · Please run /login" }) },
+      ],
+    });
+    const { end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    expect(end).toMatchObject({
+      reason: "failed",
+      message: "Not logged in · Please run /login",
+      signInCommand: "claude auth login",
+    });
+  });
+
+  test("rate limit events and a rejected limit survive as events and the end modelError", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        { say: rateLimit({ status: "allowed_warning", rateLimitType: "five_hour", resetsAt: 1 }) },
+        { say: rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt }) },
+        { say: result({ is_error: true, result: "limit" }) },
+      ],
+    });
+    const { events, end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    expect(events.filter((event) => event.type === "rate-limit")).toEqual([
+      { type: "rate-limit", status: "allowed_warning", rateLimitType: "five_hour", resetsAt: 1 },
+      { type: "rate-limit", status: "rejected", rateLimitType: "five_hour", resetsAt },
+    ]);
+    expect(end).toMatchObject({
+      reason: "failed",
+      message: "usage limit reached (five_hour)",
+      modelError: {
+        kind: "usage_limit",
+        message: "usage limit reached (five_hour)",
+        rateLimitType: "five_hour",
+        resetsAt,
+      },
+    });
+    const modelError = end.modelError;
+    expect(typeof modelError?.retry_after_secs).toBe("number");
+    expect(typeof modelError?.reported_at).toBe("number");
+    expect(modelError?.retry_after_secs).toBeGreaterThan(3590);
+    expect(modelError?.retry_after_secs).toBeLessThanOrEqual(3600);
+  });
+
+  test("claude's retry report becomes a retry-start event and a successful run stays done", async () => {
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        {
+          say: {
+            type: "system",
+            subtype: "api_retry",
+            attempt: 1,
+            max_retries: 3,
+            retry_delay_ms: 2000,
+            error_status: 529,
+            error: "overloaded",
+            uuid: "retry-1",
+            session_id: SESSION,
+          },
+        },
+        { say: assistant("m1", "the answer") },
+        { say: result() },
+      ],
+    });
+    const { events, end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    expect(events.find((event) => event.type === "retry-start")).toEqual({
+      type: "retry-start",
+      attempt: 1,
+      maxAttempts: 3,
+      delayMs: 2000,
+      reason: "the model request failed: overloaded (HTTP 529)",
+    });
+    expect(end.reason).toBe("done");
+  });
+
+  test("AskUserQuestion becomes a question and its answer goes back to claude", async () => {
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        {
+          ask: {
+            toolName: "AskUserQuestion",
+            toolUseId: "q-1",
+            input: {
+              questions: [
+                {
+                  question: "How should it load?",
+                  header: "Loader",
+                  options: [{ label: "Built-in" }, { label: "Dynamic" }],
+                  multiSelect: false,
+                },
+              ],
+            },
+          },
+        },
+        { say: assistant("m1", "done") },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start(request(join(h.root, "work")));
+    let asked = false;
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question" || asked) return;
+      asked = true;
+      expect(event.question.prompt).toBe("How should it load?");
+      expect(event.question.choices?.map((choice) => choice.label)).toEqual(["Built-in", "Dynamic"]);
+      expect(await session.answerQuestion(event.question.id, { choices: ["Dynamic"] })).toBe(true);
+    });
+    expect(asked).toBe(true);
+    expect(end.reason).toBe("done");
+    expect(h.lines().find((entry) => "askReply" in entry)).toMatchObject({
+      askReply: "AskUserQuestion",
+      answer: {
+        behavior: "allow",
+        updatedInput: { answers: { "How should it load?": "Dynamic" } },
+      },
+    });
+  });
+
+  test("ExitPlanMode becomes a plan review; Approve lets the tool run and changes refuse with the note", async () => {
+    const plan = "# Change the loader\n\n1. Edit src/a.ts.";
+    for (const answer of [
+      { choices: ["Approve"], note: undefined, behavior: "allow" },
+      { choices: ["Request changes"], note: "Use the old loader.", behavior: "deny" },
+    ] as const) {
+      const h = setup({
+        steps: [
+          { say: systemInit() },
+          { ask: { toolName: "ExitPlanMode", toolUseId: "p-1", input: { plan } } },
+          { say: assistant("m1", "done") },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start(request(join(h.root, "work")));
+      let question: AgentQuestion | undefined;
+      const { end } = await runSession(session, async (event) => {
+        if (event.type !== "question" || question !== undefined) return;
+        question = event.question;
+        expect(event.question.prompt).toContain("Change the loader");
+        expect(event.question.prompt).toContain("Edit src/a.ts");
+        expect(event.question.choices?.map((choice) => choice.label)).toEqual([
+          "Approve",
+          "Request changes",
+        ]);
+        expect(
+          await session.answerQuestion(event.question.id, {
+            choices: [...answer.choices],
+            ...(answer.note === undefined ? {} : { text: answer.note }),
+          }),
+        ).toBe(true);
+      });
+      expect(question).toBeDefined();
+      expect(end.reason).toBe("done");
+      const reply = h.lines().find((entry) => "askReply" in entry);
+      expect(reply?.["answer"]).toMatchObject({ behavior: answer.behavior });
+      if (answer.note !== undefined) {
+        expect(reply?.["answer"]).toMatchObject({ message: answer.note, interrupt: true });
+      } else {
+        expect(reply?.["answer"]).toMatchObject({ updatedInput: { plan } });
+      }
+    }
+  });
+
+  test("own settings, skills and images reach claude's spawn options", async () => {
+    const root = tempDir();
+    const given = join(root, "given");
+    mkdirSync(given, { recursive: true });
+    writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
+    const photo = join(root, "photo.png");
+    writeFileSync(photo, "PNGDATA");
+    const record = join(root, "record.jsonl");
+    const adapter = new ClaudeAdapter({
+      env: { ...process.env },
+      useOwnSettings: true,
+      skills: [given],
+      images: [{ path: photo, mediaType: "image/png" }],
+      spawnClaudeCodeProcess: fakeSpawn({ steps: doneSteps }, record),
+    });
+    const { end } = await runSession(await adapter.start({ cwd: root, prompt: "hello", access: {} }));
+    expect(end.reason).toBe("done");
+    const lines = readFileSync(record, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const spawn = lines.find((entry) => "spawn" in entry)?.["spawn"] as {
+      args: string[];
+      plugins: Array<{ dir: string; manifest: Record<string, unknown>; skills: string[] }>;
+      env: Record<string, string>;
+    };
+    expect(flagValue(spawn.args, "--setting-sources")).toBe("user,project,local");
+    expect(spawn.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]).toBeUndefined();
+    expect(spawn.env["DISABLE_TELEMETRY"]).toBe("1");
+    const pluginDir = flagValue(spawn.args, "--plugin-dir");
+    expect(spawn.plugins[0]).toMatchObject({
+      dir: pluginDir,
+      manifest: { name: "operad-skills", skills: ["./skills"] },
+      skills: ["given-skill"],
+    });
+    expect(existsSync(String(pluginDir))).toBe(false);
+    const user = lines.find((entry) => "user" in entry)?.["user"] as { content: unknown };
+    expect(user.content).toEqual([
+      { type: "text", text: "hello" },
+      {
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: "image/png",
+          data: Buffer.from("PNGDATA").toString("base64"),
+        },
+      },
+    ]);
+  });
+
+  test("isolation is the default: no own setting sources and isolation environment set", async () => {
+    const h = setup({ steps: doneSteps });
+    const { end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    expect(end.reason).toBe("done");
+    const spawn = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as {
+      args: string[];
+      env: Record<string, string>;
+    };
+    expect(flagValue(spawn.args, "--setting-sources")).toBe("");
+    expect(spawn.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]).toBe("1");
+    expect(spawn.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"]).toBe("1");
+    expect(spawn.env["DISABLE_TELEMETRY"]).toBe("1");
+    expect(spawn.env["DISABLE_ERROR_REPORTING"]).toBe("1");
+    expect(spawn.env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"]).toBe("1");
   });
 
   test("stop ends a hung session once with cancelled and is safe to call again", async () => {

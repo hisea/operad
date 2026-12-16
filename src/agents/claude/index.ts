@@ -17,6 +17,7 @@ import {
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type { WorkerEffort, WorkerInput } from "./protocol.ts";
+import type { ImageInput } from "../worker/images.ts";
 
 export { EFFORT_LEVELS, DEFAULT_BASH_TIMEOUT_SECS, claudeContextWindow } from "./protocol.ts";
 export type { WorkerEffort, WorkerInput, WorkerLine } from "./protocol.ts";
@@ -34,6 +35,7 @@ export interface ClaudeAdapterOptions {
   readonly bashTimeoutSecs?: number | undefined;
   readonly useOwnSettings?: boolean | undefined;
   readonly skills?: readonly string[] | undefined;
+  readonly images?: readonly ImageInput[] | undefined;
   readonly secretValues?: readonly string[] | undefined;
   /** The clock for tool call times, in epoch milliseconds. */
   readonly now?: (() => number) | undefined;
@@ -92,6 +94,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
       ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
       ...(options.skills === undefined ? {} : { skills: options.skills }),
+      ...(options.images === undefined ? {} : { images: options.images }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
     };
     const hooks: WorkerHooks = {

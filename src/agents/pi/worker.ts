@@ -907,11 +907,13 @@ export async function runWorker(
         // `/` is never one of pi's commands or a prompt template.
         const initial = session.prompt(input.prompt, {
           expandPromptTemplates: false,
+          preflightResult: (disposition) => {
+            if (disposition === "started") startInitialPrompt();
+          },
           ...(images.length === 0
             ? {}
             : { images: images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mediaType })) }),
         });
-        startInitialPrompt();
         await initial;
       } catch (error) {
         if (!cancelled) {

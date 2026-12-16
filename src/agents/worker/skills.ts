@@ -215,4 +215,15 @@ export function skillListText(paths: readonly string[]): string {
   return lines.join("\n");
 }
 
+/** The prompt a harness that cannot load skills itself gets, with the short list appended. */
+export function promptWithSkills(
+  prompt: string,
+  paths: readonly string[],
+  capabilities?: { readonly loadsSkills?: boolean },
+): string {
+  if (capabilities?.loadsSkills === true || paths.length === 0) return prompt;
+  const list = skillListText(paths);
+  return list.length === 0 ? prompt : `${prompt}\n\n${list}`;
+}
+
 

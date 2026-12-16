@@ -179,4 +179,21 @@ describe("the child process worker session", () => {
     expect(end.message).toContain("first stderr line");
     expect(end.message).toContain("second stderr line");
   });
+
+  test("each default child entry validates the access profile before needing an agent binary", async () => {
+    for (const agent of ["claude", "pi"] as const) {
+      const session = createWorkerProcessSession({
+        agent,
+        input: {
+          cwd: process.cwd(),
+          prompt: "hello",
+          access: { denyPaths: ["/etc"], level: "x" },
+        },
+        cwd: process.cwd(),
+      });
+      const { end } = await runSession(session);
+      expect(end.reason).toBe("failed");
+      expect(end.message).toContain("access.level");
+    }
+  });
 });

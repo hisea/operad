@@ -1,9 +1,10 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PiAdapter, type PiAdapterOptions } from "../../../src/agents/pi/index.ts";
+import type { AccessProfile } from "../../../src/agents/access/index.ts";
 import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
 import { waitForChange } from "../../../src/platform/index.ts";
 import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
@@ -48,6 +49,7 @@ function setup(
     readonly model?: string;
     readonly access?: Record<string, unknown>;
     readonly env?: Record<string, string>;
+    readonly adapter?: Partial<PiAdapterOptions>;
   } = {},
 ): Harness {
   const dir = tempDir();
@@ -87,6 +89,7 @@ function setup(
       provider.register(runtime);
       while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
     },
+    ...options.adapter,
   });
   return { dir, work, provider, adapter, agentDir, sessionDir, contexts };
 }
@@ -114,7 +117,7 @@ async function runSession(
   return { events, end };
 }
 
-function request(h: Harness, access: Record<string, unknown> = {}) {
+function request(h: Harness, access: AccessProfile = {}) {
   return { cwd: h.work, prompt: "hello", access };
 }
 
@@ -273,6 +276,103 @@ describe("the pi adapter session", () => {
     expect(await session.sendMessage("too late")).toBe(false);
   });
 
+  test("a message sent right after start waits for the initial prompt and does not break the run", async () => {
+    const h = setup([{ text: "FIRST" }, { text: "SECOND" }]);
+    const session = await h.adapter.start(request(h));
+    expect(await session.sendMessage("EARLY_MARKER")).toBe(true);
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("done");
+    const calls = contexts(h);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]).toContain("hello");
+    expect(calls.join("\n")).toContain("EARLY_MARKER");
+  });
+
+  test("a message sent right after resume waits for the initial prompt and reaches the session", async () => {
+    const h = setup([{ text: "A" }, { text: "B" }, { text: "C" }]);
+    const first = await runSession(await h.adapter.start(request(h)));
+    const sessionId = first.end.sessionId;
+    expect(typeof sessionId).toBe("string");
+    const resumed = await h.adapter.resume({ ...request(h), sessionId: String(sessionId) });
+    expect(await resumed.sendMessage("RESUME_EARLY")).toBe(true);
+    const second = await runSession(resumed);
+    expect(second.end.reason).toBe("done");
+    const calls = contexts(h);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.slice(1).join("\n")).toContain("RESUME_EARLY");
+  });
+
+  test("an invalid access profile refuses the run before pi loads", async () => {
+    const h = setup([]);
+    const { end } = await runSession(
+      await h.adapter.start(
+        request(h, { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
+      ),
+    );
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("access.level");
+    expect(contexts(h)).toEqual([]);
+  });
+
+  test("a grant is used once across sessions and the host callback is told", async () => {
+    const used: string[] = [];
+    const marker = join(tempDir(), "granted");
+    const command = `touch ${marker}`;
+    const h = setup(
+      [
+        { text: "", toolCall: { name: "bash", arguments: { command } } },
+        { text: "done" },
+        { text: "", toolCall: { name: "bash", arguments: { command } } },
+        { text: "done" },
+      ],
+      {
+        adapter: {
+          useGrant: (waitId) => {
+            used.push(waitId);
+            return true;
+          },
+        },
+      },
+    );
+    const profile: AccessProfile = {
+      denyCommands: ["touch"],
+      grants: [{ waitId: "w1", kind: "command", value: command }],
+    };
+    const first = await runSession(await h.adapter.start(request(h, profile)));
+    expect(first.end.reason).toBe("done");
+    expect(existsSync(marker)).toBe(true);
+    unlinkSync(marker);
+    const second = await runSession(await h.adapter.start(request(h, profile)));
+    expect(second.end.reason).toBe("done");
+    expect(existsSync(marker)).toBe(false);
+    expect(used).toEqual(["w1"]);
+  });
+
+  test("the agent's bash shell does not read BASH_ENV or ENV", async () => {
+    const root = tempDir();
+    const marker = join(root, "sourced");
+    const envFile = join(root, "env.sh");
+    writeFileSync(envFile, `touch ${marker}\n`);
+    const previousBashEnv = process.env["BASH_ENV"];
+    const previousEnv = process.env["ENV"];
+    process.env["BASH_ENV"] = envFile;
+    process.env["ENV"] = envFile;
+    try {
+      const h = setup([
+        { text: "", toolCall: { name: "bash", arguments: { command: "echo hi" } } },
+        { text: "done" },
+      ]);
+      const { end } = await runSession(await h.adapter.start(request(h)));
+      expect(end.reason).toBe("done");
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      if (previousBashEnv === undefined) delete process.env["BASH_ENV"];
+      else process.env["BASH_ENV"] = previousBashEnv;
+      if (previousEnv === undefined) delete process.env["ENV"];
+      else process.env["ENV"] = previousEnv;
+    }
+  });
+
   test("stop during a hung model ends the session once with cancelled and is idempotent", async () => {
     const h = setup([{ text: "never", before: new Promise<void>(() => undefined) }]);
     const session = await h.adapter.start(request(h));
@@ -338,5 +438,90 @@ describe("the pi adapter session", () => {
     expect(end.reason).toBe("done");
     expect(contexts(h)[1]).toContain("main");
     expect(contexts(h)[1]).toContain("because");
+  });
+});
+
+const BIG_OUTPUT = "head -c 30000 /dev/zero | tr '\\0' x";
+const FOUR_BIG_TURNS: FakeResponse[] = [
+  ...[1, 2, 3, 4].map(() => ({
+    text: "",
+    toolCall: { name: "bash", arguments: { command: BIG_OUTPUT } },
+  })),
+  { text: "done" },
+];
+
+function resultTexts(h: Harness): string[] {
+  const lines = contexts(h);
+  const messages = JSON.parse(lines.at(-1) ?? "[]") as Array<{ role: string; content: unknown }>;
+  return messages
+    .filter((message) => message.role === "toolResult")
+    .map((message) => JSON.stringify(message.content));
+}
+
+describe("pi prune wiring", () => {
+  test("after the cache lifetime old tool results reach the model as placeholders", async () => {
+    let clock = 1_700_000_000_000;
+    const h = setup(FOUR_BIG_TURNS, {
+      adapter: {
+        pruneNow: () => {
+          const value = clock;
+          clock += 400_000;
+          return value;
+        },
+      },
+    });
+    const { end } = await runSession(await h.adapter.start(request(h)));
+    expect(end.reason).toBe("done");
+    const results = resultTexts(h);
+    expect(results).toHaveLength(4);
+    expect(results[0]).toContain("[bash result removed from the context");
+    expect(results[0]).not.toContain("xxxxxxxxxx");
+    for (const kept of results.slice(1)) expect(kept).toContain("xxxxxxxxxx");
+  });
+
+  test("before the cache lifetime nothing is pruned", async () => {
+    let clock = 1_700_000_000_000;
+    const h = setup(FOUR_BIG_TURNS, {
+      adapter: {
+        pruneNow: () => {
+          const value = clock;
+          clock += 1_000;
+          return value;
+        },
+      },
+    });
+    const { end } = await runSession(await h.adapter.start(request(h)));
+    expect(end.reason).toBe("done");
+    for (const text of resultTexts(h)) expect(text).toContain("xxxxxxxxxx");
+  });
+
+  test("prune.cacheSecs and minChars override the defaults", async () => {
+    let clock = 1_700_000_000_000;
+    const early = setup(FOUR_BIG_TURNS, {
+      adapter: {
+        prune: { cacheSecs: 100_000 },
+        pruneNow: () => {
+          const value = clock;
+          clock += 400_000;
+          return value;
+        },
+      },
+    });
+    expect((await runSession(await early.adapter.start(request(early)))).end.reason).toBe("done");
+    for (const text of resultTexts(early)) expect(text).toContain("xxxxxxxxxx");
+
+    let lateClock = 1_700_000_000_000;
+    const large = setup(FOUR_BIG_TURNS, {
+      adapter: {
+        prune: { minChars: 40_000 },
+        pruneNow: () => {
+          const value = lateClock;
+          lateClock += 400_000;
+          return value;
+        },
+      },
+    });
+    expect((await runSession(await large.adapter.start(request(large)))).end.reason).toBe("done");
+    for (const text of resultTexts(large)) expect(text).toContain("xxxxxxxxxx");
   });
 });
