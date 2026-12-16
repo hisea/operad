@@ -8,11 +8,13 @@ import {
   FakeSession,
   openChats,
   openStore,
+  type AgentSession,
   type ChatEvent,
   type ChatEventStream,
   type ChatMessage,
   type Chats,
   type ChatsOptions,
+  type Fact,
   type Store,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
@@ -81,6 +83,14 @@ async function nextEvent(stream: ChatEventStream): Promise<ChatEvent> {
 
 async function letTurn(): Promise<void> {
   await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
+}
+
+async function chatFacts(store: Store, chatId: string): Promise<readonly Fact[]> {
+  const facts: Fact[] = [];
+  for await (const fact of store.read({ object: { type: "chat", id: chatId } })) {
+    facts.push(fact);
+  }
+  return facts;
 }
 
 describe("chats and their messages", () => {
@@ -708,6 +718,209 @@ describe("review regressions", () => {
       session.end("done");
       await sending;
       stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a round that throws rejects only its own senders and the queued message gets its own round", async () => {
+    const adapter = new FakeAdapter("flaky");
+    const f = await setup({ adapter });
+    try {
+      const chat = f.chats.open({ agent: "flaky", folder: "/work" });
+      const originalStart = adapter.start.bind(adapter);
+      let started = (): void => undefined;
+      const entered = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let failStart: (error: unknown) => void = () => undefined;
+      let startCalls = 0;
+      adapter.start = (request) => {
+        startCalls += 1;
+        if (startCalls === 1) {
+          adapter.starts.push(request);
+          started();
+          return new Promise<AgentSession>((_resolve, reject) => {
+            failStart = reject;
+          });
+        }
+        return originalStart(request);
+      };
+
+      const stream = f.chats.stream(chat.id);
+      const firstPerson = nextEvent(stream);
+      const first = f.chats.sendMessage(chat.id, { text: "one" });
+      const firstOutcome = first.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await firstPerson;
+      await entered;
+      const secondPerson = nextEvent(stream);
+      const second = f.chats.sendMessage(chat.id, { text: "two" });
+      const secondOutcome = second.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await secondPerson;
+
+      failStart(new Error("boom"));
+      const failed = await firstOutcome;
+      expect(failed).toBeInstanceOf(Error);
+      if (failed instanceof Error) expect(failed.message).toBe("boom");
+
+      const next = await waitForSession(adapter, 1);
+      expect(adapter.starts).toHaveLength(2);
+      expect(adapter.starts[0]?.prompt).toBe("one");
+      expect(adapter.starts[1]?.prompt).toBe("two");
+      next.text("answered two");
+      next.end("done");
+      expect(await secondOutcome).toBe("ok");
+
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text, message.failed === true])).toEqual([
+        ["person", "one", false],
+        ["person", "two", false],
+        ["agent", "", true],
+        ["agent", "answered two", false],
+      ]);
+      expect(messages[2]?.failureMessage).toBe("boom");
+      const firstMessage = messages[0];
+      const secondMessage = messages[1];
+      if (firstMessage === undefined || secondMessage === undefined) {
+        throw new Error("missing person messages");
+      }
+      expect(messages[2]?.replyTo).toEqual([firstMessage.id]);
+      expect(messages[3]?.replyTo).toEqual([secondMessage.id]);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a second concurrent answer is refused without touching the first claim", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "ask" });
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const questionEvent = nextEvent(stream);
+      session.ask({ id: "q1", prompt: "Yes?" });
+      await questionEvent;
+
+      const originalAnswer = session.answerQuestion.bind(session);
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      session.answerQuestion = async (questionId, answer) => {
+        calls += 1;
+        const accepted = await originalAnswer(questionId, answer);
+        await gate;
+        return accepted;
+      };
+      const first = f.chats.answerQuestion(chat.id, "q1", { text: "first" });
+      await waitUntil(() => calls === 1);
+      expect(await f.chats.answerQuestion(chat.id, "q1", { text: "second" })).toBe(false);
+      expect(calls).toBe(1);
+      expect(session.answers).toEqual([
+        { questionId: "q1", answer: { text: "first" } },
+      ]);
+      release();
+      expect(await first).toBe(true);
+      expect(await f.chats.pending(chat.id)).toEqual([]);
+      const ends = (await chatFacts(f.store, chat.id)).filter(
+        (fact) => fact.kind === "chat.question-end",
+      );
+      expect(ends).toHaveLength(1);
+      const payload = ends[0]?.payload;
+      expect(payload).toMatchObject({ id: "q1", reason: "answered", answer: { text: "first" } });
+
+      session.text("done");
+      session.end("done");
+      await sending;
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a question has one answered end when the session ends while the answer is in flight", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "ask" });
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const questionEvent = nextEvent(stream);
+      session.ask({ id: "q1", prompt: "Yes?" });
+      await questionEvent;
+
+      const originalAnswer = session.answerQuestion.bind(session);
+      session.answerQuestion = async (questionId, answer) => {
+        const accepted = await originalAnswer(questionId, answer);
+        session.end("done", { sessionId: "s-end" });
+        await letTurn();
+        return accepted;
+      };
+      expect(await f.chats.answerQuestion(chat.id, "q1", { text: "yes" })).toBe(true);
+      await sending;
+      expect(await f.chats.pending(chat.id)).toEqual([]);
+      const ends = (await chatFacts(f.store, chat.id)).filter(
+        (fact) => fact.kind === "chat.question-end",
+      );
+      expect(ends).toHaveLength(1);
+      const payload = ends[0]?.payload;
+      expect(payload).toMatchObject({ id: "q1", reason: "answered", answer: { text: "yes" } });
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("reads never append facts and crash recovery closes open questions once when the module starts", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      f.store.append([
+        {
+          kind: "chat.question",
+          payload: { id: "q-crash", prompt: "Still there?" },
+          cause: "test",
+          object: { type: "chat", id: chat.id },
+        },
+      ]);
+      const before = f.store.lastSeq();
+      expect((await f.chats.pending(chat.id)).map((question) => question.id)).toEqual(["q-crash"]);
+      expect((await f.chats.get(chat.id))?.pending.map((question) => question.id)).toEqual([
+        "q-crash",
+      ]);
+      await f.chats.messages(chat.id);
+      await f.chats.list();
+      expect(f.store.lastSeq()).toBe(before);
+
+      const restarted = openChats({
+        store: f.store,
+        adapters: [new FakeAdapter("fake")],
+        attachmentsDir: f.attachmentsDir,
+      });
+      const afterStart = f.store.lastSeq();
+      expect(afterStart).toBe(before + 1);
+      expect(await restarted.pending(chat.id)).toEqual([]);
+      expect((await f.chats.pending(chat.id)).map((question) => question.id)).toEqual([]);
+      expect(f.store.lastSeq()).toBe(afterStart);
+      openChats({
+        store: f.store,
+        adapters: [new FakeAdapter("fake")],
+        attachmentsDir: f.attachmentsDir,
+      });
+      expect(f.store.lastSeq()).toBe(afterStart);
     } finally {
       f.store.close();
     }
