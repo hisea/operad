@@ -5,6 +5,7 @@ import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
   TaskStateError,
+  gateWorktreePath,
   mergeInProgress,
   openProjects,
   openStore,
@@ -512,7 +513,26 @@ describe("projects rework fixes", () => {
     }
   });
 
-  test("a task with no committed change is sent back to work instead of merged as already up to date", async () => {
+  test("a task whose checked commit is already in main finishes as merged", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
+      git(repo, ["merge", "--ff-only", commit]);
+      const result = await projects.runMerge("t1");
+      expect(result.state).toBe("done");
+      expect(result.merged).toBe(1);
+      expect(readFileSync(join(repo, "work.txt"), "utf8")).toBe("line\n");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("uncommitted changes in the task worktree are refused when its tree matches main", async () => {
     const { root, repo } = await makeRepo();
     writeSettings(repo, {
       checks: ["true"],
@@ -523,14 +543,120 @@ describe("projects rework fixes", () => {
       const before = git(repo, ["rev-parse", "HEAD"]);
       openTask(projects, "t1", ["true"]);
       projects.tasks.start("t1");
-      projects.ensureWorktree("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      writeFileSync(join(ensured.path, "needed.txt"), "uncommitted\n");
+      projects.tasks.finishWork("t1");
+      await projects.runChecks("t1");
+      const result = await projects.runMerge("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.messages.at(-1)?.text).toContain("uncommitted changes");
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+      expect(existsSync(join(repo, "needed.txt"))).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a clean commit whose tree equals main has no changes to merge", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      git(ensured.path, ["commit", "--allow-empty", "-qm", "empty"]);
       projects.tasks.finishWork("t1");
       await projects.runChecks("t1");
       const result = await projects.runMerge("t1");
       expect(result.state).toBe("working");
       expect(result.step).toBe("work");
       expect(result.messages.at(-1)?.text).toContain("no committed changes");
-      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("preparing a task with no own commits after main moved fast-forwards instead of adding a merge commit", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["true"],
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitMain(repo, "moved.txt", "main moved\n");
+      projects.tasks.start("t1", { prepare: true });
+      const prepared = await projects.prepare("t1");
+      expect(prepared.step).toBe("work");
+      expect(git(ensured.path, ["rev-parse", "HEAD"])).toBe(
+        git(repo, ["rev-parse", "HEAD"]),
+      );
+      expect(git(ensured.path, ["rev-list", "--merges", "--count", "HEAD"])) .toBe("0");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("task check gates live under .gates, run every prepare command, and are removed after pass or fail", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["echo NOTHING_TO_DO", "echo ok > gate-marker"],
+      checks: ["test -f gate-marker"],
+      mergedCheck: { commands: ["test -f gate-marker"], batch: 1 },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["test -f gate-marker"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "code.txt", "x\n");
+      const checkGate = gateWorktreePath(repo, projects.settings(), "task-t1");
+      mkdirSync(checkGate, { recursive: true });
+      writeFileSync(join(checkGate, "stale.txt"), "stale\n");
+      projects.tasks.finishWork("t1");
+      const checked = await projects.runChecks("t1");
+      expect(checked.step).toBe("merge");
+      expect(checkGate).toContain(join(".operad-worktrees", ".gates"));
+      expect(existsSync(checkGate)).toBe(false);
+      const merged = await projects.runMerge("t1");
+      expect(merged.state).toBe("done");
+      expect(existsSync(gateWorktreePath(repo, projects.settings(), "merge-queue"))).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a failing check removes its gate too", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["false"],
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["false"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "code.txt", "x\n");
+      projects.tasks.finishWork("t1");
+      const failed = await projects.runChecks("t1");
+      expect(failed.step).toBe("work");
+      expect(existsSync(gateWorktreePath(repo, projects.settings(), "task-t1"))).toBe(false);
     } finally {
       store.close();
     }
@@ -675,9 +801,10 @@ describe("projects rework fixes", () => {
     }
   });
 
-  test("a merge conflict during prepare sends the task to work with the conflict message", async () => {
+  test("a merge conflict during prepare sends the task to work and its next round runs prepare first", async () => {
     const { root, repo } = await makeRepo();
     writeSettings(repo, {
+      prepare: ["echo prepared > prepared.txt"],
       checks: ["true"],
       doneBy: "checks",
     });
@@ -694,6 +821,17 @@ describe("projects rework fixes", () => {
       expect(result.messages.at(-1)?.text).toContain("conflicts with the latest main");
       expect(result.messages.at(-1)?.text).toContain("README.md");
       expect(mergeInProgress(ensured.path)).toBe(true);
+      expect(existsSync(join(ensured.path, "prepared.txt"))).toBe(false);
+
+      // The agent resolves the conflict in its work round, then the next
+      // round runs prepare before work.
+      git(ensured.path, ["add", "README.md"]);
+      git(ensured.path, ["commit", "-qm", "resolve conflict"]);
+      const again = await projects.prepare("t1");
+      expect(again.state).toBe("working");
+      expect(again.step).toBe("work");
+      expect(again.prepareAgain).toBeUndefined();
+      expect(existsSync(join(ensured.path, "prepared.txt"))).toBe(true);
     } finally {
       store.close();
     }
@@ -847,6 +985,87 @@ describe("projects rework fixes", () => {
       expect(projects.tasks.get("a")?.step).toBe("merge");
       expect(projects.tasks.get("b")?.step).toBe("merge");
       expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+    } finally {
+      store.close();
+    }
+  });
+  test("nothing to do is not read from a second prepare of a task with no work", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["echo 'NOTHING_TO_DO: nothing new'"],
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1", { prepare: true });
+      projects.tasks.reply("t1", "one more thing");
+      const result = await projects.prepare("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.head).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a prepare failure in the merge gate rejects the batch and leaves the tasks queued for merge", async () => {
+    const { root, repo } = await makeRepo();
+    const flag = join(root, "fail-prepare");
+    writeSettings(repo, {
+      prepare: [`if [ -f '${flag}' ]; then echo boom >&2; exit 2; fi`],
+      checks: ["true"],
+      mergedCheck: { commands: ["true"], batch: 2 },
+      queues: { default: { places: 2 } },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      await prepareTaskForMerge(projects, "a", "a.txt");
+      await prepareTaskForMerge(projects, "b", "b.txt");
+      const before = git(repo, ["rev-parse", "HEAD"]);
+      writeFileSync(flag, "fail\n");
+      const settled = await Promise.allSettled([
+        projects.runMerge("a"),
+        projects.runMerge("b"),
+      ]);
+      expect(settled.every((item) => item.status === "rejected")).toBe(true);
+      for (const item of settled) {
+        if (item.status === "rejected") {
+          expect(String(item.reason)).toContain("prepare failed");
+          expect(String(item.reason)).not.toContain("\n");
+        }
+      }
+      expect(projects.tasks.get("a")?.step).toBe("merge");
+      expect(projects.tasks.get("b")?.step).toBe("merge");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a batch with one commit already in main still merges the other task and finishes both", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: ["true"], batch: 2 },
+      queues: { default: { places: 2 } },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const first = await prepareTaskForMerge(projects, "a", "a.txt");
+      await prepareTaskForMerge(projects, "b", "b.txt");
+      git(repo, ["merge", "--ff-only", first]);
+      const [a, b] = await Promise.all([
+        projects.runMerge("a"),
+        projects.runMerge("b"),
+      ]);
+      expect(a.state).toBe("done");
+      expect(b.state).toBe("done");
+      expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("line\n");
     } finally {
       store.close();
     }

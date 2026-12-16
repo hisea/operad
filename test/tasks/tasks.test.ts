@@ -1354,4 +1354,40 @@ describe("rework 4 regressions", () => {
       store.close();
     }
   });
+
+  test("after a prepare conflict the next round runs prepare first", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a");
+      tasks.start("a", { prepare: true });
+      const conflicted = tasks.prepareConflicted("a", "conflict in README.md");
+      expect(conflicted.state).toBe("working");
+      expect(conflicted.step).toBe("work");
+      expect(conflicted.prepareAgain).toBe(true);
+
+      const replied = tasks.reply("a", "go on");
+      expect(replied.step).toBe("prepare");
+      expect(replied.prepareRun).toBe(2);
+      expect(tasks.finishPrepare("a").step).toBe("work");
+      expect(tasks.get("a")?.prepareAgain).toBeUndefined();
+
+      openBasic(tasks, "b");
+      tasks.start("b", { prepare: true });
+      tasks.prepareConflicted("b", "conflict in README.md");
+      tasks.finishWork("b");
+      const retried = tasks.checkFailed("b", "check failed");
+      expect(retried.state).toBe("working");
+      expect(retried.step).toBe("prepare");
+      expect(retried.prepareRun).toBe(2);
+
+      openBasic(tasks, "c");
+      tasks.start("c", { prepare: true });
+      tasks.prepareConflicted("c", "conflict in README.md");
+      const restarted = tasks.restartPrepare("c");
+      expect(restarted.step).toBe("prepare");
+      expect(restarted.prepareRun).toBe(2);
+    } finally {
+      store.close();
+    }
+  });
 });

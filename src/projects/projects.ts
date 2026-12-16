@@ -32,10 +32,12 @@ import {
   type FlakyRecord,
   type RerunCount,
 } from "./flaky.ts";
+import { headOf, commitOf } from "./git.ts";
 import {
   createProjectMerger,
   mergeContextOf,
   recreateGateWorktree,
+  removeGate,
   type MergeContext,
 } from "./merge.ts";
 import {
@@ -48,6 +50,7 @@ import {
   ensureWorktree,
   gateWorktreePath,
   resolveRemote,
+  workBranch,
   worktreePath,
   type EnsureWorktreeOptions,
   type WorktreeResult,
@@ -152,7 +155,7 @@ export async function runProjectChecks(
     }
     return failedCheck(reason);
   }
-  const commit = gitHead(ensured.path) ?? commitOfBranch(options.projectPath, task.id);
+  const commit = headOf(ensured.path) ?? commitOf(options.projectPath, workBranch(task.id));
   if (task.changed === false) {
     if (context.store !== undefined) {
       saveCheckRecord(context.store, options.projectPath, {
@@ -196,7 +199,7 @@ export async function runProjectChecks(
     }
     return failedCheck(reason);
   }
-  const gate = gateWorktreePath(options.projectPath, settings, task.id);
+  const gate = gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
   const recreated = await recreateGateWorktree(
     options.projectPath,
     gate,
@@ -217,80 +220,55 @@ export async function runProjectChecks(
     }
     return failedCheck(recreated);
   }
-  const prepared = await runPrepareCommands({
-    cwd: gate,
-    commands: settings.prepare,
-    logDirectory,
-    logName: `task-${task.id}-r${task.head}-check-prepare`,
-    timeoutSecs: settings.commandTimeoutSecs,
-    ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
-    ...(context.env === undefined ? {} : { env: context.env }),
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
-  let outcome: CheckRunOutcome;
-  if (prepared.kind === "failed") {
-    outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
-  } else {
-    outcome = await runCheckCommands({
+  try {
+    const prepared = await runPrepareCommands({
       cwd: gate,
-      commands: taskCheckDefinitions(task, settings),
+      commands: settings.prepare,
       logDirectory,
-      logName: `task-${task.id}-r${task.head}-check`,
+      logName: `task-${task.id}-r${task.head}-check-prepare`,
       timeoutSecs: settings.commandTimeoutSecs,
       ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
-      rerun: settings.check.rerun,
       ...(context.env === undefined ? {} : { env: context.env }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
-      ...(context.store === undefined ? {} : { store: context.store }),
-      repository: options.projectPath,
-      projectPath: options.projectPath,
-      taskId: task.id,
-      flakyTask: settings.check.flakyTask,
-      ...(context.clock === undefined ? {} : { now: context.clock }),
+      readNothingAnswer: false,
     });
-  }
-  if (context.store !== undefined) {
-    saveCheckRecord(context.store, options.projectPath, {
-      taskId: task.id,
-      repository: options.projectPath,
-      revision: task.head,
-      commit,
-      passed: outcome.passed,
-      reason: outcome.passed ? undefined : outcome.reason,
-      log: outcome.log,
-      at: (options.clock ?? Date.now)(),
-    });
-  }
-  return outcome;
-}
-
-function gitHead(path: string): string | undefined {
-  try {
-    const result = Bun.spawnSync({
-      cmd: ["git", "-C", path, "rev-parse", "HEAD"],
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode !== 0) return undefined;
-    const out = result.stdout.toString().trim();
-    return out.length > 0 ? out : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function commitOfBranch(projectPath: string, taskId: string): string | undefined {
-  try {
-    const result = Bun.spawnSync({
-      cmd: ["git", "-C", projectPath, "rev-parse", "--verify", `work/${taskId}^{commit}`],
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode !== 0) return undefined;
-    const out = result.stdout.toString().trim();
-    return out.length > 0 ? out : undefined;
-  } catch {
-    return undefined;
+    let outcome: CheckRunOutcome;
+    if (prepared.kind === "failed") {
+      outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
+    } else {
+      outcome = await runCheckCommands({
+        cwd: gate,
+        commands: taskCheckDefinitions(task, settings),
+        logDirectory,
+        logName: `task-${task.id}-r${task.head}-check`,
+        timeoutSecs: settings.commandTimeoutSecs,
+        ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
+        rerun: settings.check.rerun,
+        ...(context.env === undefined ? {} : { env: context.env }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(context.store === undefined ? {} : { store: context.store }),
+        repository: options.projectPath,
+        projectPath: options.projectPath,
+        taskId: task.id,
+        flakyTask: settings.check.flakyTask,
+        ...(context.clock === undefined ? {} : { now: context.clock }),
+      });
+    }
+    if (context.store !== undefined) {
+      saveCheckRecord(context.store, options.projectPath, {
+        taskId: task.id,
+        repository: options.projectPath,
+        revision: task.head,
+        commit,
+        passed: outcome.passed,
+        reason: outcome.passed ? undefined : outcome.reason,
+        log: outcome.log,
+        at: (options.clock ?? Date.now)(),
+      });
+    }
+    return outcome;
+  } finally {
+    await removeGate(options.projectPath, gate, context.home);
   }
 }
 
@@ -345,6 +323,13 @@ export async function runProjectPrepare(
   if (task.state === "queued") {
     task = tasks.start(taskId, { prepare: true });
   }
+  if (
+    task.state === "working" &&
+    task.step === "work" &&
+    task.prepareAgain === true
+  ) {
+    task = tasks.restartPrepare(taskId);
+  }
   if (task.state !== "working" || task.step !== "prepare") {
     return { task, kind: "skipped" };
   }
@@ -373,6 +358,7 @@ export async function runProjectPrepare(
     const next = tasks.prepareFailed(taskId, reason, run);
     return { task: next, kind: "failed", reason };
   }
+  const firstPrepare = task.head === 0 && task.prepareRun === 1;
   const result: PrepareResult = await runPrepareCommands({
     cwd: ensured.path,
     commands: settings.prepare,
@@ -382,6 +368,7 @@ export async function runProjectPrepare(
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     ...(context.env === undefined ? {} : { env: context.env }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
+    readNothingAnswer: firstPrepare,
   });
   if (result.kind === "nothing") {
     if (task.head > 0) {

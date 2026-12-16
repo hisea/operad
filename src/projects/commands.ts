@@ -360,12 +360,15 @@ export interface RunPrepareOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly logCap?: CapLogOptions | undefined;
+  /** Whether a prepare command may answer that there is nothing to do. */
+  readonly readNothingAnswer?: boolean | undefined;
 }
 
 /** Runs prepare commands in order; the first failure or nothing-to-do answer stops them. */
 export async function runPrepareCommands(options: RunPrepareOptions): Promise<PrepareResult> {
   const logger = await createProjectLogger(options.logDirectory, options.logName, options.logCap);
   const signal = options.signal ?? new AbortController().signal;
+  const readNothing = options.readNothingAnswer ?? true;
   for (const line of options.commands) {
     if (signal.aborted) {
       await logger.cap();
@@ -388,8 +391,13 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
     if (maySayNothing) {
       const nothing = prepareNothingAnswer(output, outcome.exitCode);
       if (nothing.nothing) {
-        await logger.cap();
-        return { kind: "nothing", answer: nothing.answer, log: logger.path, line };
+        if (readNothing) {
+          await logger.cap();
+          return { kind: "nothing", answer: nothing.answer, log: logger.path, line };
+        }
+        // A gate or a later prepare round runs every prepare command; a
+        // command that says there is nothing to do is just done.
+        continue;
       }
     }
     if (outcome.passed) continue;

@@ -100,6 +100,7 @@ function decodeTask(stored: StoredObject): Task {
   const mergingRevision = optionalNumber(data.mergingRevision);
   const prepareRun = optionalNumber(data.prepareRun) ?? 0;
   const prepareCancelled = data.prepareCancelled === true ? true : undefined;
+  const prepareAgain = data.prepareAgain === true ? true : undefined;
   const changed = typeof data.changed === "boolean" ? data.changed : undefined;
   return {
     id: stored.id,
@@ -124,6 +125,7 @@ function decodeTask(stored: StoredObject): Task {
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
     ...(prepareCancelled === undefined ? {} : { prepareCancelled }),
+    ...(prepareAgain === undefined ? {} : { prepareAgain }),
     ...(reason === undefined ? {} : { reason }),
     ...(step === undefined ? {} : { step }),
     ...(lastFailure === undefined ? {} : { lastFailure }),
@@ -176,6 +178,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
   if (task.changed !== undefined) data.changed = task.changed;
   if (task.prepareCancelled === true) data.prepareCancelled = true;
+  if (task.prepareAgain === true) data.prepareAgain = true;
   return data;
 }
 

@@ -48,13 +48,13 @@ export function worktreePath(
   return path;
 }
 
-/** The path of the temporary gate worktree used for merging and checks. */
+/** The path of a temporary gate worktree under the project's .gates folder. */
 export function gateWorktreePath(
   projectPath: string,
   settings: Pick<ProjectSettings, "worktreeRoot">,
   name: string,
 ): string {
-  const path = resolve(projectPath, settings.worktreeRoot, `${name}-gate`);
+  const path = resolve(projectPath, settings.worktreeRoot, ".gates", name);
   assertInsideProject(projectPath, path, "worktreeRoot");
   return path;
 }
@@ -113,6 +113,18 @@ export function mergeLatest(
   if (mergeInProgress(path)) {
     const files = conflictedFiles(path);
     return { kind: "conflict", path, branch, files, message: conflictMessage(files, baseNameValue) };
+  }
+  // A branch with no commits of its own is fast-forwarded to main instead of
+  // getting an empty --no-ff merge commit that would hide that it changed nothing.
+  if (isAncestor(path, "HEAD", ref)) {
+    const fast = git(path, ["merge", "--ff-only", ref]);
+    if (!fast.ok) {
+      return {
+        kind: "failed",
+        message: `cannot fast-forward "${branch}" to "${baseNameValue}": ${fast.err || fast.out}`,
+      };
+    }
+    return { kind: "ready", path, branch, base: headOf(path) };
   }
   const merge = mergeCommit(path, ref, `Merge ${baseNameValue} into ${branch}`);
   if (!merge.ok) {

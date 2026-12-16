@@ -415,14 +415,17 @@ class TaskService implements Tasks {
     }
     this.abortActive(id);
     if (task.state === "working") {
-      const preparing = task.step === "prepare";
+      const preparing = task.step === "prepare" || task.prepareAgain === true;
       const next = changeTask(withMessage, now, {
         state: "working",
         step: preparing ? "prepare" : "work",
         reason: undefined,
         mergingRevision: undefined,
         ...(preparing
-          ? { prepareRun: task.prepareRun + 1, prepareCancelled: true }
+          ? {
+              prepareRun: task.prepareRun + 1,
+              prepareCancelled: task.step === "prepare" ? true : undefined,
+            }
           : { prepareCancelled: undefined }),
       });
       return saveTask(this.store, next, "tasks:reply");
@@ -601,6 +604,7 @@ class TaskService implements Tasks {
     const next = changeTask(task, now, {
       step: "work",
       prepareCancelled: undefined,
+      prepareAgain: undefined,
     });
     return saveTask(this.store, next, "tasks:prepared");
   }
@@ -622,6 +626,7 @@ class TaskService implements Tasks {
       result: text,
       mergingRevision: undefined,
       prepareCancelled: undefined,
+      prepareAgain: undefined,
     });
     return saveTask(this.store, next, "tasks:prepare-nothing");
   }
@@ -639,6 +644,7 @@ class TaskService implements Tasks {
       lastFailure: failure,
       mergingRevision: undefined,
       prepareCancelled: undefined,
+      prepareAgain: undefined,
     });
     return saveTask(this.store, next, "tasks:prepare-failed");
   }
@@ -654,9 +660,26 @@ class TaskService implements Tasks {
       reason: undefined,
       mergingRevision: undefined,
       prepareCancelled: undefined,
+      prepareAgain: true,
       messages: [...task.messages, { text, time: now }],
     });
     return saveTask(this.store, next, "tasks:prepare-conflict");
+  }
+
+  restartPrepare(id: string): Task {
+    const task = this.requireTask(id);
+    if (task.state !== "working") {
+      throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
+    }
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      step: "prepare",
+      reason: undefined,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+      prepareRun: task.step === "prepare" ? task.prepareRun : task.prepareRun + 1,
+    });
+    return saveTask(this.store, next, "tasks:prepare-again");
   }
 
   finishWork(id: string, result: WorkResult = {}): Task {
@@ -818,11 +841,13 @@ class TaskService implements Tasks {
       );
     }
     const now = this.clock();
+    const again = task.prepareAgain === true;
     const next = changeTask(task, now, {
       state: "working",
-      step: "work",
+      step: again ? "prepare" : "work",
       reason: undefined,
       mergingRevision: undefined,
+      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
       messages: [...task.messages, { text, time: now }],
     });
     return saveTask(this.store, next, "tasks:merge-conflict");
@@ -925,11 +950,13 @@ class TaskService implements Tasks {
       });
       return saveTask(this.store, next, "tasks:check-failed");
     }
+    const again = task.prepareAgain === true;
     const next = changeTask(base, now, {
       state: "working",
-      step: "work",
+      step: again ? "prepare" : "work",
       reason: undefined,
       mergingRevision: undefined,
+      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
     });
     return saveTask(this.store, next, "tasks:check-failed");
   }
