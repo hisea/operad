@@ -955,6 +955,204 @@ describe("review regressions", () => {
     }
   });
 
+  test("a rejected mid-run delivery leaves the message for the next round without failing its sender", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const first = f.chats.sendMessage(chat.id, { text: "first" });
+      const firstOutcome = first.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      const session = await waitForSession(f.adapter, 1);
+      session.sendMessage = async () => {
+        throw new Error("delivery failed");
+      };
+      const second = f.chats.sendMessage(chat.id, { text: "second" });
+      const secondOutcome = second.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await letTurn();
+      session.text("first reply");
+      session.end("done", { sessionId: "s-1" });
+
+      const next = await waitForSession(f.adapter, 2);
+      expect(f.adapter.resumes).toHaveLength(1);
+      expect(f.adapter.resumes[0]?.prompt).toBe("second");
+      next.text("second reply");
+      next.end("done", { sessionId: "s-1" });
+      expect(await firstOutcome).toBe("ok");
+      expect(await secondOutcome).toBe("ok");
+
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text])).toEqual([
+        ["person", "first"],
+        ["person", "second"],
+        ["agent", "first reply"],
+        ["agent", "second reply"],
+      ]);
+      const users = messages.filter((message) => message.role === "person");
+      const firstUser = users[0];
+      const secondUser = users[1];
+      if (firstUser === undefined || secondUser === undefined) throw new Error("missing person messages");
+      expect(messages[2]?.replyTo).toEqual([firstUser.id]);
+      expect(messages[3]?.replyTo).toEqual([secondUser.id]);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a session update failure does not record a second failed reply", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const originalPut = f.store.put.bind(f.store);
+      let failPut = true;
+      f.store.put = (type, id, data, cause) => {
+        if (failPut && type === "chat") {
+          failPut = false;
+          throw new Error("put failed");
+        }
+        return originalPut(type, id, data, cause);
+      };
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "hello" });
+      const outcome = sending.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      session.text("reply");
+      session.end("done", { sessionId: "s-update" });
+      expect(await outcome).toBe("ok");
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text, message.failed === true])).toEqual([
+        ["person", "hello", false],
+        ["agent", "reply", false],
+      ]);
+      const messageFacts = (await chatFacts(f.store, chat.id)).filter(
+        (fact) => fact.kind === "chat.message",
+      );
+      expect(messageFacts).toHaveLength(2);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("crash recovery closes an open question when the module starts inside a store watch listener", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      f.store.append([
+        {
+          kind: "chat.question",
+          payload: { id: "q1", prompt: "Still there?" },
+          cause: "test",
+          object: { type: "chat", id: chat.id },
+        },
+      ]);
+      let restarted: Chats | undefined;
+      const stopWatch = f.store.watch(
+        (fact) => {
+          if (fact.kind !== "trigger" || restarted !== undefined) return;
+          restarted = openChats({
+            store: f.store,
+            adapters: [new FakeAdapter("fake")],
+            attachmentsDir: f.attachmentsDir,
+            clock: () => 2_000,
+          });
+        },
+        { object: { type: "chat", id: chat.id } },
+      );
+      f.store.append([
+        {
+          kind: "trigger",
+          payload: {},
+          cause: "test",
+          object: { type: "chat", id: chat.id },
+        },
+      ]);
+      stopWatch();
+      if (restarted === undefined) throw new Error("the module did not start");
+      expect(await restarted.pending(chat.id)).toEqual([]);
+      const ends = (await chatFacts(f.store, chat.id)).filter(
+        (fact) => fact.kind === "chat.question-end",
+      );
+      expect(ends).toHaveLength(1);
+      expect(ends[0]?.payload).toMatchObject({ id: "q1", reason: "closed" });
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a message sent while the session is starting is delivered once the session opens", async () => {
+    const adapter = new FakeAdapter("slow");
+    const f = await setup({ adapter });
+    try {
+      const chat = f.chats.open({ agent: "slow", folder: "/work" });
+      const originalStart = adapter.start.bind(adapter);
+      let releaseStart = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      let enteredStart = (): void => undefined;
+      const entered = new Promise<void>((resolve) => {
+        enteredStart = resolve;
+      });
+      adapter.start = async (request) => {
+        enteredStart();
+        await gate;
+        return originalStart(request);
+      };
+      const stream = f.chats.stream(chat.id);
+      const personOne = nextEvent(stream);
+      const first = f.chats.sendMessage(chat.id, { text: "one" });
+      const firstOutcome = first.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await personOne;
+      await entered;
+      const personTwo = nextEvent(stream);
+      const second = f.chats.sendMessage(chat.id, { text: "two" });
+      const secondOutcome = second.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await personTwo;
+      releaseStart();
+
+      const session = await waitForSession(adapter, 1);
+      await waitUntil(() => session.messages.length === 1, 1_000);
+      expect(session.messages).toEqual(["two"]);
+      session.text("one reply");
+      session.end("done");
+      expect(await firstOutcome).toBe("ok");
+      expect(await secondOutcome).toBe("ok");
+
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text])).toEqual([
+        ["person", "one"],
+        ["person", "two"],
+        ["agent", "one reply"],
+      ]);
+      const users = messages.filter((message) => message.role === "person");
+      const firstUser = users[0];
+      const secondUser = users[1];
+      if (firstUser === undefined || secondUser === undefined) throw new Error("missing person messages");
+      expect(messages[2]?.replyTo).toEqual([firstUser.id, secondUser.id]);
+      expect(adapter.starts).toHaveLength(1);
+      expect(adapter.resumes).toHaveLength(0);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("reads never append facts and crash recovery closes open questions once when the module starts", async () => {
     const f = await setup();
     try {
