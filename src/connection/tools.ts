@@ -1,0 +1,481 @@
+/**
+ * The task tools of MCP (ADR 0002 D4): what a session with a token may do in
+ * its projects. A session is never the person: it accepts a task only as its
+ * authorised opener, and writes no authorisation itself.
+ */
+
+import type { Chats } from "../chats/index.ts";
+import { messageOf } from "../platform/support.ts";
+import {
+  acceptProjectTask,
+  diffSummary,
+  latestCheck,
+  taskCommit,
+  type Projects,
+} from "../projects/index.ts";
+import type { Store } from "../store/index.ts";
+import { TaskError } from "../tasks/errors.ts";
+import { TASK_STATES, type Task } from "../tasks/types.ts";
+import type { InputSchema, PropertySchema } from "./arguments.ts";
+import type { SessionGrant } from "./tokens.ts";
+
+/** One project this server serves, under the id its tasks and tokens name. */
+export interface ServedProject {
+  readonly id: string;
+  readonly projects: Projects;
+}
+
+export interface ToolContext {
+  readonly store: Store;
+  readonly chats: Chats;
+  readonly served: readonly ServedProject[];
+  readonly grant: SessionGrant;
+  readonly log: (message: string) => void;
+}
+
+/** A call the server refuses, with the reason the agent reads. */
+export class ToolRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ToolRefused";
+  }
+}
+
+/** How much of one message a read returns, and how many of a chat's messages. */
+const MESSAGE_CHARS = 4000;
+const CHAT_MESSAGES = 30;
+
+export interface ToolDefinition {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: InputSchema;
+  readonly run: (args: Record<string, unknown>, context: ToolContext) => Promise<unknown> | unknown;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== "string") throw new ToolRefused("a text argument is missing");
+  return value;
+}
+
+function optionalText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function list(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+}
+
+export function clip(value: string): string {
+  if (value.length <= MESSAGE_CHARS) return value;
+  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut]`;
+}
+
+function visible(context: ToolContext): readonly ServedProject[] {
+  return context.served.filter((project) => context.grant.projects.includes(project.id));
+}
+
+function projectNamed(context: ToolContext, id: string): ServedProject {
+  const found = visible(context).find((project) => project.id === id);
+  if (found === undefined) throw new ToolRefused(`there is no project "${id}"`);
+  return found;
+}
+
+/** A task of one of the token's projects; any other task does not exist for it. */
+function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
+  for (const project of visible(context)) {
+    const task = project.projects.tasks.get(id);
+    if (task === undefined) break;
+    const owner = visible(context).find((item) => item.id === task.owner.id);
+    if (task.owner.type !== "project" || owner === undefined) break;
+    return { task, project: owner };
+  }
+  throw new ToolRefused(`there is no task "${id}"`);
+}
+
+function tasksOf(project: ServedProject): readonly Task[] {
+  return project.projects.tasks.list({ owner: { type: "project", id: project.id } });
+}
+
+function isOpener(context: ToolContext, task: Task): boolean {
+  return task.opener.type === "session" && task.opener.id === context.grant.session;
+}
+
+/** Where a task is now: its state, with the reason or the step a person sees. */
+function whereIs(task: Task): Record<string, string> {
+  return {
+    state: task.state,
+    ...((task.state === "queued" || task.state === "pending") && task.reason !== undefined
+      ? { reason: task.reason }
+      : {}),
+    ...(task.state === "working" && task.step !== undefined ? { step: task.step } : {}),
+  };
+}
+
+function summaryOf(task: Task): Record<string, string> {
+  return {
+    task: task.id,
+    project: task.owner.id,
+    ...(task.title === undefined ? {} : { title: task.title }),
+    ...whereIs(task),
+  };
+}
+
+/** Starts what can start now (ADR 0002 D8), so a receipt says what happened. */
+function startWaiting(context: ToolContext, project: ServedProject): void {
+  try {
+    project.projects.tasks.startQueued(undefined, {
+      owner: { type: "project", id: project.id },
+      prepare: project.projects.settings().prepare.length > 0,
+    });
+  } catch (error) {
+    context.log(`starting queued tasks of ${project.id} failed: ${messageOf(error)}`);
+  }
+}
+
+function receipt(project: ServedProject, id: string): Record<string, string> {
+  const task = project.projects.tasks.get(id);
+  if (task === undefined) throw new ToolRefused(`there is no task "${id}"`);
+  return { task: task.id, ...whereIs(task) };
+}
+
+function listProjects(_args: Record<string, unknown>, context: ToolContext): unknown {
+  return {
+    projects: visible(context).map((project) => {
+      const settings = project.projects.settings();
+      return {
+        project: project.id,
+        ...(settings.name === undefined ? {} : { name: settings.name }),
+        path: project.projects.projectPath,
+        queues: Object.keys(settings.queues),
+        default_queue: settings.defaultQueue,
+        default_checks: settings.checks.map((check) => (typeof check === "string" ? check : check.run)),
+        default_done: settings.doneBy,
+      };
+    }),
+  };
+}
+
+function listTasks(args: Record<string, unknown>, context: ToolContext): unknown {
+  const only = optionalText(args.project);
+  const state = optionalText(args.state);
+  const projects = only === undefined ? visible(context) : [projectNamed(context, only)];
+  return {
+    tasks: projects
+      .flatMap(tasksOf)
+      .filter((task) => state === undefined || task.state === state)
+      .sort((left, right) => left.createdAt - right.createdAt)
+      .map(summaryOf),
+  };
+}
+
+async function readTask(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const { task, project } = taskNamed(context, text(args.task));
+  const chat = await context.chats.get(task.id);
+  const path = project.projects.projectPath;
+  const check = latestCheck(context.store, path, task.id);
+  const diff = diffSummary(path, project.projects.settings(), task.id);
+  return {
+    ...summaryOf(task),
+    opened_by_you: isOpener(context, task),
+    rules: {
+      after: task.rules.after,
+      queue: task.rules.queue,
+      checks: task.rules.checks,
+      done: task.rules.doneBy,
+      opener_may_accept: task.rules.openerAuthorised,
+    },
+    ...(task.review === undefined ? {} : { review: task.review }),
+    instructions: task.messages.map((message) => clip(message.text)),
+    chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
+      from: message.role,
+      text: clip(message.text),
+    })),
+    questions: (chat?.pending ?? []).map((question) => question.prompt),
+    reports: (task.reports ?? []).map((report) => ({ text: clip(report.text), silent: report.silent })),
+    ...(task.result === undefined ? {} : { result: clip(task.result) }),
+    ...(check === undefined
+      ? {}
+      : {
+          check: {
+            passed: check.record.passed,
+            commit: check.record.commit,
+            current: check.record.revision === task.head,
+            ...(check.record.reason === undefined ? {} : { reason: check.record.reason }),
+            ...(check.logTail === undefined ? {} : { log_tail: check.logTail }),
+          },
+        }),
+    ...(diff === undefined ? {} : { diff }),
+  };
+}
+
+function openTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  const project = projectNamed(context, text(args.project));
+  const settings = project.projects.settings();
+  const done = optionalText(args.done) as "accept" | "checks" | undefined;
+  // Done by itself merges with no person: only the project's settings allow that.
+  if (done === "checks" && settings.doneBy !== "checks" && settings.openerMayAccept !== true) {
+    throw new ToolRefused(
+      'this project\'s tasks wait to be accepted; "done": "checks" needs the project settings to allow it',
+    );
+  }
+  const after = list(args.after);
+  for (const id of after ?? []) taskNamed(context, id);
+  const queue = optionalText(args.queue);
+  const checks = list(args.checks);
+  const task = project.projects.openTask({
+    owner: { type: "project", id: project.id },
+    opener: { type: "session", id: context.grant.session },
+    title: text(args.title),
+    message: text(args.text),
+    rules: {
+      ...(after === undefined ? {} : { after }),
+      ...(queue === undefined ? {} : { queue }),
+      ...(checks === undefined ? {} : { checks }),
+      ...(done === undefined ? {} : { doneBy: done }),
+    },
+  });
+  startWaiting(context, project);
+  return receipt(project, task.id);
+}
+
+function openReview(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  const commit = taskCommit(project.projects.projectPath, task.id);
+  if (commit === undefined) {
+    throw new ToolRefused(`task "${task.id}" has no commit to review yet`);
+  }
+  const queue = optionalText(args.queue);
+  const review = project.projects.openTask({
+    owner: task.owner,
+    opener: { type: "session", id: context.grant.session },
+    title: optionalText(args.title) ?? `Review of ${task.title ?? task.id}`,
+    message: `Review task ${task.id} at commit ${commit}. Do not change any file.\n\n${text(args.text)}`,
+    review: { of: task.id, commit },
+    rules: { ...(queue === undefined ? {} : { queue }) },
+  });
+  startWaiting(context, project);
+  return { ...receipt(project, review.id), reviews: task.id, commit };
+}
+
+async function reply(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const { task, project } = taskNamed(context, text(args.task));
+  const message = text(args.text);
+  const tasks = project.projects.tasks;
+  let delivered = false;
+  if (task.state === "working" && task.step === "work" && (await context.chats.get(task.id)) !== undefined) {
+    delivered = await context.chats.deliver(task.id, message);
+  }
+  const after = tasks.reply(task.id, message, { delivered });
+  startWaiting(context, project);
+  return {
+    ...receipt(project, after.id),
+    delivery: delivered ? "running session" : "next round",
+    ...(after.id === task.id ? {} : { follows: task.id }),
+  };
+}
+
+function report(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  const silent = args.silent === true;
+  project.projects.tasks.report(task.id, text(args.text), { silent });
+  return { ...receipt(project, task.id), recorded: true, silent };
+}
+
+function accept(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  if (!isOpener(context, task)) {
+    throw new ToolRefused(`only the opener of task "${task.id}" or a person may accept it`);
+  }
+  acceptProjectTask(project.projects.tasks, project.projects.projectPath, task.id, "opener");
+  startWaiting(context, project);
+  return receipt(project, task.id);
+}
+
+function close(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  project.projects.tasks.close(task.id);
+  startWaiting(context, project);
+  return receipt(project, task.id);
+}
+
+function moveToFront(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  if (!isOpener(context, task)) {
+    throw new ToolRefused(`only the opener of task "${task.id}" or a person may move it`);
+  }
+  project.projects.tasks.moveToFront(task.id);
+  startWaiting(context, project);
+  return receipt(project, task.id);
+}
+
+function runChecksAgain(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  project.projects.tasks.recheck(task.id);
+  return receipt(project, task.id);
+}
+
+async function listPending(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const items: Record<string, string>[] = [];
+  for (const project of visible(context)) {
+    for (const task of tasksOf(project)) {
+      if (task.state === "pending") {
+        const yours =
+          isOpener(context, task) &&
+          (task.reason !== "waiting for acceptance" || task.rules.openerAuthorised);
+        items.push({ ...summaryOf(task), waits_for: yours ? "you" : "person" });
+      } else if (task.state === "working") {
+        const chat = await context.chats.get(task.id);
+        for (const question of chat?.pending ?? []) {
+          items.push({ ...summaryOf(task), question: question.prompt, waits_for: "person" });
+        }
+      }
+    }
+  }
+  return { pending: items };
+}
+
+const string = (description: string, values?: readonly string[]): PropertySchema => ({
+  type: "string",
+  description,
+  ...(values === undefined ? {} : { enum: values }),
+});
+
+const strings = (description: string): PropertySchema => ({
+  type: "array",
+  description,
+  items: { type: "string" },
+});
+
+function schema(
+  properties: Record<string, PropertySchema>,
+  required: readonly string[] = [],
+): InputSchema {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+const TASK = { task: string("The task id.") };
+
+export const TOOLS: readonly ToolDefinition[] = [
+  {
+    name: "list_projects",
+    description: "List the projects you may work in, with their queues, default checks and done rule.",
+    inputSchema: schema({}),
+    run: listProjects,
+  },
+  {
+    name: "list_tasks",
+    description: "List tasks with their state and the one-line reason a queued or pending task waits.",
+    inputSchema: schema({
+      project: string("Only this project."),
+      state: string("Only this state.", TASK_STATES),
+    }),
+    run: listTasks,
+  },
+  {
+    name: "read_task",
+    description:
+      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff.",
+    inputSchema: schema(TASK, ["task"]),
+    run: readTask,
+  },
+  {
+    name: "open_task",
+    description:
+      "Open a task in a project. You are recorded as its opener. Returns the task id and whether it is working or queued, and why.",
+    inputSchema: schema(
+      {
+        project: string("The project id."),
+        title: string("A short title."),
+        text: string("What to do: the task's first message."),
+        after: strings("Ids of tasks that must be done before this one starts."),
+        checks: strings(
+          "Shell commands that must all pass before the task's work is merged. Omit to use the project's default checks.",
+        ),
+        queue: string("The queue of the task. Omit to use the default queue."),
+        done: string(
+          'How the task becomes done: "accept" waits to be accepted; "checks" is done once the checks pass, when the project allows that.',
+          ["accept", "checks"],
+        ),
+      },
+      ["project", "title", "text"],
+    ),
+    run: openTask,
+  },
+  {
+    name: "open_review",
+    description:
+      "Open a task that reviews another task's work and changes nothing. It records the commit reviewed; that task cannot be accepted once its commit changes.",
+    inputSchema: schema(
+      {
+        task: string("The id of the task to review."),
+        text: string("What to look for."),
+        title: string("A short title."),
+        queue: string("The queue of the review."),
+      },
+      ["task", "text"],
+    ),
+    run: openReview,
+  },
+  {
+    name: "reply_to_task",
+    description:
+      "Send a message to a task; it changes what the task does. Says whether the running session got it or it waits for the next round. A reply to a done task opens a new task that follows it.",
+    inputSchema: schema({ ...TASK, text: string("The message.") }, ["task", "text"]),
+    run: reply,
+  },
+  {
+    name: "report_on_task",
+    description:
+      "Record a report on a task. A silent report is routine with nothing to tell: it is shown in the task and notifies nobody.",
+    inputSchema: schema(
+      {
+        ...TASK,
+        text: string("The report."),
+        silent: { type: "boolean", description: "True when nobody needs to be told." },
+      },
+      ["task", "text"],
+    ),
+    run: report,
+  },
+  {
+    name: "accept_task",
+    description:
+      "Accept a pending task you opened as done, which merges its work. Only when a person allowed its opener to, and its checks passed.",
+    inputSchema: schema(TASK, ["task"]),
+    run: accept,
+  },
+  {
+    name: "close_task",
+    description: "Close a task: stop it without finishing it.",
+    inputSchema: schema(TASK, ["task"]),
+    run: close,
+  },
+  {
+    name: "move_task_to_front",
+    description: "Move a task you opened to the front of its queue.",
+    inputSchema: schema(TASK, ["task"]),
+    run: moveToFront,
+  },
+  {
+    name: "run_checks_again",
+    description: "Run the checks of a task's latest work again.",
+    inputSchema: schema(TASK, ["task"]),
+    run: runChecksAgain,
+  },
+  {
+    name: "list_pending",
+    description:
+      "Everything that waits for a person or for you: pending tasks with their reason, and questions asked by running tasks.",
+    inputSchema: schema({}),
+    run: listPending,
+  },
+];
+
+/** Errors an agent reads as the tool's answer; anything else is a server fault. */
+export function isRefusal(error: unknown): error is Error {
+  return (
+    error instanceof ToolRefused ||
+    error instanceof TaskError ||
+    (error instanceof Error && (error.name.startsWith("Chat") || error.name === "ProjectSettingsError"))
+  );
+}
