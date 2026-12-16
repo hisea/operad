@@ -1,6 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { openStore, type Fact, type Store } from "../../src/index.ts";
+import {
+  SCHEMA_VERSION,
+  SchemaVersionError,
+  openStore,
+  type Fact,
+  type Store,
+} from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -28,6 +35,28 @@ function fireableRepeat(): {
     },
     stopped: () => isStopped,
     started: () => started,
+  };
+}
+
+function fireableWatch(): {
+  watch: (directory: string, onChange: (filename: string | null) => void) => () => void;
+  change: () => void;
+  stopped: () => boolean;
+} {
+  let onChange: ((filename: string | null) => void) | undefined;
+  let isStopped = false;
+  return {
+    watch: (_directory, callback) => {
+      onChange = callback;
+      return () => {
+        isStopped = true;
+      };
+    },
+    change: () => {
+      if (onChange === undefined) throw new Error("the watch did not start");
+      onChange(null);
+    },
+    stopped: () => isStopped,
   };
 }
 
@@ -103,6 +132,89 @@ test("a watch learns of another connection's append through the injected poll", 
   } finally {
     reader.close();
     writer.close();
+  }
+});
+
+test("a non-busy poll error ends the watch and reports it without escaping the timer", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const timer = fireableRepeat();
+  let failFactRead = false;
+  const reader = openStore({
+    path,
+    watch: () => () => undefined,
+    repeat: timer.repeat,
+    onQuery: (sql) => {
+      if (failFactRead && sql.includes("FROM facts WHERE seq > ? ORDER BY seq")) {
+        throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_ERROR" });
+      }
+    },
+  });
+  const writer = openStore({ path, follow: false });
+  try {
+    const errors: unknown[] = [];
+    const seen: number[] = [];
+    const stopNoHandler = reader.watch((fact) => seen.push(fact.seq));
+    const stopWithHandler = reader.watch(() => undefined, {
+      onError: (error) => errors.push(error),
+    });
+    const stopThrowingHandler = reader.watch(() => undefined, {
+      onError: () => {
+        throw new Error("error callback failed");
+      },
+    });
+
+    writer.append([{ kind: "external", payload: {}, cause: "seed" }]);
+    failFactRead = true;
+    expect(() => timer.tick()).not.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(Error);
+    expect((errors[0] as Error).message).toBe("disk I/O error");
+    expect(seen).toEqual([]);
+    expect(timer.stopped()).toBe(true);
+
+    timer.tick();
+    expect(errors).toHaveLength(1);
+    stopNoHandler();
+    stopWithHandler();
+    stopThrowingHandler();
+  } finally {
+    reader.close();
+    writer.close();
+  }
+});
+
+test("a schema error in the watch callback reports to watchers and ends the watch", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const timer = fireableRepeat();
+  const directoryWatch = fireableWatch();
+  const reader = openStore({
+    path,
+    watch: directoryWatch.watch,
+    repeat: timer.repeat,
+  });
+  try {
+    const errors: unknown[] = [];
+    const stop = reader.watch(() => undefined, {
+      onError: (error) => errors.push(error),
+    });
+    const upgrade = new Database(path);
+    try {
+      upgrade.run("UPDATE schema_version SET version = ? WHERE id = 1", [SCHEMA_VERSION + 1]);
+    } finally {
+      upgrade.close();
+    }
+
+    expect(() => directoryWatch.change()).not.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(SchemaVersionError);
+    expect(timer.stopped()).toBe(true);
+    expect(directoryWatch.stopped()).toBe(true);
+
+    directoryWatch.change();
+    expect(errors).toHaveLength(1);
+    stop();
+  } finally {
+    reader.close();
   }
 });
 
@@ -269,6 +381,60 @@ test("a throwing listener does not escape the poll timer or skip other watchers"
   } finally {
     reader.close();
     writer.close();
+  }
+});
+
+test("a watcher stopped by an earlier listener during a delivery gets no more of it", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    const first: number[] = [];
+    const second: number[] = [];
+    let stopSecond: () => void = () => undefined;
+    const stopFirst = store.watch((fact) => {
+      first.push(fact.seq);
+      if (fact.seq === 2) stopSecond();
+    });
+    stopSecond = store.watch((fact) => second.push(fact.seq));
+
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+      { kind: "three", payload: {}, cause: "seed" },
+    ]);
+    expect(first).toEqual([1, 2, 3]);
+    expect(second).toEqual([1]);
+
+    stopFirst();
+    stopSecond();
+  } finally {
+    store.close();
+  }
+});
+
+test("a store closed by an earlier listener gives another watcher no more of the delivery", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    const first: number[] = [];
+    const second: number[] = [];
+    const stopFirst = store.watch((fact) => {
+      first.push(fact.seq);
+      store.close();
+    });
+    const stopSecond = store.watch((fact) => second.push(fact.seq));
+
+    const result = store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    expect(result.lastSeq).toBe(2);
+    expect(first).toEqual([1]);
+    expect(second).toEqual([]);
+    stopFirst();
+    stopSecond();
+  } finally {
+    store.close();
   }
 });
 

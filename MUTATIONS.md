@@ -32,3 +32,5 @@ merge.
 | T-0001-M22 | src/store/sqlite.ts | restart the object version at 1 after a removal | objects on the same sqlite file > a put after remove continues the object's version and the log keeps the removal |
 | T-0012-M1 | src/store/sqlite.ts | let `append` write the reserved object fact kinds | the append-only fact log > append refuses the reserved object fact kinds |
 | T-0012-M2 | src/store/sqlite.ts | advance the poll data version before reading the facts | a busy poll keeps the data version so the next tick retries the read |
+| T-0012-M3 | src/store/sqlite.ts | let a non-busy poll error escape instead of ending the watch and calling its watchers' error callbacks | a non-busy poll error ends the watch and reports it without escaping the timer; a schema error in the watch callback reports to watchers and ends the watch |
+| T-0012-M4 | src/store/sqlite.ts | iterate a snapshot of watchers without checking whether each was stopped or the store closed | a watcher stopped by an earlier listener during a delivery gets no more of it; a store closed by an earlier listener gives another watcher no more of the delivery |
