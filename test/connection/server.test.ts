@@ -1,0 +1,296 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  createSessionToken,
+  listSessionTokens,
+  revokeSessionToken,
+  verifySessionToken,
+} from "../../src/index.ts";
+import { cleanupTempRoots } from "../support.ts";
+import { call, fixture, listen, ok, open, post, refused, runningChat } from "./support.ts";
+
+afterAll(cleanupTempRoots);
+
+const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+
+describe("tokens", () => {
+  test("a request without a valid token gets 401", async () => {
+    const f = await fixture();
+    for (const token of [undefined, "operad_wrong"]) {
+      expect((await post(f.server.url, token, ping)).status).toBe(401);
+      const stream = await fetch(f.server.url, {
+        headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+      });
+      expect(stream.status).toBe(401);
+    }
+    expect((await post(f.server.url, f.token, ping)).status).toBe(200);
+    revokeSessionToken(f.store, "lead");
+    expect((await post(f.server.url, f.token, ping)).status).toBe(401);
+    await f.stop();
+  });
+
+  test("only a hash is stored, one token per session, and nothing logs it", async () => {
+    const f = await fixture();
+    const stored = JSON.stringify(f.store.get("mcp-token", "lead"));
+    expect(stored).not.toContain(f.token);
+    expect(listSessionTokens(f.store).map((grant) => [grant.session, [...grant.projects]])).toEqual([
+      ["lead", ["alpha"]],
+    ]);
+    const { token: newer } = createSessionToken(f.store, { session: "lead", projects: ["beta"] });
+    expect(verifySessionToken(f.store, f.token)).toBeUndefined();
+    expect(verifySessionToken(f.store, newer)?.projects).toEqual(["beta"]);
+    await post(f.server.url, newer, "{not json");
+    await post(f.server.url, newer, { jsonrpc: "2.0", id: 2, method: "nothing" });
+    expect(f.logged.join("\n")).not.toContain("operad_");
+    await f.stop();
+  });
+
+  test("a token reaches only its own projects", async () => {
+    const f = await fixture();
+    const other = createSessionToken(f.store, { session: "other", projects: ["beta"] }).token;
+    const theirs = String(
+      (await ok(f, "open_task", { project: "beta", title: "b", text: "b" }, other)).task,
+    );
+    const projects = (await ok(f, "list_projects")).projects as { project: string }[];
+    expect(projects.map((item) => item.project)).toEqual(["alpha"]);
+    expect((await ok(f, "list_tasks")).tasks).toEqual([]);
+    expect(await refused(f, "list_tasks", { project: "beta" })).toBe('there is no project "beta"');
+    expect(await refused(f, "open_task", { project: "beta", title: "x", text: "x" })).toBe(
+      'there is no project "beta"',
+    );
+    for (const name of ["read_task", "close_task", "run_checks_again"]) {
+      expect(await refused(f, name, { task: theirs })).toBe(`there is no task "${theirs}"`);
+    }
+    expect(
+      await refused(f, "open_task", { project: "alpha", title: "x", text: "x", after: [theirs] }),
+    ).toBe(`there is no task "${theirs}"`);
+    await f.stop();
+  });
+});
+
+describe("the protocol", () => {
+  test("initialize declares the channel, lists the tools and accepts notifications", async () => {
+    const f = await fixture();
+    const init = (await (
+      await post(f.server.url, f.token, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
+    ).json()) as { result: { capabilities: Record<string, unknown> } };
+    expect(init.result.capabilities).toEqual({ tools: {}, experimental: { "claude/channel": {} } });
+    const listed = (await (
+      await post(f.server.url, f.token, { jsonrpc: "2.0", id: 2, method: "tools/list" })
+    ).json()) as { result: { tools: { name: string }[] } };
+    expect(listed.result.tools.map((tool) => tool.name)).toEqual([
+      "list_projects",
+      "list_tasks",
+      "read_task",
+      "open_task",
+      "open_review",
+      "reply_to_task",
+      "report_on_task",
+      "accept_task",
+      "close_task",
+      "move_task_to_front",
+      "run_checks_again",
+      "list_pending",
+    ]);
+    const notified = await post(f.server.url, f.token, {
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    });
+    expect(notified.status).toBe(202);
+    await expect(call(f, "open_task", { project: "alpha" })).rejects.toThrow("missing required argument");
+    await f.stop();
+  });
+});
+
+describe("tools", () => {
+  test("opening says what happened: working, or queued with why", async () => {
+    const f = await fixture();
+    const first = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });
+    expect(first).toEqual({ task: expect.any(String), state: "working", step: "work" });
+    const second = await ok(f, "open_task", { project: "alpha", title: "two", text: "do two" });
+    expect(second).toEqual({
+      task: expect.any(String),
+      state: "queued",
+      reason: 'queue "default" is full',
+    });
+    expect(f.alpha.tasks.get(String(first.task))?.opener).toEqual({ type: "session", id: "lead" });
+    expect((await ok(f, "list_tasks", { state: "queued" })).tasks).toEqual([
+      { task: second.task, project: "alpha", title: "two", state: "queued", reason: 'queue "default" is full' },
+    ]);
+    await f.stop();
+  });
+
+  test("a session cannot make its own task done by itself or accept it unasked", async () => {
+    const f = await fixture();
+    expect(
+      await refused(f, "open_task", { project: "alpha", title: "x", text: "x", done: "checks" }),
+    ).toContain("wait to be accepted");
+    const task = await open(f, "one");
+    f.alpha.tasks.finishWork(task);
+    f.alpha.tasks.checkPassed(task);
+    expect(await refused(f, "accept_task", { task })).toContain("not authorised");
+    expect((await ok(f, "list_pending")).pending).toEqual([
+      {
+        task,
+        project: "alpha",
+        title: "one",
+        state: "pending",
+        reason: "waiting for acceptance",
+        waits_for: "person",
+      },
+    ]);
+    await f.stop();
+  });
+
+  test("an authorised opener accepts its own task, and nobody else's session does", async () => {
+    const f = await fixture({ alpha: { openerMayAccept: true } });
+    const task = await open(f, "one");
+    f.alpha.tasks.finishWork(task);
+    f.alpha.tasks.checkPassed(task);
+    expect(((await ok(f, "list_pending")).pending as { waits_for: string }[])[0]?.waits_for).toBe("you");
+    const other = createSessionToken(f.store, { session: "other", projects: ["alpha"] }).token;
+    expect(await refused(f, "accept_task", { task }, other)).toContain("only the opener");
+    expect(await refused(f, "move_task_to_front", { task }, other)).toContain("only the opener");
+    expect(await ok(f, "accept_task", { task })).toEqual({ task, state: "working", step: "merge" });
+    await f.stop();
+  });
+
+  test("closing starts what was waiting, and moving to the front reorders the queue", async () => {
+    const f = await fixture();
+    const first = await open(f, "one");
+    const second = await open(f, "two");
+    const third = await open(f, "three");
+    await ok(f, "move_task_to_front", { task: third });
+    expect(await ok(f, "close_task", { task: first })).toEqual({ task: first, state: "closed" });
+    expect(f.alpha.tasks.get(third)?.state).toBe("working");
+    expect(f.alpha.tasks.get(second)?.state).toBe("queued");
+    await f.stop();
+  });
+
+  test("checks are run again for a task that failed them", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    for (let round = 0; round < 2; round += 1) {
+      f.alpha.tasks.finishWork(task);
+      f.alpha.tasks.checkFailed(task, "red");
+    }
+    expect(f.alpha.tasks.get(task)?.state).toBe("pending");
+    expect(await ok(f, "run_checks_again", { task })).toEqual({ task, state: "working", step: "check" });
+    expect(f.alpha.tasks.get(task)?.fails).toBe(0);
+    await f.stop();
+  });
+
+  test("a task reads back its rules, instructions, reports and result", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    await ok(f, "report_on_task", { task, text: "half way" });
+    const read = await ok(f, "read_task", { task });
+    expect(read).toMatchObject({
+      task,
+      title: "one",
+      state: "working",
+      step: "work",
+      opened_by_you: true,
+      rules: { after: [], queue: "default", checks: ["true"], done: "accept", opener_may_accept: false },
+      instructions: ["do one"],
+      reports: [{ text: "half way", silent: false }],
+    });
+    await f.stop();
+  });
+});
+
+describe("events", () => {
+  test("pending, done and closed reach the opener with the task's last message", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.text("I changed the parser.");
+    session.end("done");
+    await round;
+    f.alpha.tasks.finishWork(task);
+    f.alpha.tasks.checkPassed(task);
+    expect(await stream.next()).toEqual({
+      content: `${task} "one" is pending: waiting for acceptance\n\nI changed the parser.`,
+      meta: { id: task, project: "alpha", state: "pending", reason: "waiting" },
+    });
+    f.alpha.tasks.accept(task, "person");
+    f.alpha.tasks.completeMerge(task);
+    expect((await stream.next())?.meta).toEqual({ id: task, project: "alpha", state: "done", reason: "ended" });
+    const second = await open(f, "two");
+    f.alpha.tasks.close(second);
+    expect((await stream.next())?.meta).toEqual({
+      id: second,
+      project: "alpha",
+      state: "closed",
+      reason: "ended",
+    });
+    stream.close();
+    await f.stop();
+  });
+
+  test("a silent report notifies nobody and stays in the task; another report does", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    const task = await open(f, "one");
+    expect(await ok(f, "report_on_task", { task, text: "routine", silent: true })).toEqual({
+      task,
+      state: "working",
+      step: "work",
+      recorded: true,
+      silent: true,
+    });
+    await ok(f, "report_on_task", { task, text: "found a bug" });
+    expect((await stream.next())?.content).toBe(`${task} "one" reports:\n\nfound a bug`);
+    expect(f.alpha.tasks.get(task)?.reports?.map((report) => report.text)).toEqual(["routine", "found a bug"]);
+    stream.close();
+    await f.stop();
+  });
+
+  test("what happened while away is told once on connect, to the opener only", async () => {
+    const f = await fixture();
+    const other = createSessionToken(f.store, { session: "other", projects: ["alpha"] }).token;
+    const task = await open(f, "one");
+    f.alpha.tasks.close(task);
+    const first = await listen(f);
+    expect((await first.next())?.meta.id).toBe(task);
+    first.close();
+
+    const again = await listen(f);
+    const theirs = await listen(f, other);
+    const second = await open(f, "two");
+    f.alpha.tasks.close(second);
+    // The next message is the new one: the old one was not sent again.
+    expect((await again.next())?.meta.id).toBe(second);
+    const own = await open(f, "three", other);
+    f.alpha.tasks.close(own);
+    expect((await theirs.next())?.meta.id).toBe(own);
+    again.close();
+    theirs.close();
+    await f.stop();
+  });
+
+  test("a task that leaves pending and comes back is told again", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    const task = await open(f, "one");
+    f.alpha.tasks.finishWork(task);
+    f.alpha.tasks.checkPassed(task);
+    expect((await stream.next())?.meta.state).toBe("pending");
+    await ok(f, "reply_to_task", { task, text: "change it" });
+    f.alpha.tasks.finishWork(task);
+    f.alpha.tasks.checkPassed(task);
+    expect((await stream.next())?.meta.state).toBe("pending");
+    stream.close();
+    await f.stop();
+  });
+
+  test("revoking the token ends its stream before anything more is sent", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    const task = await open(f, "one");
+    revokeSessionToken(f.store, "lead");
+    f.alpha.tasks.close(task);
+    expect(await stream.next()).toBeUndefined();
+    await f.stop();
+  });
+});

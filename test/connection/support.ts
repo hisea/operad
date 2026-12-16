@@ -1,0 +1,181 @@
+/** A real MCP server on a free port over two projects, and a client for it. */
+
+import { expect } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  FakeAdapter,
+  createSessionToken,
+  openChats,
+  openProjects,
+  openStore,
+  startMcpServer,
+  type ChannelNotification,
+} from "../../src/index.ts";
+import { tempRoot, waitUntil } from "../support.ts";
+
+export function writeSettings(folder: string, settings: Record<string, unknown>): void {
+  mkdirSync(join(folder, ".operad"), { recursive: true });
+  writeFileSync(
+    join(folder, ".operad", "project.json"),
+    JSON.stringify({ remote: null, checks: ["true"], ...settings }),
+  );
+}
+
+export interface FixtureOptions {
+  readonly alpha?: Record<string, unknown>;
+  /** Makes the alpha folder before its settings are written. */
+  readonly prepareFolder?: (folder: string) => void;
+}
+
+export async function fixture(options: FixtureOptions = {}) {
+  const root = await tempRoot();
+  const alphaPath = join(root, "alpha");
+  const betaPath = join(root, "beta");
+  mkdirSync(alphaPath);
+  mkdirSync(betaPath);
+  options.prepareFolder?.(alphaPath);
+  writeSettings(alphaPath, options.alpha ?? {});
+  writeSettings(betaPath, {});
+  const store = openStore({ path: join(root, "store.sqlite") });
+  const adapter = new FakeAdapter("fake");
+  const chats = openChats({ store, adapters: [adapter] });
+  const alpha = openProjects({ store, projectPath: alphaPath });
+  const beta = openProjects({ store, projectPath: betaPath });
+  const served = [
+    { id: "alpha", projects: alpha },
+    { id: "beta", projects: beta },
+  ];
+  const logged: string[] = [];
+  const server = startMcpServer({
+    store,
+    chats,
+    projects: served,
+    log: (line) => logged.push(line),
+  });
+  const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
+  return {
+    root,
+    store,
+    adapter,
+    chats,
+    alpha,
+    beta,
+    served,
+    server,
+    token,
+    logged,
+    async stop(): Promise<void> {
+      await server.stop();
+      store.close();
+    },
+  };
+}
+
+export type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+export function post(url: string, token: string | undefined, body: unknown): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+export interface ToolAnswer {
+  readonly isError?: boolean;
+  readonly content: readonly { readonly text: string }[];
+  readonly structuredContent?: Record<string, unknown>;
+}
+
+export async function call(
+  f: Fixture,
+  name: string,
+  args: Record<string, unknown> = {},
+  token = f.token,
+): Promise<ToolAnswer> {
+  const response = await post(f.server.url, token, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const body = (await response.json()) as { result?: ToolAnswer; error?: { message: string } };
+  if (body.result === undefined) throw new Error(body.error?.message ?? "no result");
+  return body.result;
+}
+
+/** The structured result of a call that must succeed. */
+export async function ok(
+  f: Fixture,
+  name: string,
+  args: Record<string, unknown> = {},
+  token = f.token,
+): Promise<Record<string, unknown>> {
+  const answer = await call(f, name, args, token);
+  expect(answer.isError, answer.content[0]?.text).toBeUndefined();
+  return answer.structuredContent ?? {};
+}
+
+/** The text of a call that must be refused. */
+export async function refused(
+  f: Fixture,
+  name: string,
+  args: Record<string, unknown>,
+  token = f.token,
+): Promise<string> {
+  const answer = await call(f, name, args, token);
+  expect(answer.isError).toBe(true);
+  return answer.content[0]?.text ?? "";
+}
+
+export async function open(f: Fixture, title: string, token = f.token): Promise<string> {
+  const receipt = await ok(f, "open_task", { project: "alpha", title, text: `do ${title}` }, token);
+  return String(receipt.task);
+}
+
+/** The session's event stream; `next` waits for the next channel message. */
+export async function listen(f: Fixture, token = f.token) {
+  const abort = new AbortController();
+  const response = await fetch(f.server.url, {
+    headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" },
+    signal: abort.signal,
+  });
+  expect(response.status).toBe(200);
+  const body = response.body;
+  if (body === null) throw new Error("no stream");
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const next = async (): Promise<ChannelNotification | undefined> => {
+    for (;;) {
+      const at = buffer.indexOf("\n\n");
+      if (at >= 0) {
+        const block = buffer.slice(0, at);
+        buffer = buffer.slice(at + 2);
+        if (!block.startsWith("data: ")) continue;
+        const message = JSON.parse(block.slice(6)) as { method: string; params: ChannelNotification };
+        expect(message.method).toBe("notifications/claude/channel");
+        return message.params;
+      }
+      const chunk = await reader.read();
+      if (chunk.done) return undefined;
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+  };
+  return { next, close: () => abort.abort() };
+}
+
+/** Has an agent session working in the task's chat. */
+export async function runningChat(f: Fixture, task: string) {
+  f.chats.open({ id: task, agent: "fake", folder: f.root });
+  const count = f.adapter.sessions.length;
+  const round = f.chats.sendMessage(task, { text: "start" });
+  await waitUntil(() => f.adapter.sessions.length > count);
+  const session = f.adapter.lastSession;
+  if (session === undefined) throw new Error("no session");
+  return { session, round };
+}
