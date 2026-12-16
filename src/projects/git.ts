@@ -13,7 +13,7 @@ import {
   realGitFinderHost,
 } from "../platform/index.ts";
 import { isRecord } from "../platform/support.ts";
-import type { ProjectSettings } from "./settings.ts";
+import type { ProjectSettings, ResolvedProjectSettings } from "./settings.ts";
 
 export interface GitResult {
   readonly ok: boolean;
@@ -152,7 +152,7 @@ export function gitOrThrow(cwd: string, args: readonly string[], options?: GitOp
 /** True when the project has no remote configured or origin is absent and not named. */
 export function effectiveRemote(
   cwd: string,
-  settings: Pick<ProjectSettings, "remote" | "remoteSet">,
+  settings: Pick<ResolvedProjectSettings, "remote" | "remoteSet">,
 ): string | undefined {
   if (settings.remoteSet) return settings.remote;
   const name = settings.remote ?? "origin";
@@ -161,14 +161,14 @@ export function effectiveRemote(
 }
 
 /** The name a task branch starts from and merges into. */
-export function baseName(settings: Pick<ProjectSettings, "remote" | "mainBranch">): string {
+export function baseName(settings: Pick<ResolvedProjectSettings, "remote" | "mainBranch">): string {
   return settings.remote === undefined
     ? settings.mainBranch
     : `${settings.remote}/${settings.mainBranch}`;
 }
 
 /** The full ref of the base branch. */
-export function baseRef(settings: Pick<ProjectSettings, "remote" | "mainBranch">): string {
+export function baseRef(settings: Pick<ResolvedProjectSettings, "remote" | "mainBranch">): string {
   return settings.remote === undefined
     ? `refs/heads/${settings.mainBranch}`
     : `refs/remotes/${settings.remote}/${settings.mainBranch}`;
@@ -177,7 +177,7 @@ export function baseRef(settings: Pick<ProjectSettings, "remote" | "mainBranch">
 /** Fetches the remote; a project without one has nothing to fetch. */
 export function fetchRemote(
   cwd: string,
-  settings: Pick<ProjectSettings, "remote">,
+  settings: Pick<ResolvedProjectSettings, "remote">,
   args: readonly string[] = ["--prune"],
 ): GitResult {
   if (settings.remote === undefined) return { ok: true, out: "", err: "" };

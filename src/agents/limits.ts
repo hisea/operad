@@ -36,7 +36,69 @@ export interface AcquireOptions {
 /** One held place, released exactly once. */
 export interface AgentPlace {
   readonly agent: string;
+  readonly held: boolean;
   release(): void;
+}
+
+/** Refused when a place object was already handed to a session. */
+export class AgentPlaceTakenError extends Error {
+  constructor() {
+    super("the agent place was already handed to a session");
+    this.name = new.target.name;
+  }
+}
+
+interface PlaceState {
+  readonly agent: string;
+  held: boolean;
+  claimed: boolean;
+  stopRequested: boolean;
+  stop?: (() => Promise<void>) | undefined;
+}
+
+const PLACE_STATES = new WeakMap<AgentPlace, PlaceState>();
+const CLAIMED_PLACES = new WeakSet<AgentPlace>();
+
+/** True while the place is still held by its limiter. */
+export function agentPlaceHeld(place: AgentPlace): boolean {
+  return PLACE_STATES.get(place)?.held ?? false;
+}
+
+/** True once the place object was handed to a session. */
+export function agentPlaceClaimed(place: AgentPlace): boolean {
+  return CLAIMED_PLACES.has(place) || PLACE_STATES.get(place)?.claimed === true;
+}
+
+/** Hands a place object to one session; a second claim is refused. */
+export function claimAgentPlace(place: AgentPlace): boolean {
+  if (CLAIMED_PLACES.has(place)) return false;
+  const state = PLACE_STATES.get(place);
+  if (state !== undefined && (!state.held || state.claimed)) return false;
+  CLAIMED_PLACES.add(place);
+  if (state !== undefined) state.claimed = true;
+  return true;
+}
+
+/** Asks the session owning a place to stop, even before its session is bound. */
+export async function stopAgentPlace(place: AgentPlace): Promise<void> {
+  const state = PLACE_STATES.get(place);
+  if (state === undefined) return;
+  const stop = state.stop;
+  if (stop !== undefined) {
+    await stop();
+    return;
+  }
+  if (state.claimed && state.held) state.stopRequested = true;
+}
+
+function bindAgentPlaceSession(place: AgentPlace, stop: () => Promise<void>): void {
+  const state = PLACE_STATES.get(place);
+  if (state === undefined) return;
+  state.stop = stop;
+  if (state.stopRequested) {
+    state.stopRequested = false;
+    void stop().catch(() => undefined);
+  }
 }
 
 interface Waiter {
@@ -114,8 +176,12 @@ export class AgentLimiter {
     return [...places.values()].filter((holder): holder is string => holder !== undefined);
   }
 
-  private take(agent: string, holder: string | undefined): AgentPlace | undefined {
-    if (this.used(agent) >= this.limitOf(agent)) return undefined;
+  private take(
+    agent: string,
+    holder: string | undefined,
+    force = false,
+  ): AgentPlace | undefined {
+    if (!force && this.used(agent) >= this.limitOf(agent)) return undefined;
     const token = this.nextToken;
     this.nextToken += 1;
     let places = this.held.get(agent);
@@ -124,19 +190,46 @@ export class AgentLimiter {
       this.held.set(agent, places);
     }
     places.set(token, holder);
-    let released = false;
-    return {
+    const state: PlaceState = { agent, held: true, claimed: false, stopRequested: false };
+    const place: AgentPlace = {
       agent,
+      get held() {
+        return state.held;
+      },
       release: () => {
-        if (released) return;
-        released = true;
+        if (!state.held) return;
+        state.held = false;
+        state.stop = undefined;
+        state.stopRequested = false;
         const current = this.held.get(agent);
-        if (current === undefined) return;
-        current.delete(token);
+        if (current === undefined || !current.delete(token)) return;
         if (current.size === 0) this.held.delete(agent);
         this.wake();
       },
     };
+    PLACE_STATES.set(place, state);
+    return place;
+  }
+
+  /** Takes a place for a task already working, even above a lowered limit. */
+  restore(agent: string, holder: string): AgentPlace {
+    const place = this.take(agent, holder, true);
+    if (place === undefined) throw new Error(`could not restore a ${agent} place`);
+    return place;
+  }
+
+  /** Whether the agent has a free place right now. */
+  hasRoom(agent: string): boolean {
+    return this.used(agent) < this.limitOf(agent);
+  }
+
+  /**
+   * Takes a place for an agent now, or returns undefined when it is full. It
+   * never waits and reports no wait line; callers that cannot start use it.
+   */
+  tryAcquire(agent: string, options: Pick<AcquireOptions, "holder" | "signal"> = {}): AgentPlace | undefined {
+    if (options.signal?.aborted === true) return undefined;
+    return this.take(agent, options.holder);
   }
 
   /**
@@ -145,7 +238,7 @@ export class AgentLimiter {
    */
   acquire(agent: string, options: AcquireOptions = {}): Promise<AgentPlace | undefined> {
     if (options.signal?.aborted === true) return Promise.resolve(undefined);
-    const immediate = this.take(agent, options.holder);
+    const immediate = this.tryAcquire(agent, options);
     if (immediate !== undefined) return Promise.resolve(immediate);
     options.onWait?.(
       waitingLine(agent, this.used(agent), this.limitOf(agent), this.holders(agent)),
@@ -536,6 +629,8 @@ function watchEvents(
 /** What a caller may set when opening a session through `AgentSessions`. */
 export interface OpenSessionOptions extends AcquireOptions {
   readonly clock?: Clock | undefined;
+  /** A place already taken by a task; this session takes ownership of it. */
+  readonly place?: AgentPlace | undefined;
 }
 
 /** What a caller gives when opening any session through `AgentSessions`. */
@@ -599,12 +694,21 @@ export class AgentSessions {
     options: OpenSessionOptions,
   ): Promise<AgentSession | undefined> {
     const onWait = options.onWait ?? this.onWait;
-    const place = await this.limiter.acquire(agent, {
-      ...(options.holder === undefined ? {} : { holder: options.holder }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      ...(onWait === undefined ? {} : { onWait }),
-    });
-    if (place === undefined) return undefined;
+    let place: AgentPlace | undefined;
+    if (options.place !== undefined) {
+      if (options.place.agent !== agent) {
+        throw new Error(`the place is for ${options.place.agent}, not ${agent}`);
+      }
+      if (!claimAgentPlace(options.place)) throw new AgentPlaceTakenError();
+      place = options.place;
+    } else {
+      place = await this.limiter.acquire(agent, {
+        ...(options.holder === undefined ? {} : { holder: options.holder }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(onWait === undefined ? {} : { onWait }),
+      });
+      if (place === undefined) return undefined;
+    }
     let session: AgentSession;
     try {
       session = await create();
@@ -619,6 +723,7 @@ export class AgentSessions {
       clock: options.clock ?? this.clock,
       onFinish: () => place.release(),
     });
+    bindAgentPlaceSession(place, () => limited.stop());
     return {
       events: limited.events,
       sendMessage: (text: string): Promise<boolean> => limited.sendMessage(text),

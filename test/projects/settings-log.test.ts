@@ -82,7 +82,7 @@ describe("project settings", () => {
       prepare: ["echo hi"],
       gate: { commands: ["bun test"], commandTimeoutSecs: 30 },
       integration: { keyCommands: ["true"], batch: 2 },
-      queues: { default: { workers: ["pi"], concurrency: 2 } },
+      queues: { default: { agents: ["pi"], places: 2 } },
       defaultQueue: "default",
       doneBy: "checks",
     });
@@ -106,7 +106,10 @@ describe("project settings", () => {
     ).toThrow(/failed\.match: must have exactly one capture group/);
     expect(() => validateProjectSettings({ doneBy: "maybe" })).toThrow(/doneBy/);
     expect(() =>
-      validateProjectSettings({ queues: { only: { places: 1 } }, defaultQueue: "missing" }),
+      validateProjectSettings({
+        queues: { only: { agents: ["pi"], places: 1 } },
+        defaultQueue: "missing",
+      }),
     ).toThrow(/defaultQueue/);
     expect(() => validateProjectSettings({ mergedCheck: { batch: 0 } })).toThrow(/batch/);
   });

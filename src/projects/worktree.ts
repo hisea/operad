@@ -28,9 +28,11 @@ import {
   mergeInProgress,
   pathInside,
 } from "./git.ts";
-import type { ProjectSettings } from "./settings.ts";
-
-export interface ResolvedProjectSettings extends ProjectSettings {}
+import {
+  resolveProjectSettings,
+  type ProjectSettings,
+  type ResolvedProjectSettings,
+} from "./settings.ts";
 
 /** The branch a task works on. */
 export function workBranch(taskId: string): string {
@@ -43,7 +45,11 @@ export function worktreePath(
   settings: Pick<ProjectSettings, "worktreeRoot">,
   taskId: string,
 ): string {
-  const path = resolve(projectPath, settings.worktreeRoot, taskId);
+  const path = resolve(
+    projectPath,
+    settings.worktreeRoot ?? ".operad-worktrees",
+    taskId,
+  );
   assertInsideProject(projectPath, path, "worktreeRoot");
   return path;
 }
@@ -54,7 +60,12 @@ export function gateWorktreePath(
   settings: Pick<ProjectSettings, "worktreeRoot">,
   name: string,
 ): string {
-  const path = resolve(projectPath, settings.worktreeRoot, ".gates", name);
+  const path = resolve(
+    projectPath,
+    settings.worktreeRoot ?? ".operad-worktrees",
+    ".gates",
+    name,
+  );
   assertInsideProject(projectPath, path, "worktreeRoot");
   return path;
 }
@@ -63,9 +74,10 @@ export function gateWorktreePath(
 export function resolveRemote(
   projectPath: string,
   settings: ProjectSettings,
-): ProjectSettings {
-  const remote = effectiveRemote(projectPath, settings);
-  return { ...settings, remote };
+): ResolvedProjectSettings {
+  const full = resolveProjectSettings(settings);
+  const remote = effectiveRemote(projectPath, full);
+  return { ...full, ...(remote === undefined ? {} : { remote }) };
 }
 
 export type WorktreeResult =

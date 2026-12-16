@@ -40,6 +40,35 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
   const path = join(await tempRoot(), "tasks.sqlite");
   const store = openStore({ path });
   let now = 1_000;
+  const hasQueueSettings =
+    options.projectSettings !== undefined ||
+    options.queues !== undefined ||
+    options.projectQueues !== undefined ||
+    options.queueSettings !== undefined ||
+    options.projectQueueSettings !== undefined;
+  const queuePlaces = options.queuePlaces ?? {};
+  const queueNames = new Set([
+    "default",
+    "bots",
+    "code",
+    "other",
+    "q",
+    "x",
+    "y",
+    ...Object.keys(queuePlaces),
+  ]);
+  const queues = Object.fromEntries(
+    [...queueNames].map((name) => [
+      name,
+      { agents: ["fake"], places: queuePlaces[name] ?? 100 },
+    ]),
+  );
+  const hasAgentSettings =
+    options.agents !== undefined ||
+    options.agentsSettings !== undefined ||
+    options.agentSettings !== undefined ||
+    options.agentLimiter !== undefined ||
+    options.limiter !== undefined;
   const tasks = openTasks({
     store,
     clock: () => now,
@@ -47,6 +76,18 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
       let next = 1;
       return () => `t${next++}`;
     })(),
+    ...(hasQueueSettings
+      ? {}
+      : { projectSettings: { defaultQueue: "default", queues } }),
+    ...(hasAgentSettings
+      ? {}
+      : {
+          agents: {
+            agents: {
+              fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 },
+            },
+          },
+        }),
     ...options,
   });
   return {
@@ -1092,17 +1133,17 @@ describe("rework regressions", () => {
     const { tasks, store } = await setup();
     try {
       openBasic(tasks, "a", {
-        start: { kind: "repeat", everyMs: 60_000, from: 0 },
+        start: { kind: "repeat", everyMs: 60_000, from: 1_000 },
       });
-      driveToDone(tasks, "a");
-      expect(tasks.get("a")?.rules.start).toEqual({
-        kind: "repeat",
-        everyMs: 60_000,
-        from: 0,
-      });
-      const follow = tasks.reply("a", "one more run");
+      tasks.confirm("a");
+      const opened = tasks.fireRepeats().opened;
+      const run = opened[0];
+      if (run === undefined) throw new Error("the repeating task opened no run");
+      driveToDone(tasks, run.id);
+      expect(tasks.get(run.id)?.state).toBe("done");
+      const follow = tasks.reply(run.id, "one more run");
       expect(follow.rules.start).toBeUndefined();
-      expect(follow.rules.after).toEqual(["a"]);
+      expect(follow.rules.after).toEqual([run.id]);
       expect(follow.state).toBe("queued");
     } finally {
       store.close();

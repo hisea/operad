@@ -1,0 +1,332 @@
+/**
+ * The agy adapter: starts the user's own Antigravity CLI as an ACP server in a
+ * temporary Gemini directory whose settings carry the profile's path rules.
+ */
+
+import type {
+  AgentAdapter,
+  AgentMcpServer,
+  AgentResumeRequest,
+  AgentSession,
+  AgentStartRequest,
+  AgentUsage,
+} from "../adapter.ts";
+import {
+  readProfile,
+  withDefaultAccess,
+} from "../access/index.ts";
+import { systemClock, type Clock } from "../../platform/process-group.ts";
+import {
+  GrantTracker,
+  SessionRuntime,
+} from "../runtime/session.ts";
+import { directoryProblem } from "../runtime/process.ts";
+import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
+import {
+  acpStageFailure,
+  runAcpSession,
+  type AcpEndMapping,
+} from "../acp/session.ts";
+import type { AcpEnd, AcpPermissionRequest } from "../acp/acp.ts";
+import { mapAgyCall, agyVerdict } from "./refusal.ts";
+import { createAgySettingsDir, removeAgySettingsDir } from "./settings.ts";
+
+export * from "./settings.ts";
+export * from "./refusal.ts";
+
+/** The oldest Antigravity this adapter's ACP shapes were read from. */
+export const AGY_FLOOR = "1.5.30";
+/** Antigravity's own command that signs a person in. */
+export const SIGN_IN_COMMAND = "agy login";
+/** The reasoning levels Antigravity's `thought_level` option offers. */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
+
+const SIGN_IN_HINT =
+  /please sign in|not currently signed in|not signed in|authentication required|run [`'"]?agy login|sign in to view/i;
+
+/** Whether a message Antigravity wrote says the person is signed out. */
+export function signedOutMessage(message: string): boolean {
+  return SIGN_IN_HINT.test(message);
+}
+
+/** What an adapter may configure for every agy session it starts. */
+export interface AgyAdapterOptions {
+  /** The program and arguments that start agy; unset is `agy`. */
+  readonly command?: readonly string[] | undefined;
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly clock?: Clock | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly secretValues?: readonly string[] | undefined;
+  readonly cancelGraceMs?: number | undefined;
+  /** The user's Gemini directory to mirror for a run's settings; a test names its own. */
+  readonly geminiDir?: string | undefined;
+  readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
+  /** Tells the caller that a one-time permission was used; a false answer refuses it. */
+  readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+}
+
+function commandOf(setting: unknown): readonly string[] {
+  if (setting === undefined) return ["agy"];
+  if (
+    !Array.isArray(setting) ||
+    setting.length === 0 ||
+    !setting.every((word) => typeof word === "string" && word.length > 0)
+  ) {
+    throw new Error("command must be a non-empty list of strings: the program and its arguments");
+  }
+  return setting.filter((word): word is string => typeof word === "string");
+}
+
+function usageFor(
+  end: AcpEnd | undefined,
+  context: { readonly used: number; readonly window?: number } | undefined,
+): AgentUsage | undefined {
+  if (end?.kind !== "stopped") return undefined;
+  const usage = end.usage;
+  return {
+    ...(usage?.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
+    ...(usage?.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
+    ...(usage?.cachedReadTokens == null ? {} : { cacheReadTokens: usage.cachedReadTokens }),
+    ...(usage?.cachedWriteTokens == null ? {} : { cacheWriteTokens: usage.cachedWriteTokens }),
+    costMicros: null,
+    ...(context === undefined ? {} : { contextUsed: context.used }),
+    ...(context?.window === undefined ? {} : { contextWindow: context.window }),
+  };
+}
+
+function sessionIdOf(end: AcpEnd | undefined, resume: string | undefined): string | null {
+  if (end?.kind === "stopped") return end.sessionId.length > 0 ? end.sessionId : (resume ?? null);
+  if (end?.kind === "error") return end.sessionId ?? resume ?? null;
+  return resume ?? null;
+}
+
+/** The agy adapter. */
+export class AgyAdapter implements AgentAdapter {
+  readonly name = "agy";
+  private readonly options: AgyAdapterOptions;
+  private readonly grants: GrantTracker;
+
+  constructor(options: AgyAdapterOptions = {}) {
+    this.options = options;
+    this.grants = new GrantTracker(options.useGrant);
+  }
+
+  start(request: AgentStartRequest): Promise<AgentSession> {
+    return Promise.resolve(this.open(request));
+  }
+
+  resume(request: AgentResumeRequest): Promise<AgentSession> {
+    return Promise.resolve(this.open(request, request.sessionId));
+  }
+
+  private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
+    const runtime = new SessionRuntime({ supportsMessages: false });
+    void this.run(runtime, request, resumeSession);
+    return runtime;
+  }
+
+  private async run(
+    runtime: SessionRuntime,
+    request: AgentStartRequest,
+    resumeSession: string | undefined,
+  ): Promise<void> {
+    const now = this.options.now ?? Date.now;
+    const clock = this.options.clock ?? systemClock;
+    const secrets = this.options.secretValues ?? [];
+    const read = readProfile(withDefaultAccess(request.access));
+    if (!read.ok) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: `access.${read.message}`,
+      });
+      return;
+    }
+    const profile = read.profile;
+    const cwdProblem = directoryProblem(request.cwd);
+    if (cwdProblem !== undefined) {
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
+      return;
+    }
+    if (
+      profile.readOnly === true ||
+      (profile.level !== undefined && profile.level !== "full")
+    ) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message:
+          "agy carries only the full access level and cannot enforce readOnly or a lower level",
+      });
+      return;
+    }
+    let command: readonly string[];
+    try {
+      command = commandOf(this.options.command);
+    } catch (error) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    const program = command[0] ?? "agy";
+    let requestServers;
+    try {
+      requestServers = mcpServersOf(request);
+    } catch (error) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    const optionServers = (this.options.mcpServers ?? []).filter(
+      (entry): entry is AgentMcpServer => typeof entry !== "string",
+    );
+    const allServers = [
+      ...requestServers,
+      ...optionServers.filter(
+        (server) => !requestServers.some((existing) => existing.name === server.name),
+      ),
+    ];
+    let settingsDir: string;
+    try {
+      settingsDir = await createAgySettingsDir(profile, {
+        ...(this.options.geminiDir === undefined
+          ? {}
+          : { geminiDir: this.options.geminiDir }),
+        cwd: request.cwd,
+        signal: runtime.signal,
+      });
+    } catch (error) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: `agy's permission settings could not be prepared: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+      return;
+    }
+    if (runtime.stopped) {
+      await removeAgySettingsDir(settingsDir, this.options.geminiDir);
+      runtime.end("cancelled", { sessionId: resumeSession ?? null });
+      return;
+    }
+
+    const sequence =
+      this.options.model === undefined && this.options.effort === undefined
+        ? []
+        : [
+            ...(this.options.model === undefined
+              ? []
+              : [{ configId: "model", value: this.options.model }]),
+            ...(this.options.effort === undefined
+              ? []
+              : [{ configId: "thought_level", value: this.options.effort }]),
+          ];
+
+    await runAcpSession({
+      runtime,
+      cwd: request.cwd,
+      prompt: request.prompt,
+      profile,
+      program,
+      args: [
+        ...command.slice(1),
+        "acp",
+        "--disable-telemetry",
+        "--gemini-dir",
+        settingsDir,
+      ],
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      ...(sequence.length === 0 ? {} : { config: sequence }),
+      ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),
+      ...(resumeSession === undefined ? {} : { resumeSession }),
+      secrets,
+      now,
+      clock,
+      ...(this.options.cancelGraceMs === undefined
+        ? {}
+        : { cancelGraceMs: this.options.cancelGraceMs }),
+      mapCall: mapAgyCall,
+      verdictOf: agyVerdict,
+      useGrant: (waitId) => this.grants.use(waitId),
+      usedGrants: new Set<string>(),
+      onQuestion: async (request: AcpPermissionRequest): Promise<boolean | string> => {
+        void request;
+        return false;
+      },
+      onCleanup: async () => {
+        await removeAgySettingsDir(settingsDir, this.options.geminiDir);
+      },
+      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
+        const sessionId = sessionIdOf(end, resumeSession);
+        if (stopRequested) return { reason: "cancelled", sessionId };
+        if (end === undefined) {
+          const tail = exit.stderrTail.trim();
+          return {
+            reason: "failed",
+            sessionId,
+            message:
+              `agy ended without a result (exit code ${exit.code ?? 0})` +
+              (tail.length > 0 ? `: ${tail}` : ""),
+          };
+        }
+        if (end.kind === "error") {
+          const failed = acpStageFailure(end, resumeSession, "agy");
+          return {
+            reason: "failed",
+            sessionId,
+            message: failed.message,
+            ...(signedOutMessage(end.error.message)
+              ? { signInCommand: SIGN_IN_COMMAND }
+              : {}),
+          };
+        }
+        const usage = usageFor(end, context);
+        if (
+          resumeSession !== undefined &&
+          end.stopReason !== "cancelled" &&
+          end.sessionId !== resumeSession
+        ) {
+          return {
+            reason: "failed",
+            sessionId,
+            ...(usage === undefined ? {} : { usage }),
+            message: `agy did not continue the session ${resumeSession}; it answered with ${
+              end.sessionId.length > 0 ? end.sessionId : "no session"
+            }`,
+          };
+        }
+        if (end.stopReason === "end_turn") {
+          return {
+            reason: "done",
+            sessionId,
+            ...(usage === undefined ? {} : { usage }),
+          };
+        }
+        if (end.stopReason === "cancelled") {
+          return {
+            reason: "cancelled",
+            sessionId,
+            ...(usage === undefined ? {} : { usage }),
+          };
+        }
+        return {
+          reason: "failed",
+          sessionId,
+          ...(usage === undefined ? {} : { usage }),
+          message: `agy stopped with ${end.stopReason}`,
+        };
+      },
+    });
+  }
+}
+
+/** Creates an agy adapter with the given configuration. */
+export function createAgyAdapter(options: AgyAdapterOptions = {}): AgyAdapter {
+  return new AgyAdapter(options);
+}
+
+export default createAgyAdapter();

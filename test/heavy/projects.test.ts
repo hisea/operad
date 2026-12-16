@@ -792,7 +792,13 @@ describe("projects rework fixes", () => {
       queues: { default: { places: 6 } },
       doneBy: "checks",
     });
-    const { store, projects } = openProject(root, repo);
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const agent = { sessions: 10, wallTimeSecs: 100, stallSecs: 10 };
+    const projects = openProjects({
+      store,
+      projectPath: repo,
+      agents: { agents: { claude: agent, pi: agent, codex: agent } },
+    });
     try {
       const ids = Array.from(
         { length: 6 },

@@ -42,8 +42,10 @@ import {
 } from "./git.ts";
 import {
   loadProjectSettingsSync,
+  resolveProjectSettings,
   type CheckCommand,
   type ProjectSettings,
+  type ResolvedProjectSettings,
 } from "./settings.ts";
 import { readCheckRecord, readTaskBase } from "./state.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
@@ -68,8 +70,10 @@ interface MergeEntry {
   readonly task: Task;
 }
 
-function contextSettings(context: MergeContext): ProjectSettings {
-  return context.settings ?? loadProjectSettingsSync(context.projectPath);
+function contextSettings(context: MergeContext): ResolvedProjectSettings {
+  return resolveProjectSettings(
+    context.settings ?? loadProjectSettingsSync(context.projectPath),
+  );
 }
 
 function contextLogDirectory(context: MergeContext): string {
@@ -162,7 +166,7 @@ function noChangesText(): string {
 
 function mergeCommands(
   entries: readonly MergeEntry[],
-  settings: ProjectSettings,
+  settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
   const commands: CheckCommand[] = [];
   const seen = new Set<string>();
@@ -190,7 +194,7 @@ function conflictText(files: readonly string[], heading: string): string {
 
 function writeLocalMain(
   projectPath: string,
-  settings: ProjectSettings,
+  settings: ResolvedProjectSettings,
   base: string,
   head: string,
 ): { readonly ok: true } | { readonly ok: false; readonly message: string } {
@@ -221,7 +225,7 @@ function writeLocalMain(
 
 function pushMain(
   gate: string,
-  settings: ProjectSettings,
+  settings: ResolvedProjectSettings,
 ): { readonly ok: true } | { readonly ok: false; readonly message: string } {
   if (settings.remote === undefined) {
     return { ok: true };
@@ -244,7 +248,7 @@ function pushMain(
 
 function followLocalMainAfterPush(
   projectPath: string,
-  settings: ProjectSettings,
+  settings: ResolvedProjectSettings,
   head: string,
 ): void {
   const localMain = commitOf(projectPath, settings.mainBranch);
@@ -285,7 +289,7 @@ function uncommittedWorktree(
 
 async function attemptLand(
   entries: readonly MergeEntry[],
-  settings: ProjectSettings,
+  settings: ResolvedProjectSettings,
   context: MergeContext,
   logName: string,
 ): Promise<AttemptResult> {

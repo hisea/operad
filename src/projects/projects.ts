@@ -45,7 +45,9 @@ import {
 import {
   loadProjectSettings,
   loadProjectSettingsSync,
+  resolveProjectSettings,
   type ProjectSettings,
+  type ResolvedProjectSettings,
 } from "./settings.ts";
 import {
   claimCheckRun,
@@ -83,7 +85,9 @@ export interface ProjectRunnerOptions {
 function resolveContext(options: ProjectRunnerOptions): MergeContext {
   const settings = resolveRemote(
     options.projectPath,
-    options.settings ?? loadProjectSettingsSync(options.projectPath),
+    resolveProjectSettings(
+      options.settings ?? loadProjectSettingsSync(options.projectPath),
+    ),
   );
   return mergeContextOf({
     projectPath: options.projectPath,
@@ -180,7 +184,9 @@ export async function runProjectChecks(
 ): Promise<CheckRunOutcome> {
   const task = options.task;
   const context = resolveContext(options);
-  const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
+  const settings = resolveProjectSettings(
+    context.settings ?? loadProjectSettingsSync(options.projectPath),
+  );
   const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
   const now = options.clock ?? Date.now;
   const runId = randomUUID();
@@ -367,7 +373,9 @@ export async function runProjectPrepare(
   }
   const run = task.prepareRun;
   const context = resolveContext(options);
-  const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
+  const settings = resolveProjectSettings(
+    context.settings ?? loadProjectSettingsSync(options.projectPath),
+  );
   const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
   const ensured = ensureWorktreeWithBase(
     context.store,
@@ -452,19 +460,20 @@ export function openProjectTask(
   input: ProjectTaskInput,
   settings: ProjectSettings,
 ): Task {
+  const full = resolveProjectSettings(settings);
   const given = input.rules ?? {};
-  const queue = given.queue ?? settings.defaultQueue;
+  const queue = given.queue ?? full.defaultQueue;
   const checks =
     given.checks !== undefined
       ? given.checks
-      : settings.checks.map((command) => (typeof command === "string" ? command : command.run));
+      : full.checks.map((command) => (typeof command === "string" ? command : command.run));
   if (input.owner.type === "project" && checks.length === 0) {
     throw new TaskRuleError("a task that changes code needs at least one check");
   }
   const rules: TaskRuleInput = {
     queue,
     checks,
-    doneBy: given.doneBy ?? settings.doneBy,
+    doneBy: given.doneBy ?? full.doneBy,
     ...(given.after === undefined ? {} : { after: given.after }),
     ...(given.start === undefined ? {} : { start: given.start }),
     ...(given.openerAuthorised === undefined
@@ -496,6 +505,11 @@ export interface ProjectsOptions {
   readonly clock?: (() => number) | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
+  readonly agents?: TasksOptions["agents"] | undefined;
+  readonly agentsSettings?: TasksOptions["agentsSettings"] | undefined;
+  readonly agentSettings?: TasksOptions["agentSettings"] | undefined;
+  readonly agentLimiter?: TasksOptions["agentLimiter"] | undefined;
+  readonly limiter?: TasksOptions["limiter"] | undefined;
 }
 
 /** The projects module for one project folder, with its tasks module wired in. */
@@ -505,8 +519,8 @@ export interface Projects {
   readonly tasks: Tasks;
   readonly checkRunner: TaskCheckRunner;
   readonly merger: TaskMerger;
-  settings(): ProjectSettings;
-  reloadSettings(): Promise<ProjectSettings>;
+  settings(): ResolvedProjectSettings;
+  reloadSettings(): Promise<ResolvedProjectSettings>;
   openTask(input: ProjectTaskInput): Task;
   ensureWorktree(taskId: string, options?: Partial<EnsureWorktreeOptions>): WorktreeResult;
   worktreePath(taskId: string): string;
@@ -523,7 +537,9 @@ export interface Projects {
 export function openProjects(options: ProjectsOptions): Projects {
   const projectPath = options.projectPath ?? options.path ?? options.project ?? options.root;
   if (projectPath === undefined) throw new TaskRuleError("openProjects needs a projectPath");
-  let settings = options.settings ?? loadProjectSettingsSync(projectPath);
+  let settings = resolveProjectSettings(
+    options.settings ?? loadProjectSettingsSync(projectPath),
+  );
   const logDirectory = options.logDirectory ?? projectLogDirectory(projectPath);
   const context: MergeContext = {
     projectPath,
@@ -574,11 +590,23 @@ export function openProjects(options: ProjectsOptions): Projects {
     store: options.store,
     checks: checkRunner,
     merge: merger,
+    projectSettings: settings,
     queuePlaces,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.maxCheckFailures === undefined
       ? {}
       : { maxCheckFailures: options.maxCheckFailures }),
+    ...(options.agents === undefined ? {} : { agents: options.agents }),
+    ...(options.agentsSettings === undefined
+      ? {}
+      : { agentsSettings: options.agentsSettings }),
+    ...(options.agentSettings === undefined
+      ? {}
+      : { agentSettings: options.agentSettings }),
+    ...(options.agentLimiter === undefined
+      ? {}
+      : { agentLimiter: options.agentLimiter }),
+    ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
   };
   const tasks = options.tasks ?? openTasks(taskOptions);
   return {
@@ -589,7 +617,8 @@ export function openProjects(options: ProjectsOptions): Projects {
     merger,
     settings: () => settings,
     async reloadSettings() {
-      settings = await loadProjectSettings(projectPath);
+      settings = resolveProjectSettings(await loadProjectSettings(projectPath));
+      if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
       return settings;
     },
     openTask(input) {

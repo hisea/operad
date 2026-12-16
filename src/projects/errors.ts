@@ -7,16 +7,6 @@ export class ProjectError extends Error {
   }
 }
 
-/** A settings file that cannot be read or breaks the schema. */
-export class ProjectSettingsError extends ProjectError {
-  readonly field: string;
-
-  constructor(field: string, detail: string) {
-    super(`${field}: ${detail}`);
-    this.field = field;
-  }
-}
-
 /** A git operation the project could not complete. */
 export class ProjectGitError extends ProjectError {
   readonly cwd: string;
