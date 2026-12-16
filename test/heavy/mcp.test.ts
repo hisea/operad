@@ -63,6 +63,46 @@ describe("MCP over a git project", () => {
     await f.stop();
   });
 
+  test("a review that changed no file is done without saying so, even after main moved", async () => {
+    const f = await fixture({ prepareFolder: repository });
+    const folder = f.alpha.projectPath;
+    const task = await open(f, "one");
+    const worktree = f.alpha.ensureWorktree(task);
+    if (worktree.kind !== "ready") throw new Error("no worktree");
+    commit(worktree.path, "feature.txt");
+    f.alpha.tasks.finishWork(task);
+    await f.alpha.runChecks(task);
+
+    const review = String((await ok(f, "open_review", { task, text: "look" })).task);
+    if (f.alpha.ensureWorktree(review).kind !== "ready") throw new Error("no worktree");
+    commit(folder, "elsewhere.txt");
+    f.alpha.tasks.finishWork(review);
+    expect(await f.alpha.runChecks(review)).toMatchObject({ state: "done", fails: 0, changed: false });
+    await f.stop();
+  });
+
+  test("a review that changed a file still fails its check", async () => {
+    const f = await fixture({ prepareFolder: repository });
+    const task = await open(f, "one");
+    const worktree = f.alpha.ensureWorktree(task);
+    if (worktree.kind !== "ready") throw new Error("no worktree");
+    commit(worktree.path, "feature.txt");
+    f.alpha.tasks.finishWork(task);
+    await f.alpha.runChecks(task);
+
+    for (const committed of [true, false]) {
+      const review = String((await ok(f, "open_review", { task, text: "look" })).task);
+      const own = f.alpha.ensureWorktree(review);
+      if (own.kind !== "ready") throw new Error("no worktree");
+      if (committed) commit(own.path, "edited.txt");
+      else writeFileSync(join(own.path, "left.txt"), "edit\n");
+      f.alpha.tasks.finishWork(review);
+      expect(await f.alpha.runChecks(review)).toMatchObject({ fails: 1 });
+      await ok(f, "close_task", { task: review });
+    }
+    await f.stop();
+  });
+
   test("operad mcp forwards stdio to the server with a token from the environment", async () => {
     const f = await fixture();
     const child = Bun.spawn({

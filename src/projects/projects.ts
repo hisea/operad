@@ -221,6 +221,20 @@ export async function runProjectChecks(
     return passedCheck();
   }
   if (task.rules.checks.length === 0) {
+    // A review has no checks and need not say it changed nothing: look. The
+    // diff is from where the branch left main, so main moving on is no change.
+    const main = commitOf(options.projectPath, baseRef(settings));
+    const status = git(ensured.path, ["status", "--porcelain", "--untracked-files=normal"]);
+    const unchanged =
+      main !== undefined &&
+      commit !== undefined &&
+      git(options.projectPath, ["diff", "--quiet", `${main}...${commit}`]).ok &&
+      status.ok &&
+      status.out.length === 0;
+    if (unchanged) {
+      saveRecord({ revision: task.head, commit, passed: true });
+      return passedCheck("", false);
+    }
     const reason = "a task that changes code needs at least one check";
     saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
     return failedCheck(reason);
