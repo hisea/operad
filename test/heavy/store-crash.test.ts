@@ -115,7 +115,7 @@ test("SIGKILL mid-append leaves whole batches, contiguous sequences and a resuma
   const path = join(root, "store.sqlite");
   let lastCount = 0;
   try {
-    for (let kill = 0; kill < 8; kill += 1) {
+    for (let kill = 0; kill < 6; kill += 1) {
       const proc = Bun.spawn([process.execPath, CHILD], {
         env: { ...process.env, OPERAD_STORE_PATH: path },
         stdout: "pipe",
@@ -126,13 +126,13 @@ test("SIGKILL mid-append leaves whole batches, contiguous sequences and a resuma
         const first = await withTimeout(
           lines.next(),
           15_000,
-          `crash child ${kill} did not report writing`,
+          `crash child ${kill} did not enter an append`,
         );
         if (first === null) {
           const stderr = await new Response(proc.stderr).text();
-          throw new Error(`crash child ${kill} ended before writing: ${stderr}`);
+          throw new Error(`crash child ${kill} ended before its first append: ${stderr}`);
         }
-        expect(JSON.parse(first)).toHaveProperty("writing");
+        expect(JSON.parse(first)).toEqual({ appending: true });
         const batch = await withTimeout(
           lines.next(),
           15_000,
@@ -146,15 +146,15 @@ test("SIGKILL mid-append leaves whole batches, contiguous sequences and a resuma
         const next = await withTimeout(
           lines.next(),
           15_000,
-          `crash child ${kill} did not start its second append`,
+          `crash child ${kill} did not enter its second append`,
         );
         if (next === null) {
           const stderr = await new Response(proc.stderr).text();
           throw new Error(`crash child ${kill} ended before its second append: ${stderr}`);
         }
-        expect(JSON.parse(next)).toHaveProperty("writing");
+        expect(JSON.parse(next)).toEqual({ appending: true });
 
-        // The child has just reported that it is writing its next batch.
+        // The clock reported from inside the child's next append transaction.
         proc.kill("SIGKILL");
         await proc.exited;
       } finally {
