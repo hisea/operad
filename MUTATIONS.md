@@ -129,3 +129,6 @@ merge.
 | T-0002-M63 | src/agents/limits.ts | cleared open questions on an unrelated tool-end event | `the time limits of a session > an unrelated tool finishing does not clear a waiting question` |
 | T-0002-M64 | src/agents/limits.ts | returned from stop() before the adapter's end arrived | `the time limits of a session > outside stop calls join the stop loop and resolve when the adapter ends` |
 | T-0002-M65 | src/agents/limits.ts | released the place when stopping began, before the adapter ended | `the time limits of a session > a stop that never settles keeps the place and stream open until an end arrives` |
+| T-0002-M66 | src/agents/limits.ts | left a pending first stop attempt with no timer to report it as stuck | `the time limits of a session > a stop that never settles reports stuck after the retry interval and keeps its place until an end arrives` |
+| T-0002-M67 | src/agents/limits.ts | released the place and ended the stream when the event stream closed without an end event | `the time limits of a session > a stream that closes without an end event keeps the place and starts stopping` |
+| T-0002-M68 | src/agents/limits.ts | released the place and ended the stream when the event stream threw while stopping | `the time limits of a session > a stream error while stopping keeps the place and the stop loop running` |
