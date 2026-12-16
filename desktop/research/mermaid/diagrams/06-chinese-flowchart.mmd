@@ -1,0 +1,14 @@
+flowchart TD
+  Start([用户提交任务]) --> Check{任务类型}
+  Check -->|聊天| Chat[交给机器人处理]
+  Check -->|项目| Project[进入项目看板]
+  subgraph 服务端[服务端处理]
+    Chat --> Store[(SQLite 存储)]
+    Project --> Queue[等待队列]
+    Queue --> Worker[执行代理]
+  end
+  Store --> Done([返回结果])
+  Worker --> Done
+  Done --> Notify[通知桌面端和手机]
+  classDef accent fill:#0969da,color:#fff
+  class Notify accent

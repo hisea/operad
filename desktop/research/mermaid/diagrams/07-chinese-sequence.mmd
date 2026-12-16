@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  actor 用户
+  participant 桌面端 as 桌面应用
+  participant 服务端
+  participant 代理 as 编码代理
+  用户->>桌面端: 发送消息
+  桌面端->>服务端: POST /v1/chats
+  alt 需要执行任务
+    服务端->>代理: 启动任务
+    loop 直到完成
+      代理-->>服务端: 进度事件
+      服务端-->>桌面端: 推送更新
+    end
+  else 仅聊天
+    服务端-->>桌面端: 返回回复
+  end
+  Note over 用户,服务端: 所有内容以 Markdown 显示
+  服务端-->>桌面端: 流式响应
+  桌面端-->>用户: 显示结果
