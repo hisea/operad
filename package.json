@@ -5,10 +5,14 @@
   "type": "module",
   "description": "operad: bots, tasks in a project, any agent, desktop and phone",
   "license": "MIT",
+  "bin": {
+    "operad": "./src/connection/cli.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./platform": "./src/platform/index.ts",
-    "./agents": "./src/agents/index.ts"
+    "./agents": "./src/agents/index.ts",
+    "./connection": "./src/connection/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -b",

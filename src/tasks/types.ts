@@ -76,9 +76,25 @@ export interface TaskMessage {
 
 export type AcceptedBy = "person" | "opener" | "itself";
 
+/** What an agent said about its task; a silent one tells nobody. */
+export interface TaskReport {
+  readonly text: string;
+  readonly time: number;
+  readonly silent: boolean;
+}
+
+/** The task a review reads, and the commit it was opened on (ADR 0002 D6). */
+export interface TaskReview {
+  readonly of: string;
+  readonly commit: string;
+}
+
 /** A task with its rules, state, current step and revisions. */
 export interface Task {
   readonly id: string;
+  readonly title?: string | undefined;
+  readonly review?: TaskReview | undefined;
+  readonly reports?: readonly TaskReport[] | undefined;
   readonly owner: TaskOwner;
   readonly opener: TaskOpener;
   readonly rules: TaskRules;
@@ -150,6 +166,8 @@ export interface OpenTaskInput {
   readonly opener: TaskOpener;
   /** Its first message: what to do. */
   readonly message: string;
+  readonly title?: string | undefined;
+  readonly review?: TaskReview | undefined;
   readonly rules: TaskRuleInput;
 }
 
@@ -301,7 +319,15 @@ export interface Tasks {
   setQueues(settings: ProjectSettings): void;
   /** Uses new home agent settings for later starts. */
   setAgentsSettings(settings: AgentsSettings): void;
-  reply(id: string, text: string): Task;
+  /**
+   * Adds a message to the task. `delivered` says the running session already
+   * took it, so a task at its work step goes on in that session.
+   */
+  reply(id: string, text: string, options?: { readonly delivered?: boolean | undefined }): Task;
+  /** Records a report on the task; it changes no state. */
+  report(id: string, text: string, options?: { readonly silent?: boolean | undefined }): Task;
+  /** Runs the checks of the latest work again. */
+  recheck(id: string): Task;
   close(id: string): Task;
 
   /** Checks that every rule to start holds and says why when one does not. */
@@ -323,7 +349,10 @@ export interface Tasks {
   /** Opens due repeat runs and reports skips, without starting queue places. */
   fireRepeats(now?: number): TickResult;
   /** Starts every queued task that can start now, without opening repeat runs. */
-  startQueued(now?: number): readonly Task[];
+  startQueued(
+    now?: number,
+    scope?: { readonly owner?: TaskOwner | undefined; readonly prepare?: boolean | undefined },
+  ): readonly Task[];
 
   finishPrepare(id: string, run?: number): Task;
   prepareNothingToDo(id: string, answer: string, run?: number): Task;
