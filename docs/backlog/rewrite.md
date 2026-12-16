@@ -59,7 +59,7 @@ This grouping is from each ADR's title and index line only.
 5. Decided by the owner on 2026-12-16: the new core lives in its own repository, hisea/operad (local `~/Code/operad-next`), not beside the old code. The old system keeps doing the daily work until the switch; then this repository takes the product name and the old one is archived.
 6. Settings: 225 today. Which stay is decided module by module as each moves.
 7. (Answered: agents and queues; a task is moved to the front of its queue. The word queue / 队列 is taken as approved by the owner's own proposal; confirm.)
-8. Review is a task the project chat's agent opens (decided). Still open: should accepting a reviewed task be refused when its review covered an older version than the one to be merged? The lead suggests yes.
+8. Review is a task the project chat's agent opens (decided). Answered 2026-12-16: accepting a reviewed task is refused when its latest review read an older commit than the one to be merged (ADR 0002 D6).
 9. Client framework (decided by the owner on 2026-12-15 after the pilot): the two clients are built apart. The desktop stays React on Electrobun, iOS stays Swift; both rewrite their pages for the new interface. The desktop must support Windows, which rules out SwiftUI for both. The Native Shell pilot stopped after its first pass (docs/research/2026-12-15-native-shell-pilot.md); GPUI Kit, Lynx and the others were looked at and not chosen. Follow-ups: an early desktop task builds and runs the app on the Windows test machine (tray, starting serve, updates, the terminal page in WebView2, signing); if Electrobun fails there, only the shell changes (Tauri or Electron) and the pages stay. Desktop ADR 0003 says macOS only and has to change. The interface is described once and the TypeScript and Swift types and requests are generated from it.
 
 ## Risks
@@ -93,3 +93,20 @@ The first two points are decided and in ADR 0002 (D12, and D5's prepare step); t
 - A scheduled bot task may have a preparing command that says there is nothing to do; the task then ends without starting the agent (for example: no new mail).
 - A bot's reply can carry a mark that means "nothing to tell"; the person is not notified.
 - A new repeating task runs only after the person confirms it once.
+
+From a screenshot of the Wanda Bot app (shared by the owner, 2026-12-16), for step 7 (clients):
+
+- The home shows counts split by what the person has to do: waiting for input, running, waiting to be looked at, then done and archived. In our words: pending split by its reason (a question or reply wanted, or acceptance wanted), working, and done. No new state is needed, only counts by pending reason.
+- A task opened from a chat reports back into that chat (D4's opener): each progress report and each state change of the child task appears there as a card with the task's state and title, and opens the task when tapped. One chat ("Kickoff") leads tasks in two repositories this way.
+
+## From Cindy (makecindy/cindy, read 2026-12-16)
+
+Its team feature (a lead session opens worker sessions through MCP tools; workers report back with a tool; templates of roles) is close to our opener model. Taken, by the owner's decision the same day:
+
+- A stale review does not count (ADR 0002 D6).
+- The opener is told of a task's end even when the agent forgets to report: the server sends the last message with the event (T-0016).
+- Opening a task returns a receipt that says whether it is queued (and why) or working (T-0016).
+- A report can be silent: recorded, but no notification to a person (T-0016; the same as Wanda Bot's "nothing to tell" mark).
+- Step 7: the queue settings page sets each agent of a queue by agent, model, effort and folder, grouped by computer, as Cindy's team dialog does. The words "team" and "template" are not taken: queues and a project's defaults say the same.
+
+Not taken: merging with no check at all (Cindy relies on agent roles and remote CI), devices linked through an account and a hosted relay (we pair a phone to one home server over LAN or the tailnet), and long lead prompts full of queue rules (our rules live in the server).
