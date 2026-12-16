@@ -6,3 +6,4 @@
 export * from "./platform/index.ts";
 export * from "./store/index.ts";
 export * from "./bots/index.ts";
+export * from "./tasks/index.ts";

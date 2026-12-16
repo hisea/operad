@@ -1,0 +1,179 @@
+/** Validation and pure rules of a task's fields. */
+
+import { isRecord } from "../platform/support.ts";
+import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
+import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
+
+export const DEFAULT_MAX_CHECK_FAILURES = 2;
+
+export function assertName(value: unknown, label: string): asserts value is string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new TaskRuleError(`${label} must be a non-empty string`);
+  }
+}
+
+export function assertOwner(value: unknown): asserts value is TaskOwner {
+  if (!isRecord(value)) throw new TaskRuleError("owner must be an object");
+  const type = value.type;
+  if (type !== "project" && type !== "bot") {
+    throw new TaskRuleError('owner.type must be "project" or "bot"');
+  }
+  assertName(value.id, "owner.id");
+}
+
+export function assertOwnerKind(value: unknown): asserts value is TaskOwnerKind {
+  if (value !== "project" && value !== "bot") {
+    throw new TaskRuleError('owner.type must be "project" or "bot"');
+  }
+}
+
+export function assertOpener(value: unknown): asserts value is { type: "chat" | "session"; id: string } {
+  if (!isRecord(value)) throw new TaskRuleError("opener must be an object");
+  const type = value.type;
+  if (type !== "chat" && type !== "session") {
+    throw new TaskRuleError('opener.type must be "chat" or "session"');
+  }
+  assertName(value.id, "opener.id");
+}
+
+export function normalizeAfter(value: unknown, label = "after"): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TaskRuleError(`${label} must be an array of task ids`);
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    assertName(item, `${label} entry`);
+    if (seen.has(item)) throw new TaskRuleError(`${label} names "${item}" more than once`);
+    seen.add(item);
+    result.push(item);
+  }
+  return result;
+}
+
+export function assertChecks(value: unknown): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TaskRuleError("checks must be an array of commands");
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || item.trim().length === 0) {
+      throw new TaskRuleError("every check must be a non-empty command string");
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+export function assertDoneBy(value: unknown): asserts value is TaskDoneRule {
+  if (value !== "checks" && value !== "accept") {
+    throw new TaskRuleError('doneBy must be "checks" or "accept"');
+  }
+}
+
+export function assertStart(value: unknown): asserts value is TaskStart {
+  if (!isRecord(value)) throw new TaskRuleError("start must be an object");
+  if (value.kind === "at") {
+    if (typeof value.at !== "number" || !Number.isFinite(value.at) || value.at < 0) {
+      throw new TaskRuleError("start.at must be a non-negative finite number");
+    }
+    return;
+  }
+  if (value.kind === "repeat") {
+    if (
+      typeof value.everyMs !== "number" ||
+      !Number.isFinite(value.everyMs) ||
+      value.everyMs <= 0
+    ) {
+      throw new TaskRuleError("start.everyMs must be a positive finite number");
+    }
+    if (
+      value.from !== undefined &&
+      (typeof value.from !== "number" || !Number.isFinite(value.from) || value.from < 0)
+    ) {
+      throw new TaskRuleError("start.from must be a non-negative finite number");
+    }
+    return;
+  }
+  throw new TaskRuleError('start.kind must be "at" or "repeat"');
+}
+
+export function assertStartOrNull(value: unknown): asserts value is TaskStart | null {
+  if (value !== null) assertStart(value);
+}
+
+export function assertBoolean(value: unknown, label: string): asserts value is boolean {
+  if (typeof value !== "boolean") throw new TaskRuleError(`${label} must be true or false`);
+}
+
+/** Validates that every task named in after exists. */
+export function assertAfterExists(
+  after: readonly string[],
+  exists: (id: string) => boolean,
+): void {
+  for (const id of after) {
+    if (!exists(id)) throw new UnknownAfterTaskError(id);
+  }
+}
+
+/** Finds a cycle that adding `after` to `id` would make, if any. */
+export function findCycle(
+  id: string,
+  after: readonly string[],
+  edgesOf: (taskId: string) => readonly string[],
+): readonly string[] | undefined {
+  const path = findPathTo(id, after, edgesOf, new Set<string>());
+  if (path === undefined) return undefined;
+  return [id, ...path];
+}
+
+function findPathTo(
+  target: string,
+  from: readonly string[],
+  edgesOf: (taskId: string) => readonly string[],
+  seen: Set<string>,
+): readonly string[] | undefined {
+  for (const next of from) {
+    if (next === target) return [next];
+    if (seen.has(next)) continue;
+    seen.add(next);
+    const tail = findPathTo(target, edgesOf(next), edgesOf, seen);
+    if (tail !== undefined) return [next, ...tail];
+  }
+  return undefined;
+}
+
+/** Refuses a change that would make a cycle, naming the cycle. */
+export function assertNoCycle(
+  id: string,
+  after: readonly string[],
+  edgesOf: (taskId: string) => readonly string[],
+): void {
+  const cycle = findCycle(id, after, edgesOf);
+  if (cycle !== undefined) throw new TaskCycleError(cycle);
+}
+
+/** The time a task's start rule first becomes due, if it has one. */
+export function startDueAt(task: Pick<Task, "rules" | "createdAt">): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined) return undefined;
+  if (start.kind === "at") return start.at;
+  return start.from ?? task.createdAt;
+}
+
+/** Whether a task's start time has come at `now`. */
+export function isStartDue(task: Pick<Task, "rules" | "createdAt">, now: number): boolean {
+  const due = startDueAt(task);
+  return due === undefined || now >= due;
+}
+
+/** The next time a repeating start rule is due strictly after `after`. */
+export function nextRepeatTime(
+  task: Pick<Task, "rules" | "createdAt">,
+  after: number,
+): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined || start.kind !== "repeat") return undefined;
+  const base = start.from ?? task.createdAt;
+  if (after < base) return base;
+  const steps = Math.floor((after - base) / start.everyMs) + 1;
+  return base + steps * start.everyMs;
+}

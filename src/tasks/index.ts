@@ -1,0 +1,10 @@
+/**
+ * The tasks module: a task as a chat with an end (ADR 0002 D3 to D7), its
+ * rules as fields, its five states and fixed steps, on the store.
+ */
+
+export * from "./errors.ts";
+export * from "./types.ts";
+export * from "./rules.ts";
+export * from "./tasks.ts";
+export { TASK_OBJECT_TYPE } from "./persistence.ts";

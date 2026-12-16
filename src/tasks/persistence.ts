@@ -1,0 +1,216 @@
+/** Encoding a task as a store object and reading it back. */
+
+import type { JsonObject, JsonValue, Store, StoredObject } from "../store/index.ts";
+import { isRecord } from "../platform/support.ts";
+import { TaskRuleError } from "./errors.ts";
+import type {
+  AcceptedBy,
+  OpenerKind,
+  Task,
+  TaskDoneRule,
+  TaskMessage,
+  TaskOwnerKind,
+  TaskRules,
+  TaskStart,
+  TaskState,
+  TaskStep,
+} from "./types.ts";
+
+export const TASK_OBJECT_TYPE = "task";
+
+const DEFAULT_PAGE_LIMIT = 1000;
+
+function text(value: unknown, label: string): string {
+  if (typeof value !== "string") throw new TaskRuleError(`${label} in the stored task is not a string`);
+  return value;
+}
+
+function number(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TaskRuleError(`${label} in the stored task is not a number`);
+  }
+  return value;
+}
+
+function optionalText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function strings(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) throw new TaskRuleError(`${label} in the stored task is not an array`);
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new TaskRuleError(`${label} in the stored task holds a non-string`);
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+function decodeStart(value: unknown): TaskStart | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (!isRecord(value)) throw new TaskRuleError("start in the stored task is not an object");
+  if (value.kind === "at") {
+    return { kind: "at", at: number(value.at, "start.at") };
+  }
+  if (value.kind === "repeat") {
+    const from = optionalNumber(value.from);
+    return {
+      kind: "repeat",
+      everyMs: number(value.everyMs, "start.everyMs"),
+      ...(from === undefined ? {} : { from }),
+    };
+  }
+  throw new TaskRuleError("start in the stored task has an unknown kind");
+}
+
+function decodeMessages(value: unknown): TaskMessage[] {
+  if (!Array.isArray(value)) throw new TaskRuleError("messages in the stored task are not an array");
+  const messages: TaskMessage[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) throw new TaskRuleError("a message in the stored task is not an object");
+    messages.push({ text: text(item.text, "message.text"), time: number(item.time, "message.time") });
+  }
+  return messages;
+}
+
+function decodeTask(stored: StoredObject): Task {
+  const data = stored.data;
+  const after = strings(data.after, "after");
+  const checks = strings(data.checks, "checks");
+  const start = decodeStart(data.start);
+  const rules: TaskRules = {
+    after,
+    queue: text(data.queue, "queue"),
+    checks,
+    doneBy: text(data.doneBy, "doneBy") as TaskDoneRule,
+    openerAuthorised: data.openerAuthorised === true,
+    ...(start === undefined ? {} : { start }),
+  };
+  const reason = optionalText(data.reason);
+  const step = optionalText(data.step) as TaskStep | undefined;
+  const lastFailure = optionalText(data.lastFailure);
+  const acceptedBy = optionalText(data.acceptedBy) as AcceptedBy | undefined;
+  const result = optionalText(data.result);
+  const mergingRevision = optionalNumber(data.mergingRevision);
+  const prepareRun = optionalNumber(data.prepareRun) ?? 0;
+  const prepareCancelled = data.prepareCancelled === true ? true : undefined;
+  const changed = typeof data.changed === "boolean" ? data.changed : undefined;
+  return {
+    id: stored.id,
+    owner: {
+      type: text(data.ownerType, "ownerType") as TaskOwnerKind,
+      id: text(data.ownerId, "ownerId"),
+    },
+    opener: {
+      type: text(data.openerType, "openerType") as OpenerKind,
+      id: text(data.openerId, "openerId"),
+    },
+    rules,
+    state: text(data.state, "state") as TaskState,
+    messages: decodeMessages(data.messages),
+    head: number(data.head, "head"),
+    checked: number(data.checked, "checked"),
+    merged: number(data.merged, "merged"),
+    fails: number(data.fails, "fails"),
+    waived: data.waived === true,
+    accepted: data.accepted === true,
+    prepareRun,
+    createdAt: number(data.createdAt, "createdAt"),
+    updatedAt: number(data.updatedAt, "updatedAt"),
+    ...(prepareCancelled === undefined ? {} : { prepareCancelled }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(step === undefined ? {} : { step }),
+    ...(lastFailure === undefined ? {} : { lastFailure }),
+    ...(acceptedBy === undefined ? {} : { acceptedBy }),
+    ...(result === undefined ? {} : { result }),
+    ...(mergingRevision === undefined ? {} : { mergingRevision }),
+    ...(changed === undefined ? {} : { changed }),
+  };
+}
+
+function encodeStart(start: TaskStart | undefined): JsonValue {
+  if (start === undefined) return null;
+  if (start.kind === "at") return { kind: "at", at: start.at };
+  return {
+    kind: "repeat",
+    everyMs: start.everyMs,
+    ...(start.from === undefined ? {} : { from: start.from }),
+  };
+}
+
+function encodeTask(task: Task): JsonObject {
+  const data: { [key: string]: JsonValue } = {
+    ownerType: task.owner.type,
+    ownerId: task.owner.id,
+    openerType: task.opener.type,
+    openerId: task.opener.id,
+    after: [...task.rules.after],
+    start: encodeStart(task.rules.start),
+    queue: task.rules.queue,
+    checks: [...task.rules.checks],
+    doneBy: task.rules.doneBy,
+    openerAuthorised: task.rules.openerAuthorised,
+    state: task.state,
+    messages: task.messages.map((message) => ({ text: message.text, time: message.time })),
+    head: task.head,
+    checked: task.checked,
+    merged: task.merged,
+    fails: task.fails,
+    waived: task.waived,
+    accepted: task.accepted,
+    prepareRun: task.prepareRun,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  };
+  if (task.reason !== undefined) data.reason = task.reason;
+  if (task.step !== undefined) data.step = task.step;
+  if (task.lastFailure !== undefined) data.lastFailure = task.lastFailure;
+  if (task.acceptedBy !== undefined) data.acceptedBy = task.acceptedBy;
+  if (task.result !== undefined) data.result = task.result;
+  if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
+  if (task.changed !== undefined) data.changed = task.changed;
+  if (task.prepareCancelled === true) data.prepareCancelled = true;
+  return data;
+}
+
+/** Saves one task's whole object row with the cause of the change. */
+export function saveTask(store: Store, task: Task, cause: string): Task {
+  const stored = store.put(TASK_OBJECT_TYPE, task.id, encodeTask(task), cause);
+  return decodeTask(stored);
+}
+
+/** Reads one task, or undefined when it does not exist. */
+export function readTask(store: Store, id: string): Task | undefined {
+  const stored = store.get(TASK_OBJECT_TYPE, id);
+  return stored === undefined ? undefined : decodeTask(stored);
+}
+
+/** Reads every task matching a top-level filter, following store pages. */
+export function readTasks(
+  store: Store,
+  where: Readonly<Record<string, string>> = {},
+): readonly Task[] {
+  const tasks: Task[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = store.list(TASK_OBJECT_TYPE, {
+      ...(Object.keys(where).length === 0 ? {} : { where }),
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: DEFAULT_PAGE_LIMIT,
+    });
+    for (const stored of page.objects) tasks.push(decodeTask(stored));
+    if (page.next === undefined) return tasks;
+    cursor = page.next;
+  }
+}
+
+/** Reads all tasks into a map by id. */
+export function taskMap(store: Store): Map<string, Task> {
+  return new Map(readTasks(store).map((task) => [task.id, task]));
+}
