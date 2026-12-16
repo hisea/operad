@@ -738,7 +738,7 @@ describe("projects rework fixes", () => {
       cwd: root,
       commands: [
         "yes x | head -c 5000",
-        'echo "NOTHING_TO_DO: no new mail"',
+        "yes y | head -c 3000; echo 'NOTHING_TO_DO: no new mail'",
       ],
       logDirectory: join(root, "logs"),
       logName: "prepare-cap",
@@ -753,7 +753,7 @@ describe("projects rework fixes", () => {
       commands: [
         "yes x | head -c 5000",
         {
-          run: "printf 'check.sh:\\n(fail) widget > shape [1ms]\\n'; exit 1",
+          run: "yes y | head -c 3000; printf 'check.sh:\\n(fail) widget > shape [1ms]\\n'; exit 1",
           failed: {
             match: "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
             rerun: "true",

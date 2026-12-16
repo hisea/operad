@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   LOG_HEAD_BYTES,
@@ -257,5 +257,23 @@ describe("check log capping", () => {
     expect(existsSync(logger.path)).toBe(true);
     expect(logger.path.length).toBeLessThan(260);
     expect(readFileSync(logger.path, "utf8")).toBe("hello\n");
+  });
+
+  test("a capped streaming log is not rewritten on every write", async () => {
+    const root = await tempRoot();
+    const logger = await createProjectLogger(root, "stream", {
+      headBytes: 100,
+      tailBytes: 200,
+    });
+    await logger.write("a".repeat(500));
+    await logger.cap();
+    const cappedSize = statSync(logger.path).size;
+    for (let index = 0; index < 8; index += 1) {
+      await logger.write("b".repeat(100));
+    }
+    expect(statSync(logger.path).size).toBeGreaterThan(cappedSize + 500);
+    await logger.cap();
+    expect(statSync(logger.path).size).toBeLessThanOrEqual(300 + 200);
+    expect(readFileSync(logger.path, "utf8")).toContain("bytes were cut from this log");
   });
 });
