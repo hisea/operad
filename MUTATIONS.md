@@ -186,6 +186,12 @@ merge.
 | T-0002-M69 | src/agents/limits.ts | did not finish a stream-lost session after its stop attempt resolved | `the time limits of a session > a stream error closes the session when stop resolves` |
 | T-0002-M70 | src/agents/limits.ts | did not finish a stream-lost session after rejected stop attempts finally resolved | `the time limits of a session > a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines` |
 | T-0002-M71 | src/agents/limits.ts | queued every unread stuck line without capping them to the last one and its count | `the time limits of a session > unread stuck lines are capped to the last one with the count of the rest` |
+| T-0014-M1 | src/tasks/tasks.ts | bypass the shared start decision when checks change on a pending task | task gaps from the T-0006 review > a check change on a pending task waits for its start time before taking a place |
+| T-0014-M2 | src/tasks/tasks.ts | drop the check step when checks change on a queued task | task gaps from the T-0006 review > a check change on an accepted task waiting for a place keeps a check step |
+| T-0014-M3 | src/tasks/tasks.ts | move only queued tasks to pending when an earlier task closes | task gaps from the T-0006 review > closing an earlier task makes every task after it pending with that reason |
+| T-0014-M4 | src/tasks/tasks.ts | treat any waiver as waiving every closed earlier task | task gaps from the T-0006 review > go on without it is recorded per closed task, so a newly added closed task makes it pending again |
+| T-0014-M5 | src/tasks/tasks.ts | force a check step on any queued task whose checks change | task gaps from the T-0006 review > a reply cleared before a check change is still worked on before checking |
+
 | T-0008-M1 | src/projects/settings.ts | skipped the absolute-path check on worktreeRoot | project settings > refuses invalid fields with their names |
 | T-0008-M2 | src/projects/projects.ts | let a project task open with no check | project settings > a project task that changes code needs at least one check |
 | T-0008-M3 | src/tasks/tasks.ts | dropped the answer when prepare found nothing to do | project prepare > a prepare command may answer that there is nothing to do and the task ends without work |

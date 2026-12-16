@@ -79,6 +79,11 @@ function decodeMessages(value: unknown): TaskMessage[] {
   return messages;
 }
 
+function decodeWaived(value: unknown): string[] {
+  if (Array.isArray(value)) return strings(value, "waived");
+  return [];
+}
+
 function decodeTask(stored: StoredObject): Task {
   const data = stored.data;
   const after = strings(data.after, "after");
@@ -119,7 +124,7 @@ function decodeTask(stored: StoredObject): Task {
     checked: number(data.checked, "checked"),
     merged: number(data.merged, "merged"),
     fails: number(data.fails, "fails"),
-    waived: data.waived === true,
+    waived: decodeWaived(data.waived),
     accepted: data.accepted === true,
     prepareRun,
     createdAt: number(data.createdAt, "createdAt"),
@@ -164,7 +169,7 @@ function encodeTask(task: Task): JsonObject {
     checked: task.checked,
     merged: task.merged,
     fails: task.fails,
-    waived: task.waived,
+    waived: [...task.waived],
     accepted: task.accepted,
     prepareRun: task.prepareRun,
     createdAt: task.createdAt,
