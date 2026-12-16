@@ -1,0 +1,593 @@
+/**
+ * The sqlite store: one file holding the append-only fact log and object rows.
+ *
+ * Every append, put and remove is one `BEGIN IMMEDIATE` transaction, so a
+ * process killed mid-write leaves either the whole batch or none of it. WAL
+ * lets a reader keep a consistent snapshot while another process appends.
+ * Writes go through the platform's `writeImmediate`, so two writers wait for
+ * each other instead of failing at the busy timeout.
+ */
+
+import { Database } from "bun:sqlite";
+import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  enableWal,
+  isBusy,
+  resolveSubscriptionWatch,
+  setBusyTimeout,
+  setPageCache,
+  writeImmediate,
+  type SubscriptionWatch,
+} from "../platform/index.ts";
+import { messageOf } from "../platform/support.ts";
+import { SchemaVersionGuard } from "../platform/sqlite-schema.ts";
+import {
+  InvalidPayloadError,
+  SchemaVersionError,
+  SeqConflictError,
+  StoreClosedError,
+  StoreError,
+} from "./errors.ts";
+import {
+  assertCause,
+  assertJsonObject,
+  assertName,
+  assertObjectRef,
+  assertPosition,
+  validateNewFact,
+} from "./facts.ts";
+import {
+  assertWhere,
+  encodeCursor,
+  listCursor,
+  matchesWhere,
+  pageLimit,
+  whereFingerprint,
+} from "./paging.ts";
+import { ensureSchema, SCHEMA_VERSION } from "./schema.ts";
+import type {
+  AppendOptions,
+  AppendResult,
+  Fact,
+  FactCause,
+  JsonObject,
+  JsonValue,
+  ListOptions,
+  ListPage,
+  NewFact,
+  ObjectRef,
+  ReadOptions,
+  Store,
+  StoreOptions,
+  StoredObject,
+  WatchOptions,
+} from "./types.ts";
+
+/** The fact kind a `put` writes with the object row. */
+export const OBJECT_PUT_FACT = "object.put";
+
+interface FactRow {
+  readonly seq: number;
+  readonly kind: string;
+  readonly object_type: string | null;
+  readonly object_id: string | null;
+  readonly payload: string;
+  readonly cause: string;
+  readonly time: number;
+}
+
+interface ObjectRow {
+  readonly type: string;
+  readonly id: string;
+  readonly data: string;
+  readonly version: number;
+  readonly cause: string;
+  readonly time: number;
+}
+
+interface AppendRow {
+  readonly first_seq: number;
+  readonly last_seq: number;
+}
+
+interface WatchEntry {
+  readonly listener: (fact: Fact) => void;
+  readonly object: ObjectRef | undefined;
+  cursor: number;
+}
+
+function factOfRow(row: FactRow): Fact {
+  const base = {
+    seq: row.seq,
+    kind: row.kind,
+    payload: JSON.parse(row.payload) as JsonValue,
+    cause: JSON.parse(row.cause) as FactCause,
+    time: row.time,
+  };
+  if (row.object_type === null || row.object_id === null) return base;
+  return { ...base, object: { type: row.object_type, id: row.object_id } };
+}
+
+function parseObjectData(text: string): JsonObject {
+  const value = JSON.parse(text) as JsonValue;
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) return value;
+  return {};
+}
+
+function objectOfRow(row: ObjectRow): StoredObject {
+  return {
+    type: row.type,
+    id: row.id,
+    data: parseObjectData(row.data),
+    version: row.version,
+    cause: JSON.parse(row.cause) as FactCause,
+    time: row.time,
+  };
+}
+
+function sameObject(fact: Fact, object: ObjectRef | undefined): boolean {
+  if (object === undefined) return true;
+  return fact.object !== undefined && fact.object.type === object.type && fact.object.id === object.id;
+}
+
+function openFailure(path: string, error: unknown): StoreError {
+  return new StoreError(`cannot open the store at ${path}: ${messageOf(error)}`);
+}
+
+function ensureDirectory(path: string): void {
+  const directory = dirname(path);
+  try {
+    mkdirSync(directory, { recursive: true });
+    accessSync(directory, constants.W_OK);
+    if (existsSync(path)) accessSync(path, constants.W_OK);
+  } catch (error) {
+    throw openFailure(path, error);
+  }
+}
+
+function configure(database: Database): void {
+  setBusyTimeout(database);
+  setPageCache(database);
+  database.run("PRAGMA synchronous = FULL");
+  database.run("PRAGMA foreign_keys = ON");
+  enableWal(database);
+}
+
+class SqliteStore implements Store {
+  private readonly database: Database;
+  private readonly path: string;
+  private readonly clock: () => number;
+  private readonly subscriptionWatch: SubscriptionWatch;
+  private readonly schema: SchemaVersionGuard;
+  private readonly onQuery: ((sql: string) => void) | undefined;
+  private readonly listeners = new Set<WatchEntry>();
+  private stopWatch: (() => void) | undefined;
+  private stopPoll: (() => void) | undefined;
+  private dataVersion: number | undefined;
+  private polledSeq: number | undefined;
+  private closed = false;
+
+  constructor(database: Database, path: string, options: StoreOptions) {
+    this.database = database;
+    this.path = path;
+    this.clock = options.clock ?? Date.now;
+    this.onQuery = options.onQuery;
+    this.subscriptionWatch = resolveSubscriptionWatch(options);
+    this.schema = new SchemaVersionGuard(
+      database,
+      SCHEMA_VERSION,
+      (version) =>
+        new SchemaVersionError(
+          `store ${path} uses schema_version ${version}, but this build supports ` +
+            `${SCHEMA_VERSION}; upgrade operad to open it`,
+        ),
+    );
+  }
+
+  append(facts: readonly NewFact[], options: AppendOptions = {}): AppendResult {
+    if (!Array.isArray(facts) || facts.length === 0) {
+      throw new InvalidPayloadError("an append needs at least one fact");
+    }
+    for (const fact of facts) validateNewFact(fact);
+    if (options.expectedSeq !== undefined) assertPosition(options.expectedSeq, "expectedSeq");
+    if (options.idempotencyKey !== undefined) {
+      assertName(options.idempotencyKey, "idempotencyKey");
+    }
+    this.assertOpen();
+
+    const result = this.write(() => {
+      if (options.idempotencyKey !== undefined) {
+        const existing = this.database
+          .query<AppendRow, [string]>(
+            "SELECT first_seq, last_seq FROM appends WHERE idempotency_key = ?",
+          )
+          .get(options.idempotencyKey);
+        if (existing !== null) {
+          const rows = this.database
+            .query<FactRow, [number, number]>(
+              "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts " +
+                "WHERE seq >= ? AND seq <= ? ORDER BY seq",
+            )
+            .all(existing.first_seq, existing.last_seq);
+          return {
+            facts: rows.map(factOfRow),
+            lastSeq: existing.last_seq,
+            duplicate: true,
+          };
+        }
+      }
+
+      const actual = this.maxSeq();
+      if (options.expectedSeq !== undefined && options.expectedSeq !== actual) {
+        throw new SeqConflictError(options.expectedSeq, actual);
+      }
+
+      const stored = this.insertFactsLocked(facts, this.clock());
+      const last = stored[stored.length - 1];
+      if (options.idempotencyKey !== undefined && stored[0] !== undefined && last !== undefined) {
+        this.database.run(
+          "INSERT INTO appends (idempotency_key, first_seq, last_seq) VALUES (?, ?, ?)",
+          [options.idempotencyKey, stored[0].seq, last.seq],
+        );
+      }
+      return { facts: stored, lastSeq: last?.seq ?? actual, duplicate: false };
+    });
+    this.notify(result.duplicate ? [] : result.facts);
+    return result;
+  }
+
+  read(options: ReadOptions = {}): AsyncIterable<Fact> {
+    this.assertReadOptions(options);
+    return this.readRows(options);
+  }
+
+  watch(listener: (fact: Fact) => void, options: WatchOptions = {}): () => void {
+    if (typeof listener !== "function") {
+      throw new InvalidPayloadError("watch listener must be a function");
+    }
+    this.assertReadOptions(options);
+    this.assertOpen();
+    this.ensureFollow();
+    const latest = this.maxSeq();
+    const start = options.after ?? latest;
+    const rows = this.selectFacts(start, options.object);
+    let cursor = Math.max(start, latest);
+    for (const row of rows) {
+      const fact = factOfRow(row);
+      cursor = Math.max(cursor, fact.seq);
+      listener(fact);
+    }
+    const entry: WatchEntry = {
+      listener,
+      object: options.object,
+      cursor,
+    };
+    this.listeners.add(entry);
+    return () => {
+      this.listeners.delete(entry);
+      if (this.listeners.size === 0) this.stopNotifications();
+    };
+  }
+
+  lastSeq(): number {
+    this.assertOpen();
+    return this.maxSeq();
+  }
+
+  put(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    assertCause(cause);
+    assertJsonObject(data, "object data");
+    this.assertOpen();
+
+    const result = this.write(() => {
+      const previous = this.objectRow(type, id);
+      const time = this.clock();
+      const version = (previous?.version ?? 0) + 1;
+      const object: StoredObject = {
+        type,
+        id,
+        data,
+        version,
+        cause,
+        time,
+      };
+      this.database.run(
+        "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT (type, id) DO UPDATE SET " +
+          "data = excluded.data, version = excluded.version, cause = excluded.cause, time = excluded.time",
+        [type, id, JSON.stringify(data), version, JSON.stringify(cause), time],
+      );
+      const stored = this.insertFactsLocked(
+        [
+          {
+            kind: OBJECT_PUT_FACT,
+            payload: { data },
+            cause,
+            object: { type, id },
+          },
+        ],
+        time,
+      );
+      return { object, facts: stored };
+    });
+    this.notify(result.facts);
+    return result.object;
+  }
+
+  get(type: string, id: string): StoredObject | undefined {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    this.assertOpen();
+    const row = this.objectRow(type, id);
+    return row === null ? undefined : objectOfRow(row);
+  }
+
+  remove(type: string, id: string): void {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    this.assertOpen();
+    this.write(() => {
+      this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+    });
+  }
+
+  list(type: string, options: ListOptions = {}): ListPage {
+    assertName(type, "object type");
+    this.assertOpen();
+    const label = `list "${type}"`;
+    assertWhere(options.where, label);
+    const where = options.where ?? {};
+    const fingerprint = whereFingerprint(where);
+    const after = listCursor(type, options, fingerprint);
+    const limit = pageLimit(options.limit);
+
+    const sql =
+      after === undefined
+        ? "SELECT type, id, data, version, cause, time FROM objects WHERE type = ? ORDER BY id"
+        : "SELECT type, id, data, version, cause, time FROM objects " +
+          "WHERE type = ? AND id > ? ORDER BY id";
+    this.onQuery?.(sql);
+    const rows =
+      after === undefined
+        ? this.database.query<ObjectRow, [string]>(sql).all(type)
+        : this.database.query<ObjectRow, [string, string]>(sql).all(type, after);
+
+    const objects: StoredObject[] = [];
+    let more = false;
+    for (const row of rows) {
+      const object = objectOfRow(row);
+      if (!matchesWhere(object.data, where)) continue;
+      if (objects.length === limit) {
+        more = true;
+        break;
+      }
+      objects.push(object);
+    }
+    const last = objects[objects.length - 1];
+    return {
+      objects,
+      ...(more && last !== undefined
+        ? {
+            next: encodeCursor({
+              kind: "list",
+              type,
+              after: last.id,
+              where: fingerprint,
+            }),
+          }
+        : {}),
+    };
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.stopNotifications();
+    this.listeners.clear();
+    this.database.close();
+  }
+
+  private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {
+    this.assertOpen();
+    const rows = this.selectFacts(options.after ?? 0, options.object);
+    for (const row of rows) yield factOfRow(row);
+  }
+
+  private assertReadOptions(options: ReadOptions): void {
+    if (!options || typeof options !== "object") {
+      throw new InvalidPayloadError("read options must be an object");
+    }
+    if (options.after !== undefined) assertPosition(options.after, "after");
+    if (options.object !== undefined) assertObjectRef(options.object, "read object");
+  }
+
+  private selectFacts(after: number, object: ObjectRef | undefined): FactRow[] {
+    const where = ["seq > ?"];
+    const params: (string | number)[] = [after];
+    if (object !== undefined) {
+      where.push("object_type = ?", "object_id = ?");
+      params.push(object.type, object.id);
+    }
+    const sql =
+      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE " +
+      where.join(" AND ") +
+      " ORDER BY seq";
+    this.onQuery?.(sql);
+    return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
+  }
+
+  private insertFactsLocked(facts: readonly NewFact[], time: number): Fact[] {
+    let seq = this.maxSeq();
+    const stored: Fact[] = [];
+    const insert = this.database.prepare(
+      "INSERT INTO facts (seq, kind, object_type, object_id, payload, cause, time) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    try {
+      for (const fact of facts) {
+        seq += 1;
+        const object = fact.object;
+        insert.run(
+          seq,
+          fact.kind,
+          object?.type ?? null,
+          object?.id ?? null,
+          JSON.stringify(fact.payload),
+          JSON.stringify(fact.cause),
+          time,
+        );
+        const base = {
+          seq,
+          kind: fact.kind,
+          payload: fact.payload,
+          cause: fact.cause,
+          time,
+        };
+        stored.push(object === undefined ? base : { ...base, object });
+      }
+    } finally {
+      insert.finalize();
+    }
+    return stored;
+  }
+
+  private maxSeq(): number {
+    const row = this.database
+      .query<{ readonly seq: number }, []>("SELECT COALESCE(MAX(seq), 0) AS seq FROM facts")
+      .get();
+    return row?.seq ?? 0;
+  }
+
+  private objectRow(type: string, id: string): ObjectRow | null {
+    const sql = "SELECT type, id, data, version, cause, time FROM objects WHERE type = ? AND id = ?";
+    this.onQuery?.(sql);
+    return this.database.query<ObjectRow, [string, string]>(sql).get(type, id);
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new StoreClosedError();
+    this.schema.check();
+  }
+
+  private write<T>(work: () => T): T {
+    return writeImmediate(this.database, () => {
+      this.schema.reload();
+      return work();
+    });
+  }
+
+  private ensureFollow(): void {
+    if (this.stopWatch !== undefined || this.closed) return;
+    this.dataVersion = this.readDataVersion();
+    this.polledSeq = this.maxSeq();
+    this.stopWatch = this.subscriptionWatch.watch(dirname(this.path), () => {
+      this.poll();
+    });
+    this.stopPoll = this.subscriptionWatch.repeat(this.subscriptionWatch.pollMs, () => {
+      this.poll();
+    });
+  }
+
+  private stopNotifications(): void {
+    this.stopWatch?.();
+    this.stopWatch = undefined;
+    this.stopPoll?.();
+    this.stopPoll = undefined;
+    this.dataVersion = undefined;
+    this.polledSeq = undefined;
+  }
+
+  private readDataVersion(): number {
+    const row = this.database
+      .query<{ readonly data_version: number }, []>("PRAGMA data_version")
+      .get();
+    return row?.data_version ?? 0;
+  }
+
+  private poll(): void {
+    if (this.closed || this.listeners.size === 0) return;
+    let version: number;
+    try {
+      version = this.readDataVersion();
+    } catch {
+      return;
+    }
+    if (version === this.dataVersion) return;
+    this.dataVersion = version;
+
+    const after = this.polledSeq ?? 0;
+    let rows: FactRow[];
+    try {
+      this.schema.check();
+      const sql =
+        "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts " +
+        "WHERE seq > ? ORDER BY seq";
+      this.onQuery?.(sql);
+      rows = this.database.query<FactRow, [number]>(sql).all(after);
+    } catch (error) {
+      if (isBusy(error)) return;
+      throw error;
+    }
+    for (const row of rows) {
+      const fact = factOfRow(row);
+      this.polledSeq = Math.max(this.polledSeq ?? 0, fact.seq);
+      this.deliver(fact);
+    }
+  }
+
+  private notify(facts: readonly Fact[]): void {
+    for (const fact of facts) {
+      if (this.polledSeq !== undefined) {
+        this.polledSeq = Math.max(this.polledSeq, fact.seq);
+      }
+      this.deliver(fact);
+    }
+  }
+
+  private deliver(fact: Fact): void {
+    for (const entry of [...this.listeners]) {
+      if (fact.seq <= entry.cursor) continue;
+      entry.cursor = Math.max(entry.cursor, fact.seq);
+      if (!sameObject(fact, entry.object)) continue;
+      entry.listener(fact);
+    }
+  }
+}
+
+/**
+ * Open the store at `options.path`, which is the database file itself. Parent
+ * directories are created. A directory the process cannot write is reported at
+ * open with the path in the message.
+ */
+export function openStore(options: StoreOptions): Store {
+  if (typeof options !== "object" || options === null) {
+    throw new InvalidPayloadError("openStore needs an options object");
+  }
+  const path = options.path;
+  if (typeof path !== "string" || path.length === 0) {
+    throw new InvalidPayloadError("the store path must be a non-empty string");
+  }
+  ensureDirectory(path);
+
+  let database: Database;
+  try {
+    database = new Database(path, { create: true, readwrite: true });
+  } catch (error) {
+    throw openFailure(path, error);
+  }
+
+  try {
+    configure(database);
+    ensureSchema(database, path);
+  } catch (error) {
+    database.close();
+    if (error instanceof StoreError) throw error;
+    throw openFailure(path, error);
+  }
+
+  return new SqliteStore(database, path, options);
+}
+
