@@ -225,6 +225,7 @@ merge.
 | T-0007-M31 | src/tasks/tasks.ts | let open() accept the internal seriesId and waived fields | `rework 3: owned places, template reasons and defaults > open() does not accept internal seriesId or waived fields` |
 | T-0007-M32 | src/tasks/tasks.ts | gave a project without a settings file no default queue | `rework 3: owned places, template reasons and defaults > a project without a settings file has a default queue using the home's default agents` |
 | T-0007-M33 | src/tasks/project.schema.json | added an alias queue setting to the project settings schema | `rework 3: owned places, template reasons and defaults > there is one project settings schema and it names only canonical fields` |
+
 | T-0007-M34 | src/agents/limits.ts | dropped a stop request made before the session was bound to its place | `rework 4 findings > a stop asked while the session is still being created stops it once it starts` |
 | T-0007-M35 | src/tasks/tasks.ts | stopped a working task's session on every rule change, even when the work was unaffected | `rework 4 findings > a rule change that leaves the work unaffected keeps the working session` |
 | T-0007-M36 | src/tasks/tasks.ts | recognized repeat notes by text prefix, dropping instructions that start with skipped | `rework 4 findings > an instruction starting with skipped is kept while repeat notes are left out` |
