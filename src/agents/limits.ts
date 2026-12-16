@@ -234,6 +234,10 @@ function watchEvents(
   const iterator = session.events[Symbol.asyncIterator]();
   const queue: AgentEvent[] = [];
   const waiters: ((event: AgentEvent | undefined) => void)[] = [];
+  let resolveEnded: () => void = () => undefined;
+  const ended = new Promise<void>((resolve) => {
+    resolveEnded = resolve;
+  });
   const openQuestions = new Set<string>();
   const graceMs = limits.stopGraceMs ?? STOP_GRACE_MS;
   let wallTimer: unknown;
@@ -312,6 +316,7 @@ function watchEvents(
     pushEvent(event);
     releasePlace();
     closeIterator();
+    resolveEnded();
   };
   const reportStuck = (message: string): void => {
     if (finished || stuckReported) return;
@@ -355,11 +360,15 @@ function watchEvents(
     wallTimer = clock.setTimeout(() => {
       wallTimer = undefined;
       if (finished) return;
-      if (stoppedFor !== undefined) {
-        wallExpired = true;
+      if (stoppedFor === undefined) {
+        beginLimitStop("wall");
         return;
       }
-      beginLimitStop("wall");
+      if (stoppedFor === "stall" && stopInFlight === undefined) {
+        requestLimitStop("wall");
+        return;
+      }
+      wallExpired = true;
     }, limits.wallTimeSecs * 1000);
   };
   const resetStall = (): void => {
@@ -375,10 +384,15 @@ function watchEvents(
     }
     stallTimer = clock.setTimeout(() => beginLimitStop("stall"), limits.stallSecs * 1000);
   };
-  const beginLimitStop = (reason: "wall" | "stall"): void => {
-    if (finished || stoppedFor !== undefined) return;
+  const requestLimitStop = (reason: "wall" | "stall"): void => {
     stoppedFor = reason;
-    clearWallStall();
+    if (reason === "wall") {
+      clearWallStall();
+      wallExpired = false;
+    } else {
+      // The stall stop failed or is running; the wall limit stays armed.
+      clearStallTimer();
+    }
     stuckReported = false;
     clearGrace();
     startGrace();
@@ -389,8 +403,16 @@ function watchEvents(
         stopError = error;
         clearGrace();
         reportStuck(`stopping the session failed: ${messageOf(error)}`);
+        if (wallExpired && stoppedFor === "stall") {
+          wallExpired = false;
+          requestLimitStop("wall");
+        }
       },
     );
+  };
+  const beginLimitStop = (reason: "wall" | "stall"): void => {
+    if (finished || stoppedFor !== undefined) return;
+    requestLimitStop(reason);
   };
   const stop = async (): Promise<void> => {
     if (finished) return;
@@ -405,11 +427,21 @@ function watchEvents(
       startGrace();
     }
     try {
-      await stopUnderlying();
+      const attempt = stopUnderlying();
+      const outcome = await Promise.race([
+        attempt.then(
+          () => ({ kind: "stopped" as const }),
+          (error: unknown) => ({ kind: "rejected" as const, error }),
+        ),
+        ended.then(() => ({ kind: "ended" as const })),
+      ]);
+      if (outcome.kind === "ended") return;
+      if (outcome.kind === "rejected") throw outcome.error;
       // Let the background pump take an end event the adapter emitted with stop().
       await Promise.resolve();
       await Promise.resolve();
     } catch (error) {
+      if (finished) return;
       if (!finished && first) {
         stoppedFor = undefined;
         clearGrace();
@@ -466,14 +498,12 @@ function watchEvents(
         }
         if (event.type === "tool-start") {
           toolCalls += 1;
+          openQuestions.clear();
         } else if (event.type === "tool-end") {
           toolCalls = Math.max(0, toolCalls - 1);
+          openQuestions.clear();
         } else if (event.type === "question") {
           openQuestions.add(event.question.id);
-        } else {
-          // A non-question event means the agent moved on; a question it closed
-          // itself no longer holds the stall timer.
-          openQuestions.clear();
         }
         resetStall();
         pushEvent(event);
