@@ -426,4 +426,41 @@ describe("the child process worker session", () => {
     );
     expect(piRun.end).toMatchObject({ type: "end", reason: "done", sessionId: "child-session" });
   });
+
+  test("PiAdapter passes its env option and the profile env to the worker child", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "inspect.json");
+    const pi = new PiAdapter({
+      home: root,
+      env: { OPERAD_TEST_PROFILE: "from-pi-env" },
+      workerProgram: program("inspect", marker),
+    });
+    const { end } = await runSession(
+      await pi.start({
+        cwd: process.cwd(),
+        prompt: "hello",
+        access: { env: { OPERAD_TEST_PROFILE: "from-access" } },
+      }),
+    );
+    expect(end.reason).toBe("done");
+    const inspected = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
+    expect(inspected["profile"]).toBe("from-pi-env");
+
+    const marker2 = join(root, "inspect2.json");
+    const pi2 = new PiAdapter({
+      home: root,
+      workerProgram: program("inspect", marker2),
+    });
+    const second = await runSession(
+      await pi2.start({
+        cwd: process.cwd(),
+        prompt: "hello",
+        access: { env: { OPERAD_TEST_PROFILE: "from-access" } },
+      }),
+    );
+    expect(second.end.reason).toBe("done");
+    expect((JSON.parse(readFileSync(marker2, "utf8")) as Record<string, unknown>)["profile"]).toBe(
+      "from-access",
+    );
+  });
 });

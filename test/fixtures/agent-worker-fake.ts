@@ -206,6 +206,23 @@ switch (mode) {
     result();
     process.exit(0);
     break;
+  case "win-cleanup":
+    if (marker !== undefined) writeFileSync(`${marker}.started`, String(process.pid));
+    line({ type: "session", sessionId: "win-session" });
+    {
+      const stop = await nextLine();
+      const parsed = stop === undefined ? {} : (JSON.parse(stop) as Record<string, unknown>);
+      if (parsed["type"] === "stop" && marker !== undefined) writeFileSync(marker, "cleaned");
+    }
+    line({ type: "result", result: "cancelled", sessionId: "win-session", usage: {}, cost: null, finalMessage: null });
+    process.exit(0);
+    break;
+  case "win-ignore":
+    if (marker !== undefined) writeFileSync(marker, String(process.pid));
+    line({ type: "session", sessionId: "win-session" });
+    setInterval(() => undefined, 1000);
+    await new Promise<void>(() => undefined);
+    break;
   case "crash":
     process.stderr.write("first stderr line\nsecond stderr line\n");
     process.exit(1);

@@ -184,6 +184,7 @@ export function liveAccess<T extends AccessProfile>(profile: T): T & AccessProfi
     ...(profile.background === true ? { background: true } : {}),
     ...(profile.grants === undefined ? {} : { grants: profile.grants }),
     ...(profile.alwaysAllow === undefined ? {} : { alwaysAllow: profile.alwaysAllow }),
+    ...(profile.env === undefined ? {} : { env: profile.env }),
   } as T & AccessProfile;
 }
 
@@ -310,6 +311,8 @@ export interface AccessProfile {
    * for the user layer).
    */
   readonly alwaysAllow?: readonly AlwaysAllowEntry[] | undefined;
+  /** Extra environment variables given to the agent processes for this profile. */
+  readonly env?: Readonly<Record<string, string>> | undefined;
 }
 
 /** The built-in default access profile every chat and generated step starts from. */
@@ -440,7 +443,7 @@ export function readProfile(value: unknown): ProfileRead {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, message: "the access profile must be an object" };
   }
-  const found: { level?: AccessLevel; levelFile?: string; defaultAsks?: boolean; denyPaths?: string[]; denyCommands?: string[]; askCommands?: string[]; askPaths?: string[]; readPaths?: string[]; allowMcp?: string[]; outwardAllow?: string[]; outwardCommands?: string[]; readOnly?: boolean; background?: boolean; grants?: AccessGrant[]; alwaysAllow?: AlwaysAllowEntry[] } = {};
+  const found: { level?: AccessLevel; levelFile?: string; defaultAsks?: boolean; denyPaths?: string[]; denyCommands?: string[]; askCommands?: string[]; askPaths?: string[]; readPaths?: string[]; allowMcp?: string[]; outwardAllow?: string[]; outwardCommands?: string[]; readOnly?: boolean; background?: boolean; grants?: AccessGrant[]; alwaysAllow?: AlwaysAllowEntry[]; env?: Readonly<Record<string, string>> } = {};
   const levelFile: unknown = Reflect.get(value, "levelFile");
   if (levelFile !== undefined) {
     if (typeof levelFile !== "string" || levelFile.length === 0) {
@@ -469,6 +472,19 @@ export function readProfile(value: unknown): ProfileRead {
   if (background !== undefined) {
     if (typeof background !== "boolean") return { ok: false, message: "background must be true or false" };
     found.background = background;
+  }
+  const env: unknown = Reflect.get(value, "env");
+  if (env !== undefined) {
+    if (typeof env !== "object" || env === null || Array.isArray(env)) {
+      return { ok: false, message: "env must be an object of string values" };
+    }
+    const entries: Record<string, string> = {};
+    for (const [name, entry] of Object.entries(env)) {
+      if (name.length === 0) return { ok: false, message: "env names must be non-empty strings" };
+      if (typeof entry !== "string") return { ok: false, message: "env must be an object of string values" };
+      entries[name] = entry;
+    }
+    found.env = entries;
   }
   for (const field of ["denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "allowMcp", "outwardAllow", "outwardCommands"] as const) {
     const entry: unknown = Reflect.get(value, field);

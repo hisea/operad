@@ -6,19 +6,26 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../../platform/support.ts";
 import {
   BUN_SCRIPT_FLAGS,
+  ControlReader,
   DRAIN_GRACE_MS,
   KILL_GRACE_MS,
+  WINDOWS_NO_JOB_NOTICE,
+  endStatus,
   killProcessGroup,
+  killWindowsTree,
   processTree,
   readProcessTable,
+  realJobKernel,
   signalRows,
+  startWindowsHarness,
+  type JobKernel,
 } from "../../platform/index.ts";
 import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
 import { createLocalSession, type LocalSession } from "./local.ts";
@@ -47,6 +54,14 @@ export interface WorkerProcessOptions {
   readonly useGrant?: ((waitId: string) => Promise<boolean>) | undefined;
   /** Test seam: replaces the bun child entry program. */
   readonly workerProgram?: WorkerProcessProgram | undefined;
+  /** Test seam: the platform whose worker start and stop path is used. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** Test seam: the job kernel a Windows worker uses. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** Test seam: the Windows launcher program. */
+  readonly launcherPath?: string | undefined;
+  /** Receives a Windows launcher warning when its job cannot be made. */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 function childScriptOf(agent: WorkerAgentName): string {
@@ -101,15 +116,25 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
           ? [...format.args, options.cwd]
           : [...BUN_SCRIPT_FLAGS, childScriptOf(options.agent), options.cwd];
       const env = workerEnvironment(options.env, options.input);
+      const platform = options.platform ?? process.platform;
+      const windows = platform === "win32";
+      let kernel: JobKernel | undefined = options.jobKernel;
+      const getKernel = (): JobKernel => (kernel ??= realJobKernel());
+      const errorPath = join(safeDir, "stderr");
       let child: ChildProcess;
       try {
-        if (process.platform === "win32") {
-          child = spawn(command, programArgs, {
+        if (windows) {
+          const started = startWindowsHarness({
+            program: command,
+            args: programArgs,
+            errorPath,
             cwd: safeDir,
             env,
-            windowsHide: true,
-            stdio: ["pipe", "pipe", "pipe"],
+            kernel: options.jobKernel,
+            launcherPath: options.launcherPath,
+            warn: options.warn,
           });
+          child = started.child;
         } else {
           child = spawn(
             "sh",
@@ -135,7 +160,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
       };
       if (child.stdin !== null) child.stdin.on("error", () => undefined);
       let stderrTail = "";
-      if (child.stderr !== null) {
+      if (!windows && child.stderr !== null) {
         child.stderr.on("data", (chunk: Buffer) => {
           stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4096);
         });
@@ -223,6 +248,17 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
       stdoutDone.catch(() => undefined);
 
       const killGroup = (signal: NodeJS.Signals): void => {
+        if (windows) {
+          if (pid !== undefined) killWindowsTree(getKernel(), pid, signal);
+          if (signal === "SIGKILL") {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // Already gone.
+            }
+          }
+          return;
+        }
         if (pid !== undefined) {
           const killed = killProcessGroup(pid, signal);
           if (!killed) {
@@ -248,13 +284,31 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
       const runDone = new Promise<number>((resolve) => {
         resolveRun = resolve;
       });
+      let control: ControlReader | undefined;
       const settle = (exit: { readonly code: number | null; readonly signal: string | null }, spawnError?: string): void => {
         if (settled) return;
         settled = true;
         if (stopTimer !== undefined) clearTimeout(stopTimer);
         // Remove the watcher and any group children left when the worker ended.
-        if (pid !== undefined) killProcessGroup(pid, "SIGKILL");
+        if (windows) {
+          if (pid !== undefined) killWindowsTree(getKernel(), pid, "SIGKILL");
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        } else if (pid !== undefined) {
+          killProcessGroup(pid, "SIGKILL");
+        }
+        control?.destroy();
         void (async () => {
+          if (windows && existsSync(errorPath)) {
+            try {
+              stderrTail = `${stderrTail}${readFileSync(errorPath, "utf8")}`.slice(-4096);
+            } catch {
+              // No readable error file.
+            }
+          }
           await Promise.race([
             stdoutDone,
             new Promise<void>((resolve) => setTimeout(resolve, DRAIN_GRACE_MS)),
@@ -285,13 +339,36 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
         stderrTail = `${stderrTail}${error.message}`.slice(-4096);
         settle({ code: null, signal: null }, error.message);
       });
+      if (windows && child.stderr !== null) {
+        const reader = new ControlReader(child.stderr);
+        control = reader;
+        void (async () => {
+          for (;;) {
+            const line = await reader.next();
+            if (line === null) break;
+            if (line === "fallback") {
+              options.warn?.(WINDOWS_NO_JOB_NOTICE);
+              continue;
+            }
+            const status = endStatus(line);
+            if (status !== undefined) {
+              settle({ code: status, signal: null });
+              return;
+            }
+          }
+        })();
+      }
 
       const onCancel = (): void => {
         write(`${JSON.stringify({ type: "stop" })}\n`);
-        killGroup("SIGTERM");
+        if (!windows) killGroup("SIGTERM");
         stopTimer = setTimeout(() => {
           stopTimer = undefined;
           if (settled) return;
+          if (windows) {
+            killGroup("SIGKILL");
+            return;
+          }
           void (async () => {
             if (pid !== undefined) {
               try {

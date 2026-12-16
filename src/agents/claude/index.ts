@@ -10,6 +10,7 @@ import type {
   AgentStartRequest,
 } from "../adapter.ts";
 import { createLocalSession } from "../worker/local.ts";
+import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
   createWorkerProcessSession,
   type WorkerProcessProgram,
@@ -97,9 +98,21 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(options.images === undefined ? {} : { images: options.images }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
     };
+    const entries = workerEnvironmentEntries(options.env, input);
+    const localEnv: Readonly<Record<string, string | undefined>> | undefined =
+      options.env === undefined && entries.length === 0
+        ? undefined
+        : (() => {
+            const merged: Record<string, string | undefined> = { ...process.env };
+            for (const [name, value] of entries) {
+              if (value === undefined) delete merged[name];
+              else merged[name] = value;
+            }
+            return merged;
+          })();
     const hooks: WorkerHooks = {
       ...(options.now === undefined ? {} : { now: options.now }),
-      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(localEnv === undefined ? {} : { env: localEnv }),
       ...(options.spawnClaudeCodeProcess === undefined
         ? {}
         : { spawnClaudeCodeProcess: options.spawnClaudeCodeProcess }),

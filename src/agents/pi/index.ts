@@ -14,6 +14,7 @@ import type {
 } from "../adapter.ts";
 import type { AccessProfile } from "../access/index.ts";
 import { createLocalSession } from "../worker/local.ts";
+import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
   createWorkerProcessSession,
   type WorkerProcessProgram,
@@ -98,6 +99,8 @@ export interface PiAdapterOptions {
   readonly observeResources?: WorkerHooks["observeResources"];
   /** Tells the caller that a one-time permission was used; a false answer refuses it. */
   readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+  /** Extra environment variables for the agent process; server env is filtered. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   /** Test seam: replaces the worker child program. */
   readonly workerProgram?: WorkerProcessProgram | undefined;
 }
@@ -179,17 +182,26 @@ export class PiAdapter implements AgentAdapter {
         grants: request.access.grants,
         useGrant: (waitId) => this.grantUsed(waitId),
         run: async (io, cancel) => {
-          const previousBashEnv = process.env["BASH_ENV"];
-          const previousEnv = process.env["ENV"];
-          delete process.env["BASH_ENV"];
-          delete process.env["ENV"];
+          const previous = new Map<string, string | undefined>();
+          const remember = (name: string): void => {
+            if (!previous.has(name)) previous.set(name, process.env[name]);
+          };
+          for (const name of ["BASH_ENV", "ENV"]) {
+            remember(name);
+            delete process.env[name];
+          }
+          for (const [name, value] of workerEnvironmentEntries(options.env, input)) {
+            remember(name);
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+          }
           try {
             return await runWorker(input, io as unknown as WorkerIo, cancel, hooks);
           } finally {
-            if (previousBashEnv === undefined) delete process.env["BASH_ENV"];
-            else process.env["BASH_ENV"] = previousBashEnv;
-            if (previousEnv === undefined) delete process.env["ENV"];
-            else process.env["ENV"] = previousEnv;
+            for (const [name, value] of previous) {
+              if (value === undefined) delete process.env[name];
+              else process.env[name] = value;
+            }
           }
         },
       });
@@ -198,6 +210,7 @@ export class PiAdapter implements AgentAdapter {
       agent: "pi",
       input,
       cwd: request.cwd,
+      ...(options.env === undefined ? {} : { env: options.env }),
       useGrant: (waitId) => this.grantUsed(waitId),
       ...(options.workerProgram === undefined ? {} : { workerProgram: options.workerProgram }),
     });
