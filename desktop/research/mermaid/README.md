@@ -52,15 +52,19 @@ in one process).
 
 | Library (pinned) | SVG entry point | Parses | Renders correctly for nsh/resvg | Median time / diagram | Added binary size | Licence | Runtime deps | nsh SVG features |
 |---|---|---|---|---|---|---|---|---|
-| **merman 0.12.5** (`all-diagrams`, `svg`, `layout-dagre`, `layout-cytoscape`, `layout-elk`) | `Renderer::builder().with_svg_pipeline(SvgPipeline::resvg_safe()).build().render_svg()` | **18/18** | **18/18 with `resvg_safe`** | **0.21-6.00 ms** (mean 2.25) | **27.0 MB** (24.6 MB without ELK) | MIT OR Apache-2.0; transitive MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`) and EPL-2.0 (`merman-elk-layered`, via `layout-elk`) | 134 crates | `resvg_safe`: no `foreignObject`, no animation/keyframes, no web fonts/external images; uses `<text>`, `<style>` CSS, internal filters/markers; renders in resvg 0.51 | 
-| **mermaid-rs-renderer 0.3.1** (`mmdr`) | `render()` | **16/18** | 16/18 parse; **4 visibly wrong** (04, 05, 12, 14), rest readable but different layout/style | 0.04-52.14 ms (mean 6.80 over 16; simple diagrams usually <0.6, CJK/subgraph/long labels 23-52) | **4.2 MB** | MIT; transitive permissive only (no EPL/MPL/GPL) | 31 crates | Pure presentation-attribute/text SVG: no `<style>`, `foreignObject`, animations, web fonts or external images; naturally resvg-safe |
+| **merman 0.12.5** (`all-diagrams`, `svg`, `layout-dagre`, `layout-cytoscape`, `layout-elk`) | `Renderer::builder().with_svg_pipeline(SvgPipeline::resvg_safe()).build().render_svg()` | **18/18** | **16/18 correct with `resvg_safe`** (12 class text overflow/alignment, 17 clipped mindmap Latin labels; 14 omits today marker) | **0.03-6.00 ms** (mean 2.26) | **27.0 MB** (24.6 MB without ELK) | MIT OR Apache-2.0; transitive MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`) and EPL-2.0 (`merman-elk-layered`, via `layout-elk`) | 134 crates | `resvg_safe`: no `foreignObject`, no animation/keyframes, no web fonts/external images; uses `<text>`, `<style>` CSS, internal filters/markers; renders in resvg 0.51 | 
+| **mermaid-rs-renderer 0.3.1** (`mmdr`) | `render()` | **16/18** | 16/18 parse; **4 visibly wrong** (04, 05, 12, 14), rest readable but different layout/style | 0.04-52.14 ms (mean 6.81 over 16; simple diagrams usually <0.6, CJK/subgraph/long labels 23-52) | **4.2 MB** | MIT; transitive permissive only (no EPL/MPL/GPL) | 31 crates | Pure presentation-attribute/text SVG: no `<style>`, `foreignObject`, animations, web fonts or external images; naturally resvg-safe |
 | **oxmaid 0.6.2** | `render()` | **18/18** | **6/18** under resvg by default: 12/18 emit `foreignObject`; 04/05 even fail resvg XML parsing (`<br>` inside XHTML); browser output otherwise aims at Mermaid parity | **0.04-1.09 ms** (mean 0.39) | **10.6 MB** | Apache-2.0 | **0** (dependency-free) | 12/18 `foreignObject`, all 18 CSS `@keyframes`/animation; no web fonts/external images; no resvg-safe pipeline |
 | mermaid-cli 12.2.0 / Mermaid 12.4.1 | reference only | 18/18 | browser reference | n/a (seconds with Chromium) | n/a | MIT | Node + Chromium | browser-only features (HTML labels, web fonts, animations) |
 
 Note: oxmaid is no longer sequence-only in 0.6.2 (it renders all 18 diagram
 types). merman's default parity mode also emits `foreignObject` on 12/18 and
 CSS animation on 18/18; the figures above for merman are for `resvg_safe`,
-which is the relevant pipeline for nsh. Disabling `layout-elk` changes merman's
+which is the relevant pipeline for nsh. Diagram 12 originally used invalid
+`class Chat important` syntax, which both the reference and merman rendered as
+an extra `Chatimportant` box; it is now `class Chat:::important { ... }` so the
+`classDef` style is actually exercised (the regenerated chosen PNG is in
+`png/12-class-diagram.png`). Disabling `layout-elk` changes merman's
 default layout away from the Mermaid 12 reference (e.g. 01 loses the `4 4 168
 146` viewBox and straight edge), so ELK is part of the parity result here.
 
@@ -82,19 +86,22 @@ columns are default parity and `resvg_safe` respectively.
 | 09-long-labels | 0.229 | 2.409 | 0.432 | 23.972 | merman resvg-safe matches reference wrapping; oxmaid loses labels; mmdr wraps/readable but different layout and long edge label unwrapped |
 | 10-sequence-lifecycle | 0.117 | 1.097 | 0.212 | fail | mmdr rejects activation shorthand `->>+A` (`unknown participant '+A'`) |
 | 11-sequence-complex | 0.128 | 1.086 | 0.200 | fail | mmdr rejects `create participant T` / `T` (`unknown participant 'T'`) |
-| 12-class-diagram | 0.306 | 5.018 | 0.476 | 0.578 | merman resvg-safe matches reference; oxmaid loses labels; mmdr adds a spurious `Chat important` class node and loses namespace/style |
+| 12-class-diagram | 0.407 | 5.240 | 0.527 | 0.722 | reference and merman resvg-safe apply `important` (`#f96`) to Chat with no extra box after the source fix; merman member text is unevenly left-aligned (`+addMessage(Message) : void` and `+List<Message> messages` start at or past the left border) and the note text fills its box edge to edge; oxmaid loses labels; mmdr ignores `classDef` and loses namespace/style |
 | 13-state-diagram | 0.518 | 4.447 | 0.590 | 1.846 | merman resvg-safe matches reference; oxmaid loses labels even with `htmlLabels: false`; mmdr readable but cluttered edge labels |
 | 14-gantt | 0.096 | 0.561 | 0.103 | 0.127 | merman resvg-safe matches reference except the red "today" line; mmdr ignores weekend excludes and ends at 12-17 instead of 12-23 |
 | 15-er-diagram | 0.208 | 5.997 | 0.473 | 2.793 | merman resvg-safe matches reference; oxmaid loses labels; mmdr readable but reordered/different style |
 | 16-pie | 0.027 | 0.214 | 0.039 | 0.047 | all correct; mmdr uses a different palette |
-| 17-mindmap | 0.207 | 2.887 | 0.323 | 0.104 | merman resvg-safe matches reference; oxmaid loses labels; mmdr readable, different layout |
+| 17-mindmap | 0.207 | 2.887 | 0.323 | 0.104 | reference labels intact; **merman resvg-safe clips/offsets Latin labels** (`Bun` shows as `Bur`, root `operad` as `operac` with both ends clipped); oxmaid loses labels; mmdr readable, different layout |
 | 18-gitgraph | 0.042 | 0.398 | 0.060 | 0.041 | all close to reference |
-| **Mean** | **0.235** | **2.247** | **0.390** | **6.803** | mmdr mean over 16 rendered; 18 rows for others |
+| **Mean** | **0.241** | **2.259** | **0.392** | **6.812** | mmdr mean over 16 rendered; 18 rows for others |
 
 Bold text/highlight details: merman `resvg_safe` preserves bold weight (e.g.
-`04`), line breaks and CJK wrapping. The main visual difference from the
-reference is font metrics (merman uses system fonts rather than Mermaid's
-embedded web fonts), plus the missing Gantt today marker.
+`04`), line breaks and CJK wrapping, and matches reference on most diagrams.
+Font-metric mismatches between merman's measurements and the fonts resvg draws
+with are visible: uneven/overflowing class member text and edge-to-edge note
+text in `12`, and clipped/offset Latin mindmap labels in `17`. The reference
+also embeds web fonts that merman does not, and merman omits the Gantt today
+marker in `14`.
 
 ## Library findings
 
@@ -103,12 +110,16 @@ embedded web fonts), plus the missing Gantt today marker.
 - `SvgPipeline::resvg_safe()` is built for exactly nsh's case: it rewrites
   `<foreignObject>` HTML labels to pure SVG `<text>`/`<use>` fallbacks,
   switches to static generation and removes animations/keyframes. All 18
-  diagrams rendered correctly through resvg 0.51 (used as a stand-in for nsh's
-  resvg). Default parity output still has `foreignObject` on 12 diagrams and
-  animations on all 18, so the nshm must use `resvg_safe`, not `Renderer::new()`.
+  diagrams parse and render through resvg 0.51 (used as a stand-in for nsh's
+  resvg), but two have visible defects: class member text alignment/overflow
+  in `12`, and clipped/offset Latin mindmap labels in `17` (the Gantt today
+  marker is also omitted in `14`). Default parity output still has
+  `foreignObject` on 12 diagrams and animations on all 18, so the nshm must use
+  `resvg_safe`, not `Renderer::new()`.
 - All 18 diagram types/features parse and render, including advanced sequence
-  syntax, Chinese labels, nested subgraphs, class namespaces/notes, state
-  composites, gantt excludes/milestones, ER, pie, mindmap and git graph.
+  syntax, Chinese labels, nested subgraphs, class namespaces/notes/classDef,
+  state composites, gantt excludes/milestones, ER, pie, mindmap and git graph,
+  with the `12` and `17` defects above.
 - No C build step was needed; build uses Rust 1.95+ (this machine has 1.99.1).
 - Costs: 27 MB stripped binary with all diagrams and ELK, 134 transitive
   crates. Without `layout-elk` the binary is 24.6 MB but layout no longer
@@ -127,8 +138,9 @@ embedded web fonts), plus the missing Gantt today marker.
   flowcharts/sequences, pie, git graph and mindmap.
 - Fails two real sequence features: activation shorthand (`->>+A` / `-->>-A`)
   and `create participant`. Output is not Mermaid parity: HTML labels are
-  printed literally, `classDef`/class handling created an extra `Chat
-  important` node, and gantt ignored `excludes weekends` and shifted dates.
+  printed literally, `classDef` styling is ignored (`Chat` stays default white
+  and the namespace is lost), and gantt ignored `excludes weekends` and shifted
+  dates.
 - CJK/subgraph/long-label renders spend 23-52 ms in font handling versus
   <1 ms for simple diagrams. Not a correctness or performance fit for our
   Chinese-heavy docs.
@@ -151,41 +163,54 @@ embedded web fonts), plus the missing Gantt today marker.
 
 **Use `merman` 0.12.5 with `SvgPipeline::resvg_safe()`.**
 
-It is the only candidate that parses all 18 diagrams and produces SVG that
-nsh's resvg renderer draws correctly (18/18) without a browser, including
-Chinese labels, HTML-formatted labels, class/state/gantt and the real desktop
-test diagrams. Its performance is already milliseconds per diagram, and the
-resvg-safe pipeline directly matches Native Shell's documented SVG surface.
-The EPL-2.0 ELK dependency and the 27 MB binary need to be accepted or trimmed
-before integration; oxmaid is the fallback only if we either give up class/state
-HTML labels in nsh or build a resvg-safe fallback ourselves.
+It is still the best fit: it parses all 18 diagrams and produces SVG that
+nsh's resvg renderer draws without a browser, including Chinese labels,
+HTML-formatted labels, state/gantt and the real desktop test diagrams, with an
+explicit resvg-safe pipeline matching Native Shell's documented SVG surface.
+It is not yet 18/18 visually correct: `12` has class text alignment/overflow
+problems and `17` clips Latin mindmap labels, so those must be fixed (upstream,
+patched, or worked around) before calling the integration done. Its performance
+is already milliseconds per diagram. The EPL-2.0 ELK dependency and the 27 MB
+binary need to be accepted or trimmed before integration; oxmaid is the
+fallback only if we either give up class/state HTML labels in nsh or build a
+resvg-safe fallback ourselves.
 
 ## Gaps to fill
 
-1. **nshm wrapper and limits:** wrap `merman` in a desktop-only nshm exposing a
+1. **Merman rendering defects to fix or report upstream:** (a) mindmap `17`
+   clips and offsets Latin labels in `resvg_safe` output (`Bun` renders as
+   `Bur`, root `operad` as `operac` with both ends clipped), likely a mismatch
+   between measured label width/position and what resvg draws; (b) class `12`
+   member text is unevenly left-aligned and overflows the class box
+   (`+addMessage(Message) : void` and `+List<Message> messages` start at or past
+   the left border) and the note text touches both box edges. Capture both as
+   reproducible fixtures and patch/postprocess or track an upstream fix before
+   relying on 18/18.
+2. **nshm wrapper and limits:** wrap `merman` in a desktop-only nshm exposing a
    small "mermaid source -> SVG" call for `renderCodeBlock`; add source size,
    diagram complexity and output-size bounds so untrusted docs cannot exceed
    nsh's 16 MiB document / 8192 px limits. Keep the server on Bun.
-2. **Root SVG dimensions:** merman emits `width="100%"` with no `height` and a
+3. **Root SVG dimensions:** merman emits `width="100%"` with no `height` and a
    CSS `max-width`. Normalize the root `width`/`height` from `viewBox` (and
    drop the max-width style if needed) so nsh's `Image` gets an explicit size
    on every platform.
-3. **Licence decision / size trim:** decide whether the EPL-2.0 transitive
+4. **Licence decision / size trim:** decide whether the EPL-2.0 transitive
    `merman-elk-layered` (required for current default-layout parity) and
    MPL-2.0 `cssparser`/`dtoa-short` are acceptable. If EPL is not acceptable,
    evaluate dropping `layout-elk` (changes layouts) or isolating it; also trim
    `all-diagrams` to only the diagram families we show and try
    LTO/opt-level=z to reduce the 27 MB.
-4. **Font consistency:** `resvg_safe` uses system fonts and system CJK
-   fallback; it does not embed the reference web fonts. Check desktop platforms
-   (especially if a platform lacks a CJK font) and consider shipping a font or
-   using merman's `outlined-svg` feature so text is paths; nsh's docs recommend
-   outlines for identical output everywhere.
-5. **Test on real Native Shell:** our PNGs use resvg 0.51 with system fonts;
+5. **Font consistency:** `resvg_safe` uses system fonts and system CJK
+   fallback; it does not embed the reference web fonts, and the font-metric
+   mismatch already shows up as the class text alignment/overflow and mindmap
+   clipping defects above. Check desktop platforms (especially if a platform
+   lacks a CJK font) and consider shipping a font or using merman's
+   `outlined-svg` feature so text is paths; nsh's docs recommend outlines for
+   identical output everywhere.
+6. **Test on real Native Shell:** our PNGs use resvg 0.51 with system fonts;
    nsh's bundled resvg version and `Image` sizing/loading behavior still need a
    smoke test in the nsh app. Check all 18 `diagrams/` plus the retained PNGs in
    `png/` as visual baselines.
-6. **Minor parity gaps:** merman `resvg_safe` omits the Gantt "today" marker
-   (pass a fixed clock/config if that is wanted) and font metrics differ from
-   Chromium's embedded `Recursive Variable`; neither affects readability in
-   the 18 samples.
+7. **Minor parity gaps:** merman `resvg_safe` omits the Gantt "today" marker
+   in `14` (pass a fixed clock/config if that is wanted); beyond the `12`/`17`
+   defects, font metrics differ from Chromium's embedded `Recursive Variable`.
