@@ -186,3 +186,16 @@ merge.
 | T-0002-M69 | src/agents/limits.ts | did not finish a stream-lost session after its stop attempt resolved | `the time limits of a session > a stream error closes the session when stop resolves` |
 | T-0002-M70 | src/agents/limits.ts | did not finish a stream-lost session after rejected stop attempts finally resolved | `the time limits of a session > a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines` |
 | T-0002-M71 | src/agents/limits.ts | queued every unread stuck line without capping them to the last one and its count | `the time limits of a session > unread stuck lines are capped to the last one with the count of the rest` |
+
+| T-0009-M1 | src/chats/chats.ts | ignored the stored session id and started a new session for every message | chats and their messages > a chat stores messages as facts and starts then resumes the agent's session |
+| T-0009-M2 | src/chats/chats.ts | stored an empty text for the agent's reply | chats and their messages > a chat stores messages as facts and starts then resumes the agent's session |
+| T-0009-M3 | src/chats/chats.ts | sent an empty mid-run message instead of the new message's text | chats and their messages > messages arriving during a reply go to an agent that takes them mid-run |
+| T-0009-M4 | src/chats/chats.ts | marked a message taken even when the agent refused it mid-run | chats and their messages > a message arriving during a reply waits for the next round when the agent takes no mid-run messages |
+| T-0009-M5 | src/chats/chats.ts | ignored the session id carried by the last agent reply after the chat object lost it | chats and their messages > after a restart a recorded reply is not given twice |
+| T-0009-M6 | src/chats/persistence.ts | cleared the text of a message event in the live stream | the chat's live stream > yields new messages and can replay from a sequence |
+| T-0009-M7 | src/chats/chats.ts | ended a question under a different id, leaving it pending | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M8 | src/chats/chats.ts | reported an answer without passing it to the agent session | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M9 | src/chats/chats.ts | recorded an agent-closed question as answered | a question asked in the middle > waits for the person's answer and is shown as pending |
+| T-0009-M10 | src/chats/attachments.ts | stored empty bytes for an attachment file | attachments > are stored with the message and named in the prompt |
+| T-0009-M11 | src/chats/persistence.ts | omitted a message's attachments from its stored fact | attachments > are stored with the message and named in the prompt |
+| T-0009-M12 | src/chats/chats.ts | left attachments out of the agent's prompt | attachments > are stored with the message and named in the prompt |
