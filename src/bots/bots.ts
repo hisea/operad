@@ -61,7 +61,6 @@ export interface BotUpdateInput {
   readonly agent?: string | undefined;
   readonly model?: string | null | undefined;
   readonly effort?: string | null | undefined;
-  readonly skillPaths?: readonly string[] | undefined;
 }
 
 /** What the bot functions need to know: the store, the home and a clock. */
@@ -213,7 +212,6 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
       : changes.effort === null
         ? { effort: undefined }
         : { effort: requireName(changes.effort, "effort") }),
-    ...(changes.skillPaths === undefined ? {} : { skillPaths: [...changes.skillPaths] }),
     updatedAt: now,
   };
   const clean: Bot = {
