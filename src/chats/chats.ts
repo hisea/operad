@@ -59,6 +59,8 @@ import {
 interface ActiveRun {
   readonly chatId: string;
   session: AgentSession | undefined;
+  readonly sessionReady: Promise<AgentSession | undefined>;
+  readonly resolveSession: (session: AgentSession | undefined) => void;
   readonly taken: Set<string>;
   readonly delivering: Set<Promise<void>>;
   readonly questions: Map<string, PendingQuestion>;
@@ -161,6 +163,7 @@ class ChatService implements Chats {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
+  private readonly ready: Promise<void>;
 
   constructor(options: ChatsOptions) {
     if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
@@ -178,6 +181,7 @@ class ChatService implements Chats {
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
     this.recoverOpenQuestions();
+    this.ready = this.recoverOpenQuestionsAsync().catch(() => undefined);
   }
 
   open(input: OpenChatInput): Chat {
@@ -204,6 +208,7 @@ class ChatService implements Chats {
   }
 
   async get(id: string): Promise<Chat | undefined> {
+    await this.ready;
     const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
     if (stored === undefined) return undefined;
     const facts = await this.readFacts(stored.id);
@@ -211,6 +216,7 @@ class ChatService implements Chats {
   }
 
   async list(): Promise<readonly Chat[]> {
+    await this.ready;
     const chats: Chat[] = [];
     let cursor: string | undefined;
     for (;;) {
@@ -293,12 +299,7 @@ class ChatService implements Chats {
       }
       waiter.reject(error);
     });
-    try {
-      await this.deliverMidRun(id, message);
-    } catch (error) {
-      this.removeMessageWaiter(id, message.id);
-      throw error;
-    }
+    await this.deliverMidRun(id, message);
     await outcome;
     return message;
   }
@@ -309,6 +310,7 @@ class ChatService implements Chats {
   }
 
   async answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean> {
+    await this.ready;
     const chatId = requireText(id, "chat id");
     if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
       throw new ChatNotFoundError(chatId);
@@ -371,6 +373,7 @@ class ChatService implements Chats {
   }
 
   private async requireFacts(id: string): Promise<readonly Fact[]> {
+    await this.ready;
     const chatId = requireText(id, "chat id");
     if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
       throw new ChatNotFoundError(chatId);
@@ -379,6 +382,7 @@ class ChatService implements Chats {
   }
 
   private async requireChat(id: string): Promise<Chat> {
+    await this.ready;
     const chatId = requireText(id, "chat id");
     const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
     if (stored === undefined) throw new ChatNotFoundError(chatId);
@@ -422,14 +426,43 @@ class ChatService implements Chats {
     }
   }
 
+  private async recoverOpenQuestionsAsync(): Promise<void> {
+    let cursor: string | undefined;
+    for (;;) {
+      const page = this.store.list(CHAT_OBJECT_TYPE, {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: 1000,
+      });
+      for (const stored of page.objects) {
+        const facts = await this.readFacts(stored.id);
+        const pending = readChatFacts(facts).pending;
+        if (pending.length === 0) continue;
+        this.store.append(
+          pending.map((question) => ({
+            kind: QUESTION_END_FACT,
+            payload: questionEndFactPayload(question.id, "closed"),
+            cause: "chats:question-closed",
+            object: { type: CHAT_OBJECT_TYPE, id: stored.id },
+          })),
+        );
+      }
+      if (page.next === undefined) return;
+      cursor = page.next;
+    }
+  }
+
   private deliverMidRun(chatId: string, message: ChatMessage): Promise<void> {
     const active = this.active.get(chatId);
     if (active === undefined || active.ended) return Promise.resolve();
-    const session = active.session;
-    if (session === undefined) return Promise.resolve();
     const task = (async () => {
-      const delivered = await session.sendMessage(promptFor([message]));
-      if (delivered) active.taken.add(message.id);
+      const session = active.session ?? (await active.sessionReady);
+      if (session === undefined || active.ended) return;
+      try {
+        const delivered = await session.sendMessage(promptFor([message]));
+        if (delivered) active.taken.add(message.id);
+      } catch {
+        // The message waits for the next round.
+      }
     })();
     active.delivering.add(task);
     return task.finally(() => {
@@ -470,10 +503,6 @@ class ChatService implements Chats {
     return new Promise<void>((resolve, reject) => {
       this.messageWaiters.set(this.waiterKey(chatId, messageId), { resolve, reject });
     });
-  }
-
-  private removeMessageWaiter(chatId: string, messageId: string): void {
-    this.messageWaiters.delete(this.waiterKey(chatId, messageId));
   }
 
   private settleMessageOutcome(chatId: string, reply: ChatMessage): void {
@@ -545,9 +574,15 @@ class ChatService implements Chats {
     pending: readonly ChatMessage[],
     messages: readonly ChatMessage[],
   ): Promise<void> {
+    let resolveSession: (session: AgentSession | undefined) => void = () => undefined;
+    const sessionReady = new Promise<AgentSession | undefined>((resolve) => {
+      resolveSession = resolve;
+    });
     const active: ActiveRun = {
       chatId,
       session: undefined,
+      sessionReady,
+      resolveSession,
       taken: new Set(pending.map((message) => message.id)),
       delivering: new Set(),
       questions: new Map(),
@@ -583,6 +618,7 @@ class ChatService implements Chats {
             );
       if (session === undefined) throw new ChatError(`chat "${chatId}" did not get an agent session`);
       active.session = session;
+      active.resolveSession(session);
       for await (const event of session.events) {
         if (event.type === "text") {
           replyText += event.text;
@@ -635,7 +671,6 @@ class ChatService implements Chats {
       ]);
       const replyFact = appended.facts[0];
       if (replyFact === undefined) throw new ChatError("the reply fact was not stored");
-      if (endSessionId !== undefined) await this.updateSession(chatId, endSessionId);
       reply = {
         id: replyId,
         role: "agent",
@@ -653,10 +688,12 @@ class ChatService implements Chats {
         time: replyFact.time,
         seq: replyFact.seq,
       };
+      if (endSessionId !== undefined) await this.updateSession(chatId, endSessionId);
       this.settleMessageOutcome(chatId, reply);
       settled = true;
     } catch (error) {
       active.ended = true;
+      active.resolveSession(undefined);
       while (active.delivering.size > 0) {
         await Promise.allSettled([...active.delivering]);
       }
@@ -687,6 +724,7 @@ class ChatService implements Chats {
       throw error;
     } finally {
       active.ended = true;
+      active.resolveSession(undefined);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }
   }
