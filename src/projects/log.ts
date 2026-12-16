@@ -46,6 +46,12 @@ export function capLogText(text: string, options: CapLogOptions = {}): string {
   return `${head}${gapStart}${logCutLine(cutBytes)}${gapEnd}${tail}`;
 }
 
+/** Alias for capLogFile, for callers that name check logs directly. */
+export const capLog = capLogFile;
+export const capCheckLog = capLogFile;
+export const CHECK_LOG_HEAD_BYTES = LOG_HEAD_BYTES;
+export const CHECK_LOG_TAIL_BYTES = LOG_TAIL_BYTES;
+
 /** Caps a log file on disk; returns the number of bytes cut (0 when under the cap). */
 export async function capLogFile(path: string, options: CapLogOptions = {}): Promise<number> {
   const headBytes = options.headBytes ?? LOG_HEAD_BYTES;

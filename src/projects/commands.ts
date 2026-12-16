@@ -327,10 +327,14 @@ export function prepareNothingAnswer(
       if (given !== undefined && given.length > 0) {
         return { nothing: true, answer: given };
       }
-      const before = lines[index - 1]?.trim();
+      const after = lines[index + 1]?.trim();
+      if (after !== undefined && after.length > 0) {
+        return { nothing: true, answer: after };
+      }
+      const before = index > 0 ? lines[index - 1]?.trim() : undefined;
       return {
         nothing: true,
-        answer: before !== undefined && before.length > 0 && index > 0 ? before : "nothing to do",
+        answer: before !== undefined && before.length > 0 ? before : "nothing to do",
       };
     }
   }
@@ -631,3 +635,7 @@ export async function runCheckCommand(
 }
 
 export { LOG_HEAD_BYTES, LOG_TAIL_BYTES };
+
+/** Older names for the command runners. */
+export const runPrepare = runPrepareCommands;
+export const runChecks = runCheckCommands;

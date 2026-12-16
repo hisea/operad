@@ -1,0 +1,251 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  LOG_HEAD_BYTES,
+  LOG_TAIL_BYTES,
+  ProjectSettingsError,
+  TaskRuleError,
+  capLogFile,
+  capLogText,
+  defaultProjectSettings,
+  logCutLine,
+  openProjectTask,
+  openProjects,
+  openStore,
+  openTasks,
+  readProjectSettings,
+  validateProjectSettings,
+} from "../../src/index.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+describe("project settings", () => {
+  test("the shipped schema is valid JSON and names the settings file", () => {
+    const path = join(import.meta.dir, "..", "..", "src", "projects", "project.schema.json");
+    const schema = JSON.parse(readFileSync(path, "utf8")) as {
+      readonly $id: string;
+      readonly properties: Record<string, unknown>;
+    };
+    expect(schema.$id).toBe("https://operad.io/schemas/project.schema.json");
+    expect(Object.keys(schema.properties)).toContain("prepare");
+    expect(Object.keys(schema.properties)).toContain("checks");
+    expect(Object.keys(schema.properties)).toContain("mergedCheck");
+    expect(Object.keys(schema.properties)).toContain("queues");
+    expect(Object.keys(schema.properties)).toContain("doneBy");
+  });
+
+  test("validates every project setting and fills defaults", () => {
+    const settings = validateProjectSettings({
+      prepare: ["bun install"],
+      checks: [
+        "bun test",
+        {
+          run: "bash scripts/verify.sh",
+          failed: {
+            match: "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+            rerun: "bun test -t {pattern}",
+            max: 3,
+          },
+        },
+      ],
+      mergedCheck: {
+        commands: ["true"],
+        batch: 3,
+      },
+      queues: {
+        default: { agents: ["pi"], places: 2 },
+        review: { agents: ["claude"], places: 1 },
+      },
+      defaultQueue: "default",
+      doneBy: "checks",
+      commandTimeoutSecs: 60,
+      stallSecs: 5,
+    });
+    expect(settings.prepare).toEqual(["bun install"]);
+    expect(settings.checks).toHaveLength(2);
+    expect(settings.mergedCheck.batch).toBe(3);
+    expect(settings.queues["default"]).toEqual({ agents: ["pi"], places: 2 });
+    expect(settings.doneBy).toBe("checks");
+    expect(settings.mainBranch).toBe("main");
+    expect(settings.worktreeRoot).toBe(".operad-worktrees");
+    expect(settings.check).toEqual({ rerun: 0, flakyTask: 2 });
+  });
+
+  test("the old dev keys still load where they overlap", () => {
+    const settings = validateProjectSettings({
+      remote: "upstream",
+      mainBranch: "trunk",
+      worktrees: ".trees",
+      prepare: ["echo hi"],
+      gate: { commands: ["bun test"], commandTimeoutSecs: 30 },
+      integration: { keyCommands: ["true"], batch: 2 },
+      queues: { default: { workers: ["pi"], concurrency: 2 } },
+      defaultQueue: "default",
+      doneBy: "checks",
+    });
+    expect(settings.remote).toBe("upstream");
+    expect(settings.mainBranch).toBe("trunk");
+    expect(settings.worktreeRoot).toBe(".trees");
+    expect(settings.checks).toEqual(["bun test"]);
+    expect(settings.mergedCheck).toEqual({ commands: ["true"], batch: 2 });
+    expect(settings.queues["default"]).toEqual({ agents: ["pi"], places: 2 });
+  });
+
+  test("refuses invalid fields with their names", () => {
+    expect(() => validateProjectSettings({ worktreeRoot: "/tmp/x" })).toThrow(
+      /worktreeRoot: must be relative/,
+    );
+    expect(() => validateProjectSettings({ checks: [" "] })).toThrow(/checks\[0\]/);
+    expect(() =>
+      validateProjectSettings({
+        checks: [{ run: "x", failed: { match: "(a)(b)", rerun: "y" } }],
+      }),
+    ).toThrow(/failed\.match: must have exactly one capture group/);
+    expect(() => validateProjectSettings({ doneBy: "maybe" })).toThrow(/doneBy/);
+    expect(() =>
+      validateProjectSettings({ queues: { only: { places: 1 } }, defaultQueue: "missing" }),
+    ).toThrow(/defaultQueue/);
+    expect(() => validateProjectSettings({ mergedCheck: { batch: 0 } })).toThrow(/batch/);
+  });
+
+  test("reads .operad/project.json and reports an invalid file without throwing", async () => {
+    const root = await tempRoot();
+    mkdirSync(join(root, ".operad"), { recursive: true });
+    writeFileSync(
+      join(root, ".operad", "project.json"),
+      JSON.stringify({ prepare: ["echo ready"], doneBy: "checks" }),
+    );
+    const read = await readProjectSettings(root);
+    expect(read.ok).toBe(true);
+    expect(read.settings.prepare).toEqual(["echo ready"]);
+    expect(read.settings.doneBy).toBe("checks");
+
+    writeFileSync(join(root, ".operad", "project.json"), "{ not json");
+    const bad = await readProjectSettings(root);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.message).toContain("not valid JSON");
+    expect(bad.settings).toEqual(defaultProjectSettings());
+  });
+
+  test("a missing settings file means defaults", async () => {
+    const root = await tempRoot();
+    const read = await readProjectSettings(root);
+    expect(read.ok).toBe(true);
+    expect(read.settings.checks).toEqual([]);
+    expect(read.settings.mergedCheck.batch).toBe(1);
+  });
+
+  test("a project task that changes code needs at least one check", async () => {
+    const root = await tempRoot();
+    const path = join(root, "settings.json");
+    const store = openStore({ path });
+    try {
+      const tasks = openTasks({ store });
+      const settings = defaultProjectSettings();
+      expect(() =>
+        openProjectTask(
+          tasks,
+          {
+            owner: { type: "project", id: "p" },
+            opener: { type: "chat", id: "c" },
+            message: "change code",
+            rules: {},
+          },
+          settings,
+        ),
+      ).toThrow(TaskRuleError);
+
+      const opened = openProjectTask(
+        tasks,
+        {
+          owner: { type: "project", id: "p" },
+          opener: { type: "chat", id: "c" },
+          message: "change code",
+          rules: { queue: "default", checks: ["true"] },
+        },
+        settings,
+      );
+      expect(opened.rules.checks).toEqual(["true"]);
+      expect(opened.rules.doneBy).toBe(settings.doneBy);
+      expect(opened.rules.queue).toBe(settings.defaultQueue);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("openProjects uses the project settings file and its queues", async () => {
+    const root = await tempRoot();
+    mkdirSync(join(root, ".operad"), { recursive: true });
+    writeFileSync(
+      join(root, ".operad", "project.json"),
+      JSON.stringify({
+        checks: ["true"],
+        doneBy: "checks",
+        queues: { default: { places: 1 } },
+      }),
+    );
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const projects = openProjects({ store, projectPath: root });
+      expect(projects.settings().checks).toEqual(["true"]);
+      const task = projects.openTask({
+        owner: { type: "project", id: root },
+        opener: { type: "chat", id: "c" },
+        message: "do it",
+        rules: {},
+      });
+      expect(task.rules.checks).toEqual(["true"]);
+      expect(task.rules.doneBy).toBe("checks");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("settings errors name the field", () => {
+    let caught: unknown;
+    try {
+      validateProjectSettings({ mainBranch: 7 });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ProjectSettingsError);
+    expect(String(caught)).toContain("mainBranch");
+  });
+});
+
+describe("check log capping", () => {
+  test("keeps the first 2 MB and last 8 MB with a line saying how much was cut", async () => {
+    const root = await tempRoot();
+    const path = join(root, "big.log");
+    const head = Buffer.alloc(LOG_HEAD_BYTES, "h");
+    const middle = Buffer.alloc(1024 * 1024, "m");
+    const tail = Buffer.alloc(LOG_TAIL_BYTES, "t");
+    writeFileSync(path, Buffer.concat([head, middle, tail]));
+    const cut = await capLogFile(path);
+    expect(cut).toBe(middle.length);
+    const text = readFileSync(path, "utf8");
+    expect(text.startsWith("h".repeat(100))).toBe(true);
+    expect(text.endsWith("t".repeat(100))).toBe(true);
+    expect(text).toContain(logCutLine(middle.length));
+    expect(text).toContain(`${middle.length} bytes were cut`);
+    expect(text).not.toContain("m".repeat(100));
+  });
+
+  test("leaves a log under the limit unchanged", async () => {
+    const root = await tempRoot();
+    const path = join(root, "small.log");
+    writeFileSync(path, "short\n");
+    expect(await capLogFile(path)).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe("short\n");
+  });
+
+  test("capLogText cuts the middle and keeps both ends", () => {
+    const cut = capLogText("abcdefghij", { headBytes: 3, tailBytes: 4 });
+    expect(cut).toContain("abc");
+    expect(cut).toContain("ghij");
+    expect(cut).toContain("3 bytes were cut from this log.");
+    expect(cut).not.toContain("def");
+  });
+});

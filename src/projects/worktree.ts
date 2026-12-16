@@ -296,4 +296,34 @@ export async function removeWorktree(options: RemoveWorktreeOptions): Promise<vo
   }
 }
 
+/** Older name of ensureWorktree, accepting either options or positional arguments. */
+export function prepareWorktree(options: EnsureWorktreeOptions): WorktreeResult;
+export function prepareWorktree(
+  projectPath: string,
+  settings: ProjectSettings,
+  taskId: string,
+  mergeMain?: boolean,
+): WorktreeResult;
+export function prepareWorktree(
+  first: EnsureWorktreeOptions | string,
+  settings?: ProjectSettings,
+  taskId?: string,
+  mergeMain?: boolean,
+): WorktreeResult {
+  if (typeof first === "string") {
+    if (settings === undefined || taskId === undefined) {
+      throw new Error("prepareWorktree needs settings and a task id");
+    }
+    return ensureWorktree({
+      projectPath: first,
+      settings,
+      taskId,
+      ...(mergeMain === undefined ? {} : { mergeMain }),
+    });
+  }
+  return ensureWorktree(first);
+}
+
+export const createWorktree = ensureWorktree;
+
 export { commitOf, gitOrThrow, pathInside };

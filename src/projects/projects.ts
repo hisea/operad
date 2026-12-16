@@ -59,7 +59,7 @@ export function projectLogDirectory(projectPath: string): string {
 /** Options shared by the low-level project runners. */
 export interface ProjectRunnerOptions {
   readonly projectPath: string;
-  readonly settings: ProjectSettings;
+  readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
   readonly home?: string | undefined;
@@ -68,7 +68,10 @@ export interface ProjectRunnerOptions {
 }
 
 function resolveContext(options: ProjectRunnerOptions): MergeContext {
-  const settings = resolveRemote(options.projectPath, options.settings);
+  const settings = resolveRemote(
+    options.projectPath,
+    options.settings ?? loadProjectSettingsSync(options.projectPath),
+  );
   return mergeContextOf({
     projectPath: options.projectPath,
     settings,
@@ -100,7 +103,8 @@ export async function runProjectChecks(
 ): Promise<CheckRunOutcome> {
   const task = options.task;
   const context = resolveContext(options);
-  const settings = context.settings;
+  const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
+  const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
   const ensured = ensureWorktree({
     projectPath: options.projectPath,
     settings,
@@ -187,7 +191,7 @@ export async function runProjectChecks(
   const outcome = await runCheckCommands({
     cwd: ensured.path,
     commands: checkDefinitions(task, settings),
-    logDirectory: context.logDirectory,
+    logDirectory,
     logName: `task-${task.id}-r${task.head}-check`,
     timeoutSecs: settings.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
@@ -287,7 +291,8 @@ export async function runProjectPrepare(
   }
   const run = task.prepareRun;
   const context = resolveContext(options);
-  const settings = context.settings;
+  const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
+  const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
   const ensured = ensureWorktree({
     projectPath: options.projectPath,
     settings,
@@ -304,7 +309,7 @@ export async function runProjectPrepare(
   const result: PrepareResult = await runPrepareCommands({
     cwd: ensured.path,
     commands: settings.prepare,
-    logDirectory: context.logDirectory,
+    logDirectory,
     logName: `task-${taskId}-prepare-r${run}`,
     timeoutSecs: settings.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
@@ -381,7 +386,10 @@ export function openProjectTask(
 
 export interface ProjectsOptions {
   readonly store: Store;
-  readonly projectPath: string;
+  readonly projectPath?: string | undefined;
+  readonly path?: string | undefined;
+  readonly project?: string | undefined;
+  readonly root?: string | undefined;
   readonly projectId?: string | undefined;
   /** An already opened tasks module; otherwise one is opened with these runners. */
   readonly tasks?: Tasks | undefined;
@@ -417,7 +425,8 @@ export interface Projects {
 
 /** Opens the projects module for one project folder. */
 export function openProjects(options: ProjectsOptions): Projects {
-  const projectPath = options.projectPath;
+  const projectPath = options.projectPath ?? options.path ?? options.project ?? options.root;
+  if (projectPath === undefined) throw new TaskRuleError("openProjects needs a projectPath");
   let settings = options.settings ?? loadProjectSettingsSync(projectPath);
   const logDirectory = options.logDirectory ?? projectLogDirectory(projectPath);
   const context: MergeContext = mergeContextOf({
@@ -528,4 +537,15 @@ export function openProjects(options: ProjectsOptions): Projects {
 
 export function projectErrorText(error: unknown): string {
   return messageOf(error);
+}
+
+/** Older name of openProjectTask. */
+export const openTask = openProjectTask;
+
+/** Alias of runProjectChecks. */
+export const runProjectCheck = runProjectChecks;
+
+/** Opens just the tasks module wired to a project. */
+export function projectTasks(options: ProjectsOptions): Tasks {
+  return openProjects(options).tasks;
 }

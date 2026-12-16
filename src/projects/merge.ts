@@ -7,7 +7,7 @@
  */
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -34,7 +34,7 @@ import {
   mergeInProgress,
   treeOf,
 } from "./git.ts";
-import type { ProjectSettings } from "./settings.ts";
+import { loadProjectSettingsSync, type ProjectSettings } from "./settings.ts";
 import { readCheckRecord } from "./state.ts";
 import { gateWorktreePath, resolveRemote, workBranch } from "./worktree.ts";
 
@@ -43,9 +43,9 @@ export const MAX_MERGE_ROUNDS = 3;
 
 export interface MergeContext {
   readonly projectPath: string;
-  readonly settings: ProjectSettings;
+  readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
-  readonly logDirectory: string;
+  readonly logDirectory?: string | undefined;
   readonly home?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
@@ -56,6 +56,14 @@ interface MergeEntry {
   readonly request: MergeRequest;
   readonly sha: string;
   readonly task: Task;
+}
+
+function contextSettings(context: MergeContext): ProjectSettings {
+  return context.settings ?? loadProjectSettingsSync(context.projectPath);
+}
+
+function contextLogDirectory(context: MergeContext): string {
+  return context.logDirectory ?? join(context.projectPath, ".operad", "logs");
 }
 
 interface MergeRequest {
@@ -286,7 +294,7 @@ async function attemptLand(
     const prepared = await runPrepareCommands({
       cwd: gate,
       commands: resolved.prepare,
-      logDirectory: context.logDirectory,
+      logDirectory: contextLogDirectory(context),
       logName: `${logName}-prepare`,
       timeoutSecs: resolved.commandTimeoutSecs,
       ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
@@ -303,7 +311,7 @@ async function attemptLand(
     const check = await runCheckCommands({
       cwd: gate,
       commands: resolved.mergedCheck.commands,
-      logDirectory: context.logDirectory,
+      logDirectory: contextLogDirectory(context),
       logName,
       timeoutSecs: resolved.commandTimeoutSecs,
       ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
@@ -401,7 +409,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
   }
   const attempt = await attemptLand(
     [entry],
-    request.context.settings,
+    contextSettings(request.context),
     request.context,
     `merge-${entry.task.id}-r${request.task.head}`,
   );
@@ -436,7 +444,7 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   const leader = entries[0];
   if (leader === undefined) return;
   const context = leader.request.context;
-  const settings = context.settings;
+  const settings = contextSettings(context);
   const logName = `merge-batch-${entries.map((entry) => entry.task.id).join("-")}`;
   const attempt = await attemptLand(entries, settings, context, logName);
 
@@ -521,7 +529,7 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
         settle(first, { ok: false, conflict: "cancelled" });
         continue;
       }
-      const settings = first.context.settings;
+      const settings = contextSettings(first.context);
       const batchSize = Math.max(1, settings.mergedCheck.batch || initialBatch);
       const entries: MergeEntry[] = [];
       const firstEntry = await entryFor(first);
@@ -554,7 +562,7 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
       const next = state.pending[0];
       if (next !== undefined) {
         state.running = true;
-        void runQueue(key, state, Math.max(1, next.context.settings.mergedCheck.batch));
+        void runQueue(key, state, Math.max(1, contextSettings(next.context).mergedCheck.batch));
       } else {
         queues.delete(key);
       }
@@ -622,9 +630,9 @@ async function entryFor(
 /** The context a merger and check runner share for one project. */
 export function mergeContextOf(options: {
   readonly projectPath: string;
-  readonly settings: ProjectSettings;
+  readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
-  readonly logDirectory: string;
+  readonly logDirectory?: string | undefined;
   readonly home?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
@@ -633,7 +641,7 @@ export function mergeContextOf(options: {
     projectPath: options.projectPath,
     settings: options.settings,
     ...(options.store === undefined ? {} : { store: options.store }),
-    logDirectory: options.logDirectory,
+    ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -653,7 +661,7 @@ export function createProjectMerger(context: MergeContext): TaskMerger {
           resolve,
           settled: false,
         };
-        const batchSize = Math.max(1, context.settings.mergedCheck.batch);
+        const batchSize = Math.max(1, contextSettings(context).mergedCheck.batch);
         enqueue(request, batchSize);
       });
     },

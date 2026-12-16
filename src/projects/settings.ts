@@ -128,9 +128,15 @@ export function defaultProjectSettings(): ProjectSettings {
     defaultQueue: DEFAULT_PROJECT_QUEUE,
     doneBy: "accept",
     commandTimeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
-    check: { rerun: 1, flakyTask: 2 },
+    check: { rerun: 0, flakyTask: 2 },
   };
 }
+
+/** The default settings as a value. */
+export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = defaultProjectSettings();
+
+/** The schema file name beside the module. */
+export const PROJECT_SCHEMA_FILE = "project.schema.json";
 
 function fail(field: string, detail: string): never {
   throw new ProjectSettingsError(field, detail);
@@ -274,7 +280,10 @@ function mergedCheckOf(raw: Record<string, unknown>): MergedCheckSettings {
     raw["mergeCheck"] ??
     raw["mergedMainCheck"] ??
     raw["merged"] ??
-    raw["mainCheck"];
+    raw["merge"] ??
+    raw["mainCheck"] ??
+    raw["mainBranchCheck"] ??
+    raw["integrationCheck"];
   let commands: readonly CheckCommand[] = [];
   let batch = 1;
   if (rawMerged !== undefined) {
@@ -287,7 +296,9 @@ function mergedCheckOf(raw: Record<string, unknown>): MergedCheckSettings {
           key !== "commands" &&
           key !== "checks" &&
           key !== "keyCommands" &&
+          key !== "run" &&
           key !== "batch" &&
+          key !== "tasks" &&
           key !== "tasksAtOnce" &&
           key !== "maxTasks" &&
           key !== "commandTimeoutSecs" &&
@@ -297,8 +308,13 @@ function mergedCheckOf(raw: Record<string, unknown>): MergedCheckSettings {
         }
       }
       const listed = merged["commands"] ?? merged["checks"] ?? merged["keyCommands"];
-      commands = checkCommands(listed, "mergedCheck.commands");
-      const rawBatch = merged["batch"] ?? merged["tasksAtOnce"] ?? merged["maxTasks"];
+      const single = merged["run"];
+      commands =
+        listed === undefined && typeof single === "string"
+          ? [single]
+          : checkCommands(listed, "mergedCheck.commands");
+      const rawBatch =
+        merged["batch"] ?? merged["tasks"] ?? merged["tasksAtOnce"] ?? merged["maxTasks"];
       if (rawBatch !== undefined) batch = positiveInteger(rawBatch, "mergedCheck.batch");
     } else {
       fail("mergedCheck", "must be an object or an array of check commands");
@@ -325,6 +341,18 @@ function queuesOf(raw: Record<string, unknown>): {
     for (const [name, value] of Object.entries(rawQueues)) {
       if (name.trim().length === 0) fail("queues", "a queue name must be a non-empty string");
       const at = `queues.${name}`;
+      if (typeof value === "number") {
+        queues[name] = { agents: [], places: positiveInteger(value, `${at}.places`) };
+        continue;
+      }
+      if (Array.isArray(value)) {
+        const agents: string[] = [];
+        for (const [index, item] of value.entries()) {
+          agents.push(nonEmpty(item, `${at}.agents[${index}]`));
+        }
+        queues[name] = { agents, places: 1 };
+        continue;
+      }
       if (!isRecord(value)) fail(at, "must be an object");
       const queue = value;
       const rawAgents = queue["agents"] ?? queue["workers"];
@@ -400,7 +428,10 @@ export function validateProjectSettings(value: unknown): ProjectSettings {
     "mergeCheck",
     "mergedMainCheck",
     "merged",
+    "merge",
     "mainCheck",
+    "mainBranchCheck",
+    "integrationCheck",
     "integration",
     "queues",
     "defaultQueue",
@@ -414,6 +445,25 @@ export function validateProjectSettings(value: unknown): ProjectSettings {
     "flakyTask",
     "flakyLoadLimit",
     "loadLimit",
+    // Older dev.json keys that the rewrite does not use; ignored so copied
+    // settings still load.
+    "sandbox",
+    "concurrency",
+    "workIn",
+    "worker",
+    "workers",
+    "pools",
+    "workerBrief",
+    "skills",
+    "work",
+    "reviewer",
+    "hooks",
+    "maxAutoRework",
+    "autoDefault",
+    "retry",
+    "flows",
+    "testHost",
+    "testSlots",
   ]);
   for (const key of Object.keys(raw)) {
     if (!known.has(key)) fail(key, "is not a project setting");
@@ -595,3 +645,7 @@ export async function loadProjectSettings(projectPath: string): Promise<ProjectS
   if (!read.ok) throw new ProjectSettingsError("settings", read.message);
   return read.settings;
 }
+
+/** Older names kept as aliases. */
+export const validateDevSettings = validateProjectSettings;
+export const readDevSettings = loadProjectSettings;
