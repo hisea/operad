@@ -190,23 +190,26 @@ export class AgentLimiter {
   }
 }
 
-/** How long a stop may take before the session reports that it is stuck stopping. */
-export const STOP_GRACE_MS = 1_000;
+/** How long the stop loop waits after a rejected stop before trying again. */
+export const STOP_RETRY_MS = 1_000;
+
+/** The old name of the stop retry interval, kept for callers. */
+export const STOP_GRACE_MS = STOP_RETRY_MS;
 
 /** The time limits one session is watched under. */
 export interface SessionTimeLimits {
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
   readonly clock?: Clock | undefined;
-  /** The grace after a stop request before the session reports it is stuck; defaults to STOP_GRACE_MS. */
-  readonly stopGraceMs?: number | undefined;
+  /** The fixed back-off after a rejected stop; defaults to STOP_RETRY_MS. */
+  readonly stopRetryMs?: number | undefined;
   /** Called once when the adapter's session has really ended and its place may be given back. */
   readonly onFinish?: (() => void) | undefined;
 }
 
 /**
  * Wraps a session with its wall and stall limits. The adapter's events are read
- * in the background, so a slow reader does not look like a stall, tool calls
+ * in the background, so a slow reader does not look like a stall, open tools
  * and unanswered questions pause the stall timer, and every buffered event and
  * the adapter's end event reach the reader, including after a stop. A place is
  * released only when the adapter's end event (or its stream's end) arrives.
@@ -238,22 +241,20 @@ function watchEvents(
   const ended = new Promise<void>((resolve) => {
     resolveEnded = resolve;
   });
+  const openTools = new Set<string>();
   const openQuestions = new Set<string>();
-  const graceMs = limits.stopGraceMs ?? STOP_GRACE_MS;
+  const retryMs = limits.stopRetryMs ?? STOP_RETRY_MS;
   let wallTimer: unknown;
   let stallTimer: unknown;
-  let graceTimer: unknown;
-  let wallExpired = false;
-  let toolCalls = 0;
+  let retryTimer: unknown;
   let stoppedFor: "wall" | "stall" | "cancelled" | undefined;
-  let stopInFlight: Promise<void> | undefined;
-  let stopSucceeded = false;
-  let stopError: unknown;
+  let stopLoopStarted = false;
+  let stopAttempts = 0;
+  let lastStopError: unknown;
   let finished = false;
   let released = false;
   let streamDone = false;
   let iteratorClosed = false;
-  let stuckReported = false;
 
   const flush = (): void => {
     while (waiters.length > 0 && queue.length > 0) {
@@ -289,18 +290,15 @@ function watchEvents(
     clock.clearTimeout(wallTimer);
     wallTimer = undefined;
   };
-  const clearWallStall = (): void => {
-    clearWallTimer();
-    clearStallTimer();
-  };
-  const clearGrace = (): void => {
-    if (graceTimer === undefined) return;
-    clock.clearTimeout(graceTimer);
-    graceTimer = undefined;
+  const clearRetryTimer = (): void => {
+    if (retryTimer === undefined) return;
+    clock.clearTimeout(retryTimer);
+    retryTimer = undefined;
   };
   const clearAllTimers = (): void => {
-    clearWallStall();
-    clearGrace();
+    clearWallTimer();
+    clearStallTimer();
+    clearRetryTimer();
   };
   const closeIterator = (): void => {
     if (iteratorClosed) return;
@@ -318,60 +316,66 @@ function watchEvents(
     closeIterator();
     resolveEnded();
   };
-  const reportStuck = (message: string): void => {
-    if (finished || stuckReported) return;
-    stuckReported = true;
-    pushEvent({
-      type: "stuck",
-      message: message.replace(/\s+/g, " ").trim(),
+  const waitRetry = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      retryTimer = clock.setTimeout(() => {
+        retryTimer = undefined;
+        resolve();
+      }, retryMs);
     });
-  };
-  const startGrace = (): void => {
-    if (graceTimer !== undefined || finished) return;
-    graceTimer = clock.setTimeout(() => {
-      graceTimer = undefined;
+  const runStopLoop = async (): Promise<void> => {
+    for (;;) {
       if (finished) return;
-      reportStuck(`the session is stuck stopping after ${graceMs} ms`);
-    }, graceMs);
-  };
-  const stopUnderlying = (): Promise<void> => {
-    if (stopInFlight !== undefined) return stopInFlight;
-    if (stopSucceeded) return Promise.resolve();
-    let attempt: Promise<void>;
-    try {
-      attempt = Promise.resolve(session.stop());
-    } catch (error) {
-      attempt = Promise.reject(error);
+      stopAttempts += 1;
+      if (stopAttempts > 1) {
+        pushEvent({
+          type: "stuck",
+          message: `the session is stuck stopping (attempt ${stopAttempts})`,
+        });
+      }
+      let attempt: Promise<void>;
+      try {
+        attempt = Promise.resolve(session.stop());
+      } catch (error) {
+        attempt = Promise.reject(error);
+      }
+      const outcome = await Promise.race([
+        attempt.then(
+          () => ({ kind: "settled" as const }),
+          (error: unknown) => ({ kind: "rejected" as const, error }),
+        ),
+        ended.then(() => ({ kind: "ended" as const })),
+      ]);
+      if (finished || outcome.kind === "ended") return;
+      if (outcome.kind === "rejected") {
+        lastStopError = outcome.error;
+      } else {
+        // The stop call returned, but its end event may still be in the pump.
+        await Promise.resolve();
+        await Promise.resolve();
+        if (finished) return;
+      }
+      await Promise.race([waitRetry(), ended]);
+      if (finished) return;
     }
-    stopInFlight = attempt;
-    void attempt.then(
-      () => {
-        stopSucceeded = true;
-        if (stopInFlight === attempt) stopInFlight = undefined;
-      },
-      () => {
-        if (stopInFlight === attempt) stopInFlight = undefined;
-      },
-    );
-    return attempt;
+  };
+  const startStopLoop = (): void => {
+    if (stopLoopStarted) return;
+    stopLoopStarted = true;
+    void runStopLoop();
+  };
+  const startStopping = (reason: "wall" | "stall" | "cancelled"): void => {
+    if (finished || stoppedFor !== undefined) return;
+    stoppedFor = reason;
+    clearWallTimer();
+    clearStallTimer();
+    startStopLoop();
   };
   const startWall = (): void => {
     if (limits.wallTimeSecs <= 0) return;
     wallTimer = clock.setTimeout(() => {
       wallTimer = undefined;
-      if (finished) return;
-      if (stoppedFor === undefined) {
-        beginLimitStop("wall");
-        return;
-      }
-      if (
-        (stoppedFor === "stall" || stoppedFor === "wall") &&
-        stopInFlight === undefined
-      ) {
-        requestLimitStop("wall");
-        return;
-      }
-      wallExpired = true;
+      if (!finished) startStopping("wall");
     }, limits.wallTimeSecs * 1000);
   };
   const resetStall = (): void => {
@@ -379,91 +383,21 @@ function watchEvents(
     if (
       finished ||
       stoppedFor !== undefined ||
-      toolCalls > 0 ||
+      openTools.size > 0 ||
       openQuestions.size > 0 ||
       limits.stallSecs <= 0
     ) {
       return;
     }
-    stallTimer = clock.setTimeout(() => beginLimitStop("stall"), limits.stallSecs * 1000);
-  };
-  const requestLimitStop = (reason: "wall" | "stall"): void => {
-    stoppedFor = reason;
-    if (reason === "wall") {
-      clearWallStall();
-      wallExpired = false;
-    } else {
-      // The stall stop failed or is running; the wall limit stays armed.
-      clearStallTimer();
-    }
-    stuckReported = false;
-    clearGrace();
-    startGrace();
-    void stopUnderlying().then(
-      () => undefined,
-      (error: unknown) => {
-        if (finished) return;
-        stopError = error;
-        clearGrace();
-        reportStuck(`stopping the session failed: ${messageOf(error)}`);
-        if (wallExpired && stoppedFor === "stall") {
-          wallExpired = false;
-          requestLimitStop("wall");
-          return;
-        }
-        if (stoppedFor === "wall") {
-          wallExpired = false;
-          clearWallTimer();
-          startWall();
-        }
-      },
-    );
-  };
-  const beginLimitStop = (reason: "wall" | "stall"): void => {
-    if (finished || stoppedFor !== undefined) return;
-    requestLimitStop(reason);
+    stallTimer = clock.setTimeout(() => {
+      stallTimer = undefined;
+      if (!finished) startStopping("stall");
+    }, limits.stallSecs * 1000);
   };
   const stop = async (): Promise<void> => {
     if (finished) return;
-    const first = stoppedFor === undefined;
-    if (first) {
-      stoppedFor = "cancelled";
-      clearStallTimer();
-    }
-    if (stopInFlight === undefined) {
-      stuckReported = false;
-      clearGrace();
-      startGrace();
-    }
-    try {
-      const attempt = stopUnderlying();
-      const outcome = await Promise.race([
-        attempt.then(
-          () => ({ kind: "stopped" as const }),
-          (error: unknown) => ({ kind: "rejected" as const, error }),
-        ),
-        ended.then(() => ({ kind: "ended" as const })),
-      ]);
-      if (outcome.kind === "ended") return;
-      if (outcome.kind === "rejected") throw outcome.error;
-      // Let the background pump take an end event the adapter emitted with stop().
-      await Promise.resolve();
-      await Promise.resolve();
-    } catch (error) {
-      if (finished) return;
-      if (!finished && first) {
-        stoppedFor = undefined;
-        clearGrace();
-        stuckReported = false;
-        if (wallExpired) {
-          wallExpired = false;
-          beginLimitStop("wall");
-        } else {
-          resetStall();
-        }
-      }
-      throw error;
-    }
+    startStopping("cancelled");
+    await ended;
   };
   const answerQuestion = async (questionId: string, answer: AgentAnswer): Promise<boolean> => {
     const known = openQuestions.has(questionId);
@@ -485,9 +419,9 @@ function watchEvents(
             finishWith({
               type: "end",
               reason: stoppedFor,
-              ...(stopError === undefined
+              ...(lastStopError === undefined
                 ? {}
-                : { message: `stopping the session failed: ${messageOf(stopError)}` }),
+                : { message: `stopping the session failed: ${messageOf(lastStopError)}` }),
             });
           } else {
             finishWith({
@@ -506,13 +440,13 @@ function watchEvents(
           break;
         }
         if (event.type === "tool-start") {
-          toolCalls += 1;
-          openQuestions.delete(event.id);
+          openTools.add(event.id);
         } else if (event.type === "tool-end") {
-          toolCalls = Math.max(0, toolCalls - 1);
-          openQuestions.delete(event.id);
+          openTools.delete(event.id);
         } else if (event.type === "question") {
           openQuestions.add(event.question.id);
+        } else if (event.type === "question-end") {
+          openQuestions.delete(event.id);
         }
         resetStall();
         pushEvent(event);
@@ -556,7 +490,7 @@ function watchEvents(
         try {
           await stop();
         } catch {
-          // A stop that failed leaves the place held, as the session may still run.
+          // The stop loop keeps trying until the adapter's end event arrives.
         }
       }
     }

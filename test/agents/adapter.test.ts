@@ -115,4 +115,25 @@ describe("the fake adapter and the adapter interface", () => {
     await done;
     expect(seen).toEqual([{ type: "end", reason: "done", sessionId: "session-9" }]);
   });
+
+  test("a question the agent closes emits question-end and leaves no open question", async () => {
+    const adapter = new FakeAdapter();
+    const session = await adapter.start(request());
+    const fake = adapter.lastSession;
+    if (fake === undefined) throw new Error("no fake session");
+    const seen: AgentEvent[] = [];
+    const done = (async () => {
+      for await (const event of session.events) seen.push(event);
+    })();
+    fake.ask(QUESTION);
+    fake.closeQuestion("q1");
+    expect(fake.openQuestionIds()).toEqual([]);
+    fake.end("done");
+    await done;
+    expect(seen).toEqual([
+      { type: "question", question: QUESTION },
+      { type: "question-end", id: "q1" },
+      { type: "end", reason: "done", sessionId: "fake-1" },
+    ]);
+  });
 });

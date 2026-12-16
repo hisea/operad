@@ -63,6 +63,11 @@ export type AgentEvent =
       readonly durationMs?: number | undefined;
     }
   | { readonly type: "question"; readonly question: AgentQuestion }
+  | {
+      /** The agent closed its own question, by resolving it or letting it time out. */
+      readonly type: "question-end";
+      readonly id: string;
+    }
   | { readonly type: "usage"; readonly usage: AgentUsage }
   | { readonly type: "stuck"; readonly message: string }
   | {
@@ -96,7 +101,8 @@ export interface AgentSession {
   sendMessage(text: string): Promise<boolean>;
   /**
    * Answers an open question. False when the question id is not open on this
-   * session or the session has already ended.
+   * session (for example after its `question-end` event) or the session has
+   * already ended.
    */
   answerQuestion(questionId: string, answer: AgentAnswer): Promise<boolean>;
   /** Stops the session; it ends with a `cancelled` event. Idempotent. */

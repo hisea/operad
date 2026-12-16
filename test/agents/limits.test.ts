@@ -4,7 +4,7 @@ import {
   AgentLimiter,
   AgentSessions,
   FakeAdapter,
-  STOP_GRACE_MS,
+  STOP_RETRY_MS,
   type AgentAdapter,
   type AgentEvent,
   type AgentSession,
@@ -477,196 +477,20 @@ describe("the time limits of a session", () => {
     expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
   });
 
-  test("a limit stop that rejects reports the failure, keeps reading and releases the place when the adapter ends later", async () => {
+  test("trailing text and usage while a question waits do not resume the stall timer", async () => {
     const clock = manualClock();
-    const control = adapterWithStop("fake", () => Promise.reject(new Error("stop failed")));
-    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("working");
+    const { fake, session, events } = await started(clock, 100, 5);
+    fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
     await readCount(events.seen, 1);
-    clock.advance(2_000);
-    await readCount(events.seen, 2);
-    expect(events.seen[1]).toEqual({
-      type: "stuck",
-      message: "stopping the session failed: stop failed",
-    });
-    expect(sessions.limiter.used("fake")).toBe(1);
-    fake.end("done", { usage: { inputTokens: 4 } });
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { inputTokens: 4 },
-    });
-    expect(clock.pending).toBe(0);
-  });
-
-  test("a stop from outside that rejects propagates and keeps the place held", async () => {
-    const clock = manualClock();
-    const control = adapterWithStop("fake", () => Promise.reject(new Error("no stop")));
-    const sessions = new AgentSessions({ settings: limits(10, 5), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    await expect(session.stop()).rejects.toThrow("no stop");
-    expect(sessions.limiter.used("fake")).toBe(1);
+    fake.text("still waiting");
+    fake.emit({ type: "usage", usage: { inputTokens: 1 } });
+    await readCount(events.seen, 3);
+    clock.advance(20_000);
     expect(fake.running).toBe(true);
-    fake.end("done");
+    expect(await session.answerQuestion("q1", { choices: ["main"] })).toBe(true);
+    clock.advance(5_000);
     await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(clock.pending).toBe(0);
-  });
-
-  test("a rejected stop is not cached and the wall limit keeps the time left", async () => {
-    const clock = manualClock();
-    let calls = 0;
-    const control = adapterWithStop("fake", (fake) => {
-      calls += 1;
-      if (calls < 3) return Promise.reject(new Error(`stop attempt ${calls} failed`));
-      fake.end("cancelled", { usage: { inputTokens: 7 } });
-      return Promise.resolve();
-    });
-    const sessions = new AgentSessions({ settings: limits(10, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("running");
-    await readCount(events.seen, 1);
-    clock.advance(4_000);
-    await expect(session.stop()).rejects.toThrow("stop attempt 1 failed");
-    expect(calls).toBe(1);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    await expect(session.stop()).rejects.toThrow("stop attempt 2 failed");
-    expect(calls).toBe(2);
-    clock.advance(5_999);
-    expect(calls).toBe(2);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(1);
-    expect(calls).toBe(3);
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { inputTokens: 7 },
-    });
-    expect(clock.pending).toBe(0);
-  });
-
-  test("a slow stop reports stuck at the grace but keeps the place until its late end arrives", async () => {
-    const clock = manualClock();
-    const control = adapterWithStop("fake", (fake) => new Promise<void>((resolve) => {
-      clock.setTimeout(() => {
-        fake.end("cancelled", { usage: { inputTokens: 9 } });
-        resolve();
-      }, 1_500);
-    }));
-    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("working");
-    await readCount(events.seen, 1);
-    clock.advance(2_000);
-    clock.advance(1_000);
-    await readCount(events.seen, 2);
-    expect(events.seen[1]).toEqual({
-      type: "stuck",
-      message: `the session is stuck stopping after ${STOP_GRACE_MS} ms`,
-    });
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(500);
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { inputTokens: 9 },
-    });
-    expect(clock.pending).toBe(0);
-  });
-
-  test("an outside stop slower than the grace keeps the place and delivers its late end", async () => {
-    const clock = manualClock();
-    const control = adapterWithStop("fake", (fake) => new Promise<void>((resolve) => {
-      clock.setTimeout(() => {
-        fake.end("cancelled", { usage: { inputTokens: 5 } });
-        resolve();
-      }, 1_500);
-    }));
-    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("one");
-    await readCount(events.seen, 1);
-    const stopping = session.stop();
-    clock.advance(STOP_GRACE_MS);
-    await readCount(events.seen, 2);
-    expect(events.seen[1]).toEqual({
-      type: "stuck",
-      message: `the session is stuck stopping after ${STOP_GRACE_MS} ms`,
-    });
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(500);
-    await stopping;
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "cancelled",
-      sessionId: "fake-1",
-      usage: { inputTokens: 5 },
-    });
-    expect(clock.pending).toBe(0);
-  });
-
-  test("a stop that never settles reports the session as stuck and keeps its place until an end arrives", async () => {
-    const clock = manualClock();
-    const control = adapterWithStop("fake", () => new Promise<void>(() => undefined));
-    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("one");
-    await readCount(events.seen, 1);
-    clock.advance(2_000);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(STOP_GRACE_MS);
-    await readCount(events.seen, 2);
-    expect(events.seen[1]).toEqual({
-      type: "stuck",
-      message: `the session is stuck stopping after ${STOP_GRACE_MS} ms`,
-    });
-    expect(sessions.limiter.used("fake")).toBe(1);
-    fake.end("done", { usage: { outputTokens: 2 } });
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { outputTokens: 2 },
-    });
-    expect(clock.pending).toBe(0);
+    expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
   });
 
   test("a question the agent closes itself lets the stall timer resume", async () => {
@@ -674,12 +498,46 @@ describe("the time limits of a session", () => {
     const { fake, events } = await started(clock, 100, 5);
     fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
     await readCount(events.seen, 1);
-    fake.emit({ type: "tool-end", id: "q1", name: "ask" });
+    fake.closeQuestion("q1");
     await readCount(events.seen, 2);
     clock.advance(4_999);
     expect(fake.running).toBe(true);
     clock.advance(1);
     expect(fake.running).toBe(false);
+    await events.done;
+    expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
+  });
+
+  test("a tool open across a question keeps the stall timer paused until both are closed", async () => {
+    const clock = manualClock();
+    const { fake, events } = await started(clock, 100, 5);
+    fake.emit({ type: "tool-start", id: "t1", name: "bash" });
+    fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
+    await readCount(events.seen, 2);
+    fake.closeQuestion("q1");
+    await readCount(events.seen, 3);
+    clock.advance(20_000);
+    expect(fake.running).toBe(true);
+    fake.emit({ type: "tool-end", id: "t1", name: "bash" });
+    await readCount(events.seen, 4);
+    clock.advance(4_999);
+    expect(fake.running).toBe(true);
+    clock.advance(1);
+    await events.done;
+    expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
+  });
+
+  test("an unrelated tool finishing does not clear a waiting question", async () => {
+    const clock = manualClock();
+    const { fake, session, events } = await started(clock, 100, 5);
+    fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
+    fake.emit({ type: "tool-start", id: "t1", name: "bash" });
+    fake.emit({ type: "tool-end", id: "t1", name: "bash" });
+    await readCount(events.seen, 3);
+    clock.advance(20_000);
+    expect(fake.running).toBe(true);
+    expect(await session.answerQuestion("q1", { choices: ["main"] })).toBe(true);
+    clock.advance(5_000);
     await events.done;
     expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
   });
@@ -697,23 +555,85 @@ describe("the time limits of a session", () => {
     expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
   });
 
-  test("trailing text and usage while a question waits do not resume the stall timer", async () => {
+  test("the stop loop retries rejected stops after a fixed back-off with a stuck line per attempt after the first", async () => {
     const clock = manualClock();
-    const { fake, session, events } = await started(clock, 100, 5);
-    fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
+    let calls = 0;
+    const control = adapterWithStop("fake", (fake) => {
+      calls += 1;
+      if (calls <= 2) return Promise.reject(new Error(`stop attempt ${calls} failed`));
+      fake.end("cancelled", { usage: { inputTokens: 7 } });
+      return Promise.resolve();
+    });
+    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("working");
     await readCount(events.seen, 1);
-    fake.text("still waiting");
-    fake.emit({ type: "usage", usage: { inputTokens: 1 } });
-    await readCount(events.seen, 3);
-    clock.advance(20_000);
-    expect(fake.running).toBe(true);
-    expect(await session.answerQuestion("q1", { choices: ["main"] })).toBe(true);
-    clock.advance(5_000);
+    clock.advance(2_000);
+    await clock.when(() => clock.pending === 1);
+    expect(calls).toBe(1);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    clock.advance(STOP_RETRY_MS);
+    await readCount(events.seen, 2);
+    expect(calls).toBe(2);
+    expect(events.seen[1]).toEqual({
+      type: "stuck",
+      message: "the session is stuck stopping (attempt 2)",
+    });
+    await clock.when(() => clock.pending === 1);
+    clock.advance(STOP_RETRY_MS);
     await events.done;
-    expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
+    expect(calls).toBe(3);
+    expect(events.seen.filter((event) => event.type === "stuck")).toEqual([
+      { type: "stuck", message: "the session is stuck stopping (attempt 2)" },
+      { type: "stuck", message: "the session is stuck stopping (attempt 3)" },
+    ]);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "wall",
+      sessionId: "fake-1",
+      usage: { inputTokens: 7 },
+    });
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(clock.pending).toBe(0);
   });
 
-  test("a rejected stall stop leaves the wall limit armed and retries stop at the wall time", async () => {
+  test("an end that arrives while the stop loop backs off releases the place and stops retrying", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    const control = adapterWithStop("fake", () => {
+      calls += 1;
+      return Promise.reject(new Error("stop failed"));
+    });
+    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("working");
+    await readCount(events.seen, 1);
+    clock.advance(2_000);
+    await clock.when(() => clock.pending === 1);
+    expect(calls).toBe(1);
+    fake.end("done", { usage: { inputTokens: 4 } });
+    await events.done;
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "wall",
+      sessionId: "fake-1",
+      usage: { inputTokens: 4 },
+    });
+    expect(clock.pending).toBe(0);
+    clock.advance(STOP_RETRY_MS * 3);
+    expect(calls).toBe(1);
+  });
+
+  test("a stall limit's rejected stop retries after the back-off and ends with stall", async () => {
     const clock = manualClock();
     let calls = 0;
     const control = adapterWithStop("fake", (fake) => {
@@ -731,21 +651,191 @@ describe("the time limits of a session", () => {
     fake.text("working");
     await readCount(events.seen, 1);
     clock.advance(2_000);
-    await readCount(events.seen, 2);
+    await clock.when(() => clock.pending === 1);
     expect(calls).toBe(1);
     expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(7_999);
-    expect(calls).toBe(1);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(1);
+    clock.advance(STOP_RETRY_MS);
+    await events.done;
     expect(calls).toBe(2);
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "stall",
+      sessionId: "fake-1",
+      usage: { inputTokens: 6 },
+    });
+    expect(clock.pending).toBe(0);
+  });
+
+  test("outside stop calls join the stop loop and resolve when the adapter ends", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    const control = adapterWithStop("fake", (fake) => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error("first stop failed"));
+      fake.end("cancelled", { usage: { inputTokens: 5 } });
+      return Promise.resolve();
+    });
+    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("one");
+    await readCount(events.seen, 1);
+    const stopping = session.stop();
+    const again = session.stop();
+    let stopped = false;
+    void stopping.then(() => {
+      stopped = true;
+    });
+    await clock.when(() => clock.pending === 1);
+    expect(stopped).toBe(false);
+    expect(calls).toBe(1);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    clock.advance(STOP_RETRY_MS);
+    await readCount(events.seen, 2);
+    expect(calls).toBe(2);
+    await Promise.all([stopping, again]);
+    await events.done;
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "cancelled",
+      sessionId: "fake-1",
+      usage: { inputTokens: 5 },
+    });
+    expect(clock.pending).toBe(0);
+  });
+
+  test("wall time passing while an outside stop is in flight does not start another loop", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    let releaseStop: (() => void) | undefined;
+    const control = adapterWithStop("fake", () => {
+      calls += 1;
+      return new Promise<void>((resolve) => {
+        releaseStop = resolve;
+      });
+    });
+    const sessions = new AgentSessions({ settings: limits(10, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("one");
+    await readCount(events.seen, 1);
+    const stopping = session.stop();
+    expect(calls).toBe(1);
+    clock.advance(10_000);
+    expect(calls).toBe(1);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    expect(clock.pending).toBe(0);
+    fake.end("done", { usage: { inputTokens: 12 } });
+    await stopping;
+    await events.done;
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "cancelled",
+      sessionId: "fake-1",
+      usage: { inputTokens: 12 },
+    });
+    releaseStop?.();
+    await Promise.resolve();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a slow stop keeps the place and delivers its late end without a stuck line on the first attempt", async () => {
+    const clock = manualClock();
+    const control = adapterWithStop("fake", (fake) => new Promise<void>((resolve) => {
+      clock.setTimeout(() => {
+        fake.end("cancelled", { usage: { inputTokens: 9 } });
+        resolve();
+      }, 1_500);
+    }));
+    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("working");
+    await readCount(events.seen, 1);
+    clock.advance(2_000);
+    clock.advance(1_000);
+    expect(events.seen.map((event) => event.type)).toEqual(["text"]);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    clock.advance(500);
     await events.done;
     expect(sessions.limiter.used("fake")).toBe(0);
     expect(events.seen.at(-1)).toEqual({
       type: "end",
       reason: "wall",
       sessionId: "fake-1",
-      usage: { inputTokens: 6 },
+      usage: { inputTokens: 9 },
+    });
+    expect(clock.pending).toBe(0);
+  });
+
+  test("an outside stop slower than the retry interval keeps the place and delivers its late end", async () => {
+    const clock = manualClock();
+    const control = adapterWithStop("fake", (fake) => new Promise<void>((resolve) => {
+      clock.setTimeout(() => {
+        fake.end("cancelled", { usage: { inputTokens: 5 } });
+        resolve();
+      }, 1_500);
+    }));
+    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("one");
+    await readCount(events.seen, 1);
+    const stopping = session.stop();
+    clock.advance(1_000);
+    expect(events.seen.map((event) => event.type)).toEqual(["text"]);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    clock.advance(500);
+    await stopping;
+    await events.done;
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "cancelled",
+      sessionId: "fake-1",
+      usage: { inputTokens: 5 },
+    });
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a stop that never settles keeps the place and stream open until an end arrives", async () => {
+    const clock = manualClock();
+    const control = adapterWithStop("fake", () => new Promise<void>(() => undefined));
+    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
+    const session = await sessions.start(control.adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = control.fakes[0];
+    if (fake === undefined) throw new Error("no fake session");
+    const events = collect(session);
+    fake.text("one");
+    await readCount(events.seen, 1);
+    clock.advance(2_000);
+    expect(sessions.limiter.used("fake")).toBe(1);
+    expect(events.seen.map((event) => event.type)).toEqual(["text"]);
+    expect(clock.pending).toBe(0);
+    fake.end("done", { usage: { outputTokens: 2 } });
+    await events.done;
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen.at(-1)).toEqual({
+      type: "end",
+      reason: "wall",
+      sessionId: "fake-1",
+      usage: { outputTokens: 2 },
     });
     expect(clock.pending).toBe(0);
   });
@@ -792,98 +882,6 @@ describe("the time limits of a session", () => {
     expect(await iterator.next()).toEqual({ value: { type: "text", text: "one" }, done: false });
     await iterator.return?.(undefined);
     expect(sessions.limiter.used("fake")).toBe(0);
-    expect(clock.pending).toBe(0);
-  });
-
-  test("an unrelated tool finishing does not clear a waiting question", async () => {
-    const clock = manualClock();
-    const { fake, session, events } = await started(clock, 100, 5);
-    fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
-    fake.emit({ type: "tool-start", id: "t1", name: "bash" });
-    fake.emit({ type: "tool-end", id: "t1", name: "bash" });
-    await readCount(events.seen, 3);
-    clock.advance(20_000);
-    expect(fake.running).toBe(true);
-    expect(await session.answerQuestion("q1", { choices: ["main"] })).toBe(true);
-    clock.advance(5_000);
-    await events.done;
-    expect(events.seen.at(-1)).toEqual({ type: "end", reason: "stall", sessionId: "fake-1" });
-  });
-
-  test("a rejected wall stop re-arms the wall limit and retries stop", async () => {
-    const clock = manualClock();
-    let calls = 0;
-    const control = adapterWithStop("fake", (fake) => {
-      calls += 1;
-      if (calls === 1) return Promise.reject(new Error("wall stop failed"));
-      fake.end("cancelled", { usage: { inputTokens: 8 } });
-      return Promise.resolve();
-    });
-    const sessions = new AgentSessions({ settings: limits(5, 100), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("working");
-    await readCount(events.seen, 1);
-    clock.advance(5_000);
-    await readCount(events.seen, 2);
-    expect(calls).toBe(1);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(4_999);
-    expect(calls).toBe(1);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(1);
-    expect(calls).toBe(2);
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { inputTokens: 8 },
-    });
-    expect(clock.pending).toBe(0);
-  });
-
-  test("a rejected wall retry after a rejected stall stop re-arms the wall limit", async () => {
-    const clock = manualClock();
-    let calls = 0;
-    const control = adapterWithStop("fake", (fake) => {
-      calls += 1;
-      if (calls < 3) return Promise.reject(new Error(`stop attempt ${calls} failed`));
-      fake.end("cancelled", { usage: { inputTokens: 11 } });
-      return Promise.resolve();
-    });
-    const sessions = new AgentSessions({ settings: limits(10, 2), clock });
-    const session = await sessions.start(control.adapter, request());
-    if (session === undefined) throw new Error("session did not start");
-    const fake = control.fakes[0];
-    if (fake === undefined) throw new Error("no fake session");
-    const events = collect(session);
-    fake.text("working");
-    await readCount(events.seen, 1);
-    clock.advance(2_000);
-    await readCount(events.seen, 2);
-    expect(calls).toBe(1);
-    clock.advance(8_000);
-    await readCount(events.seen, 3);
-    expect(calls).toBe(2);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(9_999);
-    expect(calls).toBe(2);
-    expect(sessions.limiter.used("fake")).toBe(1);
-    clock.advance(1);
-    expect(calls).toBe(3);
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-    expect(events.seen.at(-1)).toEqual({
-      type: "end",
-      reason: "wall",
-      sessionId: "fake-1",
-      usage: { inputTokens: 11 },
-    });
     expect(clock.pending).toBe(0);
   });
 });

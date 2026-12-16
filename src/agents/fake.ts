@@ -59,7 +59,7 @@ export class FakeSession implements AgentSession {
     return this.stopCalls > 0;
   }
 
-  /** One question the session asked and nobody answered yet. */
+  /** One question the session asked and nobody answered or closed yet. */
   openQuestionIds(): readonly string[] {
     return [...this.openQuestions];
   }
@@ -68,6 +68,7 @@ export class FakeSession implements AgentSession {
   emit(event: AgentEvent): void {
     if (this.ended) throw new Error("the fake session already ended");
     if (event.type === "question") this.openQuestions.add(event.question.id);
+    if (event.type === "question-end") this.openQuestions.delete(event.id);
     this.queue.push(event);
     if (event.type === "end") {
       this.ended = true;
@@ -84,6 +85,11 @@ export class FakeSession implements AgentSession {
   /** Emits a question the person must answer. */
   ask(question: AgentQuestion): void {
     this.emit({ type: "question", question });
+  }
+
+  /** Emits question-end: the agent resolved or timed out its own question. */
+  closeQuestion(id: string): void {
+    this.emit({ type: "question-end", id });
   }
 
   /** Ends the session with its id when the end event names none. */
