@@ -146,10 +146,17 @@ function relativeToRoot(root: string, full: string): string {
   return relative(root, full).split(sep).join("/");
 }
 
-function memoryTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
-  const normalized = path.replace(/^memory\//u, "");
+function memoryInputTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
   const root = memoryDirectory(bot.folder);
-  const full = safeChildPath(root, normalized);
+  const normalized = relativeToRoot(root, safeChildPath(root, path));
+  const withoutPrefix = normalized.startsWith("memory/") ? normalized.slice("memory/".length) : normalized;
+  const full = safeChildPath(root, withoutPrefix);
+  return { full, relative: relativeToRoot(root, full) };
+}
+
+function memoryStoredTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
+  const root = memoryDirectory(bot.folder);
+  const full = safeChildPath(root, path);
   return { full, relative: relativeToRoot(root, full) };
 }
 
@@ -179,7 +186,7 @@ function normalizeMemoryChanges(
     if (item.content !== null && typeof item.content !== "string") {
       throw new ProposalError("a memory change content must be text or null");
     }
-    const { full, relative } = memoryTarget(bot, item.path);
+    const { full, relative } = memoryInputTarget(bot, item.path);
     if (seen.has(relative)) {
       throw new ProposalError(`memory path "${item.path}" appears twice in one proposal`);
     }
@@ -190,7 +197,7 @@ function normalizeMemoryChanges(
     }
     changes.push({ path: relative, before, after: item.content });
   }
-  return { target: (path) => memoryTarget(bot, path), changes };
+  return { target: (path) => memoryInputTarget(bot, path), changes };
 }
 
 function normalizeSkillChanges(
@@ -327,7 +334,7 @@ export function pendingProposals(store: Store, botId?: string): readonly BotProp
 }
 
 function targetPath(bot: Bot, kind: ProposalKind, skill: string | undefined, path: string): string {
-  if (kind === "memory") return memoryTarget(bot, path).full;
+  if (kind === "memory") return memoryStoredTarget(bot, path).full;
   if (skill === undefined) throw new ProposalError("a skill proposal has no skill name");
   return skillTarget(bot, skill, path).full;
 }
@@ -462,7 +469,7 @@ export function pendingByBot(store: Store): Readonly<Record<string, readonly Bot
 /** Just the memory part of a proposal target, for callers that check paths. */
 export function memoryProposalPath(bot: Bot, path: string): string {
   try {
-    return memoryTarget(bot, path).full;
+    return memoryInputTarget(bot, path).full;
   } catch (error) {
     if (error instanceof BotError) throw new ProposalError(error.message);
     throw error;

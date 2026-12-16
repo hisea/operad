@@ -268,6 +268,34 @@ describe("memory changes only through a proposal a person accepts", () => {
     });
     expect(skill.changes.map((change) => change.path)).toEqual(["SKILL.md", "scripts/x.sh"]);
   });
+
+  test("memory paths with a memory prefix resolve to the same file when proposed and approved", () => {
+    const r = rig();
+    const nestedPath = memoryPath(r.bot, "memory/a.md");
+    mkdirSync(join(nestedPath, ".."), { recursive: true });
+    writeFileSync(nestedPath, "NESTED OLD\n");
+    const nested = proposeMemoryFile(r.store, r.bot.id, "memory/memory/a.md", "NESTED NEW\n");
+    expect(nested.changes).toEqual([
+      { path: "memory/a.md", before: "NESTED OLD\n", after: "NESTED NEW\n" },
+    ]);
+    approveProposal(r.store, nested.id);
+    expect(readFileSync(nestedPath, "utf8")).toBe("NESTED NEW\n");
+    expect(existsSync(memoryPath(r.bot, "a.md"))).toBe(false);
+
+    const rootPath = memoryPath(r.bot, "a.md");
+    writeFileSync(rootPath, "ROOT OLD\n");
+    const dot = proposeMemoryFile(r.store, r.bot.id, "./memory/a.md", "ROOT NEW\n");
+    expect(dot.changes).toEqual([{ path: "a.md", before: "ROOT OLD\n", after: "ROOT NEW\n" }]);
+    approveProposal(r.store, dot.id);
+    expect(readFileSync(rootPath, "utf8")).toBe("ROOT NEW\n");
+
+    expect(() =>
+      proposeMemoryChange(r.store, r.bot.id, [
+        { path: "d.md", content: "one\n" },
+        { path: "./memory/d.md", content: "two\n" },
+      ]),
+    ).toThrow("appears twice");
+  });
 });
 
 describe("skill changes only through a proposal a person accepts", () => {
