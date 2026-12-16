@@ -113,6 +113,8 @@ export interface Task {
   readonly prepareRun: number;
   /** Internal: a reply cancelled the prepare run, so only a result naming the new run applies. */
   readonly prepareCancelled?: boolean | undefined;
+  /** Internal: a prepare conflict means the next work round runs prepare first. */
+  readonly prepareAgain?: boolean | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
@@ -186,6 +188,8 @@ export interface WorkResult {
 
 export interface CheckRunResult {
   readonly passed: boolean;
+  /** False when passing checks found that the task changed nothing. */
+  readonly changed?: boolean | undefined;
   /** Why the checks failed, when they did. */
   readonly reason?: string | undefined;
 }
@@ -323,6 +327,12 @@ export interface Tasks {
 
   finishPrepare(id: string, run?: number): Task;
   prepareNothingToDo(id: string, answer: string, run?: number): Task;
+  /** A prepare command failed; the task waits for a person with the reason. */
+  prepareFailed(id: string, reason: string, run?: number): Task;
+  /** A prepare merge conflicted; the task goes to work with the conflict as a message. */
+  prepareConflicted(id: string, conflict: string, run?: number): Task;
+  /** Moves a working task back to prepare for its next round. */
+  restartPrepare(id: string): Task;
   finishWork(id: string, result?: WorkResult): Task;
   checkPassed(id: string, revision?: number): Task;
   checkFailed(id: string, reason: string, revision?: number): Task;
