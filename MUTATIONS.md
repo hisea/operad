@@ -42,3 +42,10 @@ merge.
 | T-0002-M32 | src/agents/limits.ts | did not clear the timers on a normal end | `the time limits of a session > a normal end clears the timers and releases the place before the end is read` |
 | T-0002-M33 | src/agents/limits.ts | AgentSessions.stop bypassed the time-limit wrapper | `the time limits of a session > stopping a session without reading its events still gives the place back` |
 | T-0002-M34 | src/agents/limits.ts | leaving the event stream early did not stop the session | `the time limits of a session > leaving the event stream stops the session and gives its place back` |
+| T-0002-M35 | src/agents/limits.ts | stop discarded the queued events and the adapter's end event | `the time limits of a session > stop keeps queued events and the adapter's end metadata` |
+| T-0002-M36 | src/agents/limits.ts | a wall or stall stop replaced the adapter's end event with a bare one, losing its session id and usage | `the time limits of a session > a wall stop keeps unread events and the adapter's end metadata` |
+| T-0002-M37 | src/agents/limits.ts | an unread tool-start did not pause the stall timer | `the time limits of a session > an unread tool call pauses the stall timer` |
+| T-0002-M38 | src/agents/limits.ts | an unanswered question did not pause the stall timer | `the time limits of a session > a question waiting for a person pauses the stall timer until it is answered` |
+| T-0002-M39 | src/agents/limits.ts | released the place after a limit stop rejected | `the time limits of a session > a limit stop that rejects reports the failure and keeps the place held` |
+| T-0002-M40 | src/agents/limits.ts | started no stop grace, so a hung stop left the place held | `the time limits of a session > a stop that never settles ends the stream with its limit reason and frees an unread place after the grace` |
+| T-0002-M41 | src/agents/limits.ts | swallowed a rejected stop from outside | `the time limits of a session > a stop from outside that rejects propagates and keeps the place held` |
