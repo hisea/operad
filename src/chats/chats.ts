@@ -281,7 +281,18 @@ class ChatService implements Chats {
     };
     const outcome = this.waitForMessageOutcome(id, message.id);
     const draining = this.ensureDrain(id);
-    void draining.catch(() => undefined);
+    void draining.catch((error: unknown) => {
+      const key = this.waiterKey(id, message.id);
+      const waiter = this.messageWaiters.get(key);
+      if (waiter === undefined) return;
+      this.messageWaiters.delete(key);
+      try {
+        this.recordThrowReply(id, [message.id], message.seq, error);
+      } catch {
+        // The sender must still be told the round failed.
+      }
+      waiter.reject(error);
+    });
     try {
       await this.deliverMidRun(id, message);
     } catch (error) {
@@ -323,6 +334,16 @@ class ChatService implements Chats {
       }
       this.endQuestion(chatId, active, questionId, "answered", answer);
       return true;
+    } catch (error) {
+      this.releaseQuestionClaim(chatId, questionId, claim);
+      if (
+        active.agentClosed.has(questionId) ||
+        active.ended ||
+        this.active.get(chatId) !== active
+      ) {
+        this.endQuestion(chatId, active, questionId, "closed");
+      }
+      throw error;
     } finally {
       this.releaseQuestionClaim(chatId, questionId, claim);
       active.agentClosed.delete(questionId);
@@ -524,12 +545,6 @@ class ChatService implements Chats {
     pending: readonly ChatMessage[],
     messages: readonly ChatMessage[],
   ): Promise<void> {
-    const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
-    if (stored === undefined) throw new ChatNotFoundError(chatId);
-    const meta = decodeChatMeta(stored);
-    const adapter = this.adapters.get(meta.agent);
-    if (adapter === undefined) throw new UnknownAgentError(meta.agent);
-    const sessionId = currentSessionId(meta, messages);
     const active: ActiveRun = {
       chatId,
       session: undefined,
@@ -547,6 +562,12 @@ class ChatService implements Chats {
     let reply: ChatMessage | undefined;
     let settled = false;
     try {
+      const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
+      if (stored === undefined) throw new ChatNotFoundError(chatId);
+      const meta = decodeChatMeta(stored);
+      const adapter = this.adapters.get(meta.agent);
+      if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+      const sessionId = currentSessionId(meta, messages);
       const request = {
         cwd: meta.folder,
         prompt: promptFor(pending),
@@ -639,13 +660,30 @@ class ChatService implements Chats {
       while (active.delivering.size > 0) {
         await Promise.allSettled([...active.delivering]);
       }
-      this.closeQuestions(chatId, active);
-      if (reply === undefined) {
-        this.recordRoundThrow(chatId, active, pending, error);
-        this.rejectMessageWaiters(chatId, [...active.taken], error);
-      } else if (!settled) {
-        this.settleMessageOutcome(chatId, reply);
+      try {
+        this.closeQuestions(chatId, active);
+      } catch {
+        // The round's senders must still be settled.
       }
+      if (reply === undefined) {
+        try {
+          this.recordThrowReply(
+            chatId,
+            [...active.taken],
+            pending[0]?.seq ?? "chats:reply",
+            error,
+          );
+        } catch {
+          // The round's senders must still be settled.
+        }
+      } else if (!settled) {
+        try {
+          this.settleMessageOutcome(chatId, reply);
+        } catch {
+          // The round's senders must still be settled.
+        }
+      }
+      this.rejectMessageWaiters(chatId, [...active.taken], error);
       throw error;
     } finally {
       active.ended = true;
@@ -653,10 +691,10 @@ class ChatService implements Chats {
     }
   }
 
-  private recordRoundThrow(
+  private recordThrowReply(
     chatId: string,
-    active: ActiveRun,
-    pending: readonly ChatMessage[],
+    replyTo: readonly string[],
+    cause: number | string,
     error: unknown,
   ): void {
     const replyId = this.newMessageId();
@@ -666,7 +704,7 @@ class ChatService implements Chats {
       role: "agent",
       text: "",
       attachments: [],
-      replyTo: [...active.taken],
+      replyTo,
       failed: true,
       failureReason: "failed",
       ...(detail.length === 0 ? {} : { failureMessage: detail }),
@@ -675,7 +713,7 @@ class ChatService implements Chats {
       {
         kind: MESSAGE_FACT,
         payload,
-        cause: pending[0]?.seq ?? "chats:reply",
+        cause,
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
       },
     ]);
