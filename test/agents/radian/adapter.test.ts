@@ -1,0 +1,440 @@
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { RadianAdapter, RADIAN_FLOOR, RADIAN_MAX_MODEL_CALLS, radianModel } from "../../../src/agents/radian/index.ts";
+import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
+import {
+  fakeRadian,
+  processesUnder,
+  stopTestProcesses,
+  testRoot,
+  tempRoots,
+  waitForJson,
+} from "./support.ts";
+import {
+  alive,
+  cleanupTempRoots,
+  manualClock,
+  runSession,
+  waitForFile,
+  waitForPid,
+  waitUntil,
+  type ManualClock,
+} from "../support.ts";
+
+afterAll(async () => {
+  await stopTestProcesses();
+  await cleanupTempRoots();
+});
+
+const restores: Array<() => void> = [];
+afterEach(async () => {
+  await stopTestProcesses();
+  while (restores.length > 0) restores.pop()?.();
+});
+
+function setEnv(name: string, value: string): void {
+  const previous = process.env[name];
+  process.env[name] = value;
+  restores.push(() => {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  });
+}
+
+interface Recorded {
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  readonly workspace: string;
+  readonly prompt: string | null;
+  readonly decisions: readonly (string | null)[];
+  readonly methods: readonly string[];
+  readonly steers: readonly { readonly sessionId: string; readonly text: string }[];
+  readonly loadedSession?: string;
+  readonly cancelled: boolean;
+}
+
+interface TestEnv {
+  readonly root: string;
+  readonly clock: ManualClock;
+  readonly record: string;
+  readonly marker: string;
+  readonly release: string;
+  readonly adapter: RadianAdapter;
+  recordOf(): Recorded;
+  decisions(): readonly (string | null)[];
+  methods(): readonly string[];
+  prompt(): string | null;
+}
+
+async function setup(
+  mode: string,
+  options: {
+    readonly args?: readonly string[];
+    readonly model?: string;
+    readonly provider?: string;
+    readonly secretValues?: readonly string[];
+    readonly env?: Record<string, string>;
+    readonly clock?: ManualClock;
+  } = {},
+): Promise<TestEnv> {
+  const root = await testRoot();
+  const bin = await fakeRadian(root);
+  setEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  setEnv("FAKE_RADIAN_MODE", mode);
+  const record = join(root, "record.json");
+  const marker = join(root, "marker");
+  const release = join(root, "release");
+  setEnv("FAKE_RADIAN_RECORD", record);
+  setEnv("FAKE_RADIAN_MARKER", marker);
+  setEnv("FAKE_RADIAN_RELEASE", release);
+  for (const [name, value] of Object.entries(options.env ?? {})) setEnv(name, value);
+  const clock = options.clock ?? manualClock();
+  const adapter = new RadianAdapter({
+    clock,
+    ...(options.args === undefined ? {} : { args: options.args }),
+    ...(options.model === undefined ? {} : { model: options.model }),
+    ...(options.provider === undefined ? {} : { provider: options.provider }),
+    ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
+  });
+  const recordOf = (): Recorded => JSON.parse(readFileSync(record, "utf8")) as Recorded;
+  return {
+    root,
+    clock,
+    record,
+    marker,
+    release,
+    adapter,
+    recordOf,
+    decisions: () => recordOf().decisions,
+    methods: () => recordOf().methods,
+    prompt: () => recordOf().prompt,
+  };
+}
+
+function request(env: TestEnv, access: AccessProfile, prompt = "hello") {
+  return { cwd: env.root, prompt, access };
+}
+
+async function answerQuestions(
+  session: Awaited<ReturnType<RadianAdapter["start"]>>,
+  answers: Array<{ readonly choices?: readonly string[]; readonly text?: string }>,
+): Promise<AgentQuestion[]> {
+  const questions: AgentQuestion[] = [];
+  let index = 0;
+  await runSession(session, async (event) => {
+    if (event.type !== "question") return;
+    questions.push(event.question);
+    const answer = answers[index] ?? {};
+    index += 1;
+    expect(await session.answerQuestion(event.question.id, answer)).toBe(true);
+  });
+  return questions;
+}
+
+describe("the radian adapter", () => {
+  test("starts radian acp with core tools and the model-call fuse, then reads the answer", async () => {
+    const env = await setup("done", { args: ["--thinking", "off"] });
+    const { events, end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end).toMatchObject({
+      reason: "done",
+      sessionId: "fake-session",
+      usage: {
+        inputTokens: 11,
+        outputTokens: 7,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costMicros: 1234,
+        contextUsed: 18,
+        contextWindow: 200_000,
+      },
+    });
+    const record = env.recordOf();
+    expect(record.prompt).toBe("hello");
+    expect(record.workspace).toBe(env.root);
+    expect(record.methods).toContain("initialize");
+    expect(record.methods).toContain("session/new");
+    expect(record.methods).toContain("session/prompt");
+    expect(record.argv).toEqual([
+      "acp",
+      "--workspace",
+      env.root,
+      "--tools",
+      "core",
+      "--approval",
+      "always",
+      "--profile",
+      "full",
+      "--max-model-calls",
+      "1000",
+      "--thinking",
+      "off",
+    ]);
+    expect(record.argv).not.toContain("-p");
+    expect(record.argv).not.toContain("--resume");
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("fake final message");
+  });
+
+  test("tool updates become events with masked summaries and no tool output", async () => {
+    const env = await setup("tool-detail", { secretValues: ["supersecret"] });
+    const { events, end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end.reason).toBe("done");
+    const starts = events.filter(
+      (event): event is Extract<AgentEvent, { type: "tool-start" }> => event.type === "tool-start",
+    );
+    expect(starts[0]).toMatchObject({ id: "t1", name: "shell", summary: "token=*** make test" });
+    const toolEnd = events.find(
+      (event): event is Extract<AgentEvent, { type: "tool-end" }> => event.type === "tool-end",
+    );
+    expect(toolEnd).toMatchObject({ id: "t1", error: "boom" });
+    expect(JSON.stringify(events)).not.toContain("supersecret");
+    expect(JSON.stringify(events)).not.toContain("SECRET OUTPUT");
+  });
+
+  test("a missing or incomplete cost leaves the cost unknown or known", async () => {
+    const noCost = await setup("no-cost");
+    const noCostEnd = await runSession(await noCost.adapter.start(request(noCost, {})));
+    expect(noCostEnd.end.usage?.costMicros).toBeNull();
+    const incomplete = await setup("incomplete");
+    const incompleteEnd = await runSession(await incomplete.adapter.start(request(incomplete, {})));
+    expect(incompleteEnd.end.usage?.costMicros).toBe(900);
+  });
+
+  test("radianModel prefixes a model with its provider once", () => {
+    expect(radianModel(["--provider", "p", "--model", "p/m"])).toBe("p/m");
+    expect(radianModel(["--provider", "p", "--model", "m"])).toBe("p/m");
+    expect(radianModel(["--provider", "p"])).toBeUndefined();
+  });
+
+  test("the CLI model-call fuse can be chosen by an argument", async () => {
+    const env = await setup("done", { args: ["--max-model-calls", "12"] });
+    await runSession(await env.adapter.start(request(env, {})));
+    const argv = env.recordOf().argv;
+    expect(argv.filter((entry) => entry === "--max-model-calls")).toHaveLength(1);
+    expect(argv[argv.indexOf("--max-model-calls") + 1]).toBe("12");
+    expect(argv).not.toContain(String(RADIAN_MAX_MODEL_CALLS));
+  });
+
+  test("a permission request the profile denies is refused", async () => {
+    const env = await setup("permission");
+    const { end } = await runSession(
+      await env.adapter.start(request(env, { denyCommands: ["make test"] })),
+    );
+    expect(end.reason).toBe("done");
+    expect(env.decisions()).toEqual(["reject_once"]);
+  });
+
+  test("a permission request the profile allows runs without asking a person", async () => {
+    const env = await setup("permission");
+    const session = await env.adapter.start(request(env, { askCommands: [] }));
+    const questions = await answerQuestions(session, [{ choices: ["reject_once"] }]);
+    expect(questions).toEqual([]);
+    expect(env.decisions()).toEqual(["allow_once"]);
+  });
+
+  test("a permission request the profile asks about is approved once by a person", async () => {
+    const env = await setup("permission");
+    const session = await env.adapter.start(request(env, { askCommands: ["make test"] }));
+    const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toBe("Run this command? make test");
+    expect(env.decisions()).toEqual(["allow_once"]);
+  });
+
+  test("an MCP tool is judged by its server and tool, and a background call asks with its target", async () => {
+    const env = await setup("mcp");
+    const session = await env.adapter.start(request(env, { allowMcp: [] }));
+    const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toContain("mcp notes.echo");
+    expect(env.decisions()).toEqual(["allow_once"]);
+
+    const background = await setup("mcp");
+    const bgSession = await background.adapter.start(
+      request(background, { allowMcp: [], background: true }),
+    );
+    const bgQuestions = await answerQuestions(bgSession, [{ choices: ["reject_once"] }]);
+    expect(bgQuestions).toHaveLength(1);
+    expect(bgQuestions[0]?.prompt).toContain("Call mcp notes.echo?");
+    expect(background.decisions()).toEqual(["reject_once"]);
+  });
+
+  test("an unknown tool, with or without a path, is refused and not judged as a read", async () => {
+    for (const mode of ["unknown-tool", "unknown-tool-path"]) {
+      const env = await setup(mode);
+      const session = await env.adapter.start(request(env, {}));
+      const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
+      expect(questions).toEqual([]);
+      expect(env.decisions()).toEqual(["reject_once"]);
+    }
+  });
+
+  test("a one-time grant lets its exact call run and is used up before the call", async () => {
+    const env = await setup("permission");
+    const used: string[] = [];
+    const adapter = new RadianAdapter({
+      clock: env.clock,
+      useGrant: (waitId) => {
+        used.push(waitId);
+        return true;
+      },
+    });
+    const profile: AccessProfile = {
+      askCommands: ["make test"],
+      grants: [{ waitId: "w1", kind: "command", value: "make test" }],
+    };
+    const session = await adapter.start(request(env, profile));
+    const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
+    expect(questions).toEqual([]);
+    expect(used).toEqual(["w1"]);
+    expect(env.decisions()).toEqual(["allow_once"]);
+    const second = await adapter.start(request(env, profile));
+    const secondQuestions = await answerQuestions(second, [{ choices: ["allow_once"] }]);
+    expect(secondQuestions).toHaveLength(1);
+    expect(used).toEqual(["w1"]);
+    expect(env.decisions()).toEqual(["allow_once"]);
+  });
+
+  test("an ask_user question becomes a free-text form and the chosen option is returned", async () => {
+    const env = await setup("ask_user");
+    const session = await env.adapter.start(request(env, {}));
+    const questions = await answerQuestions(session, [{ choices: ["B"] }]);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toMatchObject({
+      prompt: "Which tier?",
+      choices: [{ label: "A" }, { label: "B" }],
+      freeText: true,
+    });
+    expect(env.decisions()).toEqual(["tier:b"]);
+  });
+
+  test("a radian text question takes the person's own words", async () => {
+    const env = await setup("ask_user_text");
+    const session = await env.adapter.start(request(env, {}));
+    const questions = await answerQuestions(session, [{ text: "Giallo colors" }]);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toMatchObject({
+      prompt: "How should the view look?",
+      choices: [{ label: "Built-in" }, { label: "Giallo" }],
+      freeText: true,
+    });
+  });
+
+  test("a continuation loads the session and a different session id fails", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.resume({ ...request(env, {}), sessionId: "session-7" }),
+    );
+    expect(end.reason).toBe("done");
+    expect(env.recordOf().loadedSession).toBe("session-7");
+    expect(env.methods()).toContain("session/load");
+    expect(env.methods()).not.toContain("session/new");
+
+    const other = await setup("done", { env: { FAKE_RADIAN_LOAD_SESSION: "fresh-session" } });
+    const failed = await runSession(
+      await other.adapter.resume({ ...request(other, {}), sessionId: "session-7" }),
+    );
+    expect(failed.end.reason).toBe("failed");
+    expect(failed.end.message).toContain("session-7");
+  });
+
+  test("cancel sends session/cancel and ends cancelled", async () => {
+    const env = await setup("cancel");
+    const session = await env.adapter.start(request(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    const pid = await waitForPid(env.marker);
+    await session.stop();
+    const { end } = await running;
+    expect(end.reason).toBe("cancelled");
+    expect(env.recordOf().cancelled).toBe(true);
+    await waitUntil(() => !alive(pid));
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("a message during a run is steered and counted as taken", async () => {
+    const env = await setup("gated");
+    const session = await env.adapter.start(request(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    expect(await session.sendMessage("change direction")).toBe(true);
+    await waitUntil(() => env.recordOf().steers.length === 1);
+    writeFileSync(env.release, "go");
+    const { end } = await running;
+    expect(end.reason).toBe("done");
+    expect(env.recordOf().steers).toEqual([
+      { sessionId: "fake-session", text: "change direction" },
+    ]);
+  });
+
+  test("a message radian did not take is refused", async () => {
+    const env = await setup("gated", { env: { FAKE_RADIAN_STEER_TAKEN: "false" } });
+    const session = await env.adapter.start(request(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    expect(await session.sendMessage("leave me")).toBe(false);
+    writeFileSync(env.release, "go");
+    const { end } = await running;
+    expect(end.reason).toBe("done");
+    expect(env.recordOf().steers).toEqual([
+      { sessionId: "fake-session", text: "leave me" },
+    ]);
+  });
+
+  test("a radian without the steer capability sends no steer request", async () => {
+    const env = await setup("gated", { env: { FAKE_RADIAN_NO_STEER: "1" } });
+    const session = await env.adapter.start(request(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    expect(await session.sendMessage("wait")).toBe(false);
+    writeFileSync(env.release, "go");
+    const { end } = await running;
+    expect(end.reason).toBe("done");
+    expect(env.methods()).not.toContain("_radian/steer");
+  });
+
+  test("a radian too old for --tools core ends failed naming the floor", async () => {
+    const env = await setup("too-old");
+    const { end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain(RADIAN_FLOOR);
+  });
+
+  test("a stopped turn with a model error ends failed with its model error", async () => {
+    const env = await setup("refusal");
+    const { end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end.reason).toBe("failed");
+    expect(end.modelError).toMatchObject({
+      kind: "usage_limit",
+      retry_after_secs: 30,
+    });
+  });
+
+  test("a radian that is not on PATH fails with a clear reason", async () => {
+    const env = await setup("done");
+    const empty = join(env.root, "empty");
+    await Bun.write(join(empty, ".keep"), "");
+    setEnv("PATH", empty);
+    const { end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("radian was not found on PATH");
+  });
+
+  test("a cwd that does not exist fails with a clear reason", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({ cwd: join(env.root, "absent"), prompt: "hello", access: {} }),
+    );
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("cwd does not exist");
+  });
+
+  test("no process started by these tests is left alive", () => {
+    expect(processesUnder(tempRoots())).toEqual([]);
+  });
+});

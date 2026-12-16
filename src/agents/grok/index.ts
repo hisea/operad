@@ -27,6 +27,7 @@ import {
   GrantTracker,
   SessionRuntime,
 } from "../runtime/session.ts";
+import { directoryProblem } from "../runtime/process.ts";
 import {
   CANCEL_GRACE_MS,
   acpCountsOf,
@@ -209,6 +210,11 @@ export class GrokAdapter implements AgentAdapter {
       return;
     }
     const profile = read.profile;
+    const cwdProblem = directoryProblem(request.cwd);
+    if (cwdProblem !== undefined) {
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
+      return;
+    }
     if (profile.level !== undefined && profile.level !== "full") {
       runtime.end("failed", {
         sessionId: resumeSession ?? null,
@@ -316,8 +322,9 @@ export class GrokAdapter implements AgentAdapter {
       onCleanup: () => {
         stopLevelWatch?.();
       },
-      mapEnd: ({ end, exit, text, context, stopRequested }): AcpEndMapping => {
+      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
         const sessionId = sessionIdOf(end, resumeSession);
+        const endContext = contextOf(end) ?? context;
         if (lowered !== undefined) {
           return {
             reason: "failed",
@@ -349,7 +356,7 @@ export class GrokAdapter implements AgentAdapter {
               : {}),
           };
         }
-        const usage = usageFor(end, context);
+        const usage = usageFor(end, endContext);
         const refused = refusedCallOf(end);
         if (refused !== undefined) {
           return {

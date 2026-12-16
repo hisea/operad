@@ -541,6 +541,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       ...(options.config === undefined ? {} : { config: options.config }),
       ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
       clientName: "operad",
+      clientVersion: "0.1.0",
       onReady: (sessionId) => {
         if (client !== undefined) options.onReady?.(sessionId, client);
       },

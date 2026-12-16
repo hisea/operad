@@ -19,6 +19,7 @@ import {
   GrantTracker,
   SessionRuntime,
 } from "../runtime/session.ts";
+import { directoryProblem } from "../runtime/process.ts";
 import {
   acpStageFailure,
   runAcpSession,
@@ -141,6 +142,11 @@ export class AgyAdapter implements AgentAdapter {
       return;
     }
     const profile = read.profile;
+    const cwdProblem = directoryProblem(request.cwd);
+    if (cwdProblem !== undefined) {
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
+      return;
+    }
     if (
       profile.readOnly === true ||
       (profile.level !== undefined && profile.level !== "full")

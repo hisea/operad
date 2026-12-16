@@ -23,7 +23,7 @@ import {
 import { isRecord } from "../../platform/support.ts";
 import { findProgram } from "../../platform/command-program.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
-import { AgentProcess, type AgentProcessExit } from "../runtime/process.ts";
+import { AgentProcess, directoryProblem, type AgentProcessExit } from "../runtime/process.ts";
 import {
   GrantTracker,
   SessionRuntime,
@@ -381,6 +381,11 @@ export class CodexAdapter implements AgentAdapter {
     }
     const startProfile = read.profile;
     const grants = this.grants;
+    const cwdProblem = directoryProblem(request.cwd);
+    if (cwdProblem !== undefined) {
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
+      return;
+    }
 
     let command: readonly string[];
     try {

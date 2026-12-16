@@ -24,6 +24,7 @@ import {
   maskSecrets,
   SessionRuntime,
 } from "../runtime/session.ts";
+import { directoryProblem } from "../runtime/process.ts";
 import {
   answerFor,
   answerText,
@@ -213,6 +214,11 @@ export class RadianAdapter implements AgentAdapter {
       return;
     }
     const profile = read.profile;
+    const cwdProblem = directoryProblem(request.cwd);
+    if (cwdProblem !== undefined) {
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
+      return;
+    }
     const program = this.options.command ?? "radian";
     const extra = [...(this.options.args ?? [])];
     if (this.options.provider !== undefined && flagValue(extra, "--provider") === undefined) {
@@ -263,6 +269,8 @@ export class RadianAdapter implements AgentAdapter {
       onReady: (_sessionId, client) => {
         if (client.steerSupported) {
           runtime.setMessageHandler((text) => client.steer(text));
+        } else {
+          runtime.setMessageHandler(() => false);
         }
       },
       onQuestion: async (request: AcpPermissionRequest, client, tracker) => {

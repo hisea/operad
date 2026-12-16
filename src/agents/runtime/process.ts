@@ -5,9 +5,19 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { statSync } from "node:fs";
 import { findProgram } from "../../platform/command-program.ts";
 import { killProcessGroup } from "../../platform/process-group.ts";
 import { messageOf } from "../../platform/support.ts";
+
+/** The reason a directory cannot be a working directory, if it cannot. */
+export function directoryProblem(cwd: string): string | undefined {
+  try {
+    return statSync(cwd).isDirectory() ? undefined : `cwd is not a directory: ${cwd}`;
+  } catch {
+    return `cwd does not exist: ${cwd}`;
+  }
+}
 
 /** The longest stdout line kept; a longer line is dropped unread. */
 export const MAX_LINE_CHARS = 8 * 1024 * 1024;
