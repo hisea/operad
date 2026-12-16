@@ -307,6 +307,26 @@ describe("the grok adapter", () => {
     expect(readOnlyEnv.sent()).toEqual([]);
   });
 
+  test("a lower live level at start is refused before grok starts", async () => {
+    for (const level of ["ask", "plan"] as const) {
+      const env = await setup("done");
+      const directory = join(env.root, "chat");
+      mkdirSync(directory, { recursive: true });
+      const levelFile = join(directory, "access.json");
+      writeFileSync(levelFile, JSON.stringify({ access: { denyPaths: [directory] }, level }));
+      const { end } = await runSession(
+        await env.adapter.start({
+          cwd: env.root,
+          prompt: "hello",
+          access: { level: "full", levelFile, denyPaths: [directory] },
+        }),
+      );
+      expect(end.reason).toBe("failed");
+      expect(end.message).toContain("full access level");
+      expect(env.sent()).toEqual([]);
+    }
+  });
+
   test("a run stops as failed when the live level is lowered below full", async () => {
     const env = await setup("gated");
     const directory = join(env.root, "chat");

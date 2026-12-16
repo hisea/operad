@@ -211,7 +211,8 @@ export class GrokAdapter implements AgentAdapter {
       });
       return;
     }
-    const profile = read.profile;
+    const baseProfile = read.profile;
+    const profile = liveAccess(baseProfile);
     const cwdProblem = directoryProblem(request.cwd);
     if (cwdProblem !== undefined) {
       runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
@@ -298,14 +299,15 @@ export class GrokAdapter implements AgentAdapter {
             : [{ configId: "reasoning_effort", value: this.options.effort }]),
         ];
 
-    const levelFile = hasLiveAccess(profile) ? profile.levelFile : undefined;
+    const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;
     let lowered: string | undefined;
     let stopLevelWatch: (() => void) | undefined;
     if (levelFile !== undefined) {
       const file = levelFile;
       stopLevelWatch = watchDirectory(dirname(file), (name) => {
         if (name !== null && name !== basename(file)) return;
-        const live = liveAccess(profile);
+        if (runtime.finished || runtime.stopped || lowered !== undefined) return;
+        const live = liveAccess(baseProfile);
         const below =
           live.level !== undefined && live.level !== "full"
             ? live.level

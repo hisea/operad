@@ -48,7 +48,6 @@ import type {
   AcpPermissionAnswer,
   AcpPermissionOption,
   AcpPermissionRequest,
-  AcpPermissionSelection,
 } from "../acp/acp.ts";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
@@ -114,10 +113,6 @@ function formOf(question: Record<string, unknown>) {
   ]);
 }
 
-function takesFreeText(raw: Record<string, unknown>): boolean {
-  return raw["kind"] === "text" || raw["allow_other"] === true;
-}
-
 function matchOption(
   request: AcpPermissionRequest,
   value: string,
@@ -132,18 +127,19 @@ function matchOption(
 }
 
 type RadianAnswerRead =
-  | { readonly ok: true; readonly selection: AcpPermissionSelection }
+  | { readonly ok: true; readonly optionId?: string | undefined }
   | { readonly ok: false; readonly reason: string };
 
-/** Reads one answer for radian's own question by exact option id or label. */
+/**
+ * Reads one answer for radian's own question. Radian's ACP question takes one
+ * option and no free text: a choice must name an option exactly, and more than
+ * one choice or any free text is refused with a reason for the caller.
+ */
 function readRadianAnswer(
   request: AcpPermissionRequest,
-  raw: Record<string, unknown>,
   answer: { readonly choices?: readonly string[] | undefined; readonly text?: string | undefined; readonly skipped?: boolean | undefined } | undefined,
 ): RadianAnswerRead {
-  if (answer === undefined || answer.skipped === true) {
-    return { ok: true, selection: { optionIds: [] } };
-  }
+  if (answer === undefined || answer.skipped === true) return { ok: true };
   const selected: AcpPermissionOption[] = [];
   for (const choice of answer.choices ?? []) {
     const option = matchOption(request, choice);
@@ -152,26 +148,19 @@ function readRadianAnswer(
     }
     if (!selected.some((existing) => existing.optionId === option.optionId)) selected.push(option);
   }
-  let freeText: string | undefined;
   const text = typeof answer.text === "string" ? answer.text.trim() : "";
   if (text.length > 0) {
     const named = matchOption(request, text);
-    if (named !== undefined) {
-      if (!selected.some((existing) => existing.optionId === named.optionId)) selected.push(named);
-    } else {
-      if (!takesFreeText(raw)) {
-        return { ok: false, reason: "this question does not take a free-text answer" };
-      }
-      freeText = text;
+    if (named === undefined) {
+      return { ok: false, reason: "radian's ACP questions take no free-text answer" };
     }
+    if (!selected.some((existing) => existing.optionId === named.optionId)) selected.push(named);
   }
-  return {
-    ok: true,
-    selection: {
-      optionIds: selected.map((option) => option.optionId),
-      ...(freeText === undefined ? {} : { text: freeText }),
-    },
-  };
+  if (selected.length > 1) {
+    return { ok: false, reason: "radian's ACP takes one option per question" };
+  }
+  const sole = selected[0];
+  return { ok: true, ...(sole === undefined ? {} : { optionId: sole.optionId }) };
 }
 
 function metaOf(end: AcpEnd | undefined): Readonly<Record<string, unknown>> | undefined {
@@ -383,7 +372,7 @@ export class RadianAdapter implements AgentAdapter {
             questions: form,
             session: client.sessionId,
             validate: (_questionId, answer) => {
-              const parsed = readRadianAnswer(request, raw, answer);
+              const parsed = readRadianAnswer(request, answer);
               return parsed.ok ? undefined : parsed.reason;
             },
           });
@@ -394,16 +383,16 @@ export class RadianAdapter implements AgentAdapter {
           const question = form[0];
           if (question === undefined) return false;
           const answer = answerFor(got.answers, question.id);
-          const parsed = readRadianAnswer(request, raw, answer);
+          const parsed = readRadianAnswer(request, answer);
           if (!parsed.ok) {
             tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
             return acpChosenOption(request, raw, undefined)?.optionId ?? false;
           }
-          if (parsed.selection.optionIds.length === 0 && parsed.selection.text === undefined) {
+          if (parsed.optionId === undefined) {
             const option = acpChosenOption(request, raw, undefined);
             return option?.optionId ?? false;
           }
-          return parsed.selection;
+          return parsed.optionId;
         },
       onTooOld: (stderr) =>
         tooOld(stderr)
