@@ -95,7 +95,7 @@ describe("the process runtime", () => {
 
   test("stdout is drained before the pipe is destroyed", async () => {
     const root = await tempRoot();
-    const count = 4000;
+    const count = 200;
     const lines: string[] = [];
     const proc = new AgentProcess({
       program: process.execPath,
@@ -107,8 +107,11 @@ describe("the process runtime", () => {
         ].join("\n"),
       ],
       cwd: root,
-      onLine: (line) => {
+      onLine: async (line) => {
         lines.push(line);
+        if (lines.length === 1) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
       },
     });
     const exit = await proc.done;

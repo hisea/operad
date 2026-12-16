@@ -212,3 +212,12 @@ merge.
 | T-0004-M24 | src/agents/runtime/process.ts | killed the group with SIGKILL instead of sending SIGTERM first on terminate | `the process runtime > terminate sends SIGTERM and lets the program flush before it ends` |
 | T-0004-M25 | src/agents/grok/index.ts | let a lowered live level take the graceful cancel path instead of killing immediately | `the grok adapter > a run stops as failed when the live level is lowered below full` |
 | T-0004-M26 | src/agents/runtime/mcp.ts | returned no MCP servers for a request that named them | `the codex adapter > MCP servers and operad's tools reach codex as mcp_servers config` |
+| T-0004-M27 | src/agents/runtime/mcp.ts | allowed a server named operad in the map form | `the codex adapter > a server named operad is refused in map and list form` |
+| T-0004-M28 | src/agents/radian/index.ts | matched option labels by substring again | `the radian adapter > a radian text question sends exact option labels and free text without substring matching` |
+| T-0004-M29 | src/agents/acp/acp.ts | dropped the later selected optionIds from a multi-choice answer | `the radian adapter > a multi-choice answer sends every chosen option and an accompanying free-text answer` |
+| T-0004-M30 | src/agents/radian/index.ts | treated every radian question as taking free text | `the radian adapter > free text is refused with a reason when radian does not take one, and the question stays open` |
+| T-0004-M31 | src/agents/codex/index.ts | read only the start profile instead of the live level at start | `the codex adapter > a lower live level at start is refused before the server starts` |
+| T-0004-M32 | src/agents/codex/index.ts | ended a lowered live-level run as cancelled instead of with the lowered message | `the codex adapter > the live level dropping below full stops the run at once with a lowered message` |
+| T-0004-M33 | src/agents/radian/index.ts | left radian's MCP config directory after the run ended | `the radian adapter > named MCP servers are written to a config that is removed when the run ends` |
+| T-0004-M34 | src/agents/radian/index.ts | dropped a free-text answer instead of sending it | `the radian adapter > a radian text question sends exact option labels and free text without substring matching` |
+| T-0004-M35 | src/agents/runtime/mcp.ts | allowed a server named operad in the list form | `the radian adapter > a server named operad is refused in map and list form` |
