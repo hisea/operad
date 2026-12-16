@@ -3,12 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  ChatReplyFailedError,
   FakeAdapter,
   FakeSession,
   openChats,
   openStore,
   type ChatEvent,
   type ChatEventStream,
+  type ChatMessage,
   type Chats,
   type ChatsOptions,
   type Store,
@@ -75,6 +77,10 @@ async function nextEvent(stream: ChatEventStream): Promise<ChatEvent> {
   const result = await iterator.next();
   if (result.done) throw new Error("the stream ended");
   return result.value;
+}
+
+async function letTurn(): Promise<void> {
+  await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
 }
 
 describe("chats and their messages", () => {
@@ -410,6 +416,343 @@ describe("a question asked in the middle", () => {
       expect(await f.chats.answerQuestion(chat.id, "q1", { text: "no run" })).toBe(false);
     } finally {
       f.store.close();
+    }
+  });
+});
+
+describe("review regressions", () => {
+  test("a failed round still lets a message queued during it start its own round", async () => {
+    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const f = await setup({ adapter });
+    try {
+      const chat = f.chats.open({ agent: "quiet", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const firstEvent = nextEvent(stream);
+      const first = f.chats.sendMessage(chat.id, { text: "one" });
+      const firstOutcome = first.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await firstEvent;
+      const session = await waitForSession(adapter, 1);
+      const secondEvent = nextEvent(stream);
+      const second = f.chats.sendMessage(chat.id, { text: "two" });
+      const secondOutcome = second.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await secondEvent;
+
+      session.end("failed");
+      const failed = await firstOutcome;
+      expect(failed).toBeInstanceOf(ChatReplyFailedError);
+      if (failed instanceof ChatReplyFailedError) expect(failed.reason).toBe("failed");
+
+      const next = await waitForSession(adapter, 2);
+      expect(adapter.resumes).toHaveLength(1);
+      expect(adapter.resumes[0]?.prompt).toBe("two");
+      next.text("two answered");
+      next.end("done");
+      expect(await secondOutcome).toBe("ok");
+
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text, message.failed === true])).toEqual([
+        ["person", "one", false],
+        ["person", "two", false],
+        ["agent", "", true],
+        ["agent", "two answered", false],
+      ]);
+      const users = messages.filter((message) => message.role === "person");
+      const firstUser = users[0];
+      const secondUser = users[1];
+      if (firstUser === undefined || secondUser === undefined) throw new Error("missing person messages");
+      expect(messages[2]?.replyTo).toEqual([firstUser.id]);
+      expect(messages[3]?.replyTo).toEqual([secondUser.id]);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a failed round without text records a failed reply for the stream and sender and keeps its session", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "one" });
+      const outcome = sending.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const replyEvent = nextEvent(stream);
+      session.end("failed", { sessionId: "s-fail", message: "boom" });
+
+      const event = await replyEvent;
+      expect(event.type).toBe("message");
+      if (event.type === "message") {
+        expect(event.message.role).toBe("agent");
+        expect(event.message.failed).toBe(true);
+        expect(event.message.failureReason).toBe("failed");
+        expect(event.message.failureMessage).toBe("boom");
+        expect(event.message.sessionId).toBe("s-fail");
+      }
+      const failed = await outcome;
+      expect(failed).toBeInstanceOf(ChatReplyFailedError);
+      if (failed instanceof ChatReplyFailedError) {
+        expect(failed.reason).toBe("failed");
+        expect(failed.detail).toBe("boom");
+      }
+
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text])).toEqual([
+        ["person", "one"],
+        ["agent", ""],
+      ]);
+      const personMessage = messages[0];
+      if (personMessage === undefined) throw new Error("no person message");
+      expect(messages[1]?.failed).toBe(true);
+      expect(messages[1]?.failureReason).toBe("failed");
+      expect(messages[1]?.failureMessage).toBe("boom");
+      expect(messages[1]?.sessionId).toBe("s-fail");
+      expect(messages[1]?.replyTo).toEqual([personMessage.id]);
+
+      const next = f.chats.sendMessage(chat.id, { text: "two" });
+      const resumed = await waitForSession(f.adapter, 2);
+      expect(f.adapter.resumes).toHaveLength(1);
+      expect(f.adapter.resumes[0]?.cwd).toBe("/work");
+      expect(f.adapter.resumes[0]?.prompt).toBe("two");
+      expect(f.adapter.resumes[0]?.sessionId).toBe("s-fail");
+      resumed.text("second reply");
+      resumed.end("done", { sessionId: "s-fail" });
+      await next;
+      expect((await f.chats.messages(chat.id)).map((message) => message.text)).toEqual([
+        "one",
+        "",
+        "two",
+        "second reply",
+      ]);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a failed round with partial text is stored as failed, not as an ordinary reply", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "one" });
+      const outcome = sending.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      const session = await waitForSession(f.adapter, 1);
+      session.text("half written");
+      session.end("cancelled", { sessionId: "s-cancel" });
+      const failed = await outcome;
+      expect(failed).toBeInstanceOf(ChatReplyFailedError);
+      if (failed instanceof ChatReplyFailedError) expect(failed.reason).toBe("cancelled");
+      const messages = await f.chats.messages(chat.id);
+      expect(messages[1]?.text).toBe("half written");
+      expect(messages[1]?.failed).toBe(true);
+      expect(messages[1]?.failureReason).toBe("cancelled");
+      expect(messages[1]?.sessionId).toBe("s-cancel");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a mid-run message accepted after the session ends is not delivered again", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const first = f.chats.sendMessage(chat.id, { text: "first" });
+      const session = await waitForSession(f.adapter, 1);
+      const originalSend = session.sendMessage.bind(session);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      session.sendMessage = async (text: string): Promise<boolean> => {
+        const accepted = await originalSend(text);
+        await gate;
+        return accepted;
+      };
+
+      const second = f.chats.sendMessage(chat.id, { text: "second" });
+      await waitUntil(() => session.messages.length === 1);
+      session.text("one reply");
+      session.end("done");
+      await letTurn();
+      release();
+
+      let settled = false;
+      void Promise.allSettled([first, second]).then(() => {
+        settled = true;
+      });
+      await waitUntil(() => settled || f.adapter.sessions.length >= 2);
+      if (!settled) {
+        const extra = f.adapter.sessions[1];
+        if (extra !== undefined) {
+          extra.text("duplicate answer");
+          extra.end("done");
+        }
+        await waitUntil(() => settled);
+      }
+      expect(f.adapter.resumes).toHaveLength(0);
+      const messages = await f.chats.messages(chat.id);
+      const users = messages.filter((message) => message.role === "person");
+      const agentMessages = messages.filter((message) => message.role === "agent");
+      expect(agentMessages).toHaveLength(1);
+      expect(agentMessages[0]?.replyTo).toEqual(users.map((message) => message.id));
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a follow-up sent from a watch listener on the reply is still answered", async () => {
+    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const f = await setup({ adapter });
+    try {
+      const chat = f.chats.open({ agent: "quiet", folder: "/work" });
+      let followUp: Promise<ChatMessage> | undefined;
+      let followUpDone = false;
+      let followUpOk = false;
+      const stopWatch = f.store.watch(
+        (fact) => {
+          if (followUp !== undefined || fact.kind !== "chat.message") return;
+          const payload = fact.payload;
+          if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return;
+          if (payload.role !== "agent") return;
+          const sending = f.chats.sendMessage(chat.id, { text: "follow-up" });
+          followUp = sending;
+          void sending.then(
+            () => {
+              followUpDone = true;
+              followUpOk = true;
+            },
+            () => {
+              followUpDone = true;
+            },
+          );
+        },
+        { object: { type: "chat", id: chat.id } },
+      );
+
+      const first = f.chats.sendMessage(chat.id, { text: "one" });
+      const session = await waitForSession(adapter, 1);
+      session.text("first reply");
+      session.end("done");
+      await first;
+
+      await waitUntil(() => adapter.sessions.length >= 2 || followUpDone);
+      if (adapter.sessions.length < 2) {
+        throw new Error("the follow-up send resolved without a new round");
+      }
+      const next = await waitForSession(adapter, 2);
+      expect(adapter.resumes).toHaveLength(1);
+      expect(adapter.resumes[0]?.prompt).toBe("follow-up");
+      next.text("follow-up reply");
+      next.end("done");
+      await waitUntil(() => followUpDone);
+      expect(followUpOk).toBe(true);
+      if (followUp === undefined) throw new Error("no follow-up was sent");
+      await followUp;
+      const messages = await f.chats.messages(chat.id);
+      expect(messages.map((message) => [message.role, message.text])).toEqual([
+        ["person", "one"],
+        ["agent", "first reply"],
+        ["person", "follow-up"],
+        ["agent", "follow-up reply"],
+      ]);
+      stopWatch();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a person's answer is stored as answered even when the agent closes the question first", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "ask" });
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const questionEvent = nextEvent(stream);
+      session.ask({ id: "q1", prompt: "Yes?" });
+      await questionEvent;
+
+      const originalAnswer = session.answerQuestion.bind(session);
+      session.answerQuestion = async (questionId, answer) => {
+        const accepted = await originalAnswer(questionId, answer);
+        session.closeQuestion(questionId);
+        await letTurn();
+        return accepted;
+      };
+      const answerEvent = nextEvent(stream);
+      expect(await f.chats.answerQuestion(chat.id, "q1", { text: "yes" })).toBe(true);
+      const ended = await answerEvent;
+      expect(ended.type).toBe("question-end");
+      if (ended.type === "question-end") {
+        expect(ended.reason).toBe("answered");
+        expect(ended.answer).toEqual({ text: "yes" });
+      }
+      expect(await f.chats.pending(chat.id)).toEqual([]);
+
+      session.text("done");
+      session.end("done");
+      await sending;
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a question left open by a crash is closed on restart", async () => {
+    const f = await setup();
+    let stream: ChatEventStream | undefined;
+    let store2: Store | undefined;
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "ask" });
+      void sending.catch(() => undefined);
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const questionEvent = nextEvent(stream);
+      session.ask({ id: "q1", prompt: "Still there?" });
+      await questionEvent;
+      stream.close();
+      stream = undefined;
+      f.store.close();
+
+      const adapter = new FakeAdapter("fake");
+      store2 = openStore({ path: f.path, clock: () => 2_000 });
+      const restarted = openChats({
+        store: store2,
+        adapters: [adapter],
+        attachmentsDir: f.attachmentsDir,
+        clock: () => 2_000,
+      });
+      const running = restarted.run(chat.id);
+      const recovered = await waitForSession(adapter, 1);
+      expect(await restarted.pending(chat.id)).toEqual([]);
+      expect((await restarted.get(chat.id))?.pending).toEqual([]);
+      expect(await restarted.answerQuestion(chat.id, "q1", { text: "late" })).toBe(false);
+      recovered.text("recovered");
+      recovered.end("done");
+      await running;
+      expect(await restarted.pending(chat.id)).toEqual([]);
+    } finally {
+      stream?.close();
+      if (store2 !== undefined) store2.close();
+      else f.store.close();
     }
   });
 });
