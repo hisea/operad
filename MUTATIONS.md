@@ -210,3 +210,8 @@ merge.
 | T-0009-M16 | src/chats/chats.ts | returned the running drain promise to a follow-up sent while the drain was finishing | review regressions > a follow-up sent from a watch listener on the reply is still answered |
 | T-0009-M17 | src/chats/chats.ts | closed a question from the agent's question-end event while its answer was in flight | review regressions > a person's answer is stored as answered even when the agent closes the question first |
 | T-0009-M18 | src/chats/chats.ts | returned a chat's open questions without closing stale ones after a restart | review regressions > a question left open by a crash is closed on restart |
+| T-0009-M19 | src/chats/chats.ts | rejected every waiter of the chat when a round threw instead of only the round's own messages | review regressions > a round that throws rejects only its own senders and the queued message gets its own round |
+| T-0009-M20 | src/chats/chats.ts | let a second concurrent answer replace the first question claim | review regressions > a second concurrent answer is refused without touching the first claim |
+| T-0009-M21 | src/chats/chats.ts | closed a claimed question when its session ended before the answer resolved | review regressions > a question has one answered end when the session ends while the answer is in flight |
+| T-0009-M22 | src/chats/chats.ts | skipped question recovery when the chats module started | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
+| T-0009-M23 | src/chats/chats.ts | closed open questions on a read instead of only at recovery | review regressions > reads never append facts and crash recovery closes open questions once when the module starts |
