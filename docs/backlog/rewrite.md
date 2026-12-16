@@ -93,3 +93,8 @@ The first two points are decided and in ADR 0002 (D12, and D5's prepare step); t
 - A scheduled bot task may have a preparing command that says there is nothing to do; the task then ends without starting the agent (for example: no new mail).
 - A bot's reply can carry a mark that means "nothing to tell"; the person is not notified.
 - A new repeating task runs only after the person confirms it once.
+
+From a screenshot of the Wanda Bot app (shared by the owner, 2026-12-16), for step 7 (clients):
+
+- The home shows counts split by what the person has to do: waiting for input, running, waiting to be looked at, then done and archived. In our words: pending split by its reason (a question or reply wanted, or acceptance wanted), working, and done. No new state is needed, only counts by pending reason.
+- A task opened from a chat reports back into that chat (D4's opener): each progress report and each state change of the child task appears there as a card with the task's state and title, and opens the task when tapped. One chat ("Kickoff") leads tasks in two repositories this way.
