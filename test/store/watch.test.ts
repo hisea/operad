@@ -106,6 +106,40 @@ test("a watch learns of another connection's append through the injected poll", 
   }
 });
 
+test("a busy poll keeps the data version so the next tick retries the read", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const timer = fireableRepeat();
+  let failNextFactRead = false;
+  const reader = openStore({
+    path,
+    watch: () => () => undefined,
+    repeat: timer.repeat,
+    onQuery: (sql) => {
+      if (failNextFactRead && sql.includes("FROM facts WHERE seq > ? ORDER BY seq")) {
+        failNextFactRead = false;
+        throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+      }
+    },
+  });
+  const writer = openStore({ path, follow: false });
+  try {
+    const seen: number[] = [];
+    const stop = reader.watch((fact) => seen.push(fact.seq));
+    writer.append([{ kind: "external", payload: {}, cause: "seed" }]);
+
+    failNextFactRead = true;
+    expect(() => timer.tick()).not.toThrow();
+    expect(seen).toEqual([]);
+
+    timer.tick();
+    expect(seen).toEqual([1]);
+    stop();
+  } finally {
+    reader.close();
+    writer.close();
+  }
+});
+
 test("a local append does not hide an earlier fact from another connection", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const timer = fireableRepeat();

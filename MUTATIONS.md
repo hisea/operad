@@ -31,3 +31,4 @@ merge.
 | T-0001-M21 | src/store/sqlite.ts | record no removal fact when `remove` deletes the object row | objects on the same sqlite file > remove deletes the row and keeps the facts; removing a missing object is a no-op |
 | T-0001-M22 | src/store/sqlite.ts | restart the object version at 1 after a removal | objects on the same sqlite file > a put after remove continues the object's version and the log keeps the removal |
 | T-0012-M1 | src/store/sqlite.ts | let `append` write the reserved object fact kinds | the append-only fact log > append refuses the reserved object fact kinds |
+| T-0012-M2 | src/store/sqlite.ts | advance the poll data version before reading the facts | a busy poll keeps the data version so the next tick retries the read |

@@ -576,7 +576,6 @@ class SqliteStore implements Store {
       return;
     }
     if (version === this.dataVersion) return;
-    this.dataVersion = version;
 
     const after = this.polledSeq ?? 0;
     let rows: FactRow[];
@@ -591,6 +590,7 @@ class SqliteStore implements Store {
       if (isBusy(error)) return;
       throw error;
     }
+    this.dataVersion = version;
     if (rows.length === 0) return;
     const facts = rows.map(factOfRow);
     const last = facts[facts.length - 1];
