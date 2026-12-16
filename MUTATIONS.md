@@ -88,3 +88,12 @@ merge.
 | T-0002-M54 | src/agents/limits.ts | cleared every open question on any tool-end event | `the time limits of a session > an unrelated tool finishing does not clear a waiting question` |
 | T-0002-M55 | src/agents/limits.ts | re-armed no limit after a wall stop rejected | `the time limits of a session > a rejected wall stop re-arms the wall limit and retries stop` |
 | T-0002-M56 | src/agents/limits.ts | re-armed no wall limit after a wall retry rejected following a rejected stall stop | `the time limits of a session > a rejected wall retry after a rejected stall stop re-arms the wall limit` |
+| T-0002-M57 | src/agents/limits.ts | returned from the stop loop after a rejected stop instead of backing off and retrying | `the time limits of a session > the stop loop retries rejected stops after a fixed back-off with a stuck line per attempt after the first` |
+| T-0002-M58 | src/agents/limits.ts | numbered each stuck stopping line with the previous attempt | `the time limits of a session > the stop loop retries rejected stops after a fixed back-off with a stuck line per attempt after the first` |
+| T-0002-M59 | src/agents/limits.ts | did not release the place when the adapter's end event arrived | `the time limits of a session > a slow stop keeps the place and delivers its late end without a stuck line on the first attempt` |
+| T-0002-M60 | src/agents/limits.ts | left the wall and stall timers armed when stopping began | `the time limits of a session > wall time passing while an outside stop is in flight does not start another loop` |
+| T-0002-M61 | src/agents/limits.ts | ignored question-end, leaving the question open | `the time limits of a session > a question the agent closes itself lets the stall timer resume` |
+| T-0002-M62 | src/agents/limits.ts | cleared open tools on a question-end event | `the time limits of a session > a tool open across a question keeps the stall timer paused until both are closed` |
+| T-0002-M63 | src/agents/limits.ts | cleared open questions on an unrelated tool-end event | `the time limits of a session > an unrelated tool finishing does not clear a waiting question` |
+| T-0002-M64 | src/agents/limits.ts | returned from stop() before the adapter's end arrived | `the time limits of a session > outside stop calls join the stop loop and resolve when the adapter ends` |
+| T-0002-M65 | src/agents/limits.ts | released the place when stopping began, before the adapter ended | `the time limits of a session > a stop that never settles keeps the place and stream open until an end arrives` |
