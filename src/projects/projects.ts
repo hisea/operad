@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmdirSync, rmSync } from "node:fs";
+import { readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -34,7 +34,7 @@ import {
   type FlakyRecord,
   type RerunCount,
 } from "./flaky.ts";
-import { baseRef, commitOf, headOf, mergeBase } from "./git.ts";
+import { baseRef, commitOf, git, headOf, noMergeCommits, treeOf } from "./git.ts";
 import {
   createProjectMerger,
   mergeContextOf,
@@ -52,9 +52,7 @@ import {
 import {
   claimCheckRun,
   isLatestCheckRun,
-  readTaskBase,
   saveCheckRecord,
-  saveTaskBase,
 } from "./state.ts";
 import {
   ensureWorktree,
@@ -123,10 +121,11 @@ function failedCheck(
   };
 }
 
-function passedCheck(log = ""): CheckRunOutcome {
+function passedCheck(log = "", changed?: boolean): CheckRunOutcome {
   return {
     passed: true,
     reason: "",
+    ...(changed === undefined ? {} : { changed }),
     log,
     rerun: false,
     note: undefined,
@@ -138,34 +137,11 @@ function passedCheck(log = ""): CheckRunOutcome {
 }
 
 /** Runs a task's checks on its branch commit in a fresh gate worktree. */
-function ensureWorktreeWithBase(
-  store: Store | undefined,
-  projectPath: string,
-  settings: ProjectSettings,
-  taskId: string,
-  options: Omit<EnsureWorktreeOptions, "projectPath" | "settings" | "taskId">,
-  now: () => number,
-): WorktreeResult {
-  const result = ensureWorktree({ projectPath, settings, taskId, ...options });
-  if (store === undefined || result.kind !== "ready") return result;
-  if (result.created === true || result.fastForwarded === true) {
-    if (result.base !== undefined) {
-      saveTaskBase(store, projectPath, taskId, result.base, now());
-    }
-    return result;
-  }
-  if (readTaskBase(store, projectPath, taskId) !== undefined) return result;
-  const resolved = resolveRemote(projectPath, settings);
-  const base =
-    mergeBase(projectPath, workBranch(taskId), baseRef(resolved)) ?? result.base;
-  if (base !== undefined) saveTaskBase(store, projectPath, taskId, base, now());
-  return result;
-}
-
 async function clearCheckGates(
   projectPath: string,
   parentGate: string,
   home: string | undefined,
+  keepRunId: string,
 ): Promise<void> {
   let entries: string[] = [];
   try {
@@ -174,9 +150,15 @@ async function clearCheckGates(
     return;
   }
   for (const entry of entries) {
+    if (!entry.startsWith("run-")) continue;
+    if (entry === `run-${keepRunId}`) continue;
     await removeGate(projectPath, join(parentGate, entry), home);
   }
-  rmSync(parentGate, { recursive: true, force: true });
+  try {
+    rmdirSync(parentGate);
+  } catch {
+    // Another run still holds its own folder under this task's gate folder.
+  }
 }
 
 export async function runProjectChecks(
@@ -197,6 +179,8 @@ export async function runProjectChecks(
     readonly revision: number;
     readonly commit: string;
     readonly passed: boolean;
+    readonly work?: readonly string[] | undefined;
+    readonly changedTree?: boolean | undefined;
     readonly reason?: string | undefined;
     readonly log?: string | undefined;
   }): void => {
@@ -212,19 +196,20 @@ export async function runProjectChecks(
       revision: record.revision,
       commit: record.commit,
       passed: record.passed,
+      work: record.work ?? [],
+      changedTree: record.changedTree === true,
       ...(record.reason === undefined ? {} : { reason: record.reason }),
       ...(record.log === undefined ? {} : { log: record.log }),
       at: now(),
     });
   };
-  const ensured = ensureWorktreeWithBase(
-    context.store,
-    options.projectPath,
+  const ensured = ensureWorktree({
+    projectPath: options.projectPath,
     settings,
-    task.id,
-    { fetch: true, mergeMain: false },
-    now,
-  );
+    taskId: task.id,
+    fetch: true,
+    mergeMain: false,
+  });
   if (ensured.kind !== "ready") {
     const reason = ensured.message;
     saveRecord({ revision: task.head, commit: "", passed: false, reason });
@@ -246,7 +231,7 @@ export async function runProjectChecks(
     return failedCheck(reason);
   }
   const parentGate = gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
-  await clearCheckGates(options.projectPath, parentGate, context.home);
+  await clearCheckGates(options.projectPath, parentGate, context.home, runId);
   const gate = join(parentGate, `run-${runId}`);
   const recreated = await recreateGateWorktree(
     options.projectPath,
@@ -292,14 +277,38 @@ export async function runProjectChecks(
         ...(context.clock === undefined ? {} : { now: context.clock }),
       });
     }
+    let work: readonly string[] = [];
+    let changedTree = false;
+    if (outcome.passed) {
+      const main = commitOf(options.projectPath, baseRef(settings));
+      if (main !== undefined) {
+        work = noMergeCommits(options.projectPath, main, commit);
+        const checkedTree = treeOf(options.projectPath, commit);
+        const mainTree = treeOf(options.projectPath, main);
+        changedTree =
+          checkedTree !== undefined &&
+          mainTree !== undefined &&
+          checkedTree !== mainTree;
+      }
+    }
+    const liveStatus = git(ensured.path, [
+      "status",
+      "--porcelain",
+      "--untracked-files=normal",
+    ]);
+    const worktreeDirty = !liveStatus.ok || liveStatus.out.length > 0;
+    const changedNothing =
+      outcome.passed && work.length === 0 && !changedTree && !worktreeDirty;
     saveRecord({
       revision: task.head,
       commit,
       passed: outcome.passed,
+      work,
+      changedTree,
       ...(outcome.passed ? {} : { reason: outcome.reason }),
       log: outcome.log,
     });
-    return outcome;
+    return changedNothing ? { ...outcome, changed: false } : outcome;
   } finally {
     await removeGate(options.projectPath, gate, context.home);
     try {
@@ -328,6 +337,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
       });
       return {
         passed: outcome.passed,
+        ...(outcome.changed === false ? { changed: false } : {}),
         ...(outcome.passed ? {} : { reason: outcome.reason }),
       };
     },
@@ -377,14 +387,13 @@ export async function runProjectPrepare(
     context.settings ?? loadProjectSettingsSync(options.projectPath),
   );
   const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
-  const ensured = ensureWorktreeWithBase(
-    context.store,
-    options.projectPath,
+  const ensured = ensureWorktree({
+    projectPath: options.projectPath,
     settings,
     taskId,
-    { fetch: true, mergeMain: true },
-    options.clock ?? Date.now,
-  );
+    fetch: true,
+    mergeMain: true,
+  });
   if (ensured.kind === "conflict") {
     const next = tasks.prepareConflicted(taskId, ensured.message, run);
     return {
@@ -567,6 +576,7 @@ export function openProjects(options: ProjectsOptions): Projects {
       });
       return {
         passed: outcome.passed,
+        ...(outcome.changed === false ? { changed: false } : {}),
         ...(outcome.passed ? {} : { reason: outcome.reason }),
       };
     },
@@ -625,14 +635,12 @@ export function openProjects(options: ProjectsOptions): Projects {
       return openProjectTask(tasks, input, settings);
     },
     ensureWorktree(taskId, overrides = {}) {
-      return ensureWorktreeWithBase(
-        options.store,
+      return ensureWorktree({
         projectPath,
         settings,
         taskId,
-        overrides,
-        options.clock ?? Date.now,
-      );
+        ...overrides,
+      });
     },
     worktreePath(taskId) {
       return worktreePath(projectPath, settings, taskId);

@@ -207,14 +207,18 @@ export function headOf(cwd: string): string | undefined {
   return commitOf(cwd, "HEAD");
 }
 
-/** The merge base commit of two refs, or undefined when they share none. */
-export function mergeBase(
+/** The non-merge commits reachable from `to` and not from `from`. */
+export function noMergeCommits(
   cwd: string,
-  left: string,
-  right: string,
-): string | undefined {
-  const result = git(cwd, ["merge-base", left, right]);
-  return result.ok && result.out.length > 0 ? result.out : undefined;
+  from: string,
+  to: string,
+): readonly string[] {
+  const result = git(cwd, ["rev-list", "--no-merges", `${from}..${to}`]);
+  if (!result.ok || result.out.length === 0) return [];
+  return result.out
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
 }
 
 /** True when `ancestor` is reachable from `descendant`. */

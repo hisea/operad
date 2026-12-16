@@ -35,10 +35,8 @@ import {
   headOf,
   isAncestor,
   isRegistered,
-  mergeBase,
   mergeCommit,
   mergeInProgress,
-  treeOf,
 } from "./git.ts";
 import {
   loadProjectSettingsSync,
@@ -47,7 +45,7 @@ import {
   type ProjectSettings,
   type ResolvedProjectSettings,
 } from "./settings.ts";
-import { readCheckRecord, readTaskBase } from "./state.ts";
+import { readCheckRecord } from "./state.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** How many times a moved main makes a candidate build again. */
@@ -158,10 +156,6 @@ async function removeGate(
 
 function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
-}
-
-function noChangesText(): string {
-  return "The task has no committed changes to merge.\n\nCommit the changes in the task worktree and continue.";
 }
 
 function mergeCommands(
@@ -324,10 +318,6 @@ async function attemptLand(
       const recreated = await recreateGateWorktree(projectPath, gate, base, context.home);
       if (recreated !== undefined) return { kind: "error", message: recreated };
 
-      const baseTree = treeOf(projectPath, base);
-      if (baseTree === undefined) {
-        return { kind: "error", message: `cannot read the tree of "${baseName(resolved)}"` };
-      }
       const pending: { readonly entry: MergeEntry; readonly index: number }[] = [];
       for (let index = 0; index < entries.length; index += 1) {
         const entry = entries[index];
@@ -337,27 +327,21 @@ async function attemptLand(
         if (changes.dirty) {
           return { kind: "conflict", index, files: [], message: changes.message };
         }
-        const storedBase =
+        const record =
           context.store === undefined
             ? undefined
-            : readTaskBase(context.store, projectPath, entry.task.id)?.base;
-        const startBase =
-          storedBase ??
-          mergeBase(projectPath, workBranch(entry.task.id), ref);
-        if (startBase === undefined || entry.sha === startBase) {
-          return { kind: "conflict", index, files: [], message: noChangesText() };
-        }
-        if (entry.sha === base || isAncestor(projectPath, entry.sha, base)) {
-          // The checked commit already reached main (for example a retry after
-          // main was written but before the task was marked done).
+            : readCheckRecord(context.store, projectPath, entry.task.id);
+        const work = record?.work ?? [];
+        const allMerged =
+          work.length > 0 &&
+          work.every(
+            (commit) =>
+              commit === base || isAncestor(projectPath, commit, base),
+          );
+        if (allMerged) {
+          // Every recorded commit already reached main: a retry after main was
+          // written, or the commits were merged by hand or another task.
           continue;
-        }
-        const branchTree = treeOf(projectPath, entry.sha);
-        if (branchTree === undefined) {
-          return { kind: "error", message: `cannot read the tree of ${entry.sha}` };
-        }
-        if (branchTree === baseTree) {
-          return { kind: "conflict", index, files: [], message: noChangesText() };
         }
         pending.push({ entry, index });
       }

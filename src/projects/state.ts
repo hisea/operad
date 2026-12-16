@@ -6,19 +6,8 @@ import type { JsonObject, Store } from "../store/index.ts";
 /** The store object kind for the result of checking one task revision. */
 export const CHECK_RECORD_TYPE = "project-check";
 
-/** The store object kind of the commit a task branch started from. */
-export const TASK_BASE_TYPE = "project-task-base";
-
 /** The store object kind of the latest check run started for a task. */
 export const CHECK_RUN_TYPE = "project-check-run";
-
-/** The commit a task branch started from, before its own commits. */
-export interface TaskBaseRecord {
-  readonly taskId: string;
-  readonly repository: string;
-  readonly base: string;
-  readonly at: number;
-}
 
 /** The latest check run of a task, so a superseded run cannot overwrite its result. */
 export interface CheckRunRecord {
@@ -35,6 +24,10 @@ export interface CheckRecord {
   readonly revision: number;
   readonly commit: string;
   readonly passed: boolean;
+  /** Non-merge commits in `<main at check time>..<checked commit>`. */
+  readonly work: readonly string[];
+  /** Whether the checked tree differs from main's tree at check time. */
+  readonly changedTree: boolean;
   readonly reason?: string | undefined;
   readonly log?: string | undefined;
   readonly at: number;
@@ -42,42 +35,6 @@ export interface CheckRecord {
 
 function keyOf(repository: string, taskId: string): string {
   return `${repository}/${taskId}`;
-}
-
-/** Saves the commit a task branch started from. */
-export function saveTaskBase(
-  store: Store,
-  repository: string,
-  taskId: string,
-  base: string,
-  at: number,
-): void {
-  store.put(
-    TASK_BASE_TYPE,
-    keyOf(repository, taskId),
-    { taskId, repository, base, at },
-    "projects:task-base",
-  );
-}
-
-/** Reads the commit a task branch started from, if recorded. */
-export function readTaskBase(
-  store: Store,
-  repository: string,
-  taskId: string,
-): TaskBaseRecord | undefined {
-  const object = store.get(TASK_BASE_TYPE, keyOf(repository, taskId));
-  if (object === undefined) return undefined;
-  const data = object.data;
-  const base = data["base"];
-  const at = data["at"];
-  if (typeof base !== "string" || typeof at !== "number") return undefined;
-  return {
-    taskId: typeof data["taskId"] === "string" ? data["taskId"] : taskId,
-    repository: typeof data["repository"] === "string" ? data["repository"] : repository,
-    base,
-    at,
-  };
 }
 
 /** Records that a new check run started for a task. */
@@ -119,6 +76,8 @@ export function saveCheckRecord(
     revision: record.revision,
     commit: record.commit,
     passed: record.passed,
+    work: [...record.work],
+    changedTree: record.changedTree,
     at: record.at,
     ...(record.reason === undefined ? {} : { reason: record.reason }),
     ...(record.log === undefined ? {} : { log: record.log }),
@@ -144,6 +103,10 @@ export function readCheckRecord(
   const commit = data["commit"];
   const passed = data["passed"];
   const at = data["at"];
+  const work = Array.isArray(data["work"])
+    ? data["work"].filter((item): item is string => typeof item === "string")
+    : [];
+  const changedTree = data["changedTree"] === true;
   if (
     typeof revision !== "number" ||
     typeof commit !== "string" ||
@@ -163,6 +126,8 @@ export function readCheckRecord(
     revision,
     commit,
     passed,
+    work,
+    changedTree,
     ...(reason === undefined ? {} : { reason }),
     ...(log === undefined ? {} : { log }),
     at,

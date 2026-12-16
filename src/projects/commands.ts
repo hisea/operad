@@ -425,6 +425,8 @@ export interface CheckRunOutcome {
   readonly failedBy: ReadonlyMap<string, FailedRerun>;
   readonly outcome: CommandOutcome | undefined;
   readonly reruns: number;
+  /** False when passing checks found that the task changed nothing. */
+  readonly changed?: boolean | undefined;
 }
 
 export interface RunChecksOptions {

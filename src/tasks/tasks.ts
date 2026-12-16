@@ -1290,7 +1290,7 @@ class TaskService implements Tasks {
         `check result is for revision ${revision}, but the task is at ${task.head}`,
       );
     }
-    return this.applyCheckPassed(task);
+    return this.applyCheckPassed(task, undefined);
   }
 
   checkFailed(id: string, reason: string, revision?: number): Task {
@@ -1331,7 +1331,7 @@ class TaskService implements Tasks {
     ) {
       return current;
     }
-    if (result.passed) return this.applyCheckPassed(current);
+    if (result.passed) return this.applyCheckPassed(current, result.changed);
     return this.applyCheckFailed(current, result.reason ?? "checks failed");
   }
 
@@ -1496,12 +1496,13 @@ class TaskService implements Tasks {
     return this.mergeConflicted(id, result.conflict, revision);
   }
 
-  private applyCheckPassed(task: Task): Task {
+  private applyCheckPassed(task: Task, changedByCheck?: boolean): Task {
     const now = this.clock();
     const passed = changeTask(task, now, {
       checked: task.head,
       fails: 0,
       lastFailure: undefined,
+      ...(changedByCheck === false ? { changed: false } : {}),
     });
     if (passed.rules.doneBy === "checks") {
       if (!needsMerge(passed)) {

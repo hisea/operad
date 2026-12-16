@@ -188,6 +188,8 @@ export interface WorkResult {
 
 export interface CheckRunResult {
   readonly passed: boolean;
+  /** False when passing checks found that the task changed nothing. */
+  readonly changed?: boolean | undefined;
   /** Why the checks failed, when they did. */
   readonly reason?: string | undefined;
 }
