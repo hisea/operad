@@ -388,3 +388,6 @@ merge.
 | T-0020-M1 | src/agents/worker/environment.ts | dropped CLAUDE_CODE_SKIP_BEDROCK_AUTH from the explicit list | the explicit worker environment > keeps the cloud sign-in choices claude reads |
 | T-0020-M2 | test/preload.ts | kept the provider names in the test environment | a test run and its children start without the machine's provider keys |
 | T-0020-M3 | src/agents/worker/local.ts | dropped the thinking lines, as before the fix | thinking lines become thinking events, each block's text once |
+| T-0020-M4 | src/agents/claude/index.ts | left the request's MCP servers out of the worker input | the MCP servers of a request > reach claude from a named list |
+| T-0020-M5 | src/agents/claude/index.ts | started the session without servers when the request named one operad | the MCP servers of a request > are refused when one is named operad, and claude is not started |
+| T-0020-M6 | src/agents/pi/index.ts | ignored the request's MCP servers, as before the fix | the MCP servers of a request to pi > are refused with the reason, before the model is asked |

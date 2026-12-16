@@ -13,7 +13,7 @@ import type {
   AgentStartRequest,
 } from "../adapter.ts";
 import type { AccessProfile } from "../access/index.ts";
-import { createLocalSession } from "../worker/local.ts";
+import { createLocalSession, createRefusedSession } from "../worker/local.ts";
 import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
   createWorkerProcessSession,
@@ -136,6 +136,11 @@ export class PiAdapter implements AgentAdapter {
   }
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
+    // pi has no MCP client: running without the named servers would leave the
+    // agent without tools its caller counts on.
+    if (Object.keys(request.mcpServers ?? {}).length > 0) {
+      return createRefusedSession("the pi agent cannot use MCP servers", resumeSession ?? null);
+    }
     const options = this.options;
     const home = options.home ?? process.env["OPERAD_HOME"] ?? join(homedir(), ".operad");
     const agentDir = options.agentDir ?? join(home, "harness", "pi");

@@ -5,11 +5,14 @@
 
 import type {
   AgentAdapter,
+  AgentMcpServer,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
 } from "../adapter.ts";
-import { createLocalSession } from "../worker/local.ts";
+import { createLocalSession, createRefusedSession } from "../worker/local.ts";
+import { messageOf } from "../../platform/support.ts";
+import { mcpServersOf } from "../runtime/mcp.ts";
 import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
   createWorkerProcessSession,
@@ -82,10 +85,17 @@ export class ClaudeAdapter implements AgentAdapter {
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
     const options = this.options;
+    let mcpServers: readonly AgentMcpServer[];
+    try {
+      mcpServers = mcpServersOf(request);
+    } catch (error) {
+      return createRefusedSession(messageOf(error), resumeSession ?? null);
+    }
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
       access: request.access,
+      ...(mcpServers.length === 0 ? {} : { mcpServers }),
       ...(options.command === undefined ? {} : { command: options.command }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       ...(options.model === undefined ? {} : { model: options.model }),

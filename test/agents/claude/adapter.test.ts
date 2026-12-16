@@ -813,3 +813,35 @@ describe("the claude adapter session", () => {
     expect(existsSync(dir)).toBe(false);
   });
 });
+
+describe("the MCP servers of a request", () => {
+  const forms = [
+    { form: "named list", mcpServers: [{ name: "notes", command: "/bin/guard", args: ["--bot"], env: { A: "1" } }] },
+    { form: "name-to-command map", mcpServers: { notes: { command: "/bin/guard", args: ["--bot"], env: { A: "1" } } } },
+  ];
+
+  for (const { form, mcpServers } of forms) {
+    test(`reach claude from a ${form}`, async () => {
+      const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
+      await runSession(await h.adapter.start({ ...request(join(h.root, "work")), mcpServers }));
+      const spawned = h.lines().find((line) => line["spawn"] !== undefined)?.["spawn"] as { args: string[] };
+      expect(JSON.parse(flagValue(spawned.args, "--mcp-config") ?? "null")).toEqual({
+        mcpServers: { notes: { type: "stdio", command: "/bin/guard", args: ["--bot"], env: { A: "1" } } },
+      });
+    });
+  }
+
+  test("are refused when one is named operad, and claude is not started", async () => {
+    for (const mcpServers of [[{ name: "operad", command: "/bin/x", args: [] }], { operad: { command: "/bin/x" } }]) {
+      const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
+      const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
+      const { end } = await runSession(await h.adapter.resume(resumed));
+      expect(end).toMatchObject({
+        reason: "failed",
+        sessionId: SESSION,
+        message: 'the MCP server name "operad" is reserved',
+      });
+      expect(h.lines()).toEqual([]);
+    }
+  });
+});

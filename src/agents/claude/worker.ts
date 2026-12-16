@@ -671,6 +671,23 @@ class ClaudeSession {
                 ? "all"
                 : this.skillPlugin.names.map((name) => `${SKILLS_PLUGIN}:${name}`),
           }),
+      // claude hands its own environment to a stdio server, so the names in
+      // `envVars` reach it without being set here.
+      ...(initial.mcpServers === undefined
+        ? {}
+        : {
+            mcpServers: Object.fromEntries(
+              initial.mcpServers.map((server) => [
+                server.name,
+                {
+                  type: "stdio" as const,
+                  command: server.command,
+                  args: [...server.args],
+                  ...(server.env === undefined ? {} : { env: { ...server.env } }),
+                },
+              ]),
+            ),
+          }),
       env: childEnv,
       hooks: {
         PreToolUse: [{ hooks: [this.toolHook("start")] }],

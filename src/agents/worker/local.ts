@@ -669,3 +669,13 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
     done,
   };
 }
+
+/** A session that never starts its agent and ends failed with `message`. */
+export function createRefusedSession(message: string, sessionId: string | null): LocalSession {
+  return createLocalSession({
+    run: (io) => {
+      io.line({ type: "result", result: "failed", sessionId, message });
+      return Promise.resolve(1);
+    },
+  });
+}

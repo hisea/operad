@@ -2,6 +2,7 @@
  * The wire shapes of the claude session runner.
  */
 
+import type { AgentMcpServer } from "../adapter.ts";
 import type { ImageInput } from "../worker/images.ts";
 import type { SharedLine, WorkerUsage } from "../worker/lines.ts";
 
@@ -38,6 +39,8 @@ export interface WorkerInput {
   readonly model?: string | undefined;
   readonly effort?: WorkerEffort | undefined;
   readonly access?: unknown;
+  /** The MCP servers claude starts for this session, beside its own tools. */
+  readonly mcpServers?: readonly AgentMcpServer[] | undefined;
   readonly maxTurns?: number | undefined;
   readonly budgetUsd?: number | undefined;
   /** The longest a Bash call may run in the foreground, in seconds. */
