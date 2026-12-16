@@ -69,7 +69,7 @@ describe("spawnWatched", () => {
       const pidFile = join(root, "sleep.pid");
       const proc = spawnWatched({
         command: "/bin/sh",
-        args: ["-c", `sleep 30 & echo $! > ${pidFile}; exit 0`],
+        args: ["-c", `sleep 5 & echo $! > ${pidFile}; exit 0`],
         cwd: root,
         env: { ...process.env },
         signal: new AbortController().signal,
@@ -77,7 +77,7 @@ describe("spawnWatched", () => {
       const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()));
       const pid = await waitForPid(pidFile);
       await exited;
-      await waitForGone(pid, 4_000);
+      await waitForGone(pid, 3_000);
     },
     15_000,
   );

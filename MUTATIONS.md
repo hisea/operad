@@ -196,3 +196,12 @@ merge.
 | T-0003-M8 | src/agents/worker/local.ts | sendMessage did not hand the message to the runner | the pi adapter session > a mid-run message steers the agent and reaches the next model call |
 | T-0003-M9 | src/agents/worker/local.ts | resolved an allow answer as a deny | the claude adapter session > an askCommands call emits a question and the answer lets the call run once |
 | T-0003-M10 | src/agents/pi/worker.ts | the pi tool_call hook allowed every call | the pi adapter session > a denied bash call is blocked, the model gets the reason and the run ends done |
+| T-0003-M11 | src/agents/pi/worker.ts | let a mid-run message prompt pi before the initial prompt had started | the pi adapter session > a message sent right after start waits for the initial prompt and does not break the run |
+| T-0003-M12 | src/agents/claude/worker.ts | the watcher watched only the parent pid and not the command's pid | spawnWatched > the watcher and leftover group children end with the command even when the parent stays alive |
+| T-0003-M13 | src/agents/claude/worker.ts | accepted an invalid access profile as an empty profile | the claude adapter session > an invalid access profile refuses the run before claude starts |
+| T-0003-M14 | src/agents/pi/worker.ts | accepted an invalid access profile as an empty profile | the pi adapter session > an invalid access profile refuses the run before pi loads |
+| T-0003-M15 | src/agents/claude/index.ts | forgot that a one-time grant had been used after the first session | the claude adapter session > a grant is used once across sessions and the host callback is told |
+| T-0003-M16 | src/agents/worker/local.ts | waited for a worker run that ignores abort instead of force-ending it on stop | stop force-ends a run that ignores abort and resolves once with cancelled |
+| T-0003-M17 | src/agents/pi/index.ts | left BASH_ENV and ENV in the environment of the in-process pi run | the pi adapter session > the agent's bash shell does not read BASH_ENV or ENV |
+| T-0003-M18 | src/agents/worker/local.ts | dropped signInCommand and modelError from the end event | the child process worker session > keeps the sign-in command and usage-limit modelError on a failed end |
+| T-0003-M19 | src/agents/worker/local.ts | dropped retry_start and rate_limit lines instead of emitting their events | the child process worker session > turns the child's lines into events, including retry, rate limit, usage and cost |
