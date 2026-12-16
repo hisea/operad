@@ -227,3 +227,7 @@ merge.
 | T-0004-M33 | src/agents/radian/index.ts | left radian's MCP config directory after the run ended | `the radian adapter > named MCP servers are written to a config that is removed when the run ends` |
 | T-0004-M34 | src/agents/radian/index.ts | dropped a free-text answer instead of sending it | `the radian adapter > a radian text question sends exact option labels and free text without substring matching` |
 | T-0004-M35 | src/agents/runtime/mcp.ts | allowed a server named operad in the list form | `the radian adapter > a server named operad is refused in map and list form` |
+| T-0004-M36 | src/agents/radian/index.ts | accepted more than one chosen option for radian's question | `the radian adapter > multiple choices or an option with a note are refused with a reason, and one option works` |
+| T-0004-M37 | src/agents/radian/index.ts | picked the first option for free text radian cannot take | `the radian adapter > free text is refused with a reason and the question stays open` |
+| T-0004-M38 | src/agents/grok/index.ts | used only the start profile instead of the live level at start | `the grok adapter > a lower live level at start is refused before grok starts` |
+| T-0004-M39 | src/agents/radian/index.ts | ignored a note beside a chosen option instead of refusing it | `the radian adapter > multiple choices or an option with a note are refused with a reason, and one option works` |
