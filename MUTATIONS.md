@@ -79,3 +79,6 @@ merge.
 | T-0006-M42 | src/tasks/tasks.ts | leave a pending task pending with its old reason when checks change | rework regressions > changing checks on a pending task sends it back to check with its reason |
 | T-0006-M43 | src/tasks/tasks.ts | recompute the closed-earlier reason only before the first work revision | rework 3 regressions > the closed-earlier reason is recomputed on an after change whatever head is |
 | T-0006-M44 | src/tasks/tasks.ts | clear earlier changes on a reply | rework 3 regressions > changed code accumulates across work rounds until a merge |
+| T-0006-M45 | src/tasks/tasks.ts | ignore a closed earlier task when checks change on a pending task | rework 4 regressions > changing checks on a pending task respects its dependencies and never-worked state |
+| T-0006-M46 | src/tasks/tasks.ts | ignore an unfinished earlier task when checks change on a pending task | rework 4 regressions > changing checks on a pending task respects its dependencies and never-worked state |
+| T-0006-M47 | src/tasks/tasks.ts | keep a queued check step when a reply arrives | rework 4 regressions > a reply to a task queued at check works on the reply before checking |
