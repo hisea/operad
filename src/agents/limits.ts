@@ -213,11 +213,11 @@ export function limitSession(session: AgentSession, limits: SessionTimeLimits): 
   };
 }
 
-async function* watchEvents(
+function watchEvents(
   session: AgentSession,
   limits: SessionTimeLimits,
   clock: Clock,
-): AsyncGenerator<AgentEvent> {
+): AsyncIterable<AgentEvent> {
   const iterator = session.events[Symbol.asyncIterator]();
   let wallTimer: unknown;
   let stallTimer: unknown;
@@ -268,7 +268,7 @@ async function* watchEvents(
     stoppedFor = reason;
     clearTimers();
     wakeLimit(reason);
-    void requestStop();
+    void requestStop().then(() => finish());
   };
   const resetStall = (): void => {
     if (stallTimer !== undefined) {
@@ -284,58 +284,61 @@ async function* watchEvents(
   }
   resetStall();
 
-  try {
-    for (;;) {
-      const outcome = await Promise.race([
-        iterator.next().then((result) => ({ kind: "event" as const, result })),
-        limited,
-      ]);
-      if (outcome.kind === "limit") {
-        await requestStop();
-        closeIterator();
-        finish();
-        yield { type: "end", reason: outcome.reason };
-        return;
-      }
-      if (outcome.result.done) {
-        if (stoppedFor !== undefined) {
+  const stream = (async function* (): AsyncGenerator<AgentEvent> {
+    try {
+      for (;;) {
+        const outcome = await Promise.race([
+          iterator.next().then((result) => ({ kind: "event" as const, result })),
+          limited,
+        ]);
+        if (outcome.kind === "limit") {
           await requestStop();
           closeIterator();
           finish();
-          yield { type: "end", reason: stoppedFor };
+          yield { type: "end", reason: outcome.reason };
           return;
         }
-        closeIterator();
-        finish();
-        return;
-      }
-      const event = outcome.result.value;
-      if (event.type === "end") {
-        closeIterator();
-        finish();
-        if (stoppedFor !== undefined) {
-          yield { ...event, reason: stoppedFor };
-        } else {
-          yield event;
+        if (outcome.result.done) {
+          if (stoppedFor !== undefined) {
+            await requestStop();
+            closeIterator();
+            finish();
+            yield { type: "end", reason: stoppedFor };
+            return;
+          }
+          closeIterator();
+          finish();
+          return;
         }
-        return;
+        const event = outcome.result.value;
+        if (event.type === "end") {
+          closeIterator();
+          finish();
+          if (stoppedFor !== undefined) {
+            yield { ...event, reason: stoppedFor };
+          } else {
+            yield event;
+          }
+          return;
+        }
+        if (event.type === "tool-start") {
+          toolCalls += 1;
+        } else if (event.type === "tool-end") {
+          toolCalls = Math.max(0, toolCalls - 1);
+        }
+        resetStall();
+        yield event;
       }
-      if (event.type === "tool-start") {
-        toolCalls += 1;
-      } else if (event.type === "tool-end") {
-        toolCalls = Math.max(0, toolCalls - 1);
+    } finally {
+      if (!ended) {
+        clearTimers();
+        await requestStop();
       }
-      resetStall();
-      yield event;
+      closeIterator();
+      finish();
     }
-  } finally {
-    if (!ended) {
-      clearTimers();
-      void requestStop();
-    }
-    closeIterator();
-    finish();
-  }
+  })();
+  return { [Symbol.asyncIterator]: () => stream };
 }
 
 /** What a caller may set when opening a session through `AgentSessions`. */

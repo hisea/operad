@@ -289,6 +289,41 @@ describe("the time limits of a session", () => {
     expect(clock.pending).toBe(0);
   });
 
+  test("the wall timer runs from the start of the session, before its events are read", async () => {
+    const clock = manualClock();
+    const adapter = new FakeAdapter();
+    const sessions = new AgentSessions({ settings: limits(2, 100), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = adapter.lastSession;
+    if (fake === undefined) throw new Error("no fake session");
+    clock.advance(2_000);
+    expect(fake.stopped).toBe(true);
+    const seen: AgentEvent[] = [];
+    for await (const event of session.events) seen.push(event);
+    expect(seen).toEqual([{ type: "end", reason: "wall" }]);
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
+  test("leaving the event stream stops the session and gives its place back", async () => {
+    const clock = manualClock();
+    const adapter = new FakeAdapter();
+    const sessions = new AgentSessions({ settings: limits(10, 5), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const fake = adapter.lastSession;
+    if (fake === undefined) throw new Error("no fake session");
+    const iterator = session.events[Symbol.asyncIterator]();
+    fake.text("one");
+    const first = await iterator.next();
+    expect(first).toEqual({ value: { type: "text", text: "one" }, done: false });
+    await iterator.return?.(undefined);
+    expect(fake.stopCalls).toBe(1);
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
   test("stopping a session from outside ends it cancelled, releases the place and clears timers", async () => {
     const clock = manualClock();
     const { sessions, session, fake, events } = await started(clock, 10, 5);
