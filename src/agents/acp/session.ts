@@ -32,6 +32,7 @@ import type { Clock } from "../../platform/process-group.ts";
 import {
   AcpClient,
   type AcpEnd,
+  type AcpPermissionAnswer,
   type AcpPermissionOption,
   type AcpPermissionRequest,
   type AcpUsage,
@@ -455,7 +456,7 @@ export interface AcpRunOptions {
         request: AcpPermissionRequest,
         client: AcpClient,
         tracker: AcpUpdateTracker,
-      ) => Promise<boolean | string>)
+      ) => Promise<AcpPermissionAnswer>)
     | undefined;
   readonly onTooOld?: ((stderr: string) => string | undefined) | undefined;
   readonly missingMessage?: ((program: string) => string) | undefined;

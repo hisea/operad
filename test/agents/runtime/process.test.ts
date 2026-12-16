@@ -93,6 +93,30 @@ describe("the process runtime", () => {
     expect(exit.stderrTail).toContain("an error between the bytes");
   });
 
+  test("stdout is drained before the pipe is destroyed", async () => {
+    const root = await tempRoot();
+    const count = 4000;
+    const lines: string[] = [];
+    const proc = new AgentProcess({
+      program: process.execPath,
+      args: [
+        "-e",
+        [
+          `const lines = Array.from({ length: ${count} }, (_, i) => "line-" + i + "-" + "x".repeat(80)).join("\\n") + "\\n";`,
+          "process.stdout.write(lines, () => process.exit(0));",
+        ].join("\n"),
+      ],
+      cwd: root,
+      onLine: (line) => {
+        lines.push(line);
+      },
+    });
+    const exit = await proc.done;
+    expect(exit.spawnError).toBeUndefined();
+    expect(lines).toHaveLength(count);
+    expect(lines.at(-1)).toBe(`line-${count - 1}-${"x".repeat(80)}`);
+  });
+
   test("terminate sends SIGTERM and lets the program flush before it ends", async () => {
     const root = await tempRoot();
     const marker = join(root, "flushed");

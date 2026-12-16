@@ -70,6 +70,19 @@ export interface AcpPermissionOption {
   readonly kind: "allow_once" | "allow_always" | "reject_once" | "reject_always";
 }
 
+/**
+ * Several selected options and/or a free-text answer to one question request.
+ * One selection stays the standard `optionId`; more options travel as
+ * `optionIds`, and free text as `text` on the selected outcome.
+ */
+export interface AcpPermissionSelection {
+  readonly optionIds: readonly string[];
+  readonly text?: string | undefined;
+}
+
+/** What the client answers a permission request with. */
+export type AcpPermissionAnswer = boolean | string | AcpPermissionSelection;
+
 /** A `session/request_permission` request. */
 export interface AcpPermissionRequest {
   readonly sessionId: string;
@@ -95,12 +108,11 @@ export interface AcpClientOptions {
   /** Each `session/update` of the running prompt, in order. */
   readonly onUpdate: (update: Readonly<Record<string, unknown>>) => void | Promise<void>;
   /**
-   * Whether the call runs once, or the `optionId` of one option the agent
-   * offered. False, or an option id the agent did not offer, refuses it. A
-   * string lets a question answer the choice the person picked, not only the
-   * first `allow_once` option.
+   * Whether the call runs once, the `optionId` of one option, or a selection
+   * with every chosen option id and/or a free-text answer. False, or an option
+   * id the agent did not offer, refuses it.
    */
-  readonly onPermission: (request: AcpPermissionRequest) => Promise<boolean | string>;
+  readonly onPermission: (request: AcpPermissionRequest) => Promise<AcpPermissionAnswer>;
 }
 
 /** The option an answer picks, or undefined when the agent offered no option for it. */
@@ -308,7 +320,7 @@ export class AcpClient {
     // The reader does not wait: a person may take long to answer, and the
     // agent's other lines (the answer to a cancel) must still be read.
     void (async () => {
-      let answerValue: boolean | string = false;
+      let answerValue: AcpPermissionAnswer = false;
       if (!this.cancelling) {
         try {
           answerValue = await this.options.onPermission(request);
@@ -316,16 +328,34 @@ export class AcpClient {
           answerValue = false;
         }
       }
-      const chosen =
-        typeof answerValue === "string"
-          ? request.options.find((option) => option.optionId === answerValue)
-          : undefined;
-      const option = chosen ?? permissionOptionFor(request.options, answerValue === true);
-      answer({
-        result: {
-          outcome: option === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId: option.optionId },
-        },
-      });
+      let outcome: Record<string, unknown>;
+      if (typeof answerValue === "object" && answerValue !== null) {
+        const optionIds = answerValue.optionIds.filter((id) =>
+          request.options.some((option) => option.optionId === id),
+        );
+        const text = answerValue.text;
+        if (optionIds.length === 0 && text === undefined) {
+          outcome = { outcome: "cancelled" };
+        } else {
+          outcome = {
+            outcome: "selected",
+            ...(optionIds.length === 0 ? {} : { optionId: optionIds[0] }),
+            ...(optionIds.length > 1 ? { optionIds } : {}),
+            ...(text === undefined ? {} : { text }),
+          };
+        }
+      } else {
+        const chosen =
+          typeof answerValue === "string"
+            ? request.options.find((option) => option.optionId === answerValue)
+            : undefined;
+        const option = chosen ?? permissionOptionFor(request.options, answerValue === true);
+        outcome =
+          option === undefined
+            ? { outcome: "cancelled" }
+            : { outcome: "selected", optionId: option.optionId };
+      }
+      answer({ result: { outcome } });
     })();
   }
 

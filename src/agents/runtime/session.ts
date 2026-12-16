@@ -32,6 +32,8 @@ export interface CallAnswer {
 export interface FormQuestionRequest {
   readonly questions: readonly AskQuestion[];
   readonly session: string | null;
+  /** Refuses one answer with a reason before it is stored; the question stays open. */
+  readonly validate?: ((questionId: string, answer: AgentAnswer) => string | undefined) | undefined;
 }
 
 /** A person's answer to a form. */
@@ -115,6 +117,7 @@ interface FormQuestionState {
 interface PendingForm {
   readonly kind: "form";
   readonly questions: readonly FormQuestionState[];
+  readonly validate?: ((questionId: string, answer: AgentAnswer) => string | undefined) | undefined;
   readonly resolve: (answer: FormAnswer) => void;
 }
 
@@ -202,12 +205,17 @@ class QuestionBridge {
       this.emit({ type: "question", question: agentQuestion });
     }
     return new Promise<FormAnswer>((resolve) => {
-      const pending: PendingForm = { kind: "form", questions, resolve };
+      const pending: PendingForm = {
+        kind: "form",
+        questions,
+        ...(form.validate === undefined ? {} : { validate: form.validate }),
+        resolve,
+      };
       for (const question of questions) this.pending.set(question.id, pending);
     });
   }
 
-  answer(questionId: string, answer: AgentAnswer): boolean {
+  answer(questionId: string, answer: AgentAnswer): boolean | string {
     const pending = this.pending.get(questionId);
     if (pending === undefined) return false;
     if (pending.kind === "call") {
@@ -217,6 +225,8 @@ class QuestionBridge {
     }
     const state = pending.questions.find((question) => question.id === questionId);
     if (state === undefined) return false;
+    const problem = pending.validate?.(state.originalId, answer);
+    if (problem !== undefined) return problem;
     state.answer = answer;
     if (pending.questions.some((question) => question.answer === undefined)) return true;
     for (const question of pending.questions) this.pending.delete(question.id);
@@ -410,9 +420,11 @@ export class SessionRuntime implements AgentSession {
     return this.deliver(text);
   }
 
-  answerQuestion(questionId: string, answer: AgentAnswer): Promise<boolean> {
-    if (this.ended || this.stopRequested) return Promise.resolve(false);
-    return Promise.resolve(this.bridge.answer(questionId, answer));
+  async answerQuestion(questionId: string, answer: AgentAnswer): Promise<boolean> {
+    if (this.ended || this.stopRequested) return false;
+    const outcome = this.bridge.answer(questionId, answer);
+    if (typeof outcome === "string") throw new Error(outcome);
+    return outcome;
   }
 
   stop(): Promise<void> {

@@ -7,10 +7,12 @@ loader or agent-specific step.
 
 The `codex`, `grok`, `agy` and `radian` adapters were ported from the old
 `packages/harness/*` packages. A start or resume request carries the folder,
-prompt, access profile, optional `mcpServers` (named servers or the older
-name-to-command map) and optional `operadTools` (started as the MCP server
-named `operad`). The adapters feed those servers to Codex's `mcp_servers`
-config, ACP's `session/new` and `session/load`, and radian's `--mcp-config`.
+prompt, access profile and optional named `mcpServers` (a named list or the
+older name-to-command map). The adapters feed those servers to Codex's
+`mcp_servers` config, ACP's `session/new` and `session/load`, and radian's
+`--mcp-config`. The server name `operad` is reserved and refused in both forms;
+operad's own tools will come over MCP over HTTP with a per-session URL and
+token in a later task.
 
 ## What was dropped with the plugin interface
 
@@ -24,6 +26,8 @@ config, ACP's `session/new` and `session/load`, and radian's `--mcp-config`.
 - The host-only waiting and resume path for questions, target grants, the
   `allow_always` user-file write, and step-scoped wall/stall limits (the module's
   `AgentSessions` and `limitSession` now apply the home's limits).
+- The old `operadTools` stdio server entry and its proxy environment list;
+  operad's tools server is not started by an adapter.
 - Grok, agy and radian's install/model/sign-in helpers; their login and version
   checks remain plugin commands in the old repository.
 

@@ -83,14 +83,6 @@ export type AgentMcpServers =
       >
     >;
 
-/** Operad's own tools, served by the MCP server named `operad`. */
-export interface AgentOperadTools {
-  /** The operad home whose tools the agent may call. */
-  readonly home: string;
-  /** The object, as `<type>:<id>`, whose agent is given the tools. */
-  readonly caller?: string | undefined;
-}
-
 /** One event of a session's stream. */
 export type AgentEvent =
   | { readonly type: "text"; readonly text: string }
@@ -149,10 +141,8 @@ export interface AgentStartRequest {
   readonly cwd: string;
   readonly prompt: string;
   readonly access: AccessProfile;
-  /** Other MCP servers to start for the agent, by name. */
+  /** The named MCP servers to start for the agent. */
   readonly mcpServers?: AgentMcpServers | undefined;
-  /** Operad's own tools, started as the MCP server named `operad`. */
-  readonly operadTools?: AgentOperadTools | undefined;
 }
 
 /** What resumes an earlier session: the same start fields and the session's id. */

@@ -171,7 +171,16 @@ export class AgyAdapter implements AgentAdapter {
       return;
     }
     const program = command[0] ?? "agy";
-    const requestServers = mcpServersOf(request);
+    let requestServers;
+    try {
+      requestServers = mcpServersOf(request);
+    } catch (error) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
     const optionServers = (this.options.mcpServers ?? []).filter(
       (entry): entry is AgentMcpServer => typeof entry !== "string",
     );

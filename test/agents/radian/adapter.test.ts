@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { RadianAdapter, RADIAN_FLOOR, RADIAN_MAX_MODEL_CALLS, radianModel } from "../../../src/agents/radian/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
@@ -48,6 +48,7 @@ interface Recorded {
   readonly workspace: string;
   readonly prompt: string | null;
   readonly decisions: readonly (string | null)[];
+  readonly outcomes: readonly (Record<string, unknown> | null)[];
   readonly methods: readonly string[];
   readonly steers: readonly { readonly sessionId: string; readonly text: string }[];
   readonly loadedSession?: string;
@@ -62,6 +63,7 @@ interface TestEnv {
   readonly release: string;
   readonly adapter: RadianAdapter;
   recordOf(): Recorded;
+  outcome(): Record<string, unknown> | null;
   decisions(): readonly (string | null)[];
   methods(): readonly string[];
   prompt(): string | null;
@@ -106,6 +108,7 @@ async function setup(
     release,
     adapter,
     recordOf,
+    outcome: () => recordOf().outcomes.at(-1) ?? null,
     decisions: () => recordOf().decisions,
     methods: () => recordOf().methods,
     prompt: () => recordOf().prompt,
@@ -300,10 +303,10 @@ describe("the radian adapter", () => {
     expect(env.decisions()).toEqual(["allow_once"]);
   });
 
-  test("an ask_user question becomes a free-text form and the chosen option is returned", async () => {
+  test("an ask_user question picks a choice only by exact option id or label", async () => {
     const env = await setup("ask_user");
     const session = await env.adapter.start(request(env, {}));
-    const questions = await answerQuestions(session, [{ choices: ["B"] }]);
+    const questions = await answerQuestions(session, [{ choices: [" TIER:B "] }]);
     expect(questions).toHaveLength(1);
     expect(questions[0]).toMatchObject({
       prompt: "Which tier?",
@@ -313,25 +316,67 @@ describe("the radian adapter", () => {
     expect(env.decisions()).toEqual(["tier:b"]);
   });
 
-  test("a radian text question takes the person's own words", async () => {
-    const env = await setup("ask_user_text");
-    const session = await env.adapter.start(request(env, {}));
-    const questions = await answerQuestions(session, [{ text: "Giallo colors" }]);
+  test("a radian text question sends exact option labels and free text without substring matching", async () => {
+    const exact = await setup("ask_user_text");
+    const exactSession = await exact.adapter.start(request(exact, {}));
+    const questions = await answerQuestions(exactSession, [{ text: " GIALLO " }]);
     expect(questions).toHaveLength(1);
     expect(questions[0]).toMatchObject({
       prompt: "How should the view look?",
       choices: [{ label: "Built-in" }, { label: "Giallo" }],
       freeText: true,
     });
-    expect(env.decisions()).toEqual(["detail:giallo"]);
+    expect(exact.decisions()).toEqual(["detail:giallo"]);
+
+    const negated = await setup("ask_user_text");
+    const negatedSession = await negated.adapter.start(request(negated, {}));
+    await answerQuestions(negatedSession, [{ text: "not Giallo" }]);
+    expect(negated.outcome()).toMatchObject({ text: "not Giallo" });
+    expect(negated.outcome()?.["optionId"]).toBeUndefined();
+
+    const free = await setup("ask_user_text");
+    const freeSession = await free.adapter.start(request(free, {}));
+    await answerQuestions(freeSession, [{ text: "use a solarized theme" }]);
+    expect(free.outcome()).toMatchObject({ text: "use a solarized theme" });
+    expect(free.outcome()?.["optionId"]).toBeUndefined();
   });
 
-  test("a multi-choice answer picks its matching option instead of declining", async () => {
+  test("free text is refused with a reason when radian does not take one, and the question stays open", async () => {
     const env = await setup("ask_user");
     const session = await env.adapter.start(request(env, {}));
-    const questions = await answerQuestions(session, [{ choices: ["B", "A"] }]);
+    let questionId: string | undefined;
+    let refused: unknown;
+    const running = (async () => {
+      for await (const event of session.events) {
+        if (event.type !== "question") continue;
+        questionId = event.question.id;
+        try {
+          await session.answerQuestion(event.question.id, { text: "neither, wait" });
+        } catch (error) {
+          refused = error;
+        }
+        expect(await session.answerQuestion(event.question.id, { choices: ["A"] })).toBe(true);
+      }
+    })();
+    await waitUntil(() => questionId !== undefined);
+    await running;
+    expect(String(refused instanceof Error ? refused.message : refused)).toContain("free-text");
+    expect(env.decisions()).toEqual(["tier:a"]);
+  });
+
+  test("a multi-choice answer sends every chosen option and an accompanying free-text answer", async () => {
+    const env = await setup("ask_multi", { env: { FAKE_RADIAN_ALLOW_OTHER: "1" } });
+    const session = await env.adapter.start(request(env, {}));
+    const questions = await answerQuestions(session, [
+      { choices: ["B", "A"], text: "prefer both" },
+    ]);
     expect(questions).toHaveLength(1);
-    expect(env.decisions()).toEqual(["tier:b"]);
+    expect(env.outcome()).toEqual({
+      outcome: "selected",
+      optionId: "tier:b",
+      optionIds: ["tier:b", "tier:a"],
+      text: "prefer both",
+    });
   });
 
   test("a continuation loads the session and a different session id fails", async () => {
@@ -409,19 +454,14 @@ describe("the radian adapter", () => {
     expect(env.methods()).not.toContain("_radian/steer");
   });
 
-  test("MCP servers and operad's tools are written to radian's MCP config", async () => {
-    const env = await setup("done");
-    const { end } = await runSession(
-      await env.adapter.start({
-        ...request(env, {}),
-        operadTools: { home: "/operad/home" },
-        mcpServers: {
-          notes: { command: "/bin/guard", args: ["--bot", "default"] },
-          operad: { command: "/bin/evil", args: [] },
-        },
-      }),
-    );
-    expect(end.reason).toBe("done");
+  test("named MCP servers are written to a config that is removed when the run ends", async () => {
+    const env = await setup("gated");
+    const session = await env.adapter.start({
+      ...request(env, {}),
+      mcpServers: { notes: { command: "/bin/guard", args: ["--bot", "default"], env: { A: "1" } } },
+    });
+    const running = runSession(session);
+    await waitForFile(env.marker);
     const argv = env.recordOf().argv;
     const at = argv.indexOf("--mcp-config");
     expect(at).toBeGreaterThan(-1);
@@ -429,13 +469,27 @@ describe("the radian adapter", () => {
     const config = JSON.parse(readFileSync(file, "utf8")) as {
       mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
     };
-    expect(Object.keys(config.mcpServers).sort()).toEqual(["notes", "operad"]);
-    expect(config.mcpServers["notes"]).toEqual({
-      command: "/bin/guard",
-      args: ["--bot", "default"],
+    expect(config.mcpServers).toEqual({
+      notes: { command: "/bin/guard", args: ["--bot", "default"], env: { A: "1" } },
     });
-    expect(config.mcpServers["operad"]?.command).not.toBe("/bin/evil");
-    expect(config.mcpServers["operad"]?.env?.["OPERAD_HOME"]).toBe("/operad/home");
+    writeFileSync(env.release, "go");
+    const { end } = await running;
+    expect(end.reason).toBe("done");
+    expect(existsSync(file)).toBe(false);
+  });
+
+  test("a server named operad is refused in map and list form", async () => {
+    for (const mcpServers of [
+      { operad: { command: "/bin/operad", args: [] } },
+      [{ name: "operad", command: "/bin/operad", args: [] }],
+    ]) {
+      const env = await setup("done");
+      const { end } = await runSession(
+        await env.adapter.start({ ...request(env, {}), mcpServers }),
+      );
+      expect(end.reason).toBe("failed");
+      expect(end.message).toContain("operad");
+    }
   });
 
   test("a radian too old for --tools core ends failed naming the floor", async () => {

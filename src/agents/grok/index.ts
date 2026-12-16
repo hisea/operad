@@ -244,7 +244,16 @@ export class GrokAdapter implements AgentAdapter {
       return;
     }
     const program = command[0] ?? "grok";
-    const requestServers = mcpServersOf(request);
+    let requestServers;
+    try {
+      requestServers = mcpServersOf(request);
+    } catch (error) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
     const optionServers = this.options.mcpServers ?? [];
     const serverNames = [
       ...requestServers.filter((server) => server.name !== "operad").map((server) => server.name),

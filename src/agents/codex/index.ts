@@ -4,6 +4,7 @@
  */
 
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import type {
   AgentAdapter,
   AgentEvent,
@@ -14,6 +15,7 @@ import type {
   AgentUsage,
 } from "../adapter.ts";
 import {
+  hasLiveAccess,
   liveAccess,
   readProfile,
   summarizeCall,
@@ -23,6 +25,7 @@ import {
 import { isRecord } from "../../platform/support.ts";
 import { findProgram } from "../../platform/command-program.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
+import { watchDirectory } from "../../platform/watch.ts";
 import { AgentProcess, directoryProblem, type AgentProcessExit } from "../runtime/process.ts";
 import {
   GrantTracker,
@@ -375,7 +378,8 @@ export class CodexAdapter implements AgentAdapter {
       });
       return;
     }
-    const startProfile = read.profile;
+    const baseProfile = read.profile;
+    const startProfile = liveAccess(baseProfile);
     const grants = this.grants;
     if (
       startProfile.readOnly === true ||
@@ -410,6 +414,8 @@ export class CodexAdapter implements AgentAdapter {
     let client: AppServerClient | undefined;
     let process: AgentProcess | undefined;
     let graceTimer: unknown;
+    let lowered: string | undefined;
+    let stopLevelWatch: (() => void) | undefined;
     let settle: () => void = () => undefined;
     const settled = new Promise<void>((resolve) => {
       settle = resolve;
@@ -418,7 +424,9 @@ export class CodexAdapter implements AgentAdapter {
     runtime.setStopHandler(async () => {
       const running = client;
       const proc = process;
-      if (running !== undefined && !running.finished) {
+      if (lowered !== undefined) {
+        proc?.kill();
+      } else if (running !== undefined && !running.finished) {
         if (!running.cancel()) void proc?.terminate();
         else {
           graceTimer = clock.setTimeout(() => {
@@ -431,6 +439,25 @@ export class CodexAdapter implements AgentAdapter {
       }
       await settled;
     });
+
+    const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;
+    if (levelFile !== undefined) {
+      const file = levelFile;
+      stopLevelWatch = watchDirectory(dirname(file), (name) => {
+        if (name !== null && name !== basename(file)) return;
+        if (runtime.finished || runtime.stopped || lowered !== undefined) return;
+        const live = liveAccess(baseProfile);
+        const below =
+          live.level !== undefined && live.level !== "full"
+            ? live.level
+            : live.readOnly === true
+              ? "read-only"
+              : undefined;
+        if (below === undefined) return;
+        lowered = below;
+        void runtime.stop();
+      });
+    }
 
     try {
       if (runtime.stopped) {
@@ -591,6 +618,7 @@ export class CodexAdapter implements AgentAdapter {
         args: programArgs,
         cwd: request.cwd,
         env: envOf(this.options.env),
+        clock,
         onLine: (line) => {
           server.handleLine(line, (text) => {
             process?.writeLine(text);
@@ -617,6 +645,13 @@ export class CodexAdapter implements AgentAdapter {
       if (runtime.finished) return;
 
       const sessionId = end?.kind === "stopped" ? end.sessionId : (end?.sessionId ?? resumeSession ?? null);
+      if (lowered !== undefined) {
+        runtime.end("failed", {
+          sessionId: sessionId ?? resumeSession ?? null,
+          message: `the chat's access level was lowered to ${lowered} while codex was running; codex runs inside its own workspace sandbox, so the run was stopped`,
+        });
+        return;
+      }
       const finishFailure = (failure: Failure): void => {
         const modelError =
           failure.modelError === undefined
@@ -691,6 +726,7 @@ export class CodexAdapter implements AgentAdapter {
         });
       }
     } finally {
+      stopLevelWatch?.();
       while (graceTimer !== undefined) {
         clock.clearTimeout(graceTimer);
         graceTimer = undefined;

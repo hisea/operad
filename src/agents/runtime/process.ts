@@ -418,6 +418,20 @@ export class AgentProcess {
         // A failed spawn or a killed process may close the pipe with an error.
       }
     })();
+    const finishOutput = async (): Promise<void> => {
+      let timer: unknown;
+      const limit = new Promise<void>((resolve) => {
+        timer = this.clock.setTimeout(resolve, DRAIN_GRACE_MS);
+      });
+      await Promise.race([stdoutDone, limit]);
+      if (timer !== undefined) this.clock.clearTimeout(timer);
+      if (child.stdout !== null) child.stdout.destroy();
+      control?.destroy();
+      if (this.stdin !== null && this.stdin !== undefined && !this.stdin.destroyed) {
+        this.stdin.end();
+      }
+      await stdoutDone;
+    };
     this.done = (async (): Promise<AgentProcessExit> => {
       const startup = await Promise.race<
         | { readonly kind: "ready" | "closed" }
@@ -436,18 +450,7 @@ export class AgentProcess {
         const pid = child.pid;
         if (pid !== undefined && !this.sentinelExited) sendGroup(pid, "SIGKILL");
         const exit = await settled;
-        if (child.stdout !== null) child.stdout.destroy();
-        control?.destroy();
-        if (this.stdin !== null && this.stdin !== undefined && !this.stdin.destroyed) {
-          this.stdin.end();
-        }
-        await Promise.race([
-          stdoutDone,
-          new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, DRAIN_GRACE_MS);
-            timer.unref?.();
-          }),
-        ]);
+        await finishOutput();
         const tail = await readTail(errorPath);
         await rm(errorDirectory, { recursive: true, force: true }).catch(() => undefined);
         return {
@@ -489,18 +492,7 @@ export class AgentProcess {
         sendGroup(child.pid, "SIGKILL");
       }
       await settled;
-      if (child.stdout !== null) child.stdout.destroy();
-      control?.destroy();
-      if (this.stdin !== null && this.stdin !== undefined && !this.stdin.destroyed) {
-        this.stdin.end();
-      }
-      await Promise.race([
-        stdoutDone,
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, DRAIN_GRACE_MS);
-          timer.unref?.();
-        }),
-      ]);
+      await finishOutput();
       const tail = await readTail(errorPath);
       await rm(errorDirectory, { recursive: true, force: true }).catch(() => undefined);
       return {

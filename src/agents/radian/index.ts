@@ -5,6 +5,7 @@
  */
 
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -31,9 +32,7 @@ import { directoryProblem } from "../runtime/process.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import {
   answerFor,
-  answerText,
   askQuestions,
-  isSkipped,
 } from "../runtime/question-form.ts";
 import {
   acpChosenOption,
@@ -46,7 +45,10 @@ import {
 } from "../acp/session.ts";
 import type {
   AcpEnd,
+  AcpPermissionAnswer,
+  AcpPermissionOption,
   AcpPermissionRequest,
+  AcpPermissionSelection,
 } from "../acp/acp.ts";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
@@ -112,39 +114,64 @@ function formOf(question: Record<string, unknown>) {
   ]);
 }
 
-function optionForAnswer(
+function takesFreeText(raw: Record<string, unknown>): boolean {
+  return raw["kind"] === "text" || raw["allow_other"] === true;
+}
+
+function matchOption(
   request: AcpPermissionRequest,
-  answer: { readonly choices?: readonly string[] | undefined; readonly text?: string | undefined } | undefined,
-) {
-  if (answer === undefined) return undefined;
-  const candidates = [
-    ...(answer.choices ?? []),
-    ...(typeof answer.text === "string" && answer.text.trim().length > 0 ? [answer.text] : []),
-  ]
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-  if (candidates.length === 0) return undefined;
-  const choices = request.options.filter((option) => option.kind !== "reject_once" && option.kind !== "reject_always");
-  for (const candidate of candidates) {
-    const lower = candidate.toLowerCase();
-    const exact = choices.find((option) => {
-      const name = option.name.trim().toLowerCase();
-      const suffix = option.optionId.slice(option.optionId.indexOf(":") + 1).toLowerCase();
-      return name === lower || suffix === lower;
-    });
-    if (exact !== undefined) return exact;
+  value: string,
+): AcpPermissionOption | undefined {
+  const wanted = value.trim().toLowerCase();
+  if (wanted.length === 0) return undefined;
+  return request.options.find(
+    (option) =>
+      option.optionId.trim().toLowerCase() === wanted ||
+      option.name.trim().toLowerCase() === wanted,
+  );
+}
+
+type RadianAnswerRead =
+  | { readonly ok: true; readonly selection: AcpPermissionSelection }
+  | { readonly ok: false; readonly reason: string };
+
+/** Reads one answer for radian's own question by exact option id or label. */
+function readRadianAnswer(
+  request: AcpPermissionRequest,
+  raw: Record<string, unknown>,
+  answer: { readonly choices?: readonly string[] | undefined; readonly text?: string | undefined; readonly skipped?: boolean | undefined } | undefined,
+): RadianAnswerRead {
+  if (answer === undefined || answer.skipped === true) {
+    return { ok: true, selection: { optionIds: [] } };
   }
-  for (const candidate of candidates) {
-    const lower = candidate.toLowerCase();
-    const partial = [...choices]
-      .sort((left, right) => right.name.length - left.name.length)
-      .find((option) => {
-        const name = option.name.trim().toLowerCase();
-        return name.length > 0 && lower.includes(name);
-      });
-    if (partial !== undefined) return partial;
+  const selected: AcpPermissionOption[] = [];
+  for (const choice of answer.choices ?? []) {
+    const option = matchOption(request, choice);
+    if (option === undefined) {
+      return { ok: false, reason: `"${choice.trim()}" is not an option of this question` };
+    }
+    if (!selected.some((existing) => existing.optionId === option.optionId)) selected.push(option);
   }
-  return undefined;
+  let freeText: string | undefined;
+  const text = typeof answer.text === "string" ? answer.text.trim() : "";
+  if (text.length > 0) {
+    const named = matchOption(request, text);
+    if (named !== undefined) {
+      if (!selected.some((existing) => existing.optionId === named.optionId)) selected.push(named);
+    } else {
+      if (!takesFreeText(raw)) {
+        return { ok: false, reason: "this question does not take a free-text answer" };
+      }
+      freeText = text;
+    }
+  }
+  return {
+    ok: true,
+    selection: {
+      optionIds: selected.map((option) => option.optionId),
+      ...(freeText === undefined ? {} : { text: freeText }),
+    },
+  };
 }
 
 function metaOf(end: AcpEnd | undefined): Readonly<Record<string, unknown>> | undefined {
@@ -284,81 +311,100 @@ export class RadianAdapter implements AgentAdapter {
     ) {
       argv.push("--max-model-calls", String(RADIAN_MAX_MODEL_CALLS));
     }
-    const mcpServers = mcpServersOf(request);
-    if (mcpServers.length > 0) {
-      const directory = mkdtempSync(join(tmpdir(), "operad-radian-"));
-      const configPath = join(directory, "mcp.json");
-      writeFileSync(
-        configPath,
-        JSON.stringify({
-          mcpServers: Object.fromEntries(
-            mcpServers.map((server) => [
-              server.name,
-              {
-                command: server.command,
-                args: [...server.args],
-                ...(server.env === undefined ? {} : { env: { ...server.env } }),
-              },
-            ]),
-          ),
-        }),
-      );
-      argv.push("--mcp-config", configPath);
-    }
     argv.push(...extra);
+    let mcpConfigDir: string | undefined;
+    try {
+      const mcpServers = mcpServersOf(request);
+      if (mcpServers.length > 0) {
+        mcpConfigDir = mkdtempSync(join(tmpdir(), "operad-radian-"));
+        const configPath = join(mcpConfigDir, "mcp.json");
+        writeFileSync(
+          configPath,
+          JSON.stringify({
+            mcpServers: Object.fromEntries(
+              mcpServers.map((server) => [
+                server.name,
+                {
+                  command: server.command,
+                  args: [...server.args],
+                  ...(server.env === undefined ? {} : { env: { ...server.env } }),
+                },
+              ]),
+            ),
+          }),
+        );
+        argv.push("--mcp-config", configPath);
+      }
 
-    await runAcpSession({
-      runtime,
-      cwd: request.cwd,
-      prompt: request.prompt,
-      profile,
-      program,
-      args: argv,
-      ...(this.options.env === undefined ? {} : { env: this.options.env }),
-      ...(resumeSession === undefined ? {} : { resumeSession }),
-      secrets,
-      now,
-      clock,
-      ...(this.options.cancelGraceMs === undefined
-        ? {}
-        : { cancelGraceMs: this.options.cancelGraceMs }),
-      mapCall: mapRadianCall,
-      verdictOf: radianVerdict,
-      useGrant: (waitId) => this.grants.use(waitId),
-      usedGrants: new Set<string>(),
-      onReady: (_sessionId, client) => {
-        if (client.steerSupported) {
-          runtime.setMessageHandler((text) => client.steer(text));
-        } else {
-          runtime.setMessageHandler(() => false);
-        }
-      },
-      onQuestion: async (request: AcpPermissionRequest, client, tracker) => {
-        const raw = acpQuestionOf(request);
-        const form = raw === undefined ? [] : formOf(raw);
-        if (raw === undefined || form.length === 0) return false;
-        const held = JSON.stringify(raw);
-        if (secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
-          tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
-          const option = acpChosenOption(request, raw, undefined);
-          return option?.optionId ?? false;
-        }
-        const got = await runtime.askForm({
-          questions: form,
-          session: client.sessionId,
-        });
-        if (got.decision !== "answered") {
-          const option = acpChosenOption(request, raw, undefined);
-          return option?.optionId ?? false;
-        }
-        const question = form[0];
-        if (question === undefined) return false;
-        const answer = answerFor(got.answers, question.id);
-        const option = optionForAnswer(request, answer);
-        if (option !== undefined) return option.optionId;
-        const fallback = acpChosenOption(request, raw, answerText(answer));
-        return fallback?.optionId ?? false;
-      },
+      await runAcpSession({
+        runtime,
+        cwd: request.cwd,
+        prompt: request.prompt,
+        profile,
+        program,
+        args: argv,
+        ...(this.options.env === undefined ? {} : { env: this.options.env }),
+        ...(resumeSession === undefined ? {} : { resumeSession }),
+        secrets,
+        now,
+        clock,
+        ...(this.options.cancelGraceMs === undefined
+          ? {}
+          : { cancelGraceMs: this.options.cancelGraceMs }),
+        mapCall: mapRadianCall,
+        verdictOf: radianVerdict,
+        useGrant: (waitId) => this.grants.use(waitId),
+        usedGrants: new Set<string>(),
+        onCleanup: async () => {
+          if (mcpConfigDir !== undefined) {
+            const directory = mcpConfigDir;
+            mcpConfigDir = undefined;
+            await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+          }
+        },
+        onReady: (_sessionId, client) => {
+          if (client.steerSupported) {
+            runtime.setMessageHandler((text) => client.steer(text));
+          } else {
+            runtime.setMessageHandler(() => false);
+          }
+        },
+        onQuestion: async (request: AcpPermissionRequest, client, tracker) => {
+          const raw = acpQuestionOf(request);
+          const form = raw === undefined ? [] : formOf(raw);
+          if (raw === undefined || form.length === 0) return false;
+          const held = JSON.stringify(raw);
+          if (secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
+            tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
+            const option = acpChosenOption(request, raw, undefined);
+            return option?.optionId ?? false;
+          }
+          const got = await runtime.askForm({
+            questions: form,
+            session: client.sessionId,
+            validate: (_questionId, answer) => {
+              const parsed = readRadianAnswer(request, raw, answer);
+              return parsed.ok ? undefined : parsed.reason;
+            },
+          });
+          if (got.decision !== "answered") {
+            const option = acpChosenOption(request, raw, undefined);
+            return option?.optionId ?? false;
+          }
+          const question = form[0];
+          if (question === undefined) return false;
+          const answer = answerFor(got.answers, question.id);
+          const parsed = readRadianAnswer(request, raw, answer);
+          if (!parsed.ok) {
+            tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
+            return acpChosenOption(request, raw, undefined)?.optionId ?? false;
+          }
+          if (parsed.selection.optionIds.length === 0 && parsed.selection.text === undefined) {
+            const option = acpChosenOption(request, raw, undefined);
+            return option?.optionId ?? false;
+          }
+          return parsed.selection;
+        },
       onTooOld: (stderr) =>
         tooOld(stderr)
           ? `radian does not take \`acp --tools core\`; this adapter needs radian ${RADIAN_FLOOR} or newer (the version that offers ACP and the core tool set); upgrade radian`
@@ -437,7 +483,19 @@ export class RadianAdapter implements AgentAdapter {
           message: `radian stopped with ${end.stopReason}`,
         };
       },
-    });
+      });
+    } catch (error) {
+      if (!runtime.finished) {
+        runtime.end("failed", {
+          sessionId: resumeSession ?? null,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } finally {
+      if (mcpConfigDir !== undefined) {
+        await rm(mcpConfigDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
   }
 }
 

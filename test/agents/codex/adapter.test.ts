@@ -514,11 +514,10 @@ describe("the codex adapter", () => {
     }
   });
 
-  test("MCP servers and operad's tools reach codex as mcp_servers config", async () => {
+  test("named MCP servers reach codex as mcp_servers config", async () => {
     const env = await setup("done");
     const session = await env.adapter.start({
       ...accessOf(env, {}),
-      operadTools: { home: env.root },
       mcpServers: { extra: { command: "/bin/extra", args: ["--serve"] } },
     });
     const { end } = await runSession(session);
@@ -527,19 +526,23 @@ describe("the codex adapter", () => {
       | { mcp_servers?: Record<string, unknown> }
       | undefined;
     const servers = config?.mcp_servers ?? {};
-    expect(Object.keys(servers).sort()).toEqual(["extra", "operad"]);
-    expect(servers["operad"]).toMatchObject({ env: { OPERAD_HOME: env.root } });
-    expect(servers["operad"]).toHaveProperty("env_vars", [
-      "http_proxy",
-      "HTTP_PROXY",
-      "https_proxy",
-      "HTTPS_PROXY",
-      "all_proxy",
-      "ALL_PROXY",
-      "no_proxy",
-      "NO_PROXY",
-    ]);
+    expect(Object.keys(servers)).toEqual(["extra"]);
     expect(servers["extra"]).toEqual({ command: "/bin/extra", args: ["--serve"] });
+  });
+
+  test("a server named operad is refused in map and list form", async () => {
+    for (const mcpServers of [
+      { operad: { command: "/bin/operad", args: [] } },
+      [{ name: "operad", command: "/bin/operad", args: [] }],
+    ]) {
+      const env = await setup("done");
+      const { end } = await runSession(
+        await env.adapter.start({ ...accessOf(env, {}), mcpServers }),
+      );
+      expect(end.reason).toBe("failed");
+      expect(end.message).toContain("operad");
+      expect(env.methods()).toEqual([]);
+    }
   });
 
   test("an invalid access profile fails before the server starts", async () => {
@@ -555,7 +558,24 @@ describe("the codex adapter", () => {
     expect(env.methods()).toEqual([]);
   });
 
-  test("the live level file is read for a permission request", async () => {
+  test("a lower live level at start is refused before the server starts", async () => {
+    const env = await setup("done");
+    const directory = join(env.root, "chat");
+    mkdirSync(directory, { recursive: true });
+    const levelFile = join(directory, "access.json");
+    writeFileSync(levelFile, JSON.stringify({ access: { denyPaths: [directory] }, level: "plan" }));
+    const session = await env.adapter.start({
+      cwd: env.root,
+      prompt: "x",
+      access: { level: "full", levelFile, denyPaths: [directory] },
+    });
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("full access level");
+    expect(env.methods()).toEqual([]);
+  });
+
+  test("the live level dropping below full stops the run at once with a lowered message", async () => {
     const env = await setup("permission-gate", { vars: { FAKE_CODEX_COMMAND: "touch hi" } });
     const directory = join(env.root, "chat");
     mkdirSync(directory, { recursive: true });
@@ -567,15 +587,14 @@ describe("the codex adapter", () => {
       prompt: "x",
       access: { level: "full", levelFile, denyPaths: [directory] },
     });
-    const running = runSession(session, async (event) => {
-      if (event.type !== "question") return;
-      expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
-    });
+    const running = runSession(session);
     await waitForFile(env.marker);
+    const pid = await waitForPid(env.marker);
     writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
-    writeFileSync(env.release, "go");
     const { end } = await running;
-    expect(end.reason).toBe("done");
-    expect(permissionOutcome(env)).toBe("accept");
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("lowered to ask");
+    expect(permissionOutcome(env)).toBeUndefined();
+    await waitForGone(pid);
   });
 });

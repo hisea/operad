@@ -141,6 +141,7 @@ const record = {
   workspace: after("--workspace"),
   requests: [],
   decisions: [],
+  outcomes: [],
   methods: [],
   prompt: null,
   steers: [],
@@ -212,6 +213,9 @@ async function permission(toolCall, options) {
 function optionSelected(response) {
   const outcome = response?.result?.outcome;
   return outcome?.outcome === "selected" ? outcome.optionId : undefined;
+}
+function outcomeOf(response) {
+  return response?.result?.outcome ?? null;
 }
 
 function promptText(prompt) {
@@ -285,15 +289,16 @@ async function prompted(id, params) {
     finish(id, "end_turn");
     return;
   }
-  if (mode === "ask_user") {
+  if (mode === "ask_user" || mode === "ask_multi") {
     const rawInput = {
       id: "tier",
       prompt: "Which tier?",
-      kind: "single",
+      kind: mode === "ask_multi" ? "multi" : "single",
       options: [
         { id: "a", label: "A" },
         { id: "b", label: "B" },
       ],
+      allow_other: process.env.FAKE_RADIAN_ALLOW_OTHER === "1",
       required: true,
     };
     const toolCall = {
@@ -311,6 +316,7 @@ async function prompted(id, params) {
     ];
     const response = await permission(toolCall, options);
     record.decisions.push(optionSelected(response) ?? null);
+    record.outcomes.push(outcomeOf(response));
     save();
     finish(id, "end_turn");
     return;
@@ -342,6 +348,7 @@ async function prompted(id, params) {
     ];
     const response = await permission(toolCall, options);
     record.decisions.push(optionSelected(response) ?? null);
+    record.outcomes.push(outcomeOf(response));
     save();
     finish(id, "end_turn");
     return;

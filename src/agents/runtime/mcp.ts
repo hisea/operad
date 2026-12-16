@@ -1,27 +1,14 @@
 /**
  * Normalises the MCP servers a start or resume request names. A request may
- * carry a named list or the older name-to-command map, and may name operad's
- * own tools separately; the adapters receive one named list.
+ * carry a named list or the older name-to-command map; the adapters receive
+ * one named list. The name `operad` is reserved and refused in both forms.
  */
 
 import type {
   AgentMcpServer,
-  AgentOperadTools,
   AgentStartRequest,
 } from "../adapter.ts";
 import { isRecord } from "../../platform/support.ts";
-
-/** The proxy variables Codex passes to operad's tools server. */
-export const PROXY_VARIABLES: readonly string[] = [
-  "http_proxy",
-  "HTTP_PROXY",
-  "https_proxy",
-  "HTTPS_PROXY",
-  "all_proxy",
-  "ALL_PROXY",
-  "no_proxy",
-  "NO_PROXY",
-];
 
 function strings(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -53,21 +40,6 @@ function serverOf(value: unknown, name: string): AgentMcpServer | undefined {
   };
 }
 
-/** Operad's own tools server entry for one home. */
-export function operadMcpServer(tools: AgentOperadTools): AgentMcpServer {
-  const args = ["--home", tools.home];
-  if (tools.caller !== undefined && tools.caller.length > 0) {
-    args.push("--caller", tools.caller);
-  }
-  return {
-    name: "operad",
-    command: process.execPath,
-    args,
-    env: { OPERAD_HOME: tools.home },
-    envVars: [...PROXY_VARIABLES],
-  };
-}
-
 /** The MCP servers one request gives its agent, in order. */
 export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServer[] {
   const servers: AgentMcpServer[] = [];
@@ -75,23 +47,21 @@ export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServe
   if (Array.isArray(raw)) {
     for (const entry of raw) {
       if (!isRecord(entry) || typeof entry["name"] !== "string") continue;
-      const server = serverOf(entry, entry["name"]);
+      const name = entry["name"];
+      if (name === "operad") {
+        throw new Error('the MCP server name "operad" is reserved');
+      }
+      const server = serverOf(entry, name);
       if (server !== undefined) servers.push(server);
     }
   } else if (raw !== undefined) {
     for (const [name, entry] of Object.entries(raw)) {
-      // Operad's own server is named exactly `operad` and is not a mounted server.
-      if (name === "operad") continue;
+      if (name === "operad") {
+        throw new Error('the MCP server name "operad" is reserved');
+      }
       const server = serverOf(entry, name);
       if (server !== undefined) servers.push(server);
     }
-  }
-  const operad = request.operadTools;
-  if (operad !== undefined && typeof operad.home === "string" && operad.home.length > 0) {
-    return [
-      operadMcpServer(operad),
-      ...servers.filter((server) => server.name !== "operad"),
-    ];
   }
   return servers;
 }
