@@ -35,6 +35,7 @@ import {
   headOf,
   isAncestor,
   isRegistered,
+  mergeBase,
   mergeCommit,
   mergeInProgress,
   treeOf,
@@ -44,7 +45,7 @@ import {
   type CheckCommand,
   type ProjectSettings,
 } from "./settings.ts";
-import { readCheckRecord } from "./state.ts";
+import { readCheckRecord, readTaskBase } from "./state.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** How many times a moved main makes a candidate build again. */
@@ -331,6 +332,16 @@ async function attemptLand(
         if ("error" in changes) return { kind: "error", message: changes.error };
         if (changes.dirty) {
           return { kind: "conflict", index, files: [], message: changes.message };
+        }
+        const storedBase =
+          context.store === undefined
+            ? undefined
+            : readTaskBase(context.store, projectPath, entry.task.id)?.base;
+        const startBase =
+          storedBase ??
+          mergeBase(projectPath, workBranch(entry.task.id), ref);
+        if (startBase === undefined || entry.sha === startBase) {
+          return { kind: "conflict", index, files: [], message: noChangesText() };
         }
         if (entry.sha === base || isAncestor(projectPath, entry.sha, base)) {
           // The checked commit already reached main (for example a retry after

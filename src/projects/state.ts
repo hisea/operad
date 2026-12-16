@@ -6,6 +6,28 @@ import type { JsonObject, Store } from "../store/index.ts";
 /** The store object kind for the result of checking one task revision. */
 export const CHECK_RECORD_TYPE = "project-check";
 
+/** The store object kind of the commit a task branch started from. */
+export const TASK_BASE_TYPE = "project-task-base";
+
+/** The store object kind of the latest check run started for a task. */
+export const CHECK_RUN_TYPE = "project-check-run";
+
+/** The commit a task branch started from, before its own commits. */
+export interface TaskBaseRecord {
+  readonly taskId: string;
+  readonly repository: string;
+  readonly base: string;
+  readonly at: number;
+}
+
+/** The latest check run of a task, so a superseded run cannot overwrite its result. */
+export interface CheckRunRecord {
+  readonly taskId: string;
+  readonly repository: string;
+  readonly run: string;
+  readonly at: number;
+}
+
 /** What checking one task revision found. */
 export interface CheckRecord {
   readonly taskId: string;
@@ -20,6 +42,69 @@ export interface CheckRecord {
 
 function keyOf(repository: string, taskId: string): string {
   return `${repository}/${taskId}`;
+}
+
+/** Saves the commit a task branch started from. */
+export function saveTaskBase(
+  store: Store,
+  repository: string,
+  taskId: string,
+  base: string,
+  at: number,
+): void {
+  store.put(
+    TASK_BASE_TYPE,
+    keyOf(repository, taskId),
+    { taskId, repository, base, at },
+    "projects:task-base",
+  );
+}
+
+/** Reads the commit a task branch started from, if recorded. */
+export function readTaskBase(
+  store: Store,
+  repository: string,
+  taskId: string,
+): TaskBaseRecord | undefined {
+  const object = store.get(TASK_BASE_TYPE, keyOf(repository, taskId));
+  if (object === undefined) return undefined;
+  const data = object.data;
+  const base = data["base"];
+  const at = data["at"];
+  if (typeof base !== "string" || typeof at !== "number") return undefined;
+  return {
+    taskId: typeof data["taskId"] === "string" ? data["taskId"] : taskId,
+    repository: typeof data["repository"] === "string" ? data["repository"] : repository,
+    base,
+    at,
+  };
+}
+
+/** Records that a new check run started for a task. */
+export function claimCheckRun(
+  store: Store,
+  repository: string,
+  taskId: string,
+  run: string,
+  at: number,
+): void {
+  store.put(
+    CHECK_RUN_TYPE,
+    keyOf(repository, taskId),
+    { taskId, repository, run, at },
+    "projects:check-run",
+  );
+}
+
+/** True when `run` is still the latest check run started for the task. */
+export function isLatestCheckRun(
+  store: Store,
+  repository: string,
+  taskId: string,
+  run: string,
+): boolean {
+  const object = store.get(CHECK_RUN_TYPE, keyOf(repository, taskId));
+  return object !== undefined && object.data["run"] === run;
 }
 
 /** Saves the outcome of a check for a task revision. */

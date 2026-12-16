@@ -74,6 +74,10 @@ export type WorktreeResult =
       readonly path: string;
       readonly branch: string;
       readonly base: string | undefined;
+      /** True when this call created the worktree and branch from main. */
+      readonly created?: boolean | undefined;
+      /** True when main was fast-forwarded into a branch with no own commits. */
+      readonly fastForwarded?: boolean | undefined;
     }
   | {
       readonly kind: "conflict";
@@ -124,7 +128,7 @@ export function mergeLatest(
         message: `cannot fast-forward "${branch}" to "${baseNameValue}": ${fast.err || fast.out}`,
       };
     }
-    return { kind: "ready", path, branch, base: headOf(path) };
+    return { kind: "ready", path, branch, base: headOf(path), fastForwarded: true };
   }
   const merge = mergeCommit(path, ref, `Merge ${baseNameValue} into ${branch}`);
   if (!merge.ok) {
@@ -263,7 +267,13 @@ export function ensureWorktree(options: EnsureWorktreeOptions): WorktreeResult {
   if (reused && mergeMain) {
     return mergeLatest(projectPath, options.settings, path, branch);
   }
-  return { kind: "ready", path, branch, base: headOf(path) };
+  return {
+    kind: "ready",
+    path,
+    branch,
+    base: headOf(path),
+    ...(reused ? {} : { created: true }),
+  };
 }
 
 function pathPresent(path: string): boolean {

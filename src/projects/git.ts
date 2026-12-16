@@ -207,6 +207,16 @@ export function headOf(cwd: string): string | undefined {
   return commitOf(cwd, "HEAD");
 }
 
+/** The merge base commit of two refs, or undefined when they share none. */
+export function mergeBase(
+  cwd: string,
+  left: string,
+  right: string,
+): string | undefined {
+  const result = git(cwd, ["merge-base", left, right]);
+  return result.ok && result.out.length > 0 ? result.out : undefined;
+}
+
 /** True when `ancestor` is reachable from `descendant`. */
 export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
   return git(cwd, ["merge-base", "--is-ancestor", ancestor, descendant]).ok;

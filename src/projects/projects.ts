@@ -4,6 +4,8 @@
  * D9). It supplies the real check runner and merger to the tasks module.
  */
 
+import { randomUUID } from "node:crypto";
+import { readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -32,7 +34,7 @@ import {
   type FlakyRecord,
   type RerunCount,
 } from "./flaky.ts";
-import { headOf, commitOf } from "./git.ts";
+import { baseRef, commitOf, headOf, mergeBase } from "./git.ts";
 import {
   createProjectMerger,
   mergeContextOf,
@@ -45,7 +47,13 @@ import {
   loadProjectSettingsSync,
   type ProjectSettings,
 } from "./settings.ts";
-import { saveCheckRecord } from "./state.ts";
+import {
+  claimCheckRun,
+  isLatestCheckRun,
+  readTaskBase,
+  saveCheckRecord,
+  saveTaskBase,
+} from "./state.ts";
 import {
   ensureWorktree,
   gateWorktreePath,
@@ -126,6 +134,47 @@ function passedCheck(log = ""): CheckRunOutcome {
 }
 
 /** Runs a task's checks on its branch commit in a fresh gate worktree. */
+function ensureWorktreeWithBase(
+  store: Store | undefined,
+  projectPath: string,
+  settings: ProjectSettings,
+  taskId: string,
+  options: Omit<EnsureWorktreeOptions, "projectPath" | "settings" | "taskId">,
+  now: () => number,
+): WorktreeResult {
+  const result = ensureWorktree({ projectPath, settings, taskId, ...options });
+  if (store === undefined || result.kind !== "ready") return result;
+  if (result.created === true || result.fastForwarded === true) {
+    if (result.base !== undefined) {
+      saveTaskBase(store, projectPath, taskId, result.base, now());
+    }
+    return result;
+  }
+  if (readTaskBase(store, projectPath, taskId) !== undefined) return result;
+  const resolved = resolveRemote(projectPath, settings);
+  const base =
+    mergeBase(projectPath, workBranch(taskId), baseRef(resolved)) ?? result.base;
+  if (base !== undefined) saveTaskBase(store, projectPath, taskId, base, now());
+  return result;
+}
+
+async function clearCheckGates(
+  projectPath: string,
+  parentGate: string,
+  home: string | undefined,
+): Promise<void> {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(parentGate);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    await removeGate(projectPath, join(parentGate, entry), home);
+  }
+  rmSync(parentGate, { recursive: true, force: true });
+}
+
 export async function runProjectChecks(
   options: ProjectCheckOptions,
 ): Promise<CheckRunOutcome> {
@@ -133,73 +182,66 @@ export async function runProjectChecks(
   const context = resolveContext(options);
   const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
   const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
-  const ensured = ensureWorktree({
-    projectPath: options.projectPath,
+  const now = options.clock ?? Date.now;
+  const runId = randomUUID();
+  if (context.store !== undefined) {
+    claimCheckRun(context.store, options.projectPath, task.id, runId, now());
+  }
+  const saveRecord = (record: {
+    readonly revision: number;
+    readonly commit: string;
+    readonly passed: boolean;
+    readonly reason?: string | undefined;
+    readonly log?: string | undefined;
+  }): void => {
+    if (
+      context.store === undefined ||
+      !isLatestCheckRun(context.store, options.projectPath, task.id, runId)
+    ) {
+      return;
+    }
+    saveCheckRecord(context.store, options.projectPath, {
+      taskId: task.id,
+      repository: options.projectPath,
+      revision: record.revision,
+      commit: record.commit,
+      passed: record.passed,
+      ...(record.reason === undefined ? {} : { reason: record.reason }),
+      ...(record.log === undefined ? {} : { log: record.log }),
+      at: now(),
+    });
+  };
+  const ensured = ensureWorktreeWithBase(
+    context.store,
+    options.projectPath,
     settings,
-    taskId: task.id,
-    fetch: true,
-    mergeMain: false,
-  });
+    task.id,
+    { fetch: true, mergeMain: false },
+    now,
+  );
   if (ensured.kind !== "ready") {
     const reason = ensured.message;
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit: "",
-        passed: false,
-        reason,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({ revision: task.head, commit: "", passed: false, reason });
     return failedCheck(reason);
   }
   const commit = headOf(ensured.path) ?? commitOf(options.projectPath, workBranch(task.id));
   if (task.changed === false) {
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit: commit ?? "",
-        passed: true,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({ revision: task.head, commit: commit ?? "", passed: true });
     return passedCheck();
   }
   if (task.rules.checks.length === 0) {
     const reason = "a task that changes code needs at least one check";
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit: commit ?? "",
-        passed: false,
-        reason,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
     return failedCheck(reason);
   }
   if (commit === undefined) {
     const reason = "the task branch has no commit to check";
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit: "",
-        passed: false,
-        reason,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({ revision: task.head, commit: "", passed: false, reason });
     return failedCheck(reason);
   }
-  const gate = gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
+  const parentGate = gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
+  await clearCheckGates(options.projectPath, parentGate, context.home);
+  const gate = join(parentGate, `run-${runId}`);
   const recreated = await recreateGateWorktree(
     options.projectPath,
     gate,
@@ -207,17 +249,7 @@ export async function runProjectChecks(
     context.home,
   );
   if (recreated !== undefined) {
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit,
-        passed: false,
-        reason: recreated,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({ revision: task.head, commit, passed: false, reason: recreated });
     return failedCheck(recreated);
   }
   try {
@@ -254,21 +286,21 @@ export async function runProjectChecks(
         ...(context.clock === undefined ? {} : { now: context.clock }),
       });
     }
-    if (context.store !== undefined) {
-      saveCheckRecord(context.store, options.projectPath, {
-        taskId: task.id,
-        repository: options.projectPath,
-        revision: task.head,
-        commit,
-        passed: outcome.passed,
-        reason: outcome.passed ? undefined : outcome.reason,
-        log: outcome.log,
-        at: (options.clock ?? Date.now)(),
-      });
-    }
+    saveRecord({
+      revision: task.head,
+      commit,
+      passed: outcome.passed,
+      ...(outcome.passed ? {} : { reason: outcome.reason }),
+      log: outcome.log,
+    });
     return outcome;
   } finally {
     await removeGate(options.projectPath, gate, context.home);
+    try {
+      rmdirSync(parentGate);
+    } catch {
+      // A newer run of this task still holds its own gate under the folder.
+    }
   }
 }
 
@@ -337,13 +369,14 @@ export async function runProjectPrepare(
   const context = resolveContext(options);
   const settings = context.settings ?? loadProjectSettingsSync(options.projectPath);
   const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
-  const ensured = ensureWorktree({
-    projectPath: options.projectPath,
+  const ensured = ensureWorktreeWithBase(
+    context.store,
+    options.projectPath,
     settings,
     taskId,
-    fetch: true,
-    mergeMain: true,
-  });
+    { fetch: true, mergeMain: true },
+    options.clock ?? Date.now,
+  );
   if (ensured.kind === "conflict") {
     const next = tasks.prepareConflicted(taskId, ensured.message, run);
     return {
@@ -563,12 +596,14 @@ export function openProjects(options: ProjectsOptions): Projects {
       return openProjectTask(tasks, input, settings);
     },
     ensureWorktree(taskId, overrides = {}) {
-      return ensureWorktree({
+      return ensureWorktreeWithBase(
+        options.store,
         projectPath,
         settings,
         taskId,
-        ...overrides,
-      });
+        overrides,
+        options.clock ?? Date.now,
+      );
     },
     worktreePath(taskId) {
       return worktreePath(projectPath, settings, taskId);

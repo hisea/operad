@@ -15,7 +15,7 @@ import {
   runPrepareCommands,
   runProjectChecks,
 } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -527,6 +527,77 @@ describe("projects rework fixes", () => {
       expect(result.state).toBe("done");
       expect(result.merged).toBe(1);
       expect(readFileSync(join(repo, "work.txt"), "utf8")).toBe("line\n");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a branch with no commit of its own has no committed changes to merge", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const before = git(repo, ["rev-parse", "HEAD"]);
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      projects.tasks.finishWork("t1");
+      await projects.runChecks("t1");
+      const result = await projects.runMerge("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.messages.at(-1)?.text).toContain("no committed changes");
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a superseded check run does not remove the newer run's gate", async () => {
+    const { root, repo } = await makeRepo();
+    const once = join(root, "once");
+    const started = join(root, "started");
+    const started2 = join(root, "started2");
+    const release2 = join(root, "release2");
+    const command = [
+      `if [ ! -f '${once}' ]; then`,
+      `  touch '${once}'`,
+      `  echo started > '${started}'`,
+      "  while true; do sleep 0.02; done",
+      "fi",
+      `echo started2 > '${started2}'`,
+      `while [ ! -f '${release2}' ]; do sleep 0.02; done`,
+      "test -f gate-marker",
+    ].join("\n");
+    writeSettings(repo, {
+      prepare: ["echo ok > gate-marker"],
+      checks: [command],
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", [command]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "code.txt", "x\n");
+      projects.tasks.finishWork("t1");
+      const first = projects.runChecks("t1");
+      await waitForFile(started);
+      const second = projects.runChecks("t1");
+      await waitForFile(started2);
+      await first;
+      writeFileSync(release2, "go\n");
+      const checked = await second;
+      expect(checked.step).toBe("merge");
+      expect(existsSync(gateWorktreePath(repo, projects.settings(), "task-t1"))).toBe(false);
+      const merged = await projects.runMerge("t1");
+      expect(merged.state).toBe("done");
     } finally {
       store.close();
     }
