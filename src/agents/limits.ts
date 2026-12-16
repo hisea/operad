@@ -364,7 +364,10 @@ function watchEvents(
         beginLimitStop("wall");
         return;
       }
-      if (stoppedFor === "stall" && stopInFlight === undefined) {
+      if (
+        (stoppedFor === "stall" || stoppedFor === "wall") &&
+        stopInFlight === undefined
+      ) {
         requestLimitStop("wall");
         return;
       }
@@ -406,6 +409,12 @@ function watchEvents(
         if (wallExpired && stoppedFor === "stall") {
           wallExpired = false;
           requestLimitStop("wall");
+          return;
+        }
+        if (stoppedFor === "wall") {
+          wallExpired = false;
+          clearWallTimer();
+          startWall();
         }
       },
     );
@@ -498,10 +507,10 @@ function watchEvents(
         }
         if (event.type === "tool-start") {
           toolCalls += 1;
-          openQuestions.clear();
+          openQuestions.delete(event.id);
         } else if (event.type === "tool-end") {
           toolCalls = Math.max(0, toolCalls - 1);
-          openQuestions.clear();
+          openQuestions.delete(event.id);
         } else if (event.type === "question") {
           openQuestions.add(event.question.id);
         }
