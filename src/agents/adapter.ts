@@ -55,17 +55,43 @@ export interface AgentCompaction {
   readonly flushed: boolean;
 }
 
-/** Set when a run stopped at a usage limit. */
+/** Set when a run stopped at a usage limit or an unavailable model. */
 export interface AgentModelError {
-  readonly kind: "usage_limit";
+  readonly kind: "usage_limit" | "unavailable" | "protocol";
   readonly message: string;
-  readonly rateLimitType: string | null;
-  readonly resetsAt: number | null;
+  readonly status?: number | null | undefined;
+  readonly rateLimitType?: string | null | undefined;
+  readonly resetsAt?: number | null | undefined;
   /** How long until the reset, in seconds; null when the agent gave no reset time. */
-  readonly retry_after_secs: number | null;
+  readonly retry_after_secs?: number | null | undefined;
   /** When the rate limit was reported, in epoch milliseconds; null without a reset time. */
-  readonly reported_at: number | null;
+  readonly reported_at?: number | null | undefined;
 }
+
+/** One MCP server an adapter starts for its agent. */
+export interface AgentMcpServer {
+  readonly name: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  /** Names of variables the agent passes on from its own environment; Codex's config takes them. */
+  readonly envVars?: readonly string[] | undefined;
+}
+
+/** The MCP servers a request names: either the named list or the older name-to-command map. */
+export type AgentMcpServers =
+  | readonly AgentMcpServer[]
+  | Readonly<
+      Record<
+        string,
+        {
+          readonly command: string;
+          readonly args?: readonly string[] | undefined;
+          readonly env?: Readonly<Record<string, string>> | undefined;
+          readonly envVars?: readonly string[] | undefined;
+        }
+      >
+    >;
 
 /** One event of a session's stream. */
 export type AgentEvent =
@@ -91,6 +117,10 @@ export type AgentEvent =
       readonly id: string;
     }
   | { readonly type: "usage"; readonly usage: AgentUsage }
+  | {
+      readonly type: "thinking";
+      readonly text: string;
+    }
   | {
       readonly type: "rate-limit";
       readonly status: string;
@@ -122,6 +152,8 @@ export interface AgentStartRequest {
   readonly cwd: string;
   readonly prompt: string;
   readonly access: AccessProfile;
+  /** The named MCP servers to start for the agent. */
+  readonly mcpServers?: AgentMcpServers | undefined;
 }
 
 /** What resumes an earlier session: the same start fields and the session's id. */

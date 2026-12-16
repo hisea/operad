@@ -45,6 +45,18 @@ export function agentsSettingsPath(home: string): string {
   return join(home, AGENTS_SETTINGS_FILE);
 }
 
+/** The agents a home tries when its settings name none. */
+export const DEFAULT_AGENT_NAMES: readonly string[] = ["claude", "pi", "codex"];
+
+/** The agents a home uses by default: the ones its settings name, or the fixed default order. */
+export function defaultAgentNames(settings?: AgentsSettings): readonly string[] {
+  if (settings !== undefined) {
+    const named = Object.keys(settings.agents);
+    if (named.length > 0) return named;
+  }
+  return DEFAULT_AGENT_NAMES;
+}
+
 /** The empty settings a missing or unreadable file falls back to. */
 export function emptyAgentsSettings(): AgentsSettings {
   return { agents: {} };
