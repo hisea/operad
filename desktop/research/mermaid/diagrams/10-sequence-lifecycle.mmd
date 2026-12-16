@@ -1,0 +1,23 @@
+sequenceDiagram
+  participant U as User
+  participant A as API
+  participant W as Worker
+  participant D as Database
+  U->>+A: create task
+  A->>+D: insert task
+  D-->>-A: task id
+  A->>+W: enqueue
+  W-->>A: accepted
+  A-->>-U: 202 Accepted
+  loop poll
+    W->>D: claim task
+    D-->>W: task row
+    W->>W: run agent
+    W->>D: save result
+  end
+  Note right of W: retries with backoff
+  W-->>D: mark done
+  U->>A: read result
+  A->>D: select task
+  D-->>A: result
+  A-->>U: result

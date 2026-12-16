@@ -1,0 +1,28 @@
+sequenceDiagram
+  box 桌面端 浏览器
+    participant UI as 界面
+  end
+  box 服务端 Bun
+    participant API as HTTP 接口
+    participant BG as 后台任务
+  end
+  UI->>API: 打开项目
+  par 并行加载
+    API->>BG: 读取任务列表
+    BG-->>API: 任务数据
+  and 同时读取设置
+    API->>API: 加载项目设置
+  end
+  rect rgb(240, 240, 255)
+    critical 写入磁盘
+      API->>BG: 保存更改
+      BG-->>API: 已保存
+    option 磁盘已满
+      BG-->>API: 错误
+    end
+  end
+  API-->>UI: 渲染结果
+  create participant T as 临时通知
+  API->>T: 发送通知
+  destroy T
+  T-->>UI: 显示提示
