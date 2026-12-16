@@ -382,3 +382,6 @@ merge.
 | T-0016-M34 | src/projects/projects.ts | ignored the project setting that lets an opener accept | tools > an authorised opener accepts its own task, and nobody else's session does |
 | T-0016-M35 | src/projects/work.ts | summarised the diff of the commit against itself | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
 | T-0016-M36 | src/projects/work.ts | left out the check log's tail | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M37 | src/projects/projects.ts | refused a task with no checks unless it had already reported that it changed nothing | MCP over a git project > a review that changed no file is done without saying so, even after main moved |
+| T-0016-M38 | src/projects/projects.ts | compared the review's branch with main's tip instead of where it left main | MCP over a git project > a review that changed no file is done without saying so, even after main moved |
+| T-0016-M39 | src/projects/projects.ts | ignored uncommitted files when deciding that a task with no checks changed nothing | MCP over a git project > a review that changed a file still fails its check |
