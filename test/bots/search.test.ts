@@ -291,6 +291,22 @@ describe("the full-text index", () => {
     r.search.close();
   });
 
+  test("a chat whose cwd changes is rewritten for its new owner", async () => {
+    const r = rig();
+    r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");
+    message(r.store, "C-1", "m1", "the cardamom line");
+    await r.search.refresh(r.store);
+    expect(r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "cardamom", owner: r.botB, scopes: ["chats"] }).hits).toHaveLength(0);
+
+    r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botB, title: "Test" }, "test");
+    const stats = await r.search.refresh(r.store);
+    expect(stats.indexed).toBe(1);
+    expect(r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(0);
+    expect(r.search.search({ text: "cardamom", owner: r.botB, scopes: ["chats"] }).hits).toHaveLength(1);
+    r.search.close();
+  });
+
   test("read returns the document by id and the asked line range", async () => {
     const r = rig();
     file(join(r.home, "wiki", "lines.md"), "# Lines\n\nsecond line\nthird line\nfourth line\n");

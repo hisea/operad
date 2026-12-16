@@ -204,6 +204,9 @@ function normalizeSkillChanges(
     }
     const { full, relative } = skillTarget(bot, skill, path);
     const before = readIfFile(full);
+    if (before === null && content === null) {
+      throw new ProposalError(`skill file "${path}" does not exist, so it cannot be removed`);
+    }
     if (path === "SKILL.md" && content !== null) {
       hasSkillMd = true;
       if (content.trim().length === 0) throw new ProposalError("SKILL.md must not be empty");
@@ -352,16 +355,21 @@ export function approveProposal(
     after: change.after,
   }));
   // Refuse a stale proposal before writing any file, so changes the person
-  // never reviewed are neither overwritten nor deleted.
+  // never reviewed are neither overwritten nor deleted. A file that already
+  // holds the proposal's after text counts as applied, so a half-applied
+  // approval can be completed.
+  const toApply: typeof resolved = [];
   for (const change of resolved) {
     const current = readIfFile(change.full);
+    if (current === change.after) continue;
     if (current !== change.before) {
       throw new ProposalError(
         `proposal "${id}" is stale: ${change.path} changed since it was proposed`,
       );
     }
+    toApply.push(change);
   }
-  for (const { full, after } of resolved) applyChange(full, after);
+  for (const { full, after } of toApply) applyChange(full, after);
   const applied: BotProposal = {
     ...proposal,
     state: "applied",

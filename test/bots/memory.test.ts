@@ -259,6 +259,9 @@ describe("topic loading on demand", () => {
     expect(topicsNamedInMessage(r.bot, "看下operad的进度").map((topic) => topic.name)).toEqual([
       "operad",
     ]);
+    expect(topicsNamedInMessage(r.bot, "look at _operad_ now").map((topic) => topic.name)).toEqual([
+      "operad",
+    ]);
     expect(topicsNamedInMessage(r.bot, "operadx")).toEqual([]);
   });
 });

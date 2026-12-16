@@ -196,6 +196,30 @@ describe("memory changes only through a proposal a person accepts", () => {
     expect(readFileSync(secondPath, "utf8")).toBe("SECOND EXTERNAL\n");
   });
 
+  test("a file already holding the after text counts as applied and completes the approval", () => {
+    const r = rig();
+    const singlePath = memoryPath(r.bot, "index.md");
+    writeFileSync(singlePath, "BEFORE\n");
+    const single = proposeMemoryFile(r.store, r.bot.id, "index.md", "AFTER\n");
+    writeFileSync(singlePath, "AFTER\n");
+    expect(approveProposal(r.store, single.id).state).toBe("applied");
+    expect(readFileSync(singlePath, "utf8")).toBe("AFTER\n");
+
+    const firstPath = memoryPath(r.bot, "topics/first.md");
+    const secondPath = memoryPath(r.bot, "topics/second.md");
+    mkdirSync(join(firstPath, ".."), { recursive: true });
+    writeFileSync(secondPath, "SECOND BEFORE\n");
+    const multi = proposeMemoryChange(r.store, r.bot.id, [
+      { path: "topics/first.md", content: "FIRST AFTER\n" },
+      { path: "topics/second.md", content: "SECOND AFTER\n" },
+    ]);
+    writeFileSync(firstPath, "FIRST AFTER\n");
+    const applied = approveProposal(r.store, multi.id);
+    expect(applied.state).toBe("applied");
+    expect(readFileSync(firstPath, "utf8")).toBe("FIRST AFTER\n");
+    expect(readFileSync(secondPath, "utf8")).toBe("SECOND AFTER\n");
+  });
+
   test("a proposal for an unknown bot is refused", () => {
     const r = rig();
     expect(() => proposeMemoryFile(r.store, "nobody", "index.md", "x")).toThrow("no bot");
@@ -250,6 +274,12 @@ describe("skill changes only through a proposal a person accepts", () => {
     expect(() =>
       proposeSkillChange(r.store, r.bot.id, "brain", { "guide.md": "no skill\n" }),
     ).toThrow("SKILL.md");
+    expect(() =>
+      proposeSkillChange(r.store, r.bot.id, "brain", {
+        "SKILL.md": "# skill\n",
+        "missing.md": null,
+      }),
+    ).toThrow("does not exist");
     expect(() =>
       proposeSkillChange(r.store, r.bot.id, "brain", {
         "SKILL.md": "x\n",

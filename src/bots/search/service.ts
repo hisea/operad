@@ -364,7 +364,8 @@ export class MemorySearch {
         const messages = await chatMessages(store, object.id);
         this.chatCache.set(object.id, messages);
         const text = chatDocument(object.id, title, messages);
-        const digest = digestOf(text);
+        // The owner decides who reaches the chat, so it is part of the digest too.
+        const digest = digestOf(`${owner}\u0000${text}`);
         if (before?.digest === digest) {
           this.knownChatRevisions.set(object.id, revision);
           unchanged += 1;

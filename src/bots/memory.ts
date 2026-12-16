@@ -361,7 +361,7 @@ export const sessionSnapshot = loadMemorySnapshot;
 function wordCharacter(character: string | undefined): boolean {
   return (
     character !== undefined &&
-    /[\p{L}\p{N}_]/u.test(character) &&
+    /[\p{L}\p{N}]/u.test(character) &&
     !/\p{Script=Han}/u.test(character)
   );
 }
