@@ -243,6 +243,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
 
       let settled = false;
       let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      let failureMessage: string | undefined;
       let resolveRun: (code: number) => void = () => undefined;
       const runDone = new Promise<number>((resolve) => {
         resolveRun = resolve;
@@ -261,7 +262,8 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
           rmSync(safeDir, { recursive: true, force: true });
           resolveExited();
           if (spawnError !== undefined) {
-            resolveRun(1);
+            failureMessage = `the agent process could not start: ${spawnError}`;
+            resolveRun(-1);
             return;
           }
           if (!cancel.aborted && !resultSeen) {
@@ -270,15 +272,13 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
               exit.signal !== null
                 ? `was killed by ${exit.signal}`
                 : `ended without a result (exit code ${exit.code ?? 0})`;
-            resolveRun(-1);
-            // Store the failure message for the caller below.
             failureMessage = `the agent process ${how}${tail.length > 0 ? `: ${tail}` : ""}`;
+            resolveRun(-1);
             return;
           }
           resolveRun(exit.code ?? 0);
         })();
       };
-      let failureMessage: string | undefined;
 
       child.once("exit", (code, signal) => settle({ code, signal }));
       child.once("error", (error) => {

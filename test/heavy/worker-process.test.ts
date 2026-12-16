@@ -313,8 +313,8 @@ describe("the child process worker session", () => {
     await session.stop();
     const { end } = await running;
     expect(end.reason).toBe("cancelled");
-    await waitForGone(childPid, 5_000);
-    await waitForGone(workerPid, 5_000);
+    await waitForGone(childPid, 3_000);
+    await waitForGone(workerPid, 3_000);
   });
 
   test("a stopped claude child session keeps its session id and usage from the lines before the stop", async () => {

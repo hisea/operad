@@ -728,4 +728,88 @@ describe("the claude adapter session", () => {
       { type: "end", reason: "cancelled", sessionId: SESSION, usage: { costMicros: null } },
     ]);
   });
+
+  test("a stopped session keeps the session id and usage it had already reported", async () => {
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        {
+          say: assistant("m1", "partial", {
+            input_tokens: 4,
+            output_tokens: 5,
+            cache_read_input_tokens: 6,
+            cache_creation_input_tokens: 7,
+          }),
+        },
+        { hang: true },
+      ],
+    });
+    const session = await h.adapter.start(request(join(h.root, "work")));
+    const events: AgentEvent[] = [];
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    let sawUsage: () => void = () => undefined;
+    const usage = new Promise<void>((resolve) => {
+      sawUsage = resolve;
+    });
+    const running = (async () => {
+      for await (const event of session.events) {
+        events.push(event);
+        if (event.type === "usage") sawUsage();
+        if (event.type === "end") end = event;
+      }
+    })();
+    await usage;
+    await session.stop();
+    await running;
+    expect(end).toMatchObject({
+      type: "end",
+      reason: "cancelled",
+      sessionId: SESSION,
+      usage: {
+        inputTokens: 4,
+        outputTokens: 5,
+        cacheReadTokens: 6,
+        cacheWriteTokens: 7,
+      },
+    });
+    expect(events.filter((event) => event.type === "end")).toHaveLength(1);
+  });
+
+  test("stopping removes the temporary skill plugin directory", async () => {
+    const root = tempDir();
+    const given = join(root, "given");
+    mkdirSync(given, { recursive: true });
+    writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
+    const waiter = logWaiter();
+    const record = join(root, "record.jsonl");
+    const adapter = new ClaudeAdapter({
+      env: { ...process.env },
+      skills: [given],
+      spawnClaudeCodeProcess: fakeSpawn(
+        { steps: [{ say: systemInit() }, { hang: true }] },
+        record,
+        waiter.log,
+      ),
+    });
+    const session = await adapter.start({ cwd: root, prompt: "hello", access: {} });
+    const running = (async () => {
+      for await (const _event of session.events) {
+        // drain
+      }
+    })();
+    await waiter.waitFor("fake-claude-hanging");
+    const lines = readFileSync(record, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const spawn = lines.find((entry) => "spawn" in entry)?.["spawn"] as {
+      plugins: Array<{ dir: string }>;
+    };
+    const dir = spawn.plugins[0]?.dir ?? "";
+    expect(dir.length).toBeGreaterThan(0);
+    expect(existsSync(dir)).toBe(true);
+    await session.stop();
+    await running;
+    expect(existsSync(dir)).toBe(false);
+  });
 });

@@ -38,12 +38,22 @@ export interface AgentUsage {
   readonly cacheWriteTokens?: number | undefined;
   /** The cost in millionths of a currency unit; null when the agent does not know it. */
   readonly costMicros?: number | null | undefined;
+  /** True when some of the run's messages had no price, so the cost is only the priced part. */
+  readonly costIncomplete?: true | undefined;
   readonly contextUsed?: number | undefined;
   readonly contextWindow?: number | undefined;
 }
 
 /** Why a session ended. */
 export type AgentEndReason = "done" | "failed" | "cancelled" | "wall" | "stall";
+
+/** What one compaction did, when the session compacted after its turn. */
+export interface AgentCompaction {
+  readonly reason: "threshold" | "manual";
+  readonly before: number;
+  readonly after?: number | undefined;
+  readonly flushed: boolean;
+}
 
 /** Set when a run stopped at a usage limit. */
 export interface AgentModelError {
@@ -104,6 +114,7 @@ export type AgentEvent =
       readonly usage?: AgentUsage | undefined;
       readonly signInCommand?: string | undefined;
       readonly modelError?: AgentModelError | undefined;
+      readonly compaction?: AgentCompaction | undefined;
     };
 
 /** What starts a new session: a folder, a prompt and the access profile in force. */

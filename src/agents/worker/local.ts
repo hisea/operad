@@ -7,6 +7,7 @@
 
 import type {
   AgentAnswer,
+  AgentCompaction,
   AgentEvent,
   AgentModelError,
   AgentQuestion,
@@ -314,6 +315,20 @@ function hasTokenCounts(usage: AgentUsage): boolean {
   );
 }
 
+function compactionOf(value: unknown): AgentCompaction | undefined {
+  if (!isRecord(value)) return undefined;
+  const reason = value["reason"];
+  const before = finiteNumber(value["before"]);
+  if ((reason !== "threshold" && reason !== "manual") || before === undefined) return undefined;
+  const after = finiteNumber(value["after"]);
+  return {
+    reason,
+    before,
+    ...(after === undefined ? {} : { after }),
+    flushed: value["flushed"] === true,
+  };
+}
+
 function resultUsage(value: unknown): AgentUsage {
   if (!isRecord(value)) return {};
   const base = usageOf(value["usage"]) ?? {};
@@ -323,12 +338,14 @@ function resultUsage(value: unknown): AgentUsage {
     : cost === null
       ? null
       : undefined;
+  const costIncomplete = isRecord(cost) && cost["incomplete"] === true ? (true as const) : undefined;
   const context = isRecord(value["context"]) ? value["context"] : undefined;
   const contextUsed = context === undefined ? undefined : finiteNumber(context["used"]);
   const contextWindow = context === undefined ? undefined : finiteNumber(context["window"]);
   return {
     ...base,
     ...(costMicros === undefined ? {} : { costMicros }),
+    ...(costIncomplete === undefined ? {} : { costIncomplete }),
     ...(contextUsed === undefined ? {} : { contextUsed }),
     ...(contextWindow === undefined ? {} : { contextWindow }),
   };
@@ -509,6 +526,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
         const message = line["message"];
         const signInCommand = line["signInCommand"];
         const modelError = modelErrorOf(line["modelError"]);
+        const compaction = compactionOf(line["compaction"]);
         const fromResult = resultUsage(line);
         const usage =
           reason === "cancelled" && !hasTokenCounts(fromResult) && usageSoFar !== undefined
@@ -522,6 +540,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
           usage,
           ...(typeof signInCommand === "string" && signInCommand.length > 0 ? { signInCommand } : {}),
           ...(modelError === undefined ? {} : { modelError }),
+          ...(compaction === undefined ? {} : { compaction }),
         });
         return;
       }

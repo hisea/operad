@@ -175,7 +175,7 @@ switch (mode) {
     break;
   case "hang-tree": {
     const { spawn } = await import("node:child_process");
-    const child = spawn("/bin/sh", ["-c", `echo $$ > ${marker ?? "/tmp/operad-tree-child"}; sleep 30`], {
+    const child = spawn("/bin/sh", ["-c", `echo $$ > ${marker ?? "/tmp/operad-tree-child"}; sleep 5`], {
       detached: true,
       stdio: "ignore",
     });
