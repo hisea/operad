@@ -884,6 +884,77 @@ describe("review regressions", () => {
     }
   });
 
+  test("a round that fails before its try block still rejects its senders", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const other = new FakeAdapter("other");
+      const restarted = openChats({
+        store: f.store,
+        adapters: [other],
+        attachmentsDir: f.attachmentsDir,
+        clock: () => 2_000,
+      });
+      let settled = false;
+      const sending = restarted.sendMessage(chat.id, { text: "hello" });
+      const outcome = sending.then(
+        () => {
+          settled = true;
+          return "ok";
+        },
+        (error: unknown) => {
+          settled = true;
+          return error;
+        },
+      );
+      await waitUntil(() => settled, 1_000);
+      const failed = await outcome;
+      expect(failed).toBeInstanceOf(Error);
+      if (failed instanceof Error) expect(failed.message).toContain("there is no agent");
+      expect(other.starts).toHaveLength(0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a claimed question is closed when the adapter rejects after the session ends", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const personEvent = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "ask" });
+      await personEvent;
+      const session = await waitForSession(f.adapter, 1);
+      const questionEvent = nextEvent(stream);
+      session.ask({ id: "q1", prompt: "Yes?" });
+      await questionEvent;
+
+      session.answerQuestion = async () => {
+        session.end("done", { sessionId: "s-end" });
+        await letTurn();
+        throw new Error("answer failed");
+      };
+      const outcome = f.chats.answerQuestion(chat.id, "q1", { text: "yes" }).then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await sending;
+      const failed = await outcome;
+      expect(failed).toBeInstanceOf(Error);
+      if (failed instanceof Error) expect(failed.message).toBe("answer failed");
+      expect(await f.chats.pending(chat.id)).toEqual([]);
+      const ends = (await chatFacts(f.store, chat.id)).filter(
+        (fact) => fact.kind === "chat.question-end",
+      );
+      expect(ends).toHaveLength(1);
+      expect(ends[0]?.payload).toMatchObject({ id: "q1", reason: "closed" });
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("reads never append facts and crash recovery closes open questions once when the module starts", async () => {
     const f = await setup();
     try {
