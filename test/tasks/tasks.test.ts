@@ -763,3 +763,329 @@ describe("start times, repeats and the queue functions left for D8", () => {
     }
   });
 });
+
+describe("rework regressions", () => {
+  test("accepting a pending task waits for a queue place instead of exceeding the queue cap", async () => {
+    const { tasks, store } = await setup({ queuePlaces: { q: 1 } });
+    try {
+      openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
+      openBasic(tasks, "b", { queue: "q", doneBy: "checks" });
+      tasks.start("a", { queuePlaces: 1 });
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      expect(tasks.queuePlacesUsed("q")).toBe(0);
+
+      tasks.start("b", { queuePlaces: 1 });
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      const accepted = tasks.accept("a", "person");
+      expect(accepted.state).toBe("queued");
+      expect(accepted.accepted).toBe(true);
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      expect(() => tasks.start("a")).toThrow(TaskStartRefusedError);
+
+      tasks.finishWork("b");
+      tasks.checkPassed("b");
+      expect(tasks.completeMerge("b").state).toBe("done");
+      const started = tasks.startNext("q", 1);
+      expect(started?.id).toBe("a");
+      expect(started?.step).toBe("merge");
+      expect(started?.mergingRevision).toBe(1);
+      expect(tasks.completeMerge("a").state).toBe("done");
+      expect(tasks.queuePlacesUsed("q")).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a pending task cannot be accepted while a changed earlier task is not done", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      openBasic(tasks, "z");
+      tasks.setAfter("a", ["z"]);
+
+      expect(() => tasks.accept("a", "person")).toThrow(TaskStateError);
+      expect(tasks.get("a")?.state).toBe("pending");
+      expect(tasks.get("a")?.merged).toBe(-1);
+
+      driveToDone(tasks, "z");
+      const accepted = tasks.accept("a", "person");
+      expect(accepted.step).toBe("merge");
+      expect(tasks.completeMerge("a").state).toBe("done");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply waives a closed earlier task even after the task has already worked", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      expect(tasks.get("a")?.head).toBe(1);
+
+      openBasic(tasks, "x");
+      tasks.close("x");
+      tasks.setAfter("a", ["x"]);
+      const replied = tasks.reply("a", "go on without x");
+      expect(replied.state).toBe("queued");
+      expect(replied.waived).toBe(true);
+      expect(replied.reason).toBe('waiting for a place in queue "default"');
+      expect(tasks.canStart("a").ok).toBe(true);
+      expect(tasks.start("a").state).toBe("working");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("changing checks invalidates a passed check on a pending task", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      const changed = tasks.updateRules("a", { checks: ["new check"] });
+      expect(changed.checked).toBe(-1);
+      expect(() => tasks.accept("a", "person")).toThrow(TaskStateError);
+      expect(tasks.get("a")?.merged).toBe(-1);
+
+      tasks.reply("a", "run the new check");
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.accept("a", "person");
+      expect(tasks.completeMerge("a").state).toBe("done");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("changing checks sends a merge step back to check and invalidates an in-flight check", async () => {
+    let release: ((result: { passed: boolean }) => void) | undefined;
+    const checks: TaskCheckRunner = {
+      run: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    };
+    const { tasks, store } = await setup({ checks });
+    try {
+      openBasic(tasks, "at-merge");
+      driveToMerge(tasks, "at-merge");
+      expect(tasks.get("at-merge")?.step).toBe("merge");
+      const changedMerge = tasks.updateRules("at-merge", { checks: ["new"] });
+      expect(changedMerge.step).toBe("check");
+      expect(changedMerge.checked).toBe(-1);
+      expect(changedMerge.accepted).toBe(false);
+      expect(() => tasks.completeMerge("at-merge")).toThrow(TaskStateError);
+      tasks.checkPassed("at-merge");
+      expect(tasks.completeMerge("at-merge").state).toBe("done");
+
+      openBasic(tasks, "in-flight");
+      tasks.start("in-flight");
+      tasks.finishWork("in-flight");
+      const running = tasks.runChecks("in-flight");
+      expect(release).toBeDefined();
+      tasks.updateRules("in-flight", { checks: ["new"] });
+      release?.({ passed: true });
+      const after = await running;
+      expect(after.state).toBe("working");
+      expect(after.step).toBe("check");
+      expect(after.checked).toBe(-1);
+      expect(after.fails).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("failed checks reset on a pass and on a reply that requeues the task", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      tasks.checkFailed("a", "one failure");
+      expect(tasks.get("a")?.fails).toBe(1);
+      tasks.finishWork("a");
+      const passed = tasks.checkPassed("a");
+      expect(passed.state).toBe("pending");
+      expect(passed.fails).toBe(0);
+      tasks.reply("a", "rework");
+      tasks.start("a");
+      tasks.finishWork("a");
+      const failedOnce = tasks.checkFailed("a", "fresh failure");
+      expect(failedOnce.state).toBe("working");
+      expect(failedOnce.step).toBe("work");
+      expect(failedOnce.fails).toBe(1);
+
+      openBasic(tasks, "b");
+      tasks.start("b");
+      tasks.finishWork("b");
+      tasks.checkFailed("b", "red");
+      tasks.finishWork("b");
+      expect(tasks.checkFailed("b", "red again").state).toBe("pending");
+      expect(tasks.get("b")?.fails).toBe(2);
+      const requeued = tasks.reply("b", "try once more");
+      expect(requeued.state).toBe("queued");
+      expect(requeued.fails).toBe(0);
+      tasks.start("b");
+      tasks.finishWork("b");
+      const nextFailure = tasks.checkFailed("b", "one more");
+      expect(nextFailure.state).toBe("working");
+      expect(nextFailure.fails).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a new work round clears an earlier changed:false and result", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept", checks: [] });
+      tasks.start("a");
+      tasks.finishWork("a", { changed: false, result: "old result" });
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      expect(tasks.get("a")?.result).toBe("old result");
+      tasks.reply("a", "now edit");
+      tasks.start("a");
+      tasks.finishWork("a");
+      const working = tasks.get("a");
+      expect(working?.changed).toBeUndefined();
+      expect(working?.result).toBeUndefined();
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      const accepted = tasks.accept("a", "person");
+      expect(accepted.step).toBe("merge");
+      const done = tasks.completeMerge("a");
+      expect(done.state).toBe("done");
+      expect(done.head).toBe(2);
+      expect(done.merged).toBe(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("prepare cannot end a task that has work or replies from an earlier round", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.reply("a", "change it");
+      tasks.start("a", { prepare: true });
+      expect(tasks.get("a")?.step).toBe("prepare");
+      expect(() => tasks.prepareNothingToDo("a", "nothing to do")).toThrow(TaskStateError);
+      const stuck = tasks.get("a");
+      expect(stuck?.state).toBe("working");
+      expect(stuck?.step).toBe("prepare");
+      expect(stuck?.merged).toBe(-1);
+      expect(stuck?.head).toBe(1);
+      expect(stuck?.messages.at(-1)?.text).toBe("change it");
+      expect(tasks.finishPrepare("a").step).toBe("work");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply during prepare keeps the prepare step", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a");
+      tasks.start("a", { prepare: true });
+      const replied = tasks.reply("a", "more context");
+      expect(replied.state).toBe("working");
+      expect(replied.step).toBe("prepare");
+      expect(tasks.finishPrepare("a").step).toBe("work");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a merger that commits main before its promise resolves is not undone by reply or close", async () => {
+    let release: ((result: MergeRunResult) => void) | undefined;
+    let committed = false;
+    const merger: TaskMerger = {
+      merge: (_task, _signal, commit) => {
+        commit();
+        committed = true;
+        return new Promise<MergeRunResult>((resolve) => {
+          release = resolve;
+        });
+      },
+    };
+    const { tasks, store } = await setup({ merge: merger });
+    try {
+      openBasic(tasks, "a");
+      driveToMerge(tasks, "a");
+      const running = tasks.runMerge("a");
+      expect(committed).toBe(true);
+      expect(tasks.get("a")?.state).toBe("done");
+      expect(tasks.get("a")?.merged).toBe(1);
+
+      const follow = tasks.reply("a", "next part");
+      expect(follow.rules.after).toEqual(["a"]);
+      expect(tasks.get("a")?.state).toBe("done");
+      expect(tasks.get("a")?.merged).toBe(1);
+      expect(() => tasks.close("a")).toThrow(TaskStateError);
+
+      release?.({ ok: true });
+      const finished = await running;
+      expect(finished.state).toBe("done");
+      expect(finished.merged).toBe(1);
+      expect(finished.head).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("changing the queue of a working task is refused when the target queue is full", async () => {
+    const { tasks, store } = await setup({ queuePlaces: { x: 1, y: 1 } });
+    try {
+      openBasic(tasks, "a", { queue: "x" });
+      openBasic(tasks, "b", { queue: "y" });
+      tasks.start("b", { queuePlaces: 1 });
+      tasks.start("a", { queuePlaces: 1 });
+      expect(() => tasks.updateRules("a", { queue: "y" })).toThrow(TaskStartRefusedError);
+      expect(tasks.get("a")?.rules.queue).toBe("x");
+      expect(tasks.queuePlacesUsed("x")).toBe(1);
+      expect(tasks.queuePlacesUsed("y")).toBe(1);
+
+      tasks.finishWork("b");
+      tasks.checkPassed("b");
+      tasks.completeMerge("b");
+      const moved = tasks.updateRules("a", { queue: "y" });
+      expect(moved.rules.queue).toBe("y");
+      expect(tasks.queuePlacesUsed("x")).toBe(0);
+      expect(tasks.queuePlacesUsed("y")).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a follow-up opened by a reply to a done repeating task does not repeat", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", {
+        start: { kind: "repeat", everyMs: 60_000, from: 0 },
+      });
+      driveToDone(tasks, "a");
+      expect(tasks.get("a")?.rules.start).toEqual({
+        kind: "repeat",
+        everyMs: 60_000,
+        from: 0,
+      });
+      const follow = tasks.reply("a", "one more run");
+      expect(follow.rules.start).toBeUndefined();
+      expect(follow.rules.after).toEqual(["a"]);
+      expect(follow.state).toBe("queued");
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -179,9 +179,19 @@ export type MergeRunResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly conflict: string };
 
-/** Merges a task; the projects module supplies the real one later. */
+/**
+ * Merges a task; the projects module supplies the real one later.
+ *
+ * The merger calls `commit` at the instant it writes main. Before `commit` a
+ * reply or close cancels the merge; after it the task is done and a reply
+ * opens a follow-up task.
+ */
 export interface TaskMerger {
-  merge(task: Task, signal?: AbortSignal): Promise<MergeRunResult> | MergeRunResult;
+  merge(
+    task: Task,
+    signal: AbortSignal,
+    commit: () => void,
+  ): Promise<MergeRunResult> | MergeRunResult;
 }
 
 export type TaskAcceptActor = "person" | "opener";

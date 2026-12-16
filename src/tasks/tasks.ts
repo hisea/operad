@@ -134,6 +134,10 @@ function closedReason(task: Task, closed: readonly string[]): string {
   return `after task ${closed.join(", ")} was closed`;
 }
 
+function sameChecks(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((check, index) => check === right[index]);
+}
+
 function changeTask(task: Task, now: number, changes: Partial<Task>): Task {
   return { ...task, ...changes, updatedAt: now };
 }
@@ -263,8 +267,15 @@ class TaskService implements Tasks {
     }
     let queue = task.rules.queue;
     if (changes.queue !== undefined) queue = requireText(changes.queue, "queue");
+    if (queue !== task.rules.queue && task.state === "working") {
+      const places = this.placesFor(queue);
+      if (places !== undefined && this.usedPlaces(queue, map) >= places) {
+        throw new TaskStartRefusedError(`queue "${queue}" is full`, "queue");
+      }
+    }
     let checks = task.rules.checks;
     if (changes.checks !== undefined) checks = assertChecks(changes.checks);
+    const checksChanged = !sameChecks(task.rules.checks, checks);
     let doneBy = task.rules.doneBy;
     if (changes.doneBy !== undefined) {
       assertDoneBy(changes.doneBy);
@@ -284,7 +295,21 @@ class TaskService implements Tasks {
       ...(start === undefined ? {} : { start }),
     };
     const now = this.clock();
-    const changed = changeTask(task, now, { rules });
+    let changed = changeTask(task, now, { rules });
+    if (checksChanged) {
+      this.abortActive(id);
+      changed = changeTask(changed, now, {
+        checked: -1,
+        fails: 0,
+        lastFailure: undefined,
+        accepted: false,
+        acceptedBy: undefined,
+        mergingRevision: undefined,
+        ...(task.state === "working" && (task.step === "check" || task.step === "merge")
+          ? { step: "check" as const, reason: undefined }
+          : {}),
+      });
+    }
     const next = this.refreshDependencyState(changed, map, now);
     return saveTask(this.store, next, "tasks:rules");
   }
@@ -299,6 +324,12 @@ class TaskService implements Tasks {
     const now = this.clock();
     const withMessage = changeTask(task, now, {
       messages: [...task.messages, { text: message, time: now }],
+      fails: 0,
+      lastFailure: undefined,
+      result: undefined,
+      changed: undefined,
+      accepted: false,
+      acceptedBy: undefined,
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for.
@@ -319,7 +350,6 @@ class TaskService implements Tasks {
           checks: task.rules.checks,
           doneBy: task.rules.doneBy,
           openerAuthorised: task.rules.openerAuthorised,
-          ...(task.rules.start === undefined ? {} : { start: task.rules.start }),
         },
       });
     }
@@ -327,15 +357,15 @@ class TaskService implements Tasks {
     if (task.state === "working") {
       const next = changeTask(withMessage, now, {
         state: "working",
-        step: "work",
+        step: task.step === "prepare" ? "prepare" : "work",
         reason: undefined,
         mergingRevision: undefined,
       });
       return saveTask(this.store, next, "tasks:reply");
     }
-    // Pending with an earlier task closed before any work: go on without it.
+    // Pending with an earlier task closed: go on without it.
     const map = taskMap(this.store);
-    if (task.head === 0 && closedAfter(task, map).length > 0 && !task.waived) {
+    if (closedAfter(task, map).length > 0 && !task.waived) {
       const waivedTask = changeTask(withMessage, now, {
         waived: true,
         state: "queued",
@@ -424,15 +454,12 @@ class TaskService implements Tasks {
         blockedBy: "start",
       };
     }
-    const places = options.queuePlaces ?? this.queueCapacities[task.rules.queue];
+    const places = options.queuePlaces ?? this.placesFor(task.rules.queue);
     if (places !== undefined) {
       if (!Number.isInteger(places) || places < 1) {
         throw new TaskRuleError("queue places must be a positive integer");
       }
-      const used = [...map.values()].filter(
-        (other) => other.state === "working" && other.rules.queue === task.rules.queue,
-      ).length;
-      if (used >= places) {
+      if (this.usedPlaces(task.rules.queue, map) >= places) {
         return {
           ok: false,
           reason: `queue "${task.rules.queue}" is full`,
@@ -458,11 +485,12 @@ class TaskService implements Tasks {
       throw new TaskStartRefusedError(decision.reason, decision.blockedBy);
     }
     const now = options.now ?? this.clock();
+    const merging = task.accepted && task.checked === task.head && needsMerge(task);
     const next = changeTask(task, now, {
       state: "working",
-      step: options.prepare === true ? "prepare" : "work",
+      step: merging ? "merge" : options.prepare === true ? "prepare" : "work",
       reason: undefined,
-      mergingRevision: undefined,
+      mergingRevision: merging ? task.head : undefined,
     });
     return saveTask(this.store, next, "tasks:start");
   }
@@ -511,6 +539,11 @@ class TaskService implements Tasks {
 
   prepareNothingToDo(id: string, answer: string): Task {
     const task = this.requireWorkingStep(id, "prepare");
+    if (task.head > 0) {
+      throw new TaskStateError(
+        `task "${id}" has work from an earlier round and cannot end in prepare`,
+      );
+    }
     const text = requireText(answer, "answer");
     const now = this.clock();
     const next = changeTask(task, now, {
@@ -531,8 +564,8 @@ class TaskService implements Tasks {
       step: "check",
       reason: undefined,
       mergingRevision: undefined,
-      ...(result.changed === undefined ? {} : { changed: result.changed }),
-      ...(result.result === undefined ? {} : { result: result.result }),
+      changed: result.changed,
+      result: result.result,
     });
     return saveTask(this.store, next, "tasks:work-finished");
   }
@@ -605,6 +638,7 @@ class TaskService implements Tasks {
         `the opener is not authorised to accept task "${id}" as done`,
       );
     }
+    this.assertDependenciesDone(task);
     const now = this.clock();
     const accepted = changeTask(task, now, {
       accepted: true,
@@ -619,6 +653,17 @@ class TaskService implements Tasks {
         mergingRevision: undefined,
       });
       return saveTask(this.store, next, "tasks:accepted");
+    }
+    const places = this.placesFor(accepted.rules.queue);
+    if (places !== undefined && this.usedPlaces(accepted.rules.queue) >= places) {
+      const map = taskMap(this.store);
+      const queued = changeTask(accepted, now, {
+        state: "queued",
+        step: undefined,
+        reason: queuedReason(accepted, map, now),
+        mergingRevision: undefined,
+      });
+      return saveTask(this.store, queued, "tasks:accepted-waiting");
     }
     const next = changeTask(accepted, now, {
       state: "working",
@@ -639,7 +684,7 @@ class TaskService implements Tasks {
         `the merge of revision ${revision} of task "${id}" was cancelled`,
       );
     }
-    if (task.checked < task.head) {
+    if (task.checked !== task.head) {
       throw new TaskStateError(
         `task "${id}" cannot merge until its checks pass on revision ${task.head}`,
       );
@@ -649,6 +694,7 @@ class TaskService implements Tasks {
         `task "${id}" has not been accepted as done`,
       );
     }
+    this.assertDependenciesDone(task);
     const now = this.clock();
     const next = changeTask(task, now, {
       merged: task.head,
@@ -689,26 +735,36 @@ class TaskService implements Tasks {
     const controller = new AbortController();
     this.abortActive(id);
     this.active.set(id, controller);
+    let committed = false;
+    const commit = (): void => {
+      if (committed) return;
+      const current = this.requireTask(id);
+      if (!this.mergeStillActive(current, controller, revision)) {
+        throw new MergeCancelledError(`the merge of task "${id}" was cancelled`);
+      }
+      this.completeMerge(id, revision);
+      committed = true;
+    };
     let result;
     try {
-      result = await Promise.resolve(merger.merge(task, controller.signal));
+      result = await Promise.resolve(merger.merge(task, controller.signal, commit));
     } catch (error) {
-      if (controller.signal.aborted) return this.requireTask(id);
+      if (committed || controller.signal.aborted) return this.requireTask(id);
       throw error;
     } finally {
       if (this.active.get(id) === controller) this.active.delete(id);
     }
     const current = this.requireTask(id);
-    if (
-      controller.signal.aborted ||
-      current.state !== "working" ||
-      current.step !== "merge" ||
-      current.mergingRevision !== revision ||
-      current.head !== revision
-    ) {
-      return current;
+    if (result.ok) {
+      if (committed) return current;
+      if (!this.mergeStillActive(current, controller, revision)) return current;
+      // A simple synchronous merger need not call commit; its resolution is the
+      // commit point while the merge is still in progress.
+      commit();
+      return this.requireTask(id);
     }
-    if (result.ok) return this.completeMerge(id, revision);
+    if (committed) return current;
+    if (!this.mergeStillActive(current, controller, revision)) return current;
     return this.mergeConflicted(id, result.conflict, revision);
   }
 
@@ -716,6 +772,7 @@ class TaskService implements Tasks {
     const now = this.clock();
     const passed = changeTask(task, now, {
       checked: task.head,
+      fails: 0,
       lastFailure: undefined,
     });
     if (passed.rules.doneBy === "checks") {
@@ -816,6 +873,51 @@ class TaskService implements Tasks {
     const task = readTask(this.store, id);
     if (task === undefined) throw new TaskNotFoundError(id);
     return task;
+  }
+
+  private placesFor(queue: string): number | undefined {
+    const places = this.queueCapacities[queue];
+    if (places === undefined) return undefined;
+    if (!Number.isInteger(places) || places < 1) {
+      throw new TaskRuleError(`queue "${queue}" places must be a positive integer`);
+    }
+    return places;
+  }
+
+  private usedPlaces(queue: string, map?: ReadonlyMap<string, Task>): number {
+    const tasks =
+      map === undefined
+        ? this.list({ queue })
+        : [...map.values()].filter((task) => task.rules.queue === queue);
+    return tasks.filter((task) => task.state === "working").length;
+  }
+
+  private assertDependenciesDone(task: Task): void {
+    const map = taskMap(this.store);
+    const closed = closedAfter(task, map);
+    if (!task.waived && closed.length > 0) {
+      throw new TaskStateError(`task "${task.id}" cannot finish: ${closedReason(task, closed)}`);
+    }
+    const waiting = unfinishedAfter(task, map);
+    if (waiting.length > 0) {
+      throw new TaskStateError(
+        `task "${task.id}" cannot finish: waiting for tasks: ${waiting.join(", ")}`,
+      );
+    }
+  }
+
+  private mergeStillActive(
+    task: Task,
+    controller: AbortController,
+    revision: number,
+  ): boolean {
+    return (
+      !controller.signal.aborted &&
+      task.state === "working" &&
+      task.step === "merge" &&
+      task.mergingRevision === revision &&
+      task.head === revision
+    );
   }
 
   private requireWorkingStep(id: string, step: Task["step"]): Task {
