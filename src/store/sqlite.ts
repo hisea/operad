@@ -199,7 +199,19 @@ class SqliteStore implements Store {
     if (!Array.isArray(facts) || facts.length === 0) {
       throw new InvalidPayloadError("an append needs at least one fact");
     }
-    for (const fact of facts) validateNewFact(fact);
+    for (const fact of facts) {
+      validateNewFact(fact);
+      if (fact.kind === OBJECT_PUT_FACT) {
+        throw new InvalidPayloadError(
+          `fact kind "${OBJECT_PUT_FACT}" is reserved; use put() to write it`,
+        );
+      }
+      if (fact.kind === OBJECT_REMOVE_FACT) {
+        throw new InvalidPayloadError(
+          `fact kind "${OBJECT_REMOVE_FACT}" is reserved; use remove() to write it`,
+        );
+      }
+    }
     if (options.expectedSeq !== undefined) assertPosition(options.expectedSeq, "expectedSeq");
     if (options.idempotencyKey !== undefined) {
       assertName(options.idempotencyKey, "idempotencyKey");
