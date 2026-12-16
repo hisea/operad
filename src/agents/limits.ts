@@ -88,7 +88,7 @@ export async function stopAgentPlace(place: AgentPlace): Promise<void> {
     await stop();
     return;
   }
-  state.stopRequested = true;
+  if (state.claimed && state.held) state.stopRequested = true;
 }
 
 function bindAgentPlaceSession(place: AgentPlace, stop: () => Promise<void>): void {

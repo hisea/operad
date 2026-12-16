@@ -229,3 +229,4 @@ merge.
 | T-0007-M34 | src/agents/limits.ts | dropped a stop request made before the session was bound to its place | `rework 4 findings > a stop asked while the session is still being created stops it once it starts` |
 | T-0007-M35 | src/tasks/tasks.ts | stopped a working task's session on every rule change, even when the work was unaffected | `rework 4 findings > a rule change that leaves the work unaffected keeps the working session` |
 | T-0007-M36 | src/tasks/tasks.ts | recognized repeat notes by text prefix, dropping instructions that start with skipped | `rework 4 findings > an instruction starting with skipped is kept while repeat notes are left out` |
+| T-0007-M37 | src/agents/limits.ts | remembered a stop request on a place no session had claimed yet | `rework 5 findings > a stop before any session claimed the place does not stop the next session` |
