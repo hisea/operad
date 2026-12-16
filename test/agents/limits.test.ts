@@ -289,6 +289,17 @@ describe("the time limits of a session", () => {
     expect(clock.pending).toBe(0);
   });
 
+  test("stopping a session without reading its events still gives the place back", async () => {
+    const clock = manualClock();
+    const adapter = new FakeAdapter();
+    const sessions = new AgentSessions({ settings: limits(10, 5), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    await session.stop();
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
   test("the wall timer runs from the start of the session, before its events are read", async () => {
     const clock = manualClock();
     const adapter = new FakeAdapter();

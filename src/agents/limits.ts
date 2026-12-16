@@ -204,12 +204,12 @@ export interface SessionTimeLimits {
  */
 export function limitSession(session: AgentSession, limits: SessionTimeLimits): AgentSession {
   const clock = limits.clock ?? systemClock;
-  const events = watchEvents(session, limits, clock);
+  const watched = watchEvents(session, limits, clock);
   return {
-    events,
+    events: watched.events,
     sendMessage: (text: string): Promise<boolean> => session.sendMessage(text),
     answerQuestion: (questionId: string, answer) => session.answerQuestion(questionId, answer),
-    stop: (): Promise<void> => session.stop(),
+    stop: watched.stop,
   };
 }
 
@@ -217,15 +217,16 @@ function watchEvents(
   session: AgentSession,
   limits: SessionTimeLimits,
   clock: Clock,
-): AsyncIterable<AgentEvent> {
+): { readonly events: AsyncIterable<AgentEvent>; readonly stop: () => Promise<void> } {
   const iterator = session.events[Symbol.asyncIterator]();
   let wallTimer: unknown;
   let stallTimer: unknown;
   let toolCalls = 0;
   let ended = false;
-  let stoppedFor: "wall" | "stall" | undefined;
+  let stoppedFor: "wall" | "stall" | "cancelled" | undefined;
   let stopping: Promise<void> | undefined;
   let iteratorClosed = false;
+  let streamStarted = false;
 
   const clearTimers = (): void => {
     if (wallTimer !== undefined) {
@@ -237,8 +238,11 @@ function watchEvents(
       stallTimer = undefined;
     }
   };
-  let wakeLimit: (reason: "wall" | "stall") => void = () => undefined;
-  const limited = new Promise<{ readonly kind: "limit"; readonly reason: "wall" | "stall" }>((resolve) => {
+  let wakeLimit: (reason: "wall" | "stall" | "cancelled") => void = () => undefined;
+  const limited = new Promise<{
+    readonly kind: "limit";
+    readonly reason: "wall" | "stall" | "cancelled";
+  }>((resolve) => {
     wakeLimit = (reason) => resolve({ kind: "limit", reason });
   });
   const finish = (): void => {
@@ -270,6 +274,17 @@ function watchEvents(
     wakeLimit(reason);
     void requestStop().then(() => finish());
   };
+  const stop = async (): Promise<void> => {
+    if (ended) return;
+    if (stoppedFor === undefined) {
+      stoppedFor = "cancelled";
+      clearTimers();
+      if (!streamStarted) wakeLimit("cancelled");
+    }
+    await requestStop();
+    closeIterator();
+    finish();
+  };
   const resetStall = (): void => {
     if (stallTimer !== undefined) {
       clock.clearTimeout(stallTimer);
@@ -285,6 +300,7 @@ function watchEvents(
   resetStall();
 
   const stream = (async function* (): AsyncGenerator<AgentEvent> {
+    streamStarted = true;
     try {
       for (;;) {
         const outcome = await Promise.race([
@@ -338,7 +354,7 @@ function watchEvents(
       finish();
     }
   })();
-  return { [Symbol.asyncIterator]: () => stream };
+  return { events: { [Symbol.asyncIterator]: () => stream }, stop };
 }
 
 /** What a caller may set when opening a session through `AgentSessions`. */
