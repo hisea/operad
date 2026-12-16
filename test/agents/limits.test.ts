@@ -936,18 +936,15 @@ describe("the time limits of a session", () => {
       value: { type: "text", text: "one" },
       done: false,
     });
-    expect(await iterator.next()).toEqual({
-      value: { type: "stuck", message: "the session stream ended without an end event" },
-      done: false,
-    });
+    await clock.when(() => clock.pending === 1);
     expect(calls).toBe(1);
     expect(sessions.limiter.used("fake")).toBe(1);
-    expect(clock.pending).toBe(1);
     clock.advance(STOP_RETRY_MS);
     expect(await iterator.next()).toEqual({
       value: { type: "stuck", message: "the session is stuck stopping (attempt 1)" },
       done: false,
     });
+    expect(calls).toBe(1);
     expect(sessions.limiter.used("fake")).toBe(1);
     expect(clock.pending).toBe(0);
   });
@@ -988,10 +985,7 @@ describe("the time limits of a session", () => {
     clock.advance(1_000);
     expect(calls).toBe(1);
     failStream?.();
-    expect(await iterator.next()).toEqual({
-      value: { type: "stuck", message: "the session stream failed: bad output" },
-      done: false,
-    });
+    await settleMicrotasks();
     expect(sessions.limiter.used("fake")).toBe(1);
     clock.advance(STOP_RETRY_MS);
     expect(await iterator.next()).toEqual({
@@ -1000,6 +994,157 @@ describe("the time limits of a session", () => {
     });
     expect(calls).toBe(1);
     expect(sessions.limiter.used("fake")).toBe(1);
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a stream error closes the session when stop resolves", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    const adapter: AgentAdapter = {
+      name: "fake",
+      start: () =>
+        Promise.resolve({
+          events: (async function* () {
+            yield { type: "text", text: "one" };
+            throw new Error("bad output");
+          })(),
+          sendMessage: () => Promise.resolve(false),
+          answerQuestion: () => Promise.resolve(false),
+          stop: () => {
+            calls += 1;
+            return Promise.resolve();
+          },
+        }),
+      resume: () => Promise.reject(new Error("not used")),
+    };
+    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const events = collect(session);
+    await readCount(events.seen, 1);
+    while (calls < 1) await Promise.resolve();
+    const stopping = session.stop();
+    await stopping;
+    await events.done;
+    expect(calls).toBe(1);
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen).toEqual([
+      { type: "text", text: "one" },
+      {
+        type: "end",
+        reason: "failed",
+        message: "the session stream failed: bad output",
+      },
+    ]);
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    const adapter: AgentAdapter = {
+      name: "fake",
+      start: () =>
+        Promise.resolve({
+          events: (async function* () {
+            yield { type: "text", text: "one" };
+          })(),
+          sendMessage: () => Promise.resolve(false),
+          answerQuestion: () => Promise.resolve(false),
+          stop: () => {
+            calls += 1;
+            if (calls <= 2) return Promise.reject(new Error(`stop attempt ${calls} failed`));
+            return Promise.resolve();
+          },
+        }),
+      resume: () => Promise.reject(new Error("not used")),
+    };
+    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    const events = collect(session);
+    await readCount(events.seen, 1);
+    await settleMicrotasks();
+    await clock.when(() => clock.pending === 1);
+    expect(calls).toBe(1);
+    clock.advance(STOP_RETRY_MS);
+    await readCount(events.seen, 2);
+    expect(calls).toBe(2);
+    expect(events.seen[1]).toEqual({
+      type: "stuck",
+      message: "the session is stuck stopping (attempt 2)",
+    });
+    await settleMicrotasks();
+    await clock.when(() => clock.pending === 1);
+    clock.advance(STOP_RETRY_MS);
+    await events.done;
+    expect(calls).toBe(3);
+    expect(sessions.limiter.used("fake")).toBe(0);
+    expect(events.seen).toEqual([
+      { type: "text", text: "one" },
+      { type: "stuck", message: "the session is stuck stopping (attempt 2)" },
+      { type: "stuck", message: "the session is stuck stopping (attempt 3)" },
+      {
+        type: "end",
+        reason: "failed",
+        message: "the session stream ended without an end event",
+      },
+    ]);
+    expect(clock.pending).toBe(0);
+  });
+
+  test("unread stuck lines are capped to the last one with the count of the rest", async () => {
+    const clock = manualClock();
+    let calls = 0;
+    const adapter: AgentAdapter = {
+      name: "fake",
+      start: () =>
+        Promise.resolve({
+          events: (async function* () {
+            yield { type: "text", text: "one" };
+          })(),
+          sendMessage: () => Promise.resolve(false),
+          answerQuestion: () => Promise.resolve(false),
+          stop: () => {
+            calls += 1;
+            if (calls <= 5) return Promise.reject(new Error(`stop attempt ${calls} failed`));
+            return Promise.resolve();
+          },
+        }),
+      resume: () => Promise.reject(new Error("not used")),
+    };
+    const sessions = new AgentSessions({ settings: limits(100, 100), clock });
+    const session = await sessions.start(adapter, request());
+    if (session === undefined) throw new Error("session did not start");
+    while (calls < 1) await Promise.resolve();
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      await settleMicrotasks();
+      await clock.when(() => clock.pending === 1);
+      clock.advance(STOP_RETRY_MS);
+      while (calls < attempt) await Promise.resolve();
+    }
+    expect(calls).toBe(5);
+    await settleMicrotasks();
+    await clock.when(() => clock.pending === 1);
+    clock.advance(STOP_RETRY_MS);
+    while (calls < 6) await Promise.resolve();
+    await settleMicrotasks();
+    const seen: AgentEvent[] = [];
+    for await (const event of session.events) seen.push(event);
+    expect(seen).toEqual([
+      { type: "text", text: "one" },
+      {
+        type: "stuck",
+        message:
+          "the session is stuck stopping (attempt 6) (+4 earlier stuck lines)",
+      },
+      {
+        type: "end",
+        reason: "failed",
+        message: "the session stream ended without an end event",
+      },
+    ]);
+    expect(sessions.limiter.used("fake")).toBe(0);
     expect(clock.pending).toBe(0);
   });
 });

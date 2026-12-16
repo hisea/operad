@@ -252,6 +252,9 @@ function watchEvents(
   let stopLoopStarted = false;
   let stopAttempts = 0;
   let lastStopError: unknown;
+  let streamLost = false;
+  let streamLossMessage = "the session stream ended without an end event";
+  let suppressedStuck = 0;
   let finished = false;
   let released = false;
   let streamDone = false;
@@ -266,6 +269,7 @@ function watchEvents(
         waiters.unshift(waiter);
         break;
       }
+      if (event.type === "stuck") suppressedStuck = 0;
       waiter(event);
     }
     if (streamDone && queue.length === 0) {
@@ -274,6 +278,21 @@ function watchEvents(
   };
   const pushEvent = (event: AgentEvent): void => {
     queue.push(event);
+    flush();
+  };
+  const pushStuck = (message: string): void => {
+    for (let index = queue.length - 1; index >= 0; index -= 1) {
+      if (queue[index]?.type !== "stuck") continue;
+      queue.splice(index, 1);
+      suppressedStuck += 1;
+    }
+    queue.push({
+      type: "stuck",
+      message:
+        suppressedStuck === 0
+          ? message
+          : `${message} (+${suppressedStuck} earlier stuck lines)`,
+    });
     flush();
   };
   const releasePlace = (): void => {
@@ -335,18 +354,12 @@ function watchEvents(
       if (finished) return;
       stopAttempts += 1;
       if (stopAttempts > 1) {
-        pushEvent({
-          type: "stuck",
-          message: `the session is stuck stopping (attempt ${stopAttempts})`,
-        });
+        pushStuck(`the session is stuck stopping (attempt ${stopAttempts})`);
       } else {
         hangTimer = clock.setTimeout(() => {
           hangTimer = undefined;
           if (finished) return;
-          pushEvent({
-            type: "stuck",
-            message: `the session is stuck stopping (attempt ${stopAttempts})`,
-          });
+          pushStuck(`the session is stuck stopping (attempt ${stopAttempts})`);
         }, retryMs);
       }
       let attempt: Promise<void>;
@@ -371,6 +384,14 @@ function watchEvents(
         await Promise.resolve();
         await Promise.resolve();
         if (finished) return;
+        if (streamLost) {
+          finishWith({
+            type: "end",
+            reason: stoppedFor ?? "failed",
+            message: streamLossMessage,
+          });
+          return;
+        }
       }
       await Promise.race([waitRetry(), ended]);
       if (finished) return;
@@ -426,16 +447,15 @@ function watchEvents(
     return answered;
   };
 
-  const streamLost = (error: unknown): void => {
-    if (finished) return;
-    if (error !== undefined) lastStopError = error;
-    pushEvent({
-      type: "stuck",
-      message:
-        error === undefined
-          ? "the session stream ended without an end event"
-          : `the session stream failed: ${messageOf(error)}`,
-    });
+  const markStreamLost = (error: unknown): void => {
+    if (finished || streamLost) return;
+    streamLost = true;
+    if (error !== undefined) {
+      lastStopError = error;
+      streamLossMessage = `the session stream failed: ${messageOf(error)}`;
+    } else {
+      streamLossMessage = "the session stream ended without an end event";
+    }
     if (stoppedFor === undefined) startStopping("failed");
   };
   const pump = async (): Promise<void> => {
@@ -445,12 +465,12 @@ function watchEvents(
         try {
           result = await iterator.next();
         } catch (error) {
-          streamLost(error);
+          markStreamLost(error);
           return;
         }
         if (finished) return;
         if (result.done) {
-          streamLost(undefined);
+          markStreamLost(undefined);
           return;
         }
         const event = result.value;
@@ -473,7 +493,7 @@ function watchEvents(
         pushEvent(event);
       }
     } catch (error) {
-      streamLost(error);
+      markStreamLost(error);
     }
   };
 
@@ -486,6 +506,7 @@ function watchEvents(
       for (;;) {
         const event = queue.shift();
         if (event !== undefined) {
+          if (event.type === "stuck") suppressedStuck = 0;
           yield event;
           if (event.type === "end") return;
           continue;
