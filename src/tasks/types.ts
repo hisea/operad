@@ -1,0 +1,239 @@
+/** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
+
+import type { Store } from "../store/index.ts";
+
+/** The five user-visible task states of ADR 0002 D3. */
+export const TASK_STATES = ["queued", "working", "pending", "done", "closed"] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+
+/** The fixed steps a working task can be in (ADR 0002 D5). */
+export const TASK_STEPS = ["prepare", "work", "check", "merge"] as const;
+export type TaskStep = (typeof TASK_STEPS)[number];
+
+export type TaskOwnerKind = "project" | "bot";
+
+/** What a task belongs to: a project or a bot (ADR 0002 D7). */
+export interface TaskOwner {
+  readonly type: TaskOwnerKind;
+  readonly id: string;
+}
+
+export type OpenerKind = "chat" | "session";
+
+/** The chat or session that opened a task, its opener (ADR 0002 D4). */
+export interface TaskOpener {
+  readonly type: OpenerKind;
+  readonly id: string;
+}
+
+/** When a task starts: one time, or a rule that repeats (ADR 0002 D7). */
+export type TaskStart =
+  | { readonly kind: "at"; readonly at: number }
+  | {
+      readonly kind: "repeat";
+      readonly everyMs: number;
+      readonly from?: number | undefined;
+    };
+
+/** How a task becomes done: by itself once checks pass, or by acceptance. */
+export type TaskDoneRule = "checks" | "accept";
+
+/** The rules an opener writes as fields of a task (ADR 0002 D5). */
+export interface TaskRules {
+  /** The tasks this task comes after; they must be done before it starts. */
+  readonly after: readonly string[];
+  /** One start time, or a repeating start rule (D7). */
+  readonly start?: TaskStart | undefined;
+  /** The queue the task is in (D8). */
+  readonly queue: string;
+  /** The check commands, run on what is to be merged (D5). */
+  readonly checks: readonly string[];
+  /** Whether checks passing completes the task or a person/opener accepts it. */
+  readonly doneBy: TaskDoneRule;
+  /** Whether its opener may accept it as done, authorised beforehand (D4). */
+  readonly openerAuthorised: boolean;
+}
+
+/** What a caller writes when opening a task. */
+export interface TaskRuleInput {
+  readonly after?: readonly string[] | undefined;
+  readonly start?: TaskStart | undefined;
+  readonly queue: string;
+  readonly checks?: readonly string[] | undefined;
+  readonly doneBy?: TaskDoneRule | undefined;
+  readonly openerAuthorised?: boolean | undefined;
+}
+
+/** A message of the task's chat; the first one is what to do (ADR 0002 D3). */
+export interface TaskMessage {
+  readonly text: string;
+  readonly time: number;
+}
+
+export type AcceptedBy = "person" | "opener" | "itself";
+
+/** A task with its rules, state, current step and revisions. */
+export interface Task {
+  readonly id: string;
+  readonly owner: TaskOwner;
+  readonly opener: TaskOpener;
+  readonly rules: TaskRules;
+  readonly state: TaskState;
+  /** Why a queued or pending task waits, in one line (D3). */
+  readonly reason?: string | undefined;
+  /** The current step while the task is working (D5). */
+  readonly step?: TaskStep | undefined;
+  readonly messages: readonly TaskMessage[];
+  /** The current instruction revision; work increments it. */
+  readonly head: number;
+  /** The revision whose checks passed, or -1. */
+  readonly checked: number;
+  /** The revision that reached main, or -1. */
+  readonly merged: number;
+  /** How many check runs failed in a row. */
+  readonly fails: number;
+  /** The last failed check's reason, when one failed. */
+  readonly lastFailure?: string | undefined;
+  /** True once a person said to go on without a closed earlier task. */
+  readonly waived: boolean;
+  /** True once the task was accepted (by a person, opener, or itself). */
+  readonly accepted: boolean;
+  readonly acceptedBy?: AcceptedBy | undefined;
+  /** Whether the work changed code; undefined means it did (project tasks). */
+  readonly changed?: boolean | undefined;
+  /** The result line of a task that ended without a merge. */
+  readonly result?: string | undefined;
+  /** The revision a merge in progress will write, when the step is merge. */
+  readonly mergingRevision?: number | undefined;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** A task and the changes a caller makes to its fields. */
+export interface TaskRuleChanges {
+  readonly after?: readonly string[] | undefined;
+  readonly start?: TaskStart | null | undefined;
+  readonly queue?: string | undefined;
+  readonly checks?: readonly string[] | undefined;
+  readonly doneBy?: TaskDoneRule | undefined;
+  readonly openerAuthorised?: boolean | undefined;
+}
+
+/** What to open a new task with. */
+export interface OpenTaskInput {
+  readonly id?: string | undefined;
+  readonly owner: TaskOwner;
+  readonly opener: TaskOpener;
+  /** Its first message: what to do. */
+  readonly message: string;
+  readonly rules: TaskRuleInput;
+}
+
+/** Filters for listing tasks. */
+export interface TaskFilter {
+  readonly owner?: TaskOwner | undefined;
+  readonly opener?: TaskOpener | undefined;
+  readonly state?: TaskState | undefined;
+  readonly queue?: string | undefined;
+  /** Tasks that come after this task id. */
+  readonly after?: string | undefined;
+}
+
+/** How starting a task is decided (D8 leaves queues and agents for later). */
+export type StartDecision =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue";
+    };
+
+export interface StartOptions {
+  /** The time to decide start times against; defaults to the injected clock. */
+  readonly now?: number | undefined;
+  /** How many places the task's queue has; omitted means no cap yet (D8). */
+  readonly queuePlaces?: number | undefined;
+  /** Start at prepare instead of work, for a project with prepare commands. */
+  readonly prepare?: boolean | undefined;
+}
+
+export interface WorkResult {
+  /** False for a task that changed nothing, such as a review or a question. */
+  readonly changed?: boolean | undefined;
+  /** The last line of the work, used as the result of a task with no merge. */
+  readonly result?: string | undefined;
+}
+
+export interface CheckRunResult {
+  readonly passed: boolean;
+  /** Why the checks failed, when they did. */
+  readonly reason?: string | undefined;
+}
+
+/** Runs a task's checks; the projects module supplies the real one later. */
+export interface TaskCheckRunner {
+  run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> | CheckRunResult;
+}
+
+export type MergeRunResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly conflict: string };
+
+/** Merges a task; the projects module supplies the real one later. */
+export interface TaskMerger {
+  merge(task: Task, signal?: AbortSignal): Promise<MergeRunResult> | MergeRunResult;
+}
+
+export type TaskAcceptActor = "person" | "opener";
+
+export interface TasksOptions {
+  readonly store: Store;
+  readonly clock?: (() => number) | undefined;
+  readonly newId?: (() => string) | undefined;
+  /** After this many failed check runs a task becomes pending. Defaults to 2. */
+  readonly maxCheckFailures?: number | undefined;
+  /** Checks and merges can be faked in tests, or supplied by projects later. */
+  readonly checks?: TaskCheckRunner | undefined;
+  readonly merge?: TaskMerger | undefined;
+  /** Optional queue capacities for a first start helper; D8 replaces this. */
+  readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
+}
+
+/** The tasks module on one store. */
+export interface Tasks {
+  open(input: OpenTaskInput): Task;
+  get(id: string): Task | undefined;
+  list(filter?: TaskFilter): readonly Task[];
+  updateRules(id: string, changes: TaskRuleChanges): Task;
+  setAfter(id: string, after: readonly string[]): Task;
+  reply(id: string, text: string): Task;
+  close(id: string): Task;
+
+  /** Checks that every task it comes after is done (or waived closed). */
+  canStart(id: string, options?: StartOptions): StartDecision;
+  start(id: string, options?: StartOptions): Task;
+  /** Starts the first queued task of a queue that can start, for D8 later. */
+  startNext(
+    queue: string,
+    places: number,
+    options?: Pick<StartOptions, "now" | "prepare">,
+  ): Task | undefined;
+  /** How many places of a queue are held now (working tasks only). */
+  queuePlacesUsed(queue: string): number;
+
+  finishPrepare(id: string): Task;
+  prepareNothingToDo(id: string, answer: string): Task;
+  finishWork(id: string, result?: WorkResult): Task;
+  checkPassed(id: string, revision?: number): Task;
+  checkFailed(id: string, reason: string, revision?: number): Task;
+  runChecks(id: string): Promise<Task>;
+  accept(id: string, by: TaskAcceptActor): Task;
+  completeMerge(id: string, revision?: number): Task;
+  mergeConflicted(id: string, conflict: string, revision?: number): Task;
+  runMerge(id: string): Promise<Task>;
+}
+
+/** The shape stored in the store's `task` objects. */
+export interface StoredTaskData {
+  readonly [key: string]: unknown;
+}
