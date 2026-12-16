@@ -138,6 +138,15 @@ function sameChecks(left: readonly string[], right: readonly string[]): boolean 
   return left.length === right.length && left.every((check, index) => check === right[index]);
 }
 
+/** Code changes accumulate across work rounds until they are merged. */
+function accumulatedChanged(
+  previous: boolean | undefined,
+  round: boolean | undefined,
+): boolean {
+  if (round === false) return previous === true;
+  return true;
+}
+
 function changeTask(task: Task, now: number, changes: Partial<Task>): Task {
   return { ...task, ...changes, updatedAt: now };
 }
@@ -207,6 +216,7 @@ class TaskService implements Tasks {
       fails: 0,
       waived: false,
       accepted: false,
+      prepareRun: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -242,11 +252,13 @@ class TaskService implements Tasks {
     }
     const map = taskMap(this.store);
     let after = task.rules.after;
+    let afterChanged = false;
     if (changes.after !== undefined) {
       after = normalizeAfter(changes.after, "after");
       assertAfterExists(after, (dep) => map.has(dep));
       assertName(id, "task id");
       if (task.rules.after.join("\0") !== after.join("\0")) {
+        afterChanged = true;
         if (task.state === "working") {
           throw new TaskStateError(
             `task "${id}" is working and cannot change what it comes after`,
@@ -296,22 +308,45 @@ class TaskService implements Tasks {
     };
     const now = this.clock();
     let changed = changeTask(task, now, { rules });
+    changed = this.refreshDependencyState(changed, map, now, afterChanged);
     if (checksChanged) {
       this.abortActive(id);
-      changed = changeTask(changed, now, {
+      const invalidated = changeTask(changed, now, {
         checked: -1,
         fails: 0,
         lastFailure: undefined,
         accepted: false,
         acceptedBy: undefined,
         mergingRevision: undefined,
-        ...(task.state === "working" && (task.step === "check" || task.step === "merge")
-          ? { step: "check" as const, reason: undefined }
-          : {}),
       });
+      if (changed.state === "pending") {
+        const places = this.placesFor(queue);
+        const full = places !== undefined && this.usedPlaces(queue, map) >= places;
+        changed = changeTask(
+          invalidated,
+          now,
+          full
+            ? {
+                state: "queued",
+                step: "check",
+                reason: "checks changed, run again",
+              }
+            : {
+                state: "working",
+                step: "check",
+                reason: "checks changed, run again",
+              },
+        );
+      } else if (
+        changed.state === "working" &&
+        (changed.step === "check" || changed.step === "merge")
+      ) {
+        changed = changeTask(invalidated, now, { step: "check", reason: undefined });
+      } else {
+        changed = invalidated;
+      }
     }
-    const next = this.refreshDependencyState(changed, map, now);
-    return saveTask(this.store, next, "tasks:rules");
+    return saveTask(this.store, changed, "tasks:rules");
   }
 
   setAfter(id: string, after: readonly string[]): Task {
@@ -327,7 +362,6 @@ class TaskService implements Tasks {
       fails: 0,
       lastFailure: undefined,
       result: undefined,
-      changed: undefined,
       accepted: false,
       acceptedBy: undefined,
     });
@@ -355,11 +389,15 @@ class TaskService implements Tasks {
     }
     this.abortActive(id);
     if (task.state === "working") {
+      const preparing = task.step === "prepare";
       const next = changeTask(withMessage, now, {
         state: "working",
-        step: task.step === "prepare" ? "prepare" : "work",
+        step: preparing ? "prepare" : "work",
         reason: undefined,
         mergingRevision: undefined,
+        ...(preparing
+          ? { prepareRun: task.prepareRun + 1, prepareCancelled: true }
+          : { prepareCancelled: undefined }),
       });
       return saveTask(this.store, next, "tasks:reply");
     }
@@ -454,18 +492,13 @@ class TaskService implements Tasks {
         blockedBy: "start",
       };
     }
-    const places = options.queuePlaces ?? this.placesFor(task.rules.queue);
-    if (places !== undefined) {
-      if (!Number.isInteger(places) || places < 1) {
-        throw new TaskRuleError("queue places must be a positive integer");
-      }
-      if (this.usedPlaces(task.rules.queue, map) >= places) {
-        return {
-          ok: false,
-          reason: `queue "${task.rules.queue}" is full`,
-          blockedBy: "queue",
-        };
-      }
+    const places = this.placesFor(task.rules.queue);
+    if (places !== undefined && this.usedPlaces(task.rules.queue, map) >= places) {
+      return {
+        ok: false,
+        reason: `queue "${task.rules.queue}" is full`,
+        blockedBy: "queue",
+      };
     }
     return { ok: true };
   }
@@ -486,24 +519,31 @@ class TaskService implements Tasks {
     }
     const now = options.now ?? this.clock();
     const merging = task.accepted && task.checked === task.head && needsMerge(task);
+    const step = merging
+      ? "merge"
+      : task.step === "check" && !merging
+        ? "check"
+        : options.prepare === true
+          ? "prepare"
+          : "work";
+    const preparing = step === "prepare";
     const next = changeTask(task, now, {
       state: "working",
-      step: merging ? "merge" : options.prepare === true ? "prepare" : "work",
+      step,
       reason: undefined,
       mergingRevision: merging ? task.head : undefined,
+      ...(preparing
+        ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
+        : { prepareCancelled: undefined }),
     });
     return saveTask(this.store, next, "tasks:start");
   }
 
   startNext(
     queue: string,
-    places: number,
     options: Pick<StartOptions, "now" | "prepare"> = {},
   ): Task | undefined {
     assertName(queue, "queue");
-    if (!Number.isInteger(places) || places < 1) {
-      throw new TaskRuleError("queue places must be a positive integer");
-    }
     const queued = this.list({ queue, state: "queued" }).slice().sort((left, right) => {
       if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
@@ -511,13 +551,11 @@ class TaskService implements Tasks {
     for (const task of queued) {
       const decision = this.canStart(task.id, {
         ...(options.now === undefined ? {} : { now: options.now }),
-        queuePlaces: places,
       });
       if (decision.ok) {
         return this.start(task.id, {
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
-          queuePlaces: places,
         });
       }
       if (decision.blockedBy === "queue") return undefined;
@@ -530,15 +568,20 @@ class TaskService implements Tasks {
     return this.list({ queue }).filter((task) => task.state === "working").length;
   }
 
-  finishPrepare(id: string): Task {
+  finishPrepare(id: string, run?: number): Task {
     const task = this.requireWorkingStep(id, "prepare");
+    if (!this.prepareOutcomeApplies(task, run)) return task;
     const now = this.clock();
-    const next = changeTask(task, now, { step: "work" });
+    const next = changeTask(task, now, {
+      step: "work",
+      prepareCancelled: undefined,
+    });
     return saveTask(this.store, next, "tasks:prepared");
   }
 
-  prepareNothingToDo(id: string, answer: string): Task {
+  prepareNothingToDo(id: string, answer: string, run?: number): Task {
     const task = this.requireWorkingStep(id, "prepare");
+    if (!this.prepareOutcomeApplies(task, run)) return task;
     if (task.head > 0) {
       throw new TaskStateError(
         `task "${id}" has work from an earlier round and cannot end in prepare`,
@@ -552,6 +595,7 @@ class TaskService implements Tasks {
       reason: undefined,
       result: text,
       mergingRevision: undefined,
+      prepareCancelled: undefined,
     });
     return saveTask(this.store, next, "tasks:prepare-nothing");
   }
@@ -564,7 +608,7 @@ class TaskService implements Tasks {
       step: "check",
       reason: undefined,
       mergingRevision: undefined,
-      changed: result.changed,
+      changed: accumulatedChanged(task.changed, result.changed),
       result: result.result,
     });
     return saveTask(this.store, next, "tasks:work-finished");
@@ -835,6 +879,7 @@ class TaskService implements Tasks {
     task: Task,
     map: ReadonlyMap<string, Task>,
     now: number,
+    afterChanged = false,
   ): Task {
     if (task.state === "queued") {
       if (!task.waived) {
@@ -850,23 +895,33 @@ class TaskService implements Tasks {
       }
       return changeTask(task, now, { reason: queuedReason(task, map, now) });
     }
-    if (
-      task.state === "pending" &&
-      task.head === 0 &&
-      !task.waived &&
-      task.reason !== undefined &&
-      task.reason.startsWith("after task ")
-    ) {
+    if (task.state === "pending" && !task.waived) {
       const closed = closedAfter(task, map);
-      if (closed.length > 0) {
-        return changeTask(task, now, { reason: closedReason(task, closed) });
+      const closedReasonShown = task.reason?.startsWith("after task ") === true;
+      if (closed.length > 0 && (afterChanged || closedReasonShown)) {
+        if (closedReasonShown && task.reason === closedReason(task, closed)) return task;
+        return changeTask(task, now, {
+          state: "pending",
+          step: undefined,
+          reason: closedReason(task, closed),
+          mergingRevision: undefined,
+        });
       }
-      return changeTask(task, now, {
-        state: "queued",
-        reason: queuedReason(task, map, now),
-      });
+      if (afterChanged && closedReasonShown && closed.length === 0) {
+        return changeTask(task, now, {
+          state: "queued",
+          step: undefined,
+          reason: queuedReason(task, map, now),
+          mergingRevision: undefined,
+        });
+      }
     }
     return task;
+  }
+
+  private prepareOutcomeApplies(task: Task, run: number | undefined): boolean {
+    if (run !== undefined) return run === task.prepareRun;
+    return task.prepareCancelled !== true;
   }
 
   private requireTask(id: string): Task {

@@ -287,11 +287,11 @@ test("QueueCap: a queue never holds more places than it has", async () => {
     open(tasks, "b");
     open(tasks, "c");
 
-    expect(tasks.startNext("q", 1)?.id).toBe("a");
+    expect(tasks.startNext("q")?.id).toBe("a");
     assertQueueCap(tasks, "q", 1);
-    expect(tasks.startNext("q", 1)).toBeUndefined();
+    expect(tasks.startNext("q")).toBeUndefined();
     assertQueueCap(tasks, "q", 1);
-    expect(() => tasks.start("b", { queuePlaces: 1 })).toThrow(TaskStartRefusedError);
+    expect(() => tasks.start("b")).toThrow(TaskStartRefusedError);
     assertQueueCap(tasks, "q", 1);
 
     tasks.finishWork("a");
@@ -301,7 +301,7 @@ test("QueueCap: a queue never holds more places than it has", async () => {
     expect(tasks.queuePlacesUsed("q")).toBe(0);
     assertQueueCap(tasks, "q", 1);
 
-    expect(tasks.startNext("q", 1)?.id).toBe("b");
+    expect(tasks.startNext("q")?.id).toBe("b");
     assertQueueCap(tasks, "q", 1);
     tasks.finishWork("b");
     await tasks.runChecks("b");
@@ -311,7 +311,7 @@ test("QueueCap: a queue never holds more places than it has", async () => {
     expect(tasks.get("b")?.state).toBe("done");
     assertQueueCap(tasks, "q", 1);
 
-    expect(tasks.startNext("q", 1)?.id).toBe("c");
+    expect(tasks.startNext("q")?.id).toBe("c");
     assertQueueCap(tasks, "q", 1);
   } finally {
     store.close();

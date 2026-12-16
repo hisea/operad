@@ -105,6 +105,10 @@ export interface Task {
   readonly result?: string | undefined;
   /** The revision a merge in progress will write, when the step is merge. */
   readonly mergingRevision?: number | undefined;
+  /** The current prepare run number; start and a reply during prepare advance it. */
+  readonly prepareRun: number;
+  /** Internal: a reply cancelled the prepare run, so only a result naming the new run applies. */
+  readonly prepareCancelled?: boolean | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -151,8 +155,6 @@ export type StartDecision =
 export interface StartOptions {
   /** The time to decide start times against; defaults to the injected clock. */
   readonly now?: number | undefined;
-  /** How many places the task's queue has; omitted means no cap yet (D8). */
-  readonly queuePlaces?: number | undefined;
   /** Start at prepare instead of work, for a project with prepare commands. */
   readonly prepare?: boolean | undefined;
 }
@@ -205,7 +207,7 @@ export interface TasksOptions {
   /** Checks and merges can be faked in tests, or supplied by projects later. */
   readonly checks?: TaskCheckRunner | undefined;
   readonly merge?: TaskMerger | undefined;
-  /** Optional queue capacities for a first start helper; D8 replaces this. */
+  /** Queue capacities until D8 settings own them; every place check reads this. */
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
 }
 
@@ -225,14 +227,13 @@ export interface Tasks {
   /** Starts the first queued task of a queue that can start, for D8 later. */
   startNext(
     queue: string,
-    places: number,
     options?: Pick<StartOptions, "now" | "prepare">,
   ): Task | undefined;
   /** How many places of a queue are held now (working tasks only). */
   queuePlacesUsed(queue: string): number;
 
-  finishPrepare(id: string): Task;
-  prepareNothingToDo(id: string, answer: string): Task;
+  finishPrepare(id: string, run?: number): Task;
+  prepareNothingToDo(id: string, answer: string, run?: number): Task;
   finishWork(id: string, result?: WorkResult): Task;
   checkPassed(id: string, revision?: number): Task;
   checkFailed(id: string, reason: string, revision?: number): Task;
