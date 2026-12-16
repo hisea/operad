@@ -64,6 +64,7 @@ export type AgentEvent =
     }
   | { readonly type: "question"; readonly question: AgentQuestion }
   | { readonly type: "usage"; readonly usage: AgentUsage }
+  | { readonly type: "stuck"; readonly message: string }
   | {
       readonly type: "end";
       readonly reason: AgentEndReason;
