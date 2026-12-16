@@ -18,7 +18,7 @@ A new small core is built in this repository, and the parts of the old repositor
 4. chats, then bots (a bot is a chat with a memory).
 5. projects: task as a chat, the fixed pipeline, the check rule, `after`, the merge switch, the tools of a project's chat.
 6. connection: fixed HTTP resources and MCP over HTTP with per-session tokens.
-7. Desktop, then iOS: one chat page, the fixed pages.
+7. Desktop, then iOS: one chat page, the fixed pages. Both move into this repository (`desktop/`, `ios/`; owner, 2026-12-16): the old operad-desktop and operad-ios repositories are read and copied from, not continued. The checks then run per part a change touches (server, desktop, ios).
 8. Move the home's data, switch over, delete the old packages and their ADRs.
 
 ## Where current code goes (by package name, not yet by reading the code)

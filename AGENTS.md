@@ -2,7 +2,11 @@
 
 This repository is the rewrite of operad around chats. operad does four things
 for one person: bots, tasks in a project, any coding agent, desktop and phone.
-It is one Bun + TypeScript package.
+One repository holds everything (owner, 2026-12-16): the server is one Bun +
+TypeScript package at the root (`src/`, `test/`), the desktop app is in
+`desktop/` with its own `package.json`, and the iPhone app is in `ios/`. There
+are no workspace packages. A change to the HTTP interface changes the server and
+both clients in the same task; checks run for the parts a change touches.
 
 The decisions in force are the ADRs in `docs/adr/` (start at its README). Read
 the ADRs that touch what you change before you change it, and do not contradict
