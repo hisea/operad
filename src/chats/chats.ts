@@ -304,6 +304,50 @@ class ChatService implements Chats {
     return message;
   }
 
+  async deliver(id: string, text: string): Promise<boolean> {
+    await this.requireChat(id);
+    const message = requireText(text, "message");
+    const active = this.active.get(id);
+    if (active === undefined || active.ended) return false;
+    const attempt = (async (): Promise<boolean> => {
+      const session = active.session ?? (await active.sessionReady);
+      if (session === undefined || active.ended) return false;
+      try {
+        if (!(await session.sendMessage(message))) return false;
+      } catch {
+        return false;
+      }
+      const messageId = this.newMessageId();
+      // Taken before the append, so no drain sees it as unanswered.
+      active.taken.add(messageId);
+      this.store.append([
+        {
+          kind: MESSAGE_FACT,
+          payload: messageFactPayload({
+            id: messageId,
+            role: "person",
+            text: message,
+            attachments: [],
+          }),
+          cause: "chats:deliver",
+          object: { type: CHAT_OBJECT_TYPE, id },
+        },
+      ]);
+      return true;
+    })();
+    // The round waits for this before it writes its reply.
+    const waited = attempt.then(
+      () => undefined,
+      () => undefined,
+    );
+    active.delivering.add(waited);
+    try {
+      return await attempt;
+    } finally {
+      active.delivering.delete(waited);
+    }
+  }
+
   async run(id: string): Promise<void> {
     await this.requireChat(id);
     await this.ensureDrain(id);

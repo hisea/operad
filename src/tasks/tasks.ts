@@ -434,6 +434,15 @@ class TaskService implements Tasks {
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
     const task: Task = {
       id,
+      ...(input.title === undefined ? {} : { title: requireText(input.title, "title") }),
+      ...(input.review === undefined
+        ? {}
+        : {
+            review: {
+              of: requireText(input.review.of, "review.of"),
+              commit: requireText(input.review.commit, "review.commit"),
+            },
+          }),
       owner: input.owner,
       opener: input.opener,
       rules,
@@ -593,54 +602,7 @@ class TaskService implements Tasks {
         mergingRevision: undefined,
       });
       if (changed.state === "pending") {
-        const closed = unwaivedClosedAfter(changed, map);
-        const waiting = unfinishedAfter(changed, map);
-        if (closed.length > 0) {
-          changed = changeTask(invalidated, now, {
-            state: "pending",
-            step: undefined,
-            reason: closedReason(changed, closed),
-          });
-        } else if (waiting.length > 0) {
-          changed = changeTask(invalidated, now, {
-            state: "queued",
-            step: changed.head > 0 ? "check" : undefined,
-            reason: `waiting for tasks: ${waiting.join(", ")}`,
-            agent: undefined,
-          });
-        } else if (changed.head === 0) {
-          changed = changeTask(invalidated, now, {
-            state: "queued",
-            step: undefined,
-            reason: queuedReason(changed, map, now),
-            agent: undefined,
-          });
-        } else {
-          const queued = changeTask(invalidated, now, {
-            state: "queued",
-            step: "check",
-            reason: "checks changed, run again",
-          });
-          const decision = this.startDecision(queued, map, now);
-          if (decision.ok) {
-            changed = this.startTransition(
-              queued,
-              now,
-              {},
-              "checks changed, run again",
-            );
-          } else if (decision.blockedBy === "closed") {
-            changed = changeTask(invalidated, now, {
-              state: "pending",
-              step: undefined,
-              reason: decision.reason,
-            });
-          } else if (decision.blockedBy === "queue") {
-            changed = queued;
-          } else {
-            changed = changeTask(queued, now, { reason: decision.reason });
-          }
-        }
+        changed = this.checkAgain(changed, invalidated, map, now, "checks changed, run again");
       } else if (
         changed.state === "working" &&
         (changed.step === "check" || changed.step === "merge")
@@ -720,7 +682,92 @@ class TaskService implements Tasks {
     this.limiter.setSettings(settings);
   }
 
-  reply(id: string, text: string): Task {
+  report(id: string, text: string, options: { readonly silent?: boolean | undefined } = {}): Task {
+    const task = this.requireTask(id);
+    const now = this.clock();
+    const report = {
+      text: requireText(text, "report"),
+      time: now,
+      silent: options.silent === true,
+    };
+    const next = changeTask(task, now, { reports: [...(task.reports ?? []), report] });
+    return saveTask(this.store, next, "tasks:report");
+  }
+
+  recheck(id: string): Task {
+    const task = this.requireTask(id);
+    const atCheck = task.state === "working" && (task.step === "check" || task.step === "merge");
+    if (!atCheck && !(task.state === "pending" && task.head > 0)) {
+      throw new TaskStateError(`task "${id}" has no finished work to check now`);
+    }
+    const map = taskMap(this.store);
+    const now = this.clock();
+    this.abortActive(id);
+    const invalidated = changeTask(task, now, {
+      checked: -1,
+      fails: 0,
+      lastFailure: undefined,
+      accepted: false,
+      acceptedBy: undefined,
+      mergingRevision: undefined,
+    });
+    const next =
+      task.state === "pending"
+        ? this.checkAgain(task, invalidated, map, now, "checks run again")
+        : changeTask(invalidated, now, { step: "check", reason: undefined });
+    const saved = saveTask(this.store, next, "tasks:recheck");
+    if (saved.state !== "working") this.leaveWorking(id);
+    return saved;
+  }
+
+  /** Sends a pending task with its checks cleared back to where it can be checked. */
+  private checkAgain(
+    task: Task,
+    invalidated: Task,
+    map: ReadonlyMap<string, Task>,
+    now: number,
+    note: string,
+  ): Task {
+    const closed = unwaivedClosedAfter(task, map);
+    if (closed.length > 0) {
+      return changeTask(invalidated, now, {
+        state: "pending",
+        step: undefined,
+        reason: closedReason(task, closed),
+      });
+    }
+    const waiting = unfinishedAfter(task, map);
+    if (waiting.length > 0) {
+      return changeTask(invalidated, now, {
+        state: "queued",
+        step: task.head > 0 ? "check" : undefined,
+        reason: `waiting for tasks: ${waiting.join(", ")}`,
+        agent: undefined,
+      });
+    }
+    if (task.head === 0) {
+      return changeTask(invalidated, now, {
+        state: "queued",
+        step: undefined,
+        reason: queuedReason(task, map, now),
+        agent: undefined,
+      });
+    }
+    const queued = changeTask(invalidated, now, { state: "queued", step: "check", reason: note });
+    const decision = this.startDecision(queued, map, now);
+    if (decision.ok) return this.startTransition(queued, now, {}, note);
+    if (decision.blockedBy === "closed") {
+      return changeTask(invalidated, now, {
+        state: "pending",
+        step: undefined,
+        reason: decision.reason,
+      });
+    }
+    if (decision.blockedBy === "queue") return queued;
+    return changeTask(queued, now, { reason: decision.reason });
+  }
+
+  reply(id: string, text: string, options: { readonly delivered?: boolean | undefined } = {}): Task {
     const task = this.requireTask(id);
     const message = requireText(text, "reply");
     const now = this.clock();
@@ -757,6 +804,9 @@ class TaskService implements Tasks {
           openerAuthorised: task.rules.openerAuthorised,
         },
       });
+    }
+    if (options.delivered === true && task.state === "working" && task.step === "work") {
+      return saveTask(this.store, withMessage, "tasks:reply");
     }
     this.abortActive(id);
     if (task.state === "working") {
@@ -1086,6 +1136,7 @@ class TaskService implements Tasks {
                   owner: template.owner,
                   opener: template.opener,
                   message,
+                  ...(template.title === undefined ? {} : { title: template.title }),
                   rules: {
                     after: template.rules.after,
                     queue: template.rules.queue,
@@ -1159,10 +1210,14 @@ class TaskService implements Tasks {
     return { opened, started: [], skipped, lines };
   }
 
-  startQueued(now?: number): readonly Task[] {
+  startQueued(
+    now?: number,
+    scope: { readonly owner?: TaskOwner | undefined; readonly prepare?: boolean | undefined } = {},
+  ): readonly Task[] {
     const started: Task[] = [];
     const groups = new Set<string>();
-    for (const task of this.list({ state: "queued" })) {
+    const filter = scope.owner === undefined ? {} : { owner: scope.owner };
+    for (const task of this.list({ ...filter, state: "queued" })) {
       if (!isRepeatTemplate(task)) groups.add(queueOrderKey(task));
     }
     for (const group of [...groups].sort()) {
@@ -1171,7 +1226,10 @@ class TaskService implements Tasks {
         const queue = separator < 0 ? "" : group.slice(separator + 1);
         const task = this.startNextIn(
           queue,
-          now === undefined ? {} : { now },
+          {
+            ...(now === undefined ? {} : { now }),
+            ...(scope.prepare === undefined ? {} : { prepare: scope.prepare }),
+          },
           group,
         );
         if (task === undefined) break;

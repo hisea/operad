@@ -346,3 +346,42 @@ merge.
 | T-0009-M27 | src/chats/chats.ts | awaited the chat session update before assigning the recorded reply, so its failure appended a second failed reply | review regressions > a session update failure does not record a second failed reply |
 | T-0009-M28 | src/chats/chats.ts | skipped the asynchronous crash recovery pass at module start, relying only on the store watch replay | review regressions > crash recovery closes an open question when the module starts inside a store watch listener |
 | T-0009-M29 | src/chats/chats.ts | left a message sent while the session was starting for the next round | review regressions > a message sent while the session is starting is delivered once the session opens |
+| T-0016-M1 | src/connection/server.ts | answered a request that had a token which is not valid | tokens > a request without a valid token gets 401 |
+| T-0016-M2 | src/connection/tokens.ts | stored the token beside its hash | tokens > only a hash is stored, one token per session, and nothing logs it |
+| T-0016-M3 | src/connection/tools.ts | ignored the projects a token is limited to | tokens > a token reaches only its own projects |
+| T-0016-M4 | src/connection/tools.ts | let a task come after a task of another project | tokens > a token reaches only its own projects |
+| T-0016-M5 | src/connection/tools.ts | recorded a fixed opener instead of the token's session | tools > opening says what happened: working, or queued with why |
+| T-0016-M6 | src/connection/tools.ts | returned the open receipt without starting what could start | tools > opening says what happened: working, or queued with why |
+| T-0016-M7 | src/connection/tools.ts | let a session make its task done by itself against the settings | tools > a session cannot make its own task done by itself or accept it unasked |
+| T-0016-M8 | src/connection/tools.ts | every reply said it waits for the next round | what a reply returns > the running session takes it, and goes on |
+| T-0016-M9 | src/connection/tools.ts | left out which task a follow-up follows | what a reply returns > a reply to a done task names the new task that follows it |
+| T-0016-M10 | src/connection/tools.ts | let any session accept as the opener | tools > an authorised opener accepts its own task, and nobody else's session does |
+| T-0016-M11 | src/connection/tools.ts | let any session move a task to the front | tools > an authorised opener accepts its own task, and nobody else's session does |
+| T-0016-M12 | src/connection/tools.ts | listed every pending acceptance as waiting for the opener | tools > a session cannot make its own task done by itself or accept it unasked |
+| T-0016-M13 | src/connection/tools.ts | started a task with `prepare: false` in a project with prepare commands | starting and delivering > a project with prepare commands starts at prepare |
+| T-0016-M14 | src/chats/chats.ts | did not count a delivered message as answered by the running reply | what a reply returns > the running session takes it, and goes on |
+| T-0016-M15 | src/chats/chats.ts | counted a message the session refused as delivered | starting and delivering > a message nobody takes is not stored and starts no session |
+| T-0016-M16 | src/tasks/tasks.ts | treated a delivered reply as an undelivered one | starting and delivering > a delivered reply leaves a task at work, and another sends it back to prepare |
+| T-0016-M17 | src/tasks/tasks.ts | `startQueued` ignored the owner it was given | starting and delivering > opening in one project starts nothing in another |
+| T-0016-M18 | src/tasks/tasks.ts | `recheck` left a pending task pending | tools > checks are run again for a task that failed them |
+| T-0016-M19 | src/connection/events.ts | sent a silent report | events > a silent report notifies nobody and stays in the task; another report does |
+| T-0016-M20 | src/connection/events.ts | left the task's last message out of the event | events > pending, done and closed reach the opener with the task's last message |
+| T-0016-M21 | src/connection/events.ts | told the pending state again with every later report | starting and delivering > a report on a pending task does not tell pending again |
+| T-0016-M22 | src/connection/events.ts | recorded nothing as told | events > what happened while away is told once on connect, to the opener only |
+| T-0016-M23 | src/connection/events.ts | told a session about tasks others opened | events > what happened while away is told once on connect, to the opener only |
+| T-0016-M24 | src/connection/events.ts | kept the last key while a task was not pending, done or closed | events > a task that leaves pending and comes back is told again |
+| T-0016-M25 | src/connection/events.ts | sent nothing that happened before the stream opened | events > what happened while away is told once on connect, to the opener only |
+| T-0016-M26 | src/connection/events.ts | left the stream of a revoked token open | events > revoking the token ends its stream before anything more is sent |
+| T-0016-M27 | src/connection/bridge.ts | never opened the event stream | the stdio bridge > forwards requests and writes the server's channel messages |
+| T-0016-M28 | src/connection/bridge.ts | did not open the event stream again after it ended | the stdio bridge > opens the event stream again when it ends |
+| T-0016-M29 | src/connection/bridge.ts | did not answer a request the server refused | the stdio bridge > answers each request with an error when the token is refused |
+| T-0016-M30 | src/connection/cli.ts | ignored the token file | the stdio bridge > reads the token from the environment or a file, never an argument |
+| T-0016-M31 | src/projects/review.ts | accepted a task whose latest review read an older commit | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M32 | src/projects/review.ts | counted a closed review | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M33 | src/projects/projects.ts | left a review waiting to be accepted | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M34 | src/projects/projects.ts | ignored the project setting that lets an opener accept | tools > an authorised opener accepts its own task, and nobody else's session does |
+| T-0016-M35 | src/projects/work.ts | summarised the diff of the commit against itself | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M36 | src/projects/work.ts | left out the check log's tail | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
+| T-0016-M37 | src/projects/projects.ts | refused a task with no checks unless it had already reported that it changed nothing | MCP over a git project > a review that changed no file is done without saying so, even after main moved |
+| T-0016-M38 | src/projects/projects.ts | compared the review's branch with main's tip instead of where it left main | MCP over a git project > a review that changed no file is done without saying so, even after main moved |
+| T-0016-M39 | src/projects/projects.ts | ignored uncommitted files when deciding that a task with no checks changed nothing | MCP over a git project > a review that changed a file still fails its check |

@@ -175,6 +175,11 @@
       "default": "default",
       "description": "The queue a task belongs to when it names none."
     },
+    "openerMayAccept": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the chat or session that opened a task may accept it as done once its checks passed."
+    },
     "doneBy": {
       "type": "string",
       "enum": [

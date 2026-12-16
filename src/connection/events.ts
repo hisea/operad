@@ -1,0 +1,177 @@
+/**
+ * What the server tells a session about the tasks it opened, in the shape
+ * Claude Code shows as a channel message. It is built from the task and its
+ * chat, so the opener hears of it whether or not an agent reported.
+ */
+
+import type { Chats } from "../chats/index.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
+import type { JsonValue, Store } from "../store/index.ts";
+import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
+import type { Task } from "../tasks/types.ts";
+import type { SessionGrant } from "./tokens.ts";
+import { clip, type ServedProject } from "./tools.ts";
+
+/** The experimental capability Claude Code reads a channel declaration from. */
+export const CHANNEL_CAPABILITY = "claude/channel";
+
+/** The notification method a channel event is sent with. */
+export const CHANNEL_METHOD = "notifications/claude/channel";
+
+export const CHANNEL_INSTRUCTIONS =
+  "Events about tasks you opened arrive as `<channel>` blocks with the meta attributes `id`, `project`, `state` and `reason`. `reason` is `waiting` (the task is pending), `ended` (it is done or closed) or `report` (its agent reported something). They are one-way; use the tools to read the task or reply.";
+
+export interface ChannelNotification {
+  readonly content: string;
+  readonly meta: {
+    readonly id: string;
+    readonly project: string;
+    readonly state: string;
+    readonly reason: "waiting" | "ended" | "report";
+  };
+}
+
+/** What the session was already told, so a reconnect repeats nothing. */
+const TOLD_OBJECT_TYPE = "mcp-told";
+
+interface Told {
+  readonly key: string;
+  readonly reports: number;
+}
+
+export interface FeedOptions {
+  readonly store: Store;
+  readonly chats: Chats;
+  readonly served: readonly ServedProject[];
+  /** The grant now, or undefined once revoked. */
+  readonly grant: () => SessionGrant | undefined;
+  readonly send: (notification: ChannelNotification) => void;
+  /** Called when the token stopped working. */
+  readonly revoked: () => void;
+  readonly log: (message: string) => void;
+}
+
+export interface Feed {
+  close(): void;
+}
+
+function readTold(store: Store, session: string): Map<string, Told> {
+  const data = store.get(TOLD_OBJECT_TYPE, session)?.data.tasks;
+  const told = new Map<string, Told>();
+  if (!isRecord(data)) return told;
+  for (const [id, value] of Object.entries(data)) {
+    if (isRecord(value) && typeof value.key === "string" && typeof value.reports === "number") {
+      told.set(id, { key: value.key, reports: value.reports });
+    }
+  }
+  return told;
+}
+
+function writeTold(store: Store, session: string, told: ReadonlyMap<string, Told>): void {
+  const tasks: { [id: string]: JsonValue } = {};
+  for (const [id, value] of told) tasks[id] = { key: value.key, reports: value.reports };
+  store.put(TOLD_OBJECT_TYPE, session, { tasks }, "connection:told");
+}
+
+/** Changes with each new arrival at pending, done or closed. */
+function stateKey(task: Task): string {
+  if (task.state !== "pending" && task.state !== "done" && task.state !== "closed") return "";
+  return `${task.state}|${task.reason ?? ""}|${task.head}|${task.messages.length}`;
+}
+
+async function lastMessage(chats: Chats, task: Task): Promise<string | undefined> {
+  const chat = await chats.get(task.id);
+  const spoken = chat?.messages.findLast((item) => item.role === "agent" && item.text.length > 0);
+  return spoken?.text ?? task.result;
+}
+
+function named(task: Task): string {
+  return task.title === undefined ? task.id : `${task.id} "${task.title.replace(/[\r\n]+/g, " ")}"`;
+}
+
+function notification(
+  task: Task,
+  reason: ChannelNotification["meta"]["reason"],
+  content: string,
+): ChannelNotification {
+  return { content, meta: { id: task.id, project: task.owner.id, state: task.state, reason } };
+}
+
+/** Sends what the session has not heard yet, then each change as it is stored. */
+export function openFeed(options: FeedOptions): Feed {
+  const { store } = options;
+  let closed = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  const tell = async (id: string): Promise<void> => {
+    if (closed) return;
+    const grant = options.grant();
+    if (grant === undefined) {
+      options.revoked();
+      return;
+    }
+    const project = options.served.find((item) => grant.projects.includes(item.id));
+    const task = project?.projects.tasks.get(id);
+    if (
+      task === undefined ||
+      task.owner.type !== "project" ||
+      !grant.projects.includes(task.owner.id) ||
+      task.opener.type !== "session" ||
+      task.opener.id !== grant.session
+    ) {
+      return;
+    }
+    const before = readTold(store, grant.session).get(id);
+    const key = stateKey(task);
+    const reports = task.reports ?? [];
+    if (before?.key === key && before.reports === reports.length) return;
+    const out: ChannelNotification[] = [];
+    for (const report of reports.slice(before?.reports ?? 0)) {
+      if (report.silent) continue;
+      out.push(notification(task, "report", `${named(task)} reports:\n\n${clip(report.text)}`));
+    }
+    if (key !== "" && key !== before?.key) {
+      const last = await lastMessage(options.chats, task);
+      const why = task.state === "pending" && task.reason !== undefined ? `: ${task.reason}` : "";
+      const said = last === undefined ? "" : `\n\n${clip(last)}`;
+      out.push(
+        notification(
+          task,
+          task.state === "pending" ? "waiting" : "ended",
+          `${named(task)} is ${task.state}${why}${said}`,
+        ),
+      );
+    }
+    if (closed) return;
+    for (const item of out) options.send(item);
+    const told = readTold(store, grant.session);
+    told.set(id, { key, reports: reports.length });
+    writeTold(store, grant.session, told);
+  };
+
+  const later = (id: string): void => {
+    queue = queue.then(() => tell(id)).catch((error: unknown) => {
+      options.log(`telling about task ${id} failed: ${messageOf(error)}`);
+    });
+  };
+
+  const stop = store.watch((fact) => {
+    if (fact.object?.type === TASK_OBJECT_TYPE) later(fact.object.id);
+  });
+  const grant = options.grant();
+  for (const project of options.served) {
+    if (grant === undefined || !grant.projects.includes(project.id)) continue;
+    const mine = project.projects.tasks.list({
+      owner: { type: "project", id: project.id },
+      opener: { type: "session", id: grant.session },
+    });
+    for (const task of mine) later(task.id);
+  }
+  return {
+    close() {
+      if (closed) return;
+      closed = true;
+      stop();
+    },
+  };
+}

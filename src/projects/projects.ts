@@ -221,6 +221,20 @@ export async function runProjectChecks(
     return passedCheck();
   }
   if (task.rules.checks.length === 0) {
+    // A review has no checks and need not say it changed nothing: look. The
+    // diff is from where the branch left main, so main moving on is no change.
+    const main = commitOf(options.projectPath, baseRef(settings));
+    const status = git(ensured.path, ["status", "--porcelain", "--untracked-files=normal"]);
+    const unchanged =
+      main !== undefined &&
+      commit !== undefined &&
+      git(options.projectPath, ["diff", "--quiet", `${main}...${commit}`]).ok &&
+      status.ok &&
+      status.out.length === 0;
+    if (unchanged) {
+      saveRecord({ revision: task.head, commit, passed: true });
+      return passedCheck("", false);
+    }
     const reason = "a task that changes code needs at least one check";
     saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
     return failedCheck(reason);
@@ -472,25 +486,28 @@ export function openProjectTask(
   const full = resolveProjectSettings(settings);
   const given = input.rules ?? {};
   const queue = given.queue ?? full.defaultQueue;
-  const checks =
-    given.checks !== undefined
+  // A review changes nothing: no checks, and it is done with its last message.
+  const review = input.review !== undefined;
+  const checks = review
+    ? []
+    : given.checks !== undefined
       ? given.checks
       : full.checks.map((command) => (typeof command === "string" ? command : command.run));
-  if (input.owner.type === "project" && checks.length === 0) {
+  if (!review && input.owner.type === "project" && checks.length === 0) {
     throw new TaskRuleError("a task that changes code needs at least one check");
   }
   const rules: TaskRuleInput = {
     queue,
     checks,
-    doneBy: given.doneBy ?? full.doneBy,
+    doneBy: review ? "checks" : (given.doneBy ?? full.doneBy),
     ...(given.after === undefined ? {} : { after: given.after }),
     ...(given.start === undefined ? {} : { start: given.start }),
-    ...(given.openerAuthorised === undefined
-      ? {}
-      : { openerAuthorised: given.openerAuthorised }),
+    openerAuthorised: given.openerAuthorised ?? full.openerMayAccept === true,
   };
   return tasks.open({
     ...(input.id === undefined ? {} : { id: input.id }),
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.review === undefined ? {} : { review: input.review }),
     owner: input.owner,
     opener: input.opener,
     message: input.message,

@@ -102,6 +102,8 @@ export interface ProjectSettings {
   readonly mergedCheck?: MergedCheckSettings | undefined;
   /** Whether a task becomes done by itself or waits to be accepted. */
   readonly doneBy?: TaskDoneRule | undefined;
+  /** Whether a task's opener may accept it as done (ADR 0002 D4). */
+  readonly openerMayAccept?: boolean | undefined;
   readonly commandTimeoutSecs?: number | undefined;
   readonly stallSecs?: number | undefined;
   readonly check?: ProjectCheckSettings | undefined;
@@ -205,6 +207,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     queues,
     defaultQueue,
     doneBy: settings.doneBy ?? defaults.doneBy,
+    ...(settings.openerMayAccept === true ? { openerMayAccept: true } : {}),
     commandTimeoutSecs: settings.commandTimeoutSecs ?? defaults.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     check: settings.check ?? defaults.check,
@@ -513,6 +516,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "done",
     "doneRule",
     "defaultDoneBy",
+    "openerMayAccept",
     "commandTimeoutSecs",
     "timeoutSecs",
     "stallSecs",
@@ -620,6 +624,9 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     doneBy = rawDoneBy;
   }
 
+  const openerMayAccept = raw["openerMayAccept"] ?? false;
+  if (typeof openerMayAccept !== "boolean") fail("openerMayAccept", "must be true or false");
+
   const { queues, defaultQueue } = queuesOf(raw);
   return {
     ...(name === undefined ? {} : { name }),
@@ -633,6 +640,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     queues,
     defaultQueue,
     doneBy,
+    ...(openerMayAccept ? { openerMayAccept: true } : {}),
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),
     check: {

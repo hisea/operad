@@ -13,3 +13,5 @@ export * from "./worktree.ts";
 export * from "./state.ts";
 export * from "./merge.ts";
 export * from "./projects.ts";
+export * from "./review.ts";
+export * from "./work.ts";

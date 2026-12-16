@@ -1,0 +1,73 @@
+/** Checking a tool call's arguments against the small JSON Schema it declares. */
+
+import { isRecord } from "../platform/support.ts";
+
+export interface PropertySchema {
+  readonly type: "string" | "boolean" | "array";
+  readonly description: string;
+  readonly enum?: readonly string[] | undefined;
+  readonly items?: { readonly type: "string" } | undefined;
+}
+
+export interface InputSchema {
+  readonly type: "object";
+  readonly properties: Readonly<Record<string, PropertySchema>>;
+  readonly required?: readonly string[] | undefined;
+  readonly additionalProperties: false;
+}
+
+/** The arguments do not match the tool's input schema. */
+export class InvalidToolArguments extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidToolArguments";
+  }
+}
+
+function checkText(name: string, value: unknown): void {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new InvalidToolArguments(`argument "${name}" must be a non-empty string`);
+  }
+}
+
+function checkOne(name: string, property: PropertySchema, value: unknown): void {
+  if (property.type === "boolean") {
+    if (typeof value !== "boolean") {
+      throw new InvalidToolArguments(`argument "${name}" must be a boolean`);
+    }
+    return;
+  }
+  if (property.type === "array") {
+    if (!Array.isArray(value)) {
+      throw new InvalidToolArguments(`argument "${name}" must be an array`);
+    }
+    for (const [index, item] of value.entries()) checkText(`${name}[${index}]`, item);
+    return;
+  }
+  checkText(name, value);
+  if (property.enum !== undefined && !property.enum.includes(value as string)) {
+    throw new InvalidToolArguments(`argument "${name}" must be one of: ${property.enum.join(", ")}`);
+  }
+}
+
+/**
+ * Returns the arguments a tool receives, or throws when one is missing, of the
+ * wrong type, or not declared by its schema.
+ */
+export function validateArguments(schema: InputSchema, value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new InvalidToolArguments("arguments must be an object");
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(schema.properties, key)) {
+      throw new InvalidToolArguments(`unknown argument "${key}"`);
+    }
+  }
+  for (const name of schema.required ?? []) {
+    if (!Object.hasOwn(value, name)) {
+      throw new InvalidToolArguments(`missing required argument "${name}"`);
+    }
+  }
+  for (const [name, property] of Object.entries(schema.properties)) {
+    if (Object.hasOwn(value, name)) checkOne(name, property, value[name]);
+  }
+  return value;
+}

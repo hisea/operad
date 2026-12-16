@@ -153,6 +153,12 @@ export interface Chats {
    * with any earlier messages still unanswered. Resolves when the rounds end.
    */
   sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage>;
+  /**
+   * Gives a message to the chat's running session. True when the session took
+   * it, and it is then stored as a person's message the running reply answers.
+   * False stores nothing and starts no session.
+   */
+  deliver(id: string, text: string): Promise<boolean>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
   /**
