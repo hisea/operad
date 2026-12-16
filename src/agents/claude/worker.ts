@@ -409,6 +409,7 @@ interface Turn {
   readonly profile: AccessProfile;
   final: Extract<SDKMessage, { type: "result" }> | undefined;
   lastUsage: Required<WorkerUsage> | undefined;
+  partialUsage: WorkerUsage;
   modelError: WorkerModelError | undefined;
   thrown: string | undefined;
   /** Whether the run's own last message says claude could not authenticate. */
@@ -443,6 +444,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     })(),
     final: undefined,
     lastUsage: undefined,
+    partialUsage: {},
     modelError: undefined,
     thrown: undefined,
     signedOut: false,
@@ -601,7 +603,12 @@ class ClaudeSession {
   /** False when a resumed session's saved cost is unknown, so cumulative totals cannot be split. */
   private costBaseKnown = true;
   private initLine:
-    | { readonly claudeVersion: string; readonly apiKeySource: string; readonly model: string }
+    | {
+        readonly claudeVersion: string;
+        readonly apiKeySource: string;
+        readonly model: string;
+        readonly sessionId?: string | null;
+      }
     | undefined;
   /** What this claude said it supports, from the init line's capabilities. */
   private capabilities = new Set<string>();
@@ -728,6 +735,7 @@ class ClaudeSession {
     this.costBaseMicros = saved ?? 0;
     const onCancel = (): void => {
       turn.cancelled = true;
+      this.removeSkillPlugin();
       this.controller.abort();
     };
     cancel.addEventListener("abort", onCancel, { once: true });
@@ -817,6 +825,7 @@ class ClaudeSession {
             claudeVersion: message.claude_code_version,
             apiKeySource: message.apiKeySource,
             model: message.model,
+            sessionId: this.sessionId,
           };
           this.initLine = line;
           turn.io.line({ type: "session", ...line });
@@ -847,6 +856,12 @@ class ClaudeSession {
         this.seenMessages.add(id);
         const counts = usageOf(message.message.usage);
         turn.lastUsage = counts;
+        turn.partialUsage = {
+          input: (turn.partialUsage.input ?? 0) + counts.input,
+          output: (turn.partialUsage.output ?? 0) + counts.output,
+          cache_read: (turn.partialUsage.cache_read ?? 0) + counts.cache_read,
+          cache_write: (turn.partialUsage.cache_write ?? 0) + counts.cache_write,
+        };
         const said = refused
           ? undefined
           : messageSummary(message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(" "));
@@ -919,7 +934,7 @@ class ClaudeSession {
           type: "result",
           result: "cancelled",
           sessionId: this.sessionId,
-          usage: {},
+          usage: turn.partialUsage,
           cost: null,
           finalMessage: null,
           model: null,

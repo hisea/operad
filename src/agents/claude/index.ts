@@ -104,8 +104,7 @@ export class ClaudeAdapter implements AgentAdapter {
         ? {}
         : { spawnClaudeCodeProcess: options.spawnClaudeCodeProcess }),
     };
-    const local =
-      options.spawnClaudeCodeProcess !== undefined || options.now !== undefined;
+    const local = options.spawnClaudeCodeProcess !== undefined;
     if (local) {
       return createLocalSession({
         grants: request.access.grants,

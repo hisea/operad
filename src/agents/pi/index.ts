@@ -173,9 +173,7 @@ export class PiAdapter implements AgentAdapter {
     const local =
       options.pi !== undefined ||
       options.registerProviders !== undefined ||
-      options.observeResources !== undefined ||
-      options.now !== undefined ||
-      options.pruneNow !== undefined;
+      options.observeResources !== undefined;
     if (local) {
       return createLocalSession({
         grants: request.access.grants,

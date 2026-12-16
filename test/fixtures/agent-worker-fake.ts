@@ -127,6 +127,85 @@ switch (mode) {
     setInterval(() => undefined, 1000);
     await new Promise<void>(() => undefined);
     break;
+  case "inspect":
+    if (marker !== undefined) {
+      writeFileSync(
+        marker,
+        JSON.stringify({
+          cwd: process.cwd(),
+          dotenv: process.env["OPERAD_TEST_DOTENV"] ?? null,
+          inherited: process.env["OPERAD_TEST_INHERITED"] ?? null,
+          profile: process.env["OPERAD_TEST_PROFILE"] ?? null,
+        }),
+      );
+    }
+    result();
+    process.exit(0);
+    break;
+  case "cleanup":
+    if (marker !== undefined) writeFileSync(`${marker}.started`, String(process.pid));
+    line({ type: "session", sessionId: "clean-session" });
+    process.on("SIGTERM", () => {
+      if (marker !== undefined) writeFileSync(marker, "cleaned");
+      line({ type: "result", result: "cancelled", sessionId: "clean-session", usage: {}, cost: null, finalMessage: null });
+      process.exit(0);
+    });
+    setInterval(() => undefined, 1000);
+    await new Promise<void>(() => undefined);
+    break;
+  case "claude-session-hang":
+    line({
+      type: "session",
+      claudeVersion: "2.1.319",
+      apiKeySource: "none",
+      model: "fake",
+      sessionId: "claude-session",
+    });
+    line({
+      type: "message_end",
+      role: "assistant",
+      stopReason: "end_turn",
+      usage: { input: 7, output: 8, cache_read: 9, cache_write: 10 },
+      cost: null,
+    });
+    process.on("SIGTERM", () => undefined);
+    process.on("SIGINT", () => undefined);
+    setInterval(() => undefined, 1000);
+    await new Promise<void>(() => undefined);
+    break;
+  case "hang-tree": {
+    const { spawn } = await import("node:child_process");
+    const child = spawn("/bin/sh", ["-c", `echo $$ > ${marker ?? "/tmp/operad-tree-child"}; sleep 30`], {
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+    if (marker !== undefined) writeFileSync(`${marker}.parent`, String(process.pid));
+    line({ type: "session", sessionId: "tree-session" });
+    process.on("SIGTERM", () => undefined);
+    process.on("SIGINT", () => undefined);
+    setInterval(() => undefined, 1000);
+    await new Promise<void>(() => undefined);
+    break;
+  }
+  case "ask-stream":
+    line({ type: "session", sessionId: "ask-session" });
+    line({
+      type: "ask_call",
+      id: 1,
+      kind: "command",
+      value: "echo hi",
+      shown: "echo hi",
+      session: "ask-session",
+    });
+    line({ type: "text_delta", text: "while waiting" });
+    {
+      const ack = await nextLine();
+      if (marker !== undefined) writeFileSync(marker, ack ?? "");
+    }
+    result();
+    process.exit(0);
+    break;
   case "crash":
     process.stderr.write("first stderr line\nsecond stderr line\n");
     process.exit(1);

@@ -244,6 +244,8 @@ export interface ChildMainOptions<TInput> {
     io: WorkerIo<unknown>,
     cancel: AbortSignal,
   ) => Promise<number>;
+  /** The session folder to change to before the agent starts. */
+  readonly cwd?: string | undefined;
   readonly envToDelete?: readonly string[] | undefined;
 }
 
@@ -293,6 +295,10 @@ export async function runChildMain<TInput>(options: ChildMainOptions<TInput>): P
       channel.io.line(options.failure("invalid_input", parsed.message));
       code = EXIT_INVALID_INPUT;
     } else {
+      if (options.cwd !== undefined) {
+        process.chdir(options.cwd);
+        process.env["PWD"] = process.cwd();
+      }
       channel.start();
       code = await options.run(
         parsed.input,

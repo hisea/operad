@@ -3,13 +3,13 @@ import { writeFileSync } from "node:fs";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { JobHandle, JobKernel } from "../../../src/platform/index.ts";
-import { spawnWatched } from "../../../src/agents/claude/worker.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../../support.ts";
+import type { JobHandle, JobKernel } from "../../src/platform/index.ts";
+import { spawnWatched } from "../../src/agents/claude/worker.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
-const FAKE_LAUNCHER = fileURLToPath(new URL("../../fixtures/windows-launcher-fake.ts", import.meta.url));
+const FAKE_LAUNCHER = fileURLToPath(new URL("../fixtures/windows-launcher-fake.ts", import.meta.url));
 
 class FakeKernel implements JobKernel {
   readonly jobs = new Map<string, { readonly members: Set<number>; terminated: boolean; closed: boolean }>();

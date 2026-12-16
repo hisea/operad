@@ -92,6 +92,7 @@ export type WorkerLine =
       readonly claudeVersion: string;
       readonly apiKeySource: string;
       readonly model: string;
+      readonly sessionId?: string | null;
     }
   | {
       readonly type: "message_end";

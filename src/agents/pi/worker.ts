@@ -7,6 +7,7 @@
 
 import { messageOf } from "../../platform/support.ts";
 import { existsSync, mkdirSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import {
   findGrant,
   firstErrorLine,
@@ -336,6 +337,21 @@ export async function runWorker(
     getAgentDir,
     loadSkills,
   } = pi;
+  let killDetachedPromise: Promise<void> | undefined;
+  const killDetached = (): Promise<void> => {
+    killDetachedPromise ??= (async () => {
+      try {
+        const url = new URL("./utils/shell.js", pathToFileURL(install.entry));
+        const found: unknown = await import(url.href);
+        if (typeof found !== "object" || found === null) return;
+        const kill = Reflect.get(found, "killTrackedDetachedChildren");
+        if (typeof kill === "function") kill.call(found);
+      } catch {
+        // The library has no detached-child registry in this version.
+      }
+    })();
+    return killDetachedPromise;
+  };
 
   mkdirSync(input.agentDir, { recursive: true });
   mkdirSync(input.sessionDir, { recursive: true });
@@ -889,6 +905,7 @@ export async function runWorker(
     cancelled = true;
     session.abortCompaction();
     void session.abort();
+    void killDetached();
   };
   cancel.addEventListener("abort", onCancel, { once: true });
 
@@ -935,6 +952,7 @@ export async function runWorker(
     }
     if (cancelled) {
       await session.abort();
+      await killDetached();
       return finish(result("cancelled"), EXIT_CANCELLED);
     }
     if (tally.lastError !== undefined) {

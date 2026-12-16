@@ -36,6 +36,7 @@ if (import.meta.main) {
     parse,
     failure,
     error: (message) => failure("model_error", message),
+    cwd: process.argv[2],
     envToDelete: ["BASH_ENV", "ENV"],
     run: (input, io, cancel) => runWorker(input, io as unknown as WorkerIo, cancel, {}),
   });

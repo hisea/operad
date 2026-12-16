@@ -281,6 +281,39 @@ function modelErrorOf(value: unknown): AgentModelError | undefined {
   };
 }
 
+function addUsage(current: AgentUsage | undefined, next: AgentUsage): AgentUsage {
+  const add = (left: number | undefined, right: number | undefined): number | undefined =>
+    left === undefined && right === undefined ? undefined : (left ?? 0) + (right ?? 0);
+  const inputTokens = add(current?.inputTokens, next.inputTokens);
+  const outputTokens = add(current?.outputTokens, next.outputTokens);
+  const cacheReadTokens = add(current?.cacheReadTokens, next.cacheReadTokens);
+  const cacheWriteTokens = add(current?.cacheWriteTokens, next.cacheWriteTokens);
+  const costMicros =
+    typeof next.costMicros === "number"
+      ? (typeof current?.costMicros === "number" ? current.costMicros : 0) + next.costMicros
+      : current?.costMicros;
+  const contextUsed = next.contextUsed ?? current?.contextUsed;
+  const contextWindow = next.contextWindow ?? current?.contextWindow;
+  return {
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+    ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+    ...(costMicros === undefined ? {} : { costMicros }),
+    ...(contextUsed === undefined ? {} : { contextUsed }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+  };
+}
+
+function hasTokenCounts(usage: AgentUsage): boolean {
+  return (
+    usage.inputTokens !== undefined ||
+    usage.outputTokens !== undefined ||
+    usage.cacheReadTokens !== undefined ||
+    usage.cacheWriteTokens !== undefined
+  );
+}
+
 function resultUsage(value: unknown): AgentUsage {
   if (!isRecord(value)) return {};
   const base = usageOf(value["usage"]) ?? {};
@@ -329,6 +362,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
   const earlyMessages: string[] = [];
   let textSoFar = "";
   let anyText = false;
+  let usageSoFar: AgentUsage | undefined;
   let resultSeen = false;
   let resolveDone: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
@@ -424,7 +458,10 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       }
       case "message_end": {
         const usage = usageOf(line["usage"]);
-        if (usage !== undefined) emit({ type: "usage", usage });
+        if (usage !== undefined) {
+          usageSoFar = addUsage(usageSoFar, usage);
+          emit({ type: "usage", usage });
+        }
         textSoFar = "";
         return;
       }
@@ -472,12 +509,17 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
         const message = line["message"];
         const signInCommand = line["signInCommand"];
         const modelError = modelErrorOf(line["modelError"]);
+        const fromResult = resultUsage(line);
+        const usage =
+          reason === "cancelled" && !hasTokenCounts(fromResult) && usageSoFar !== undefined
+            ? { ...usageSoFar, ...fromResult }
+            : fromResult;
         emit({
           type: "end",
           reason,
           sessionId: typeof resultId === "string" ? resultId : sessionId,
           ...(typeof message === "string" ? { message } : {}),
-          usage: resultUsage(line),
+          usage,
           ...(typeof signInCommand === "string" && signInCommand.length > 0 ? { signInCommand } : {}),
           ...(modelError === undefined ? {} : { modelError }),
         });
@@ -576,7 +618,12 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
           if (timer !== undefined) clearTimeout(timer);
         }
         if (!ended) {
-          emit({ type: "end", reason: "cancelled", sessionId });
+          emit({
+            type: "end",
+            reason: "cancelled",
+            sessionId,
+            ...(usageSoFar === undefined ? {} : { usage: usageSoFar }),
+          });
           resolveDone();
         }
       })();

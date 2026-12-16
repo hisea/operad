@@ -1,16 +1,28 @@
 /**
  * Runs a claude or pi worker in a child process of its own. The child keeps
  * the worker's old line protocol; this side turns its lines into AgentEvents,
- * answers its questions and grants, forwards mid-run messages, and kills its
- * process group when the session is stopped.
+ * answers its questions and grants, forwards mid-run messages, and stops its
+ * process group with SIGTERM, a grace period and SIGKILL.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../../platform/support.ts";
-import { killProcessGroup } from "../../platform/index.ts";
+import {
+  BUN_SCRIPT_FLAGS,
+  DRAIN_GRACE_MS,
+  KILL_GRACE_MS,
+  killProcessGroup,
+  processTree,
+  readProcessTable,
+  signalRows,
+} from "../../platform/index.ts";
 import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
 import { createLocalSession, type LocalSession } from "./local.ts";
+import { workerEnvironment } from "./environment.ts";
 import type {
   CallAnswer,
   CallQuestion,
@@ -29,6 +41,7 @@ export interface WorkerProcessProgram {
 export interface WorkerProcessOptions {
   readonly agent: WorkerAgentName;
   readonly input: unknown;
+  /** The session folder; the extension child changes to it before the agent starts. */
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly useGrant?: ((waitId: string) => Promise<boolean>) | undefined;
@@ -40,15 +53,6 @@ function childScriptOf(agent: WorkerAgentName): string {
   return agent === "claude"
     ? fileURLToPath(new URL("../claude/child.ts", import.meta.url))
     : fileURLToPath(new URL("../pi/child.ts", import.meta.url));
-}
-
-function processEnv(extra: Readonly<Record<string, string | undefined>> | undefined): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const [name, value] of Object.entries(extra ?? {})) {
-    if (value === undefined) delete env[name];
-    else env[name] = value;
-  }
-  return env;
 }
 
 function callQuestionOf(record: Record<string, unknown>): CallQuestion | undefined {
@@ -69,44 +73,68 @@ function callQuestionOf(record: Record<string, unknown>): CallQuestion | undefin
   };
 }
 
+const SENTINEL = [
+  "parent=$1",
+  "shift",
+  '( while kill -0 "$parent" 2>/dev/null && kill -0 $$ 2>/dev/null; do sleep 1; done; kill -KILL -$$ ) >/dev/null 2>&1 &',
+  'exec "$@"',
+].join("\n");
+
 export function createWorkerProcessSession(options: WorkerProcessOptions): LocalSession {
   let resolveExited: () => void = () => undefined;
   const exited = new Promise<void>((resolve) => {
     resolveExited = resolve;
   });
-  const session = createLocalSession({
+  return createLocalSession({
     ...(options.useGrant === undefined ? {} : { useGrant: options.useGrant }),
     onStop: () => exited,
     run: async (io, cancel): Promise<number> => {
-      if (cancel.aborted) return 143;
-      const script = options.workerProgram;
-      const command = script?.command ?? process.execPath;
-      const args = script?.args ?? [childScriptOf(options.agent)];
+      if (cancel.aborted) {
+        resolveExited();
+        return 143;
+      }
+      const safeDir = mkdtempSync(join(tmpdir(), "operad-agent-"));
+      const format = options.workerProgram;
+      const command = format?.command ?? process.execPath;
+      const programArgs =
+        format !== undefined
+          ? [...format.args, options.cwd]
+          : [...BUN_SCRIPT_FLAGS, childScriptOf(options.agent), options.cwd];
+      const env = workerEnvironment(options.env, options.input);
       let child: ChildProcess;
       try {
-        child = spawn(command, [...args], {
-          cwd: options.cwd,
-          env: processEnv(options.env),
-          detached: process.platform !== "win32",
-          windowsHide: true,
-          stdio: ["pipe", "pipe", "pipe"],
-        });
+        if (process.platform === "win32") {
+          child = spawn(command, programArgs, {
+            cwd: safeDir,
+            env,
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+        } else {
+          child = spawn(
+            "sh",
+            ["-c", SENTINEL, "operad-agent", String(process.pid), command, ...programArgs],
+            {
+              cwd: safeDir,
+              env,
+              detached: true,
+              stdio: ["pipe", "pipe", "pipe"],
+            },
+          );
+        }
       } catch (error) {
+        rmSync(safeDir, { recursive: true, force: true });
         resolveExited();
         throw error;
       }
       const pid = child.pid;
-      child.once("error", (error) => {
-        resolveExited();
-        void error;
-      });
-      let stderrTail = "";
       const write = (text: string): void => {
         const stdin = child.stdin;
         if (stdin === null || stdin.destroyed || stdin.writableEnded) return;
         stdin.write(text);
       };
       if (child.stdin !== null) child.stdin.on("error", () => undefined);
+      let stderrTail = "";
       if (child.stderr !== null) {
         child.stderr.on("data", (chunk: Buffer) => {
           stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4096);
@@ -115,7 +143,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
 
       let buffer = "";
       let resultSeen = false;
-      const handleLine = async (line: string): Promise<void> => {
+      const handleLine = (line: string): void => {
         if (line.trim().length === 0) return;
         let parsed: unknown;
         try {
@@ -129,19 +157,24 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
           const id = parsed["id"];
           const waitId = parsed["waitId"];
           if (typeof id !== "number" || typeof waitId !== "string") return;
-          const used = io.useGrant === undefined ? false : await io.useGrant(waitId);
-          write(`${JSON.stringify({ type: "grant_ack", id, used })}\n`);
+          void (async () => {
+            const used = io.useGrant === undefined ? false : await io.useGrant(waitId);
+            write(`${JSON.stringify({ type: "grant_ack", id, used })}\n`);
+          })();
           return;
         }
         if (type === "ask_call") {
           const id = parsed["id"];
           if (typeof id !== "number") return;
           const call = callQuestionOf(parsed);
-          const answer: CallAnswer =
-            call === undefined || io.ask === undefined
-              ? { decision: "deny", reason: "the host cannot ask" }
-              : await io.ask(call);
-          write(`${JSON.stringify({ type: "ask_ack", id, ...answer })}\n`);
+          const ask = io.ask;
+          void (async () => {
+            const answer: CallAnswer =
+              call === undefined || ask === undefined
+                ? { decision: "deny", reason: "the host cannot ask" }
+                : await ask(call);
+            write(`${JSON.stringify({ type: "ask_ack", id, ...answer })}\n`);
+          })();
           return;
         }
         if (type === "ask_form") {
@@ -149,19 +182,21 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
           if (typeof id !== "number") return;
           const questions = parsed["questions"];
           const sessionValue = parsed["session"];
+          const askForm = io.askForm;
           const form: FormQuestionRequest | undefined =
-            Array.isArray(questions) && io.askForm !== undefined
+            Array.isArray(questions) && askForm !== undefined
               ? {
                   questions: questions as readonly AskQuestion[],
                   session: typeof sessionValue === "string" ? sessionValue : null,
                 }
               : undefined;
-          const askForm = io.askForm;
-          const answer: FormAnswer =
-            form === undefined || askForm === undefined
-              ? { decision: "rejected" }
-              : await askForm(form);
-          write(`${JSON.stringify({ type: "ask_form_ack", id, ...answer })}\n`);
+          void (async () => {
+            const answer: FormAnswer =
+              form === undefined || askForm === undefined
+                ? { decision: "rejected" }
+                : await askForm(form);
+            write(`${JSON.stringify({ type: "ask_form_ack", id, ...answer })}\n`);
+          })();
           return;
         }
         if (type === "ask_resolved") return;
@@ -179,33 +214,97 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
             if (newline === -1) break;
             const line = buffer.slice(0, newline);
             buffer = buffer.slice(newline + 1);
-            await handleLine(line);
+            handleLine(line);
           }
         }
         buffer += decoder.decode();
-        if (buffer.length > 0) await handleLine(buffer);
+        if (buffer.length > 0) handleLine(buffer);
       })();
       stdoutDone.catch(() => undefined);
 
-      const onCancel = (): void => {
-        write(`${JSON.stringify({ type: "stop" })}\n`);
+      const killGroup = (signal: NodeJS.Signals): void => {
         if (pid !== undefined) {
-          const killed = killProcessGroup(pid, "SIGKILL");
+          const killed = killProcessGroup(pid, signal);
           if (!killed) {
             try {
-              child.kill("SIGKILL");
+              child.kill(signal);
             } catch {
               // Already gone.
             }
           }
         } else {
           try {
-            child.kill("SIGKILL");
+            child.kill(signal);
           } catch {
             // Never started.
           }
         }
-        resolveExited();
+      };
+
+      let settled = false;
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      let resolveRun: (code: number) => void = () => undefined;
+      const runDone = new Promise<number>((resolve) => {
+        resolveRun = resolve;
+      });
+      const settle = (exit: { readonly code: number | null; readonly signal: string | null }, spawnError?: string): void => {
+        if (settled) return;
+        settled = true;
+        if (stopTimer !== undefined) clearTimeout(stopTimer);
+        // Remove the watcher and any group children left when the worker ended.
+        if (pid !== undefined) killProcessGroup(pid, "SIGKILL");
+        void (async () => {
+          await Promise.race([
+            stdoutDone,
+            new Promise<void>((resolve) => setTimeout(resolve, DRAIN_GRACE_MS)),
+          ]);
+          rmSync(safeDir, { recursive: true, force: true });
+          resolveExited();
+          if (spawnError !== undefined) {
+            resolveRun(1);
+            return;
+          }
+          if (!cancel.aborted && !resultSeen) {
+            const tail = stderrTail.trim();
+            const how =
+              exit.signal !== null
+                ? `was killed by ${exit.signal}`
+                : `ended without a result (exit code ${exit.code ?? 0})`;
+            resolveRun(-1);
+            // Store the failure message for the caller below.
+            failureMessage = `the agent process ${how}${tail.length > 0 ? `: ${tail}` : ""}`;
+            return;
+          }
+          resolveRun(exit.code ?? 0);
+        })();
+      };
+      let failureMessage: string | undefined;
+
+      child.once("exit", (code, signal) => settle({ code, signal }));
+      child.once("error", (error) => {
+        stderrTail = `${stderrTail}${error.message}`.slice(-4096);
+        settle({ code: null, signal: null }, error.message);
+      });
+
+      const onCancel = (): void => {
+        write(`${JSON.stringify({ type: "stop" })}\n`);
+        killGroup("SIGTERM");
+        stopTimer = setTimeout(() => {
+          stopTimer = undefined;
+          if (settled) return;
+          void (async () => {
+            if (pid !== undefined) {
+              try {
+                const rows = await readProcessTable();
+                const tree = processTree(rows, pid).filter((row) => row.pid !== pid);
+                signalRows(tree, "SIGKILL");
+              } catch {
+                // Best effort before the group kill.
+              }
+            }
+            killGroup("SIGKILL");
+          })();
+        }, KILL_GRACE_MS);
       };
       cancel.addEventListener("abort", onCancel, { once: true });
 
@@ -215,26 +314,10 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
         write(`${JSON.stringify({ type: "message", text })}\n`);
       });
 
-      const exit = await new Promise<{ readonly code: number | null; readonly signal: string | null }>(
-        (resolve) => {
-          child.once("exit", (code, signal) => resolve({ code, signal }));
-          child.once("error", () => resolve({ code: null, signal: null }));
-        },
-      );
+      const code = await runDone;
       cancel.removeEventListener("abort", onCancel);
-      await Promise.race([stdoutDone, new Promise<void>((resolve) => setTimeout(resolve, 250))]);
-      resolveExited();
-      if (!cancel.aborted && !resultSeen) {
-        const tail = stderrTail.trim();
-        const how =
-          exit.signal !== null
-            ? `was killed by ${exit.signal}`
-            : `ended without a result (exit code ${exit.code ?? 0})`;
-        throw new Error(`the agent process ${how}${tail.length > 0 ? `: ${tail}` : ""}`);
-      }
-      return exit.code ?? 0;
+      if (code === -1) throw new Error(failureMessage ?? "the agent process ended without a result");
+      return code;
     },
   });
-  void exited;
-  return session;
 }
