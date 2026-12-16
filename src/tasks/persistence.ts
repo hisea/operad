@@ -101,6 +101,13 @@ function decodeTask(stored: StoredObject): Task {
   const prepareRun = optionalNumber(data.prepareRun) ?? 0;
   const prepareCancelled = data.prepareCancelled === true ? true : undefined;
   const changed = typeof data.changed === "boolean" ? data.changed : undefined;
+  const agent = optionalText(data.agent);
+  const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
+  const repeatAfter = optionalNumber(data.repeatAfter);
+  const seriesId = optionalText(data.seriesId);
+  const lastRunId = optionalText(data.lastRunId);
+  const lastSkip = optionalText(data.lastSkip);
+  const queueFront = optionalNumber(data.queueFront);
   return {
     id: stored.id,
     owner: {
@@ -131,6 +138,13 @@ function decodeTask(stored: StoredObject): Task {
     ...(result === undefined ? {} : { result }),
     ...(mergingRevision === undefined ? {} : { mergingRevision }),
     ...(changed === undefined ? {} : { changed }),
+    ...(agent === undefined ? {} : { agent }),
+    ...(confirmed === undefined ? {} : { confirmed }),
+    ...(repeatAfter === undefined ? {} : { repeatAfter }),
+    ...(seriesId === undefined ? {} : { seriesId }),
+    ...(lastRunId === undefined ? {} : { lastRunId }),
+    ...(lastSkip === undefined ? {} : { lastSkip }),
+    ...(queueFront === undefined ? {} : { queueFront }),
   };
 }
 
@@ -176,6 +190,13 @@ function encodeTask(task: Task): JsonObject {
   if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
   if (task.changed !== undefined) data.changed = task.changed;
   if (task.prepareCancelled === true) data.prepareCancelled = true;
+  if (task.agent !== undefined) data.agent = task.agent;
+  if (task.confirmed !== undefined) data.confirmed = task.confirmed;
+  if (task.repeatAfter !== undefined) data.repeatAfter = task.repeatAfter;
+  if (task.seriesId !== undefined) data.seriesId = task.seriesId;
+  if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;
+  if (task.lastSkip !== undefined) data.lastSkip = task.lastSkip;
+  if (task.queueFront !== undefined) data.queueFront = task.queueFront;
   return data;
 }
 

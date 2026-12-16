@@ -14,8 +14,10 @@ export const PROJECT_SETTINGS_FILE = ".operad/project.json";
 export const PROJECT_SETTINGS_CANDIDATES: readonly string[] = [
   PROJECT_SETTINGS_FILE,
   ".operad/settings.json",
+  ".operad/queues.json",
   "project.json",
   "settings.json",
+  "queues.json",
 ];
 
 /** The queue a project has when its settings do not name one. */
@@ -88,7 +90,15 @@ function readAgentsList(value: unknown, at: string): readonly string[] | string 
 
 function readQueue(value: unknown, at: string): QueueSettings | string {
   if (!isRecord(value)) return `${at} must be an object`;
-  const allowed = new Set(["agents", "workers", "places", "tasks", "concurrency"]);
+  const allowed = new Set([
+    "agents",
+    "workers",
+    "places",
+    "tasks",
+    "concurrency",
+    "maxTasks",
+    "atOnce",
+  ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) return `${at}.${key} is not a queue setting`;
   }
@@ -96,7 +106,8 @@ function readQueue(value: unknown, at: string): QueueSettings | string {
   if (rawAgents === undefined) return `${at}.agents must be a list of agent names`;
   const agents = readAgentsList(rawAgents, `${at}.agents`);
   if (typeof agents === "string") return agents;
-  const rawPlaces = value["places"] ?? value["tasks"] ?? value["concurrency"];
+  const rawPlaces =
+    value["places"] ?? value["tasks"] ?? value["concurrency"] ?? value["maxTasks"] ?? value["atOnce"];
   let places = 1;
   if (rawPlaces !== undefined) {
     if (typeof rawPlaces !== "number" || !Number.isInteger(rawPlaces) || rawPlaces < 1) {

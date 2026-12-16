@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/project.schema.json",
+  "title": "operad project settings",
+  "description": "A project's queues in .operad/project.json: each queue lists the agents tried in order and how many of its tasks run at once, and the project has a default queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "defaultQueue": {
+      "type": "string",
+      "minLength": 1,
+      "default": "default",
+      "description": "The queue a task belongs to when it names none."
+    },
+    "queues": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": "Agents",
+            "description": "The agents that work on this queue, in the order they are tried."
+          },
+          "places": {
+            "type": "integer",
+            "title": "Tasks at once",
+            "minimum": 1,
+            "default": 1,
+            "description": "How many tasks of this queue run at once."
+          },
+          "workers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Older name of agents."
+          },
+          "tasks": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
+          },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
+          },
+          "maxTasks": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
+          },
+          "atOnce": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
+          }
+        },
+        "anyOf": [
+          { "required": ["agents"] },
+          { "required": ["workers"] }
+        ]
+      }
+    }
+  },
+  "required": ["queues"]
+}

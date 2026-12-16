@@ -60,6 +60,16 @@
             "type": "integer",
             "minimum": 1,
             "description": "Older name of places."
+          },
+          "maxTasks": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
+          },
+          "atOnce": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Older name of places."
           }
         },
         "anyOf": [

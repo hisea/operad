@@ -1,6 +1,8 @@
 /** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
 
+import type { AgentLimiter, AgentsSettings } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
+import type { ProjectSettings } from "./project-settings.ts";
 
 /** The five user-visible task states of ADR 0002 D3. */
 export const TASK_STATES = ["queued", "working", "pending", "done", "closed"] as const;
@@ -58,7 +60,7 @@ export interface TaskRules {
 export interface TaskRuleInput {
   readonly after?: readonly string[] | undefined;
   readonly start?: TaskStart | undefined;
-  readonly queue: string;
+  readonly queue?: string | undefined;
   readonly checks?: readonly string[] | undefined;
   readonly doneBy?: TaskDoneRule | undefined;
   readonly openerAuthorised?: boolean | undefined;
@@ -109,6 +111,20 @@ export interface Task {
   readonly prepareRun: number;
   /** Internal: a reply cancelled the prepare run, so only a result naming the new run applies. */
   readonly prepareCancelled?: boolean | undefined;
+  /** The agent chosen from its queue while it holds a place. */
+  readonly agent?: string | undefined;
+  /** True once a person confirmed a repeating task, so its times may run. */
+  readonly confirmed?: boolean | undefined;
+  /** The last time a repeating task processed, in the injected clock's milliseconds. */
+  readonly repeatAfter?: number | undefined;
+  /** The repeating task that opened this run, when it is a repeat run. */
+  readonly seriesId?: string | undefined;
+  /** Internal: the latest run opened by a repeating task. */
+  readonly lastRunId?: string | undefined;
+  /** The latest time skipped because the previous run had not ended, in one line. */
+  readonly lastSkip?: string | undefined;
+  /** Internal: a queue front marker; higher runs before lower, newest first. */
+  readonly queueFront?: number | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -131,6 +147,8 @@ export interface OpenTaskInput {
   /** Its first message: what to do. */
   readonly message: string;
   readonly rules: TaskRuleInput;
+  /** Internal: the repeating task that opened this run. */
+  readonly seriesId?: string | undefined;
 }
 
 /** Filters for listing tasks. */
@@ -143,13 +161,13 @@ export interface TaskFilter {
   readonly after?: string | undefined;
 }
 
-/** How starting a task is decided (D8 leaves queues and agents for later). */
+/** How starting a task is decided (D8). */
 export type StartDecision =
   | { readonly ok: true }
   | {
       readonly ok: false;
       readonly reason: string;
-      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue";
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent";
     };
 
 export interface StartOptions {
@@ -198,6 +216,30 @@ export interface TaskMerger {
 
 export type TaskAcceptActor = "person" | "opener";
 
+/** A project's queues, or one project's settings in a map keyed by project id. */
+export type ProjectSettingsSource =
+  | ProjectSettings
+  | Readonly<Record<string, ProjectSettings>>;
+
+/** One repeating time skipped because the previous run had not ended. */
+export interface RepeatSkip {
+  readonly taskId: string;
+  readonly time: number;
+  readonly line: string;
+}
+
+/** What one pass of the scheduler did. */
+export interface TickResult {
+  /** Runs opened from repeating tasks. */
+  readonly opened: readonly Task[];
+  /** Queued tasks that took a place and started. */
+  readonly started: readonly Task[];
+  /** Repeating times skipped because the previous run had not ended. */
+  readonly skipped: readonly RepeatSkip[];
+  /** Every one-line note the pass said, such as skipped times. */
+  readonly lines: readonly string[];
+}
+
 export interface TasksOptions {
   readonly store: Store;
   readonly clock?: (() => number) | undefined;
@@ -209,6 +251,19 @@ export interface TasksOptions {
   readonly merge?: TaskMerger | undefined;
   /** Queue capacities until D8 settings own them; every place check reads this. */
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
+  /** The project's queues, for one project or a map keyed by project id. */
+  readonly projectSettings?: ProjectSettingsSource | undefined;
+  /** Aliases of projectSettings used by callers. */
+  readonly queues?: ProjectSettingsSource | undefined;
+  readonly projectQueues?: ProjectSettingsSource | undefined;
+  readonly queueSettings?: ProjectSettingsSource | undefined;
+  readonly projectQueueSettings?: ProjectSettingsSource | undefined;
+  /** The home's agent settings, or the shared limiter they are loaded into. */
+  readonly agents?: AgentsSettings | AgentLimiter | undefined;
+  readonly agentsSettings?: AgentsSettings | undefined;
+  readonly agentSettings?: AgentsSettings | undefined;
+  readonly agentLimiter?: AgentLimiter | undefined;
+  readonly limiter?: AgentLimiter | undefined;
 }
 
 /** The tasks module on one store. */
@@ -218,19 +273,43 @@ export interface Tasks {
   list(filter?: TaskFilter): readonly Task[];
   updateRules(id: string, changes: TaskRuleChanges): Task;
   setAfter(id: string, after: readonly string[]): Task;
+  /** Puts a task before the other queued tasks of its queue. */
+  moveToFront(id: string): Task;
+  /** Confirms a repeating task once, so its times may run. */
+  confirm(id: string): Task;
+  /** The same as confirm, named for repeating tasks. */
+  confirmRepeat(id: string): Task;
+  /** The same as confirm, named for repeating tasks. */
+  confirmRepeating(id: string): Task;
+  /** Uses new project queue settings for later starts and opens. */
+  setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void;
+  /** Uses new project queue settings for every project. */
+  setQueues(settings: ProjectSettings): void;
+  /** Uses new home agent settings for later starts. */
+  setAgentsSettings(settings: AgentsSettings): void;
   reply(id: string, text: string): Task;
   close(id: string): Task;
 
-  /** Checks that every task it comes after is done (or waived closed). */
+  /** Checks that every rule to start holds and says why when one does not. */
   canStart(id: string, options?: StartOptions): StartDecision;
   start(id: string, options?: StartOptions): Task;
-  /** Starts the first queued task of a queue that can start, for D8 later. */
+  /** Starts the first queued task of a queue that can start, in queue order. */
   startNext(
     queue: string,
     options?: Pick<StartOptions, "now" | "prepare">,
   ): Task | undefined;
   /** How many places of a queue are held now (working tasks only). */
   queuePlacesUsed(queue: string): number;
+  /** Opens due repeat runs and starts every task that can start now. */
+  tick(now?: number): TickResult;
+  /** Alias of tick. */
+  runDue(now?: number): TickResult;
+  /** Alias of tick. */
+  schedule(now?: number): TickResult;
+  /** Opens due repeat runs and reports skips, without starting queue places. */
+  fireRepeats(now?: number): TickResult;
+  /** Starts every queued task that can start now, without opening repeat runs. */
+  startQueued(now?: number): readonly Task[];
 
   finishPrepare(id: string, run?: number): Task;
   prepareNothingToDo(id: string, answer: string, run?: number): Task;
