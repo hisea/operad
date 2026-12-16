@@ -224,3 +224,9 @@ merge.
 | T-0003-M30 | src/agents/worker/process-session.ts | did not use the Windows job-object worker path | the Windows worker process path > runs the worker in a job and stops it after the stop line and grace period |
 | T-0003-M31 | src/agents/pi/index.ts | dropped the PiAdapter env option from the child process session | the child process worker session > PiAdapter passes its env option and the profile env to the worker child |
 | T-0003-M32 | src/agents/worker/environment.ts | ignored environment names interpolated from models.json | the explicit worker environment > keeps environment names interpolated from models.json |
+| T-0003-M33 | src/agents/worker/environment.ts | added suffix rules for password, token and secret keys | the explicit worker environment > does not pass unrelated server secrets or custom credential-looking names |
+| T-0003-M34 | src/agents/worker/environment.ts | dropped CLOUDFLARE_ACCOUNT_ID from the explicit list | the explicit worker environment > keeps pi and vertex provider credentials and other provider keys |
+| T-0003-M35 | src/agents/worker/environment.ts | parsed models.json without stripping its comments and trailing commas | the explicit worker environment > keeps environment names interpolated from commented models.json |
+| T-0003-M36 | src/agents/worker/environment.ts | compared override and delete names exactly instead of without case | the explicit worker environment > overrides and deletes compare names without case |
+| T-0003-M37 | src/agents/worker/process-session.ts | discarded the launcher fallback warning when no warn callback was given | the Windows worker process path > logs the launcher fallback notice when no warn callback is given |
+| T-0003-M38 | src/agents/worker/environment.ts | dropped the VERTEX_REGION_CLAUDE_* allowed prefix family | the explicit worker environment > keeps pi and vertex provider credentials and other provider keys |
