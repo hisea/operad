@@ -70,6 +70,8 @@ export interface TaskRuleInput {
 export interface TaskMessage {
   readonly text: string;
   readonly time: number;
+  /** Internal: a repeat note the server said, not an instruction from a person. */
+  readonly note?: boolean | undefined;
 }
 
 export type AcceptedBy = "person" | "opener" | "itself";

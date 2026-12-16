@@ -74,7 +74,11 @@ function decodeMessages(value: unknown): TaskMessage[] {
   const messages: TaskMessage[] = [];
   for (const item of value) {
     if (!isRecord(item)) throw new TaskRuleError("a message in the stored task is not an object");
-    messages.push({ text: text(item.text, "message.text"), time: number(item.time, "message.time") });
+    messages.push({
+      text: text(item.text, "message.text"),
+      time: number(item.time, "message.time"),
+      ...(item.note === true ? { note: true } : {}),
+    });
   }
   return messages;
 }
@@ -176,7 +180,11 @@ function encodeTask(task: Task): JsonObject {
     doneBy: task.rules.doneBy,
     openerAuthorised: task.rules.openerAuthorised,
     state: task.state,
-    messages: task.messages.map((message) => ({ text: message.text, time: message.time })),
+    messages: task.messages.map((message) => ({
+      text: message.text,
+      time: message.time,
+      ...(message.note === true ? { note: true } : {}),
+    })),
     head: task.head,
     checked: task.checked,
     merged: task.merged,

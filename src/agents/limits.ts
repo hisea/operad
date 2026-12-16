@@ -52,6 +52,7 @@ interface PlaceState {
   readonly agent: string;
   held: boolean;
   claimed: boolean;
+  stopRequested: boolean;
   stop?: (() => Promise<void>) | undefined;
 }
 
@@ -78,15 +79,26 @@ export function claimAgentPlace(place: AgentPlace): boolean {
   return true;
 }
 
-/** Asks the session owning a place to stop. */
+/** Asks the session owning a place to stop, even before its session is bound. */
 export async function stopAgentPlace(place: AgentPlace): Promise<void> {
-  const stop = PLACE_STATES.get(place)?.stop;
-  if (stop !== undefined) await stop();
+  const state = PLACE_STATES.get(place);
+  if (state === undefined) return;
+  const stop = state.stop;
+  if (stop !== undefined) {
+    await stop();
+    return;
+  }
+  state.stopRequested = true;
 }
 
 function bindAgentPlaceSession(place: AgentPlace, stop: () => Promise<void>): void {
   const state = PLACE_STATES.get(place);
-  if (state !== undefined) state.stop = stop;
+  if (state === undefined) return;
+  state.stop = stop;
+  if (state.stopRequested) {
+    state.stopRequested = false;
+    void stop().catch(() => undefined);
+  }
 }
 
 interface Waiter {
@@ -178,7 +190,7 @@ export class AgentLimiter {
       this.held.set(agent, places);
     }
     places.set(token, holder);
-    const state: PlaceState = { agent, held: true, claimed: false };
+    const state: PlaceState = { agent, held: true, claimed: false, stopRequested: false };
     const place: AgentPlace = {
       agent,
       get held() {
@@ -188,6 +200,7 @@ export class AgentLimiter {
         if (!state.held) return;
         state.held = false;
         state.stop = undefined;
+        state.stopRequested = false;
         const current = this.held.get(agent);
         if (current === undefined || !current.delete(token)) return;
         if (current.size === 0) this.held.delete(agent);

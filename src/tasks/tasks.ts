@@ -213,8 +213,8 @@ function isEnded(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }
 
-function isRepeatNote(text: string): boolean {
-  return text.startsWith("skipped ") || text.startsWith("could not open repeat at ");
+function isRepeatNote(message: TaskMessage): boolean {
+  return message.note === true;
 }
 
 function lastDueBefore(task: Task, now: number): number | undefined {
@@ -580,9 +580,9 @@ class TaskService implements Tasks {
     };
     const now = this.clock();
     let changed = changeTask(task, now, { rules });
-    if (task.state === "working") this.stopTaskSession(id);
     changed = this.refreshDependencyState(changed, map, now, afterChanged);
     if (checksChanged) {
+      if (task.state === "working") this.stopTaskSession(id);
       this.abortActive(id);
       const invalidated = changeTask(changed, now, {
         checked: -1,
@@ -1071,7 +1071,7 @@ class TaskService implements Tasks {
             skippedTimes.push(due);
             template = changeTask(template, at, { repeatAfter: due });
           } else {
-            const instructions = template.messages.filter((item) => !isRepeatNote(item.text));
+            const instructions = template.messages.filter((item) => !isRepeatNote(item));
             const seeded =
               instructions.length > 0
                 ? instructions
@@ -1145,7 +1145,7 @@ class TaskService implements Tasks {
         if (note !== undefined) changes.lastSkip = note;
         changes.messages = [
           ...template.messages,
-          ...notes.map((text) => ({ text, time: at })),
+          ...notes.map((text) => ({ text, time: at, note: true })),
         ];
       }
       if (template.reason !== reason) changes.reason = reason;
