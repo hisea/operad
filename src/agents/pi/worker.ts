@@ -293,6 +293,11 @@ export async function runWorker(
   cancel: AbortSignal,
   hooks: WorkerHooks = {},
 ): Promise<number> {
+  const access = readProfile(input.access ?? {});
+  if (!access.ok) {
+    io.line(failure("invalid_input", `access.${access.message}`, input));
+    return EXIT_FAILED;
+  }
   if (input.resumeSession !== undefined && !existsSync(input.resumeSession)) {
     io.line(failure("session_missing", `resumeSession does not exist: ${input.resumeSession}`));
     return EXIT_FAILED;
@@ -360,8 +365,7 @@ export async function runWorker(
   // The one extension operad loads. Its tool_call handler asks the access
   // matcher; a refusal blocks the call and the agent goes on.
   const bashTimeoutSecs = input.bashTimeoutSecs ?? DEFAULT_BASH_TIMEOUT_SECS;
-  const access = readProfile(input.access ?? {});
-  const startProfile: AccessProfile = access.ok ? access.profile : {};
+  const startProfile: AccessProfile = access.profile;
   // A chat writes its live level beside the profile; reading it per call lets a
   // change reach a reply that is already running, including a lowering.
   const currentProfile = (): AccessProfile => liveAccess(startProfile);
@@ -860,13 +864,25 @@ export async function runWorker(
   };
 
   // A message the host sends mid-run steers the agent: pi delivers it after
-  // the tool call that is running.
-  io.onMessage?.((text) => {
+  // the tool call that is running. Messages that arrive before the initial
+  // prompt has started wait here instead of racing it.
+  let initialPromptStarted = false;
+  const waitingMessages: string[] = [];
+  const steer = (text: string): void => {
+    if (!initialPromptStarted) {
+      waitingMessages.push(text);
+      return;
+    }
     io.log("a message from the host is given to pi");
     session.prompt(text, { streamingBehavior: "steer", expandPromptTemplates: false }).catch((error: unknown) => {
       io.log(`a message to pi was not delivered: ${messageOf(error)}`);
     });
-  });
+  };
+  io.onMessage?.((text) => steer(text));
+  const startInitialPrompt = (): void => {
+    initialPromptStarted = true;
+    for (const text of waitingMessages.splice(0)) steer(text);
+  };
 
   let cancelled = cancel.aborted;
   const onCancel = (): void => {
@@ -889,12 +905,14 @@ export async function runWorker(
         const images = await Promise.all((input.images ?? []).map((image) => readImage(image)));
         // The prompt is operad's text, not a line at pi's terminal: a leading
         // `/` is never one of pi's commands or a prompt template.
-        await session.prompt(input.prompt, {
+        const initial = session.prompt(input.prompt, {
           expandPromptTemplates: false,
           ...(images.length === 0
             ? {}
             : { images: images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mediaType })) }),
         });
+        startInitialPrompt();
+        await initial;
       } catch (error) {
         if (!cancelled) {
           return finish(

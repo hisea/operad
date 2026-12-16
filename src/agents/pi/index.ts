@@ -14,6 +14,10 @@ import type {
 } from "../adapter.ts";
 import type { AccessProfile } from "../access/index.ts";
 import { createLocalSession } from "../worker/local.ts";
+import {
+  createWorkerProcessSession,
+  type WorkerProcessProgram,
+} from "../worker/process-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type { ImageInput } from "../worker/images.ts";
@@ -92,15 +96,16 @@ export interface PiAdapterOptions {
   readonly pi?: PiLibrary | undefined;
   readonly registerProviders?: WorkerHooks["registerProviders"];
   readonly observeResources?: WorkerHooks["observeResources"];
-}
-
-function accessRecord(access: AccessProfile): Readonly<Record<string, unknown>> {
-  return { ...access };
+  /** Tells the caller that a one-time permission was used; a false answer refuses it. */
+  readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+  /** Test seam: replaces the worker child program. */
+  readonly workerProgram?: WorkerProcessProgram | undefined;
 }
 
 export class PiAdapter implements AgentAdapter {
   readonly name = "pi";
   private readonly options: PiAdapterOptions;
+  private readonly usedGrants = new Set<string>();
 
   constructor(options: PiAdapterOptions = {}) {
     this.options = options;
@@ -112,6 +117,19 @@ export class PiAdapter implements AgentAdapter {
 
   resume(request: AgentResumeRequest): Promise<AgentSession> {
     return Promise.resolve(this.open(request, request.sessionId));
+  }
+
+  private async grantUsed(waitId: string): Promise<boolean> {
+    if (this.usedGrants.has(waitId)) return false;
+    if (this.options.useGrant !== undefined) {
+      try {
+        if (!(await this.options.useGrant(waitId))) return false;
+      } catch {
+        return false;
+      }
+    }
+    this.usedGrants.add(waitId);
+    return true;
   }
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
@@ -128,7 +146,7 @@ export class PiAdapter implements AgentAdapter {
       modelsPath,
       agentDir,
       sessionDir,
-      access: accessRecord(request.access),
+      access: request.access,
       ...(options.piCommand === undefined ? {} : { piCommand: options.piCommand }),
       piHome: home,
       ...(resumeSession === undefined ? {} : { resumeSession }),
@@ -152,10 +170,38 @@ export class PiAdapter implements AgentAdapter {
       ...(options.pruneNow === undefined ? {} : { pruneNow: options.pruneNow }),
       ...(options.observeResources === undefined ? {} : { observeResources: options.observeResources }),
     };
-    return createLocalSession({
-      grants: request.access.grants,
-      run: (io, cancel) =>
-        runWorker(input, io as unknown as WorkerIo, cancel, hooks),
+    const local =
+      options.pi !== undefined ||
+      options.registerProviders !== undefined ||
+      options.observeResources !== undefined ||
+      options.now !== undefined ||
+      options.pruneNow !== undefined;
+    if (local) {
+      return createLocalSession({
+        grants: request.access.grants,
+        useGrant: (waitId) => this.grantUsed(waitId),
+        run: async (io, cancel) => {
+          const previousBashEnv = process.env["BASH_ENV"];
+          const previousEnv = process.env["ENV"];
+          delete process.env["BASH_ENV"];
+          delete process.env["ENV"];
+          try {
+            return await runWorker(input, io as unknown as WorkerIo, cancel, hooks);
+          } finally {
+            if (previousBashEnv === undefined) delete process.env["BASH_ENV"];
+            else process.env["BASH_ENV"] = previousBashEnv;
+            if (previousEnv === undefined) delete process.env["ENV"];
+            else process.env["ENV"] = previousEnv;
+          }
+        },
+      });
+    }
+    return createWorkerProcessSession({
+      agent: "pi",
+      input,
+      cwd: request.cwd,
+      useGrant: (waitId) => this.grantUsed(waitId),
+      ...(options.workerProgram === undefined ? {} : { workerProgram: options.workerProgram }),
     });
   }
 }

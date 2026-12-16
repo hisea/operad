@@ -32,7 +32,7 @@ export interface WorkerInput {
   /** With no model: the `models` setting, whose usable ones are chosen first. */
   readonly offeredModels?: readonly string[] | undefined;
   readonly thinkingLevel?: WorkerThinkingLevel | undefined;
-  readonly access?: Readonly<Record<string, unknown>> | undefined;
+  readonly access?: unknown;
   readonly bashTimeoutSecs?: number | undefined;
   readonly secretValues?: readonly string[] | undefined;
   readonly images?: readonly ImageInput[] | undefined;

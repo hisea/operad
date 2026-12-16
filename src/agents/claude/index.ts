@@ -9,8 +9,11 @@ import type {
   AgentSession,
   AgentStartRequest,
 } from "../adapter.ts";
-import type { AccessProfile } from "../access/index.ts";
 import { createLocalSession } from "../worker/local.ts";
+import {
+  createWorkerProcessSession,
+  type WorkerProcessProgram,
+} from "../worker/process-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type { WorkerEffort, WorkerInput } from "./protocol.ts";
@@ -38,15 +41,16 @@ export interface ClaudeAdapterOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   /** Test seam: replaces the process the SDK starts. */
   readonly spawnClaudeCodeProcess?: WorkerHooks["spawnClaudeCodeProcess"];
-}
-
-function accessRecord(access: AccessProfile): Readonly<Record<string, unknown>> {
-  return { ...access };
+  /** Tells the caller that a one-time permission was used; a false answer refuses it. */
+  readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+  /** Test seam: replaces the worker child program. */
+  readonly workerProgram?: WorkerProcessProgram | undefined;
 }
 
 export class ClaudeAdapter implements AgentAdapter {
   readonly name = "claude";
   private readonly options: ClaudeAdapterOptions;
+  private readonly usedGrants = new Set<string>();
 
   constructor(options: ClaudeAdapterOptions = {}) {
     this.options = options;
@@ -60,12 +64,25 @@ export class ClaudeAdapter implements AgentAdapter {
     return Promise.resolve(this.open(request, request.sessionId));
   }
 
+  private async grantUsed(waitId: string): Promise<boolean> {
+    if (this.usedGrants.has(waitId)) return false;
+    if (this.options.useGrant !== undefined) {
+      try {
+        if (!(await this.options.useGrant(waitId))) return false;
+      } catch {
+        return false;
+      }
+    }
+    this.usedGrants.add(waitId);
+    return true;
+  }
+
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
     const options = this.options;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
-      access: accessRecord(request.access),
+      access: request.access,
       ...(options.command === undefined ? {} : { command: options.command }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       ...(options.model === undefined ? {} : { model: options.model }),
@@ -84,10 +101,23 @@ export class ClaudeAdapter implements AgentAdapter {
         ? {}
         : { spawnClaudeCodeProcess: options.spawnClaudeCodeProcess }),
     };
-    return createLocalSession({
-      grants: request.access.grants,
-      run: (io, cancel) =>
-        runWorker(input, io as unknown as WorkerIo, cancel, hooks),
+    const local =
+      options.spawnClaudeCodeProcess !== undefined || options.now !== undefined;
+    if (local) {
+      return createLocalSession({
+        grants: request.access.grants,
+        useGrant: (waitId) => this.grantUsed(waitId),
+        run: (io, cancel) =>
+          runWorker(input, io as unknown as WorkerIo, cancel, hooks),
+      });
+    }
+    return createWorkerProcessSession({
+      agent: "claude",
+      input,
+      cwd: request.cwd,
+      ...(options.env === undefined ? {} : { env: options.env }),
+      useGrant: (waitId) => this.grantUsed(waitId),
+      ...(options.workerProgram === undefined ? {} : { workerProgram: options.workerProgram }),
     });
   }
 }

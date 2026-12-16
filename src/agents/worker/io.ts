@@ -44,3 +44,16 @@ export interface WorkerIo<TLine = unknown> {
   askForm?(form: FormQuestionRequest): Promise<FormAnswer>;
   onMessage?(handler: (text: string) => void): void;
 }
+
+/** The text of a `message` stdin line, or undefined for any other line. */
+export function messageText(line: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(line);
+    if (typeof value !== "object" || value === null) return undefined;
+    if (Reflect.get(value, "type") !== "message") return undefined;
+    const text: unknown = Reflect.get(value, "text");
+    return typeof text === "string" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -564,7 +564,7 @@ export function spawnWatched(
   const script = [
     "parent=$1",
     "shift",
-    '( while kill -0 "$parent" 2>/dev/null; do sleep 1; done; kill -KILL -$$ ) >/dev/null 2>&1 &',
+    '( while kill -0 "$parent" 2>/dev/null && kill -0 $$ 2>/dev/null; do sleep 1; done; kill -KILL -$$ ) >/dev/null 2>&1 &',
     'exec "$@"',
   ].join("\n");
   return spawnProcess(
@@ -733,15 +733,6 @@ class ClaudeSession {
     cancel.addEventListener("abort", onCancel, { once: true });
     if (cancel.aborted) onCancel();
 
-    io.onMessage?.((text) => {
-      const next = (async function* () {
-        yield { ...userMessage(text), priority: "next" as const };
-      })();
-      this.session?.streamInput(next).catch((error: unknown) => {
-        io.log(`a message to claude was not delivered: ${messageOf(error)}`);
-      });
-    });
-
     this.started = true;
     try {
       this.session = query({
@@ -759,6 +750,14 @@ class ClaudeSession {
       io.line(failure("model_error", messageOf(error)));
       return EXIT_FAILED;
     }
+    io.onMessage?.((text) => {
+      const next = (async function* () {
+        yield { ...userMessage(text), priority: "next" as const };
+      })();
+      this.session?.streamInput(next).catch((error: unknown) => {
+        io.log(`a message to claude was not delivered: ${messageOf(error)}`);
+      });
+    });
     this.account = this.session.initializationResult().then(
       (init) => init.account,
       () => undefined,
@@ -1395,6 +1394,11 @@ export async function runWorker(
   cancel: AbortSignal,
   hooks: WorkerHooks = {},
 ): Promise<number> {
+  const profile = readProfile(input.access ?? {});
+  if (!profile.ok) {
+    io.line(failure("invalid_input", `access.${profile.message}`));
+    return EXIT_FAILED;
+  }
   let executable = "claude";
   if (hooks.spawnClaudeCodeProcess === undefined) {
     try {

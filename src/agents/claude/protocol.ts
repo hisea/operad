@@ -37,7 +37,7 @@ export interface WorkerInput {
   readonly resumeSession?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: WorkerEffort | undefined;
-  readonly access?: Readonly<Record<string, unknown>> | undefined;
+  readonly access?: unknown;
   readonly maxTurns?: number | undefined;
   readonly budgetUsd?: number | undefined;
   /** The longest a Bash call may run in the foreground, in seconds. */

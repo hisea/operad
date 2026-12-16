@@ -45,6 +45,18 @@ export interface AgentUsage {
 /** Why a session ended. */
 export type AgentEndReason = "done" | "failed" | "cancelled" | "wall" | "stall";
 
+/** Set when a run stopped at a usage limit. */
+export interface AgentModelError {
+  readonly kind: "usage_limit";
+  readonly message: string;
+  readonly rateLimitType: string | null;
+  readonly resetsAt: number | null;
+  /** How long until the reset, in seconds; null when the agent gave no reset time. */
+  readonly retry_after_secs: number | null;
+  /** When the rate limit was reported, in epoch milliseconds; null without a reset time. */
+  readonly reported_at: number | null;
+}
+
 /** One event of a session's stream. */
 export type AgentEvent =
   | { readonly type: "text"; readonly text: string }
@@ -69,6 +81,20 @@ export type AgentEvent =
       readonly id: string;
     }
   | { readonly type: "usage"; readonly usage: AgentUsage }
+  | {
+      readonly type: "rate-limit";
+      readonly status: string;
+      readonly rateLimitType: string | null;
+      readonly resetsAt: number | null;
+    }
+  | {
+      readonly type: "retry-start";
+      readonly attempt: number;
+      readonly maxAttempts: number;
+      readonly delayMs: number;
+      readonly reason: string;
+    }
+  | { readonly type: "retry-end"; readonly success: boolean }
   | { readonly type: "stuck"; readonly message: string }
   | {
       readonly type: "end";
@@ -76,6 +102,8 @@ export type AgentEvent =
       readonly sessionId?: string | null | undefined;
       readonly message?: string | undefined;
       readonly usage?: AgentUsage | undefined;
+      readonly signInCommand?: string | undefined;
+      readonly modelError?: AgentModelError | undefined;
     };
 
 /** What starts a new session: a folder, a prompt and the access profile in force. */

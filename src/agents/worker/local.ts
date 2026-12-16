@@ -8,6 +8,7 @@
 import type {
   AgentAnswer,
   AgentEvent,
+  AgentModelError,
   AgentQuestion,
   AgentSession,
   AgentUsage,
@@ -261,6 +262,25 @@ function usageOf(value: unknown): AgentUsage | undefined {
   return Object.keys(usage).length === 0 ? undefined : usage;
 }
 
+function modelErrorOf(value: unknown): AgentModelError | undefined {
+  if (!isRecord(value) || value["kind"] !== "usage_limit") return undefined;
+  const message = value["message"];
+  if (typeof message !== "string") return undefined;
+  const rateLimitType = value["rateLimitType"];
+  const resetsAt = value["resetsAt"];
+  const retryAfter = value["retry_after_secs"];
+  const reportedAt = value["reported_at"];
+  return {
+    kind: "usage_limit",
+    message,
+    rateLimitType: typeof rateLimitType === "string" ? rateLimitType : null,
+    resetsAt: typeof resetsAt === "number" && Number.isFinite(resetsAt) ? resetsAt : null,
+    retry_after_secs:
+      typeof retryAfter === "number" && Number.isFinite(retryAfter) ? retryAfter : null,
+    reported_at: typeof reportedAt === "number" && Number.isFinite(reportedAt) ? reportedAt : null,
+  };
+}
+
 function resultUsage(value: unknown): AgentUsage {
   if (!isRecord(value)) return {};
   const base = usageOf(value["usage"]) ?? {};
@@ -284,8 +304,12 @@ function resultUsage(value: unknown): AgentUsage {
 export interface LocalSessionOptions {
   /** The one-time grants this session's profile passed. */
   readonly grants?: readonly { readonly waitId: string }[] | undefined;
+  /** Asks the host to use up a one-time permission; absent falls back to `grants`. */
+  readonly useGrant?: ((waitId: string) => Promise<boolean>) | undefined;
   /** Runs the worker; resolves with its exit code. */
   readonly run: (io: WorkerIo<unknown>, cancel: AbortSignal) => Promise<number>;
+  /** Cleans up a child process or other resource when the session is stopped. */
+  readonly onStop?: (() => Promise<void>) | undefined;
 }
 
 export interface LocalSession extends AgentSession {
@@ -298,6 +322,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
   const controller = new AbortController();
   const grants = new Set((options.grants ?? []).map((grant) => grant.waitId));
   let stopRequested = false;
+  let stopping: Promise<void> | undefined;
   let ended = false;
   let sessionId: string | null = null;
   let handler: ((text: string) => void) | undefined;
@@ -358,12 +383,40 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       case "thinking_end":
       case "log":
       case "blocked":
-      case "retry_start":
-      case "retry_end":
       case "tool_output":
       case "agent_settled":
-      case "rate_limit":
         return;
+      case "retry_start": {
+        const attempt = finiteNumber(line["attempt"]);
+        const maxAttempts = finiteNumber(line["maxAttempts"]);
+        const delayMs = finiteNumber(line["delayMs"]);
+        const reason = line["reason"];
+        if (attempt === undefined || maxAttempts === undefined || delayMs === undefined) return;
+        emit({
+          type: "retry-start",
+          attempt,
+          maxAttempts,
+          delayMs,
+          reason: typeof reason === "string" ? reason : "the model request failed",
+        });
+        return;
+      }
+      case "retry_end":
+        emit({ type: "retry-end", success: line["success"] === true });
+        return;
+      case "rate_limit": {
+        const status = line["status"];
+        if (typeof status !== "string") return;
+        const rateLimitType = line["rateLimitType"];
+        const resetsAt = finiteNumber(line["resetsAt"]);
+        emit({
+          type: "rate-limit",
+          status,
+          rateLimitType: typeof rateLimitType === "string" ? rateLimitType : null,
+          resetsAt: resetsAt === undefined ? null : resetsAt,
+        });
+        return;
+      }
       case "session": {
         const id = line["sessionId"];
         if (typeof id === "string") sessionId = id;
@@ -417,12 +470,16 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
         const resultId = line["sessionId"];
         if (typeof resultId === "string") sessionId = resultId;
         const message = line["message"];
+        const signInCommand = line["signInCommand"];
+        const modelError = modelErrorOf(line["modelError"]);
         emit({
           type: "end",
           reason,
           sessionId: typeof resultId === "string" ? resultId : sessionId,
           ...(typeof message === "string" ? { message } : {}),
           usage: resultUsage(line),
+          ...(typeof signInCommand === "string" && signInCommand.length > 0 ? { signInCommand } : {}),
+          ...(modelError === undefined ? {} : { modelError }),
         });
         return;
       }
@@ -435,6 +492,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
     line: (line) => emitLine(line),
     log: () => undefined,
     useGrant: (waitId) => {
+      if (options.useGrant !== undefined) return options.useGrant(waitId);
       if (!grants.has(waitId)) return Promise.resolve(false);
       grants.delete(waitId);
       return Promise.resolve(true);
@@ -496,14 +554,33 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       if (ended || stopRequested) return Promise.resolve(false);
       return Promise.resolve(bridge.answer(questionId, answer));
     },
-    stop: async (): Promise<void> => {
-      if (ended) return;
-      if (!stopRequested) {
-        stopRequested = true;
-        bridge.close("stop");
-        controller.abort();
-      }
-      await done;
+    stop: (): Promise<void> => {
+      if (ended) return Promise.resolve();
+      if (stopping !== undefined) return stopping;
+      stopping = (async () => {
+        if (!stopRequested) {
+          stopRequested = true;
+          bridge.close("stop");
+          controller.abort();
+        }
+        if (options.onStop !== undefined) {
+          await options.onStop();
+        } else {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            done,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 100);
+            }),
+          ]);
+          if (timer !== undefined) clearTimeout(timer);
+        }
+        if (!ended) {
+          emit({ type: "end", reason: "cancelled", sessionId });
+          resolveDone();
+        }
+      })();
+      return stopping;
     },
     done,
   };
