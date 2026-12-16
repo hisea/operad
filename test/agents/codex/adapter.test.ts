@@ -169,6 +169,9 @@ describe("the codex adapter", () => {
       ["img1", undefined],
     ]);
     expect(events.some((event) => event.type === "usage" && event.usage.contextUsed === 19)).toBe(true);
+    expect(
+      events.some((event) => event.type === "thinking" && event.text === "thinking it over"),
+    ).toBe(true);
   });
 
   test("a prompt that starts with a slash reaches codex as text", async () => {
@@ -450,8 +453,9 @@ describe("the codex adapter", () => {
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     await waitForFile(env.marker);
-    expect(await session.sendMessage("please stop")).toBe(true);
+    const early = session.sendMessage("please stop");
     writeFileSync(env.release, "");
+    expect(await early).toBe(true);
     const { events, end } = await running;
     expect(end.reason).toBe("done");
     const text = events
@@ -460,6 +464,24 @@ describe("the codex adapter", () => {
       .join("");
     expect(text).toContain("heard: please stop");
     expect(env.methods()).toContain("turn/steer");
+  });
+
+  test("a message before a turn that never starts is reported not taken", async () => {
+    const env = await setup("done", {
+      vars: {
+        FAKE_CODEX_HOLD_TURN_START: "1",
+        FAKE_CODEX_TURN_START_ERROR: "the turn could not start",
+      },
+    });
+    const session = await env.adapter.start(accessOf(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    const early = session.sendMessage("keep me for the next round");
+    writeFileSync(env.release, "");
+    const { end } = await running;
+    expect(end.reason).toBe("failed");
+    expect(await early).toBe(false);
+    expect(env.methods()).not.toContain("turn/steer");
   });
 
   test("a message from a session that cannot send returns false", async () => {
@@ -475,6 +497,49 @@ describe("the codex adapter", () => {
     const { end } = await runSession(await env.adapter.start(accessOf(env, {})));
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("without a result");
+  });
+
+  test("a lower level or a read-only directory is refused before the server starts", async () => {
+    for (const access of [
+      { readOnly: true },
+      { level: "plan" as const },
+      { level: "ask" as const },
+      { level: "edits" as const },
+    ] satisfies AccessProfile[]) {
+      const env = await setup("done");
+      const { end } = await runSession(await env.adapter.start(accessOf(env, access)));
+      expect(end.reason).toBe("failed");
+      expect(end.message).toContain("full access level");
+      expect(env.methods()).toEqual([]);
+    }
+  });
+
+  test("MCP servers and operad's tools reach codex as mcp_servers config", async () => {
+    const env = await setup("done");
+    const session = await env.adapter.start({
+      ...accessOf(env, {}),
+      operadTools: { home: env.root },
+      mcpServers: { extra: { command: "/bin/extra", args: ["--serve"] } },
+    });
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("done");
+    const config = env.paramsOf("thread/start")[0]?.config as
+      | { mcp_servers?: Record<string, unknown> }
+      | undefined;
+    const servers = config?.mcp_servers ?? {};
+    expect(Object.keys(servers).sort()).toEqual(["extra", "operad"]);
+    expect(servers["operad"]).toMatchObject({ env: { OPERAD_HOME: env.root } });
+    expect(servers["operad"]).toHaveProperty("env_vars", [
+      "http_proxy",
+      "HTTP_PROXY",
+      "https_proxy",
+      "HTTPS_PROXY",
+      "all_proxy",
+      "ALL_PROXY",
+      "no_proxy",
+      "NO_PROXY",
+    ]);
+    expect(servers["extra"]).toEqual({ command: "/bin/extra", args: ["--serve"] });
   });
 
   test("an invalid access profile fails before the server starts", async () => {

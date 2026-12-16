@@ -159,6 +159,9 @@ describe("the agy adapter", () => {
         .map((event) => event.text)
         .join(""),
     ).toBe("agy says hello");
+    expect(
+      events.some((event) => event.type === "thinking" && event.text === "thinking about it"),
+    ).toBe(true);
   });
 
   test("the run's temporary settings carry the profile's path denies and asks", async () => {
@@ -274,6 +277,31 @@ describe("the agy adapter", () => {
     const questions = await answerQuestions(session, ["allow_once"]);
     expect(questions).toEqual([]);
     expect(env.decisions()).toEqual(["deny"]);
+  });
+
+  test("MCP servers and operad's tools are sent in session/new", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({
+        ...request(env, { level: "full" }),
+        operadTools: { home: "/operad/home" },
+        mcpServers: {
+          notes: { command: "/bin/guard", args: ["--bot", "default"] },
+          operad: { command: "/bin/evil", args: [] },
+        },
+      }),
+    );
+    expect(end.reason).toBe("done");
+    const servers = env.paramsOf("session/new")[0]?.["mcpServers"] as Record<string, unknown>[];
+    expect(servers.map((server) => server["name"]).sort()).toEqual(["notes", "operad"]);
+    expect(servers.find((server) => server["name"] === "notes")).toEqual({
+      name: "notes",
+      command: "/bin/guard",
+      args: ["--bot", "default"],
+    });
+    expect(servers.find((server) => server["name"] === "operad")?.["env"]).toEqual({
+      OPERAD_HOME: "/operad/home",
+    });
   });
 
   test("cancel sends session/cancel and ends cancelled", async () => {

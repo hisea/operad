@@ -5,6 +5,7 @@
 
 import type {
   AgentAdapter,
+  AgentMcpServer,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
@@ -20,6 +21,7 @@ import {
   SessionRuntime,
 } from "../runtime/session.ts";
 import { directoryProblem } from "../runtime/process.ts";
+import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
 import {
   acpStageFailure,
   runAcpSession,
@@ -60,7 +62,7 @@ export interface AgyAdapterOptions {
   readonly cancelGraceMs?: number | undefined;
   /** The user's Gemini directory to mirror for a run's settings; a test names its own. */
   readonly geminiDir?: string | undefined;
-  readonly mcpServers?: readonly string[] | undefined;
+  readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
   /** Tells the caller that a one-time permission was used; a false answer refuses it. */
   readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
 }
@@ -169,6 +171,16 @@ export class AgyAdapter implements AgentAdapter {
       return;
     }
     const program = command[0] ?? "agy";
+    const requestServers = mcpServersOf(request);
+    const optionServers = (this.options.mcpServers ?? []).filter(
+      (entry): entry is AgentMcpServer => typeof entry !== "string",
+    );
+    const allServers = [
+      ...requestServers,
+      ...optionServers.filter(
+        (server) => !requestServers.some((existing) => existing.name === server.name),
+      ),
+    ];
     let settingsDir: string;
     try {
       settingsDir = await createAgySettingsDir(profile, {
@@ -220,6 +232,7 @@ export class AgyAdapter implements AgentAdapter {
       ],
       ...(this.options.env === undefined ? {} : { env: this.options.env }),
       ...(sequence.length === 0 ? {} : { config: sequence }),
+      ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       secrets,
       now,

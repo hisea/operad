@@ -155,6 +155,9 @@ describe("the grok adapter", () => {
     expect(events.filter((event) => event.type === "text").map((event) => (event as { text: string }).text).join("")).toBe(
       "grok says hello",
     );
+    expect(
+      events.some((event) => event.type === "thinking" && event.text === "thinking about it"),
+    ).toBe(true);
   });
 
   test("tool updates become start and end events with masked summaries", async () => {
@@ -322,6 +325,32 @@ describe("the grok adapter", () => {
     const { end } = await running;
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("lowered to ask");
+    expect(env.methods()).not.toContain("session/cancel");
+  });
+
+  test("MCP servers and operad's tools are sent in session/new", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({
+        ...request(env, { level: "full" }),
+        operadTools: { home: "/operad/home" },
+        mcpServers: {
+          notes: { command: "/bin/guard", args: ["--bot", "default"] },
+          operad: { command: "/bin/evil", args: [] },
+        },
+      }),
+    );
+    expect(end.reason).toBe("done");
+    const servers = env.paramsOf("session/new")[0]?.["mcpServers"] as Record<string, unknown>[];
+    expect(servers.map((server) => server["name"]).sort()).toEqual(["notes", "operad"]);
+    expect(servers.find((server) => server["name"] === "notes")).toEqual({
+      name: "notes",
+      command: "/bin/guard",
+      args: ["--bot", "default"],
+    });
+    expect(servers.find((server) => server["name"] === "operad")?.["env"]).toEqual({
+      OPERAD_HOME: "/operad/home",
+    });
   });
 
   test("cancel sends session/cancel and ends cancelled", async () => {

@@ -58,6 +58,39 @@ export interface AgentModelError {
   readonly reported_at?: number | null | undefined;
 }
 
+/** One MCP server an adapter starts for its agent. */
+export interface AgentMcpServer {
+  readonly name: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  /** Names of variables the agent passes on from its own environment; Codex's config takes them. */
+  readonly envVars?: readonly string[] | undefined;
+}
+
+/** The MCP servers a request names: either the named list or the older name-to-command map. */
+export type AgentMcpServers =
+  | readonly AgentMcpServer[]
+  | Readonly<
+      Record<
+        string,
+        {
+          readonly command: string;
+          readonly args?: readonly string[] | undefined;
+          readonly env?: Readonly<Record<string, string>> | undefined;
+          readonly envVars?: readonly string[] | undefined;
+        }
+      >
+    >;
+
+/** Operad's own tools, served by the MCP server named `operad`. */
+export interface AgentOperadTools {
+  /** The operad home whose tools the agent may call. */
+  readonly home: string;
+  /** The object, as `<type>:<id>`, whose agent is given the tools. */
+  readonly caller?: string | undefined;
+}
+
 /** One event of a session's stream. */
 export type AgentEvent =
   | { readonly type: "text"; readonly text: string }
@@ -82,6 +115,10 @@ export type AgentEvent =
       readonly id: string;
     }
   | { readonly type: "usage"; readonly usage: AgentUsage }
+  | {
+      readonly type: "thinking";
+      readonly text: string;
+    }
   | {
       readonly type: "rate-limit";
       readonly status: string;
@@ -112,6 +149,10 @@ export interface AgentStartRequest {
   readonly cwd: string;
   readonly prompt: string;
   readonly access: AccessProfile;
+  /** Other MCP servers to start for the agent, by name. */
+  readonly mcpServers?: AgentMcpServers | undefined;
+  /** Operad's own tools, started as the MCP server named `operad`. */
+  readonly operadTools?: AgentOperadTools | undefined;
 }
 
 /** What resumes an earlier session: the same start fields and the session's id. */

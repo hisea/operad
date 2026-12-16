@@ -7,6 +7,7 @@
 import { basename, dirname } from "node:path";
 import type {
   AgentAdapter,
+  AgentMcpServer,
   AgentModelError,
   AgentResumeRequest,
   AgentSession,
@@ -28,6 +29,7 @@ import {
   SessionRuntime,
 } from "../runtime/session.ts";
 import { directoryProblem } from "../runtime/process.ts";
+import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
 import {
   CANCEL_GRACE_MS,
   acpCountsOf,
@@ -69,8 +71,8 @@ export interface GrokAdapterOptions {
   readonly env?: Readonly<Record<string, string>> | undefined;
   readonly secretValues?: readonly string[] | undefined;
   readonly cancelGraceMs?: number | undefined;
-  /** A given MCP server whose tools the profile does not allow, for a below-full rule. */
-  readonly mcpServers?: readonly string[] | undefined;
+  /** A given MCP server or server name, for the run and its deny rules. */
+  readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
   /** Tells the caller that a one-time permission was used; a false answer refuses it. */
   readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
 }
@@ -242,13 +244,25 @@ export class GrokAdapter implements AgentAdapter {
       return;
     }
     const program = command[0] ?? "grok";
+    const requestServers = mcpServersOf(request);
+    const optionServers = this.options.mcpServers ?? [];
+    const serverNames = [
+      ...requestServers.filter((server) => server.name !== "operad").map((server) => server.name),
+      ...optionServers
+        .filter((entry): entry is string => typeof entry === "string")
+        .filter((name) => name !== "operad"),
+    ];
+    const allServers = [
+      ...requestServers,
+      ...optionServers
+        .filter((entry): entry is Exclude<typeof entry, string> => typeof entry !== "string")
+        .filter((server) => !requestServers.some((existing) => existing.name === server.name)),
+    ];
     let deny: readonly string[];
     try {
       deny = await grokDenyRules(profile, request.cwd, {
         signal: runtime.signal,
-        ...(this.options.mcpServers === undefined
-          ? {}
-          : { mcpServers: this.options.mcpServers }),
+        ...(serverNames.length === 0 ? {} : { mcpServers: serverNames }),
       });
     } catch (error) {
       runtime.end("failed", {
@@ -304,6 +318,7 @@ export class GrokAdapter implements AgentAdapter {
       args: [...command.slice(1), ...grokGlobalArgs(deny), "agent", "--no-leader", "stdio"],
       env: { ...grokRunEnv(), ...(this.options.env ?? {}) },
       ...(sequence.length === 0 ? {} : { config: sequence }),
+      ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       secrets,
       now,
@@ -322,6 +337,7 @@ export class GrokAdapter implements AgentAdapter {
       onCleanup: () => {
         stopLevelWatch?.();
       },
+      stopImmediately: () => lowered !== undefined,
       mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
         const sessionId = sessionIdOf(end, resumeSession);
         const endContext = contextOf(end) ?? context;

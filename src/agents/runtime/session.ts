@@ -302,7 +302,10 @@ export class SessionRuntime implements AgentSession {
   private readonly supportsMessages: boolean;
   private readonly controller = new AbortController();
   private handler: ((text: string) => boolean | void | Promise<boolean | void>) | undefined;
-  private readonly earlyMessages: string[] = [];
+  private readonly earlyMessages: Array<{
+    readonly text: string;
+    readonly resolve: (taken: boolean) => void;
+  }> = [];
   private stopHandler: (() => Promise<void> | void) | undefined;
   private stopRequested = false;
   private stopping: Promise<void> | undefined;
@@ -335,6 +338,7 @@ export class SessionRuntime implements AgentSession {
     if (this.ended) return;
     if (event.type === "end") {
       this.ended = true;
+      this.resolveEarly(false);
       this.bridge.close("stop");
       this.stream.push(event);
       this.stream.close();
@@ -366,9 +370,26 @@ export class SessionRuntime implements AgentSession {
   /** Registers the handler for mid-run messages and delivers early ones. */
   setMessageHandler(handler: (text: string) => boolean | void | Promise<boolean | void>): void {
     this.handler = handler;
-    for (const text of this.earlyMessages.splice(0)) {
-      void Promise.resolve(handler(text)).catch(() => undefined);
+    if (this.ended || this.stopRequested) {
+      this.resolveEarly(false);
+      return;
     }
+    for (const entry of this.earlyMessages.splice(0)) {
+      void this.deliver(entry.text).then(entry.resolve);
+    }
+  }
+
+  private async deliver(text: string): Promise<boolean> {
+    try {
+      const answer = await this.handler?.(text);
+      return answer !== false;
+    } catch {
+      return false;
+    }
+  }
+
+  private resolveEarly(taken: boolean): void {
+    for (const entry of this.earlyMessages.splice(0)) entry.resolve(taken);
   }
 
   /** Registers what stop() does to settle the adapter's process. */
@@ -382,13 +403,11 @@ export class SessionRuntime implements AgentSession {
   sendMessage(text: string): Promise<boolean> {
     if (!this.supportsMessages || this.ended || this.stopRequested) return Promise.resolve(false);
     if (this.handler === undefined) {
-      this.earlyMessages.push(text);
-      return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        this.earlyMessages.push({ text, resolve });
+      });
     }
-    return Promise.resolve()
-      .then(() => this.handler?.(text))
-      .then((answer) => answer !== false)
-      .catch(() => false);
+    return this.deliver(text);
   }
 
   answerQuestion(questionId: string, answer: AgentAnswer): Promise<boolean> {
@@ -400,6 +419,7 @@ export class SessionRuntime implements AgentSession {
     if (this.ended) return Promise.resolve();
     if (this.stopping !== undefined) return this.stopping;
     this.stopRequested = true;
+    this.resolveEarly(false);
     this.bridge.close("stop");
     this.controller.abort();
     this.stopping = this.runStop();

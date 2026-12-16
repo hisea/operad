@@ -160,7 +160,16 @@ export class AcpUpdateTracker {
       }
       return;
     }
-    if (kind === "agent_thought_chunk") return;
+    if (kind === "agent_thought_chunk") {
+      const text = acpContentText(update["content"]);
+      if (text.length > 0) {
+        this.options.runtime.emit({
+          type: "thinking",
+          text: maskSecrets(text, this.options.secrets),
+        });
+      }
+      return;
+    }
     if (kind === "tool_call") {
       const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
       const name = acpToolNameOf(update) ?? "tool";
@@ -450,6 +459,8 @@ export interface AcpRunOptions {
     | undefined;
   readonly onTooOld?: ((stderr: string) => string | undefined) | undefined;
   readonly missingMessage?: ((program: string) => string) | undefined;
+  /** Stops the process at once on a session stop instead of asking the agent to cancel. */
+  readonly stopImmediately?: (() => boolean) | undefined;
   readonly mapEnd: (context: {
     readonly end: AcpEnd | undefined;
     readonly exit: AgentProcessExit;
@@ -514,16 +525,18 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
   runtime.setStopHandler(async () => {
     const running = client;
     const proc = process;
-    if (running !== undefined && !running.finished) {
-      if (!running.cancel()) proc?.kill();
+    if (options.stopImmediately?.() === true) {
+      proc?.kill();
+    } else if (running !== undefined && !running.finished) {
+      if (!running.cancel()) void proc?.terminate();
       else {
         graceTimer = options.clock.setTimeout(() => {
           graceTimer = undefined;
-          proc?.kill();
+          void proc?.terminate();
         }, options.cancelGraceMs ?? CANCEL_GRACE_MS);
       }
     } else {
-      proc?.kill();
+      void proc?.terminate();
     }
     await settled;
   });
@@ -578,7 +591,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
     let end: AcpEnd | undefined;
     void startedClient.ended.then((value) => {
       end = value;
-      process?.kill();
+      void process?.terminate();
     });
 
     process = new AgentProcess({
@@ -586,6 +599,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       args: options.args,
       cwd: options.cwd,
       ...(options.env === undefined ? {} : { env: options.env }),
+      clock: options.clock,
       onLine: (line) => {
         client?.handleLine(line, (text) => {
           process?.writeLine(text);

@@ -258,8 +258,15 @@ export class CodexEvents {
         return;
       }
       case "item/reasoning/textDelta":
-      case "item/reasoning/summaryTextDelta":
+      case "item/reasoning/summaryTextDelta": {
+        const delta = params["delta"];
+        if (typeof delta !== "string" || delta.length === 0) return;
+        this.options.runtime.emit({
+          type: "thinking",
+          text: maskSecrets(delta, this.options.secrets),
+        });
         return;
+      }
       case "item/commandExecution/outputDelta": {
         const delta = params["delta"];
         const id = params["itemId"];

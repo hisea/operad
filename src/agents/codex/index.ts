@@ -28,6 +28,7 @@ import {
   GrantTracker,
   SessionRuntime,
 } from "../runtime/session.ts";
+import { mcpServersOf } from "../runtime/mcp.ts";
 import { askQuestions, answerFor, isSkipped } from "../runtime/question-form.ts";
 import {
   AppServerClient,
@@ -376,6 +377,17 @@ export class CodexAdapter implements AgentAdapter {
     }
     const startProfile = read.profile;
     const grants = this.grants;
+    if (
+      startProfile.readOnly === true ||
+      (startProfile.level !== undefined && startProfile.level !== "full")
+    ) {
+      runtime.end("failed", {
+        sessionId: resumeSession ?? null,
+        message:
+          "codex carries only the full access level: it runs inside its own workspace sandbox, so a lower level or a read-only working directory cannot be enforced",
+      });
+      return;
+    }
     const cwdProblem = directoryProblem(request.cwd);
     if (cwdProblem !== undefined) {
       runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
@@ -407,15 +419,15 @@ export class CodexAdapter implements AgentAdapter {
       const running = client;
       const proc = process;
       if (running !== undefined && !running.finished) {
-        if (!running.cancel()) proc?.kill();
+        if (!running.cancel()) void proc?.terminate();
         else {
           graceTimer = clock.setTimeout(() => {
             graceTimer = undefined;
-            proc?.kill();
+            void proc?.terminate();
           }, this.options.cancelGraceMs ?? CANCEL_GRACE_MS);
         }
       } else {
-        proc?.kill();
+        void proc?.terminate();
       }
       await settled;
     });
@@ -435,12 +447,24 @@ export class CodexAdapter implements AgentAdapter {
       });
       const model = this.options.model;
       const effort = this.options.effort;
+      const mcpServers = mcpServersOf(request);
       const server = new AppServerClient({
         cwd: request.cwd,
         prompt: [{ type: "text", text: request.prompt, text_elements: [] }],
         ...(resumeSession === undefined ? {} : { resumeSession }),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
+        ...(mcpServers.length === 0
+          ? {}
+          : {
+              mcpServers: mcpServers.map((entry) => ({
+                name: entry.name,
+                command: entry.command,
+                args: [...entry.args],
+                ...(entry.env === undefined ? {} : { env: entry.env }),
+                ...(entry.envVars === undefined ? {} : { envVars: entry.envVars }),
+              })),
+            }),
         approvalPolicy: APPROVAL_POLICY,
         sandbox: SANDBOX_MODE,
         clientName: "operad",
@@ -582,7 +606,7 @@ export class CodexAdapter implements AgentAdapter {
       let end: AppServerEnd | undefined;
       void server.ended.then((value) => {
         end = value;
-        process?.kill();
+        void process?.terminate();
       });
       const exit: AgentProcessExit = await proc.done;
       if (end === undefined && server.finished) end = await server.ended;

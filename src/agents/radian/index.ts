@@ -4,6 +4,9 @@
  * profile; a mid-run message is steered when radian advertises `_radian/steer`.
  */
 
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AgentAdapter,
   AgentEvent,
@@ -25,6 +28,7 @@ import {
   SessionRuntime,
 } from "../runtime/session.ts";
 import { directoryProblem } from "../runtime/process.ts";
+import { mcpServersOf } from "../runtime/mcp.ts";
 import {
   answerFor,
   answerText,
@@ -106,6 +110,41 @@ function formOf(question: Record<string, unknown>) {
       freeText: true,
     },
   ]);
+}
+
+function optionForAnswer(
+  request: AcpPermissionRequest,
+  answer: { readonly choices?: readonly string[] | undefined; readonly text?: string | undefined } | undefined,
+) {
+  if (answer === undefined) return undefined;
+  const candidates = [
+    ...(answer.choices ?? []),
+    ...(typeof answer.text === "string" && answer.text.trim().length > 0 ? [answer.text] : []),
+  ]
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+  if (candidates.length === 0) return undefined;
+  const choices = request.options.filter((option) => option.kind !== "reject_once" && option.kind !== "reject_always");
+  for (const candidate of candidates) {
+    const lower = candidate.toLowerCase();
+    const exact = choices.find((option) => {
+      const name = option.name.trim().toLowerCase();
+      const suffix = option.optionId.slice(option.optionId.indexOf(":") + 1).toLowerCase();
+      return name === lower || suffix === lower;
+    });
+    if (exact !== undefined) return exact;
+  }
+  for (const candidate of candidates) {
+    const lower = candidate.toLowerCase();
+    const partial = [...choices]
+      .sort((left, right) => right.name.length - left.name.length)
+      .find((option) => {
+        const name = option.name.trim().toLowerCase();
+        return name.length > 0 && lower.includes(name);
+      });
+    if (partial !== undefined) return partial;
+  }
+  return undefined;
 }
 
 function metaOf(end: AcpEnd | undefined): Readonly<Record<string, unknown>> | undefined {
@@ -245,6 +284,27 @@ export class RadianAdapter implements AgentAdapter {
     ) {
       argv.push("--max-model-calls", String(RADIAN_MAX_MODEL_CALLS));
     }
+    const mcpServers = mcpServersOf(request);
+    if (mcpServers.length > 0) {
+      const directory = mkdtempSync(join(tmpdir(), "operad-radian-"));
+      const configPath = join(directory, "mcp.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          mcpServers: Object.fromEntries(
+            mcpServers.map((server) => [
+              server.name,
+              {
+                command: server.command,
+                args: [...server.args],
+                ...(server.env === undefined ? {} : { env: { ...server.env } }),
+              },
+            ]),
+          ),
+        }),
+      );
+      argv.push("--mcp-config", configPath);
+    }
     argv.push(...extra);
 
     await runAcpSession({
@@ -294,9 +354,10 @@ export class RadianAdapter implements AgentAdapter {
         const question = form[0];
         if (question === undefined) return false;
         const answer = answerFor(got.answers, question.id);
-        const label = isSkipped(answer) ? undefined : answerText(answer);
-        const option = acpChosenOption(request, raw, label);
-        return option?.optionId ?? false;
+        const option = optionForAnswer(request, answer);
+        if (option !== undefined) return option.optionId;
+        const fallback = acpChosenOption(request, raw, answerText(answer));
+        return fallback?.optionId ?? false;
       },
       onTooOld: (stderr) =>
         tooOld(stderr)

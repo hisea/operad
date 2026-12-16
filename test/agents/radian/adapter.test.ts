@@ -323,6 +323,15 @@ describe("the radian adapter", () => {
       choices: [{ label: "Built-in" }, { label: "Giallo" }],
       freeText: true,
     });
+    expect(env.decisions()).toEqual(["detail:giallo"]);
+  });
+
+  test("a multi-choice answer picks its matching option instead of declining", async () => {
+    const env = await setup("ask_user");
+    const session = await env.adapter.start(request(env, {}));
+    const questions = await answerQuestions(session, [{ choices: ["B", "A"] }]);
+    expect(questions).toHaveLength(1);
+    expect(env.decisions()).toEqual(["tier:b"]);
   });
 
   test("a continuation loads the session and a different session id fails", async () => {
@@ -386,16 +395,47 @@ describe("the radian adapter", () => {
     ]);
   });
 
-  test("a radian without the steer capability sends no steer request", async () => {
+  test("a radian without the steer capability refuses a message, including one sent early", async () => {
     const env = await setup("gated", { env: { FAKE_RADIAN_NO_STEER: "1" } });
     const session = await env.adapter.start(request(env, {}));
+    const early = session.sendMessage("early");
     const running = runSession(session);
     await waitForFile(env.marker);
+    expect(await early).toBe(false);
     expect(await session.sendMessage("wait")).toBe(false);
     writeFileSync(env.release, "go");
     const { end } = await running;
     expect(end.reason).toBe("done");
     expect(env.methods()).not.toContain("_radian/steer");
+  });
+
+  test("MCP servers and operad's tools are written to radian's MCP config", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({
+        ...request(env, {}),
+        operadTools: { home: "/operad/home" },
+        mcpServers: {
+          notes: { command: "/bin/guard", args: ["--bot", "default"] },
+          operad: { command: "/bin/evil", args: [] },
+        },
+      }),
+    );
+    expect(end.reason).toBe("done");
+    const argv = env.recordOf().argv;
+    const at = argv.indexOf("--mcp-config");
+    expect(at).toBeGreaterThan(-1);
+    const file = argv[at + 1] ?? "";
+    const config = JSON.parse(readFileSync(file, "utf8")) as {
+      mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
+    };
+    expect(Object.keys(config.mcpServers).sort()).toEqual(["notes", "operad"]);
+    expect(config.mcpServers["notes"]).toEqual({
+      command: "/bin/guard",
+      args: ["--bot", "default"],
+    });
+    expect(config.mcpServers["operad"]?.command).not.toBe("/bin/evil");
+    expect(config.mcpServers["operad"]?.env?.["OPERAD_HOME"]).toBe("/operad/home");
   });
 
   test("a radian too old for --tools core ends failed naming the floor", async () => {
