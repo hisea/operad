@@ -68,6 +68,7 @@ The owner wants a menu bar item like CodexBar's, simpler. One panel from the men
 - One row per agent in use (claude, codex, pi's provider, grok, agy): its name, a bar of the share left in its tightest window, and when that window resets; a line under it when the number is stale. Tapping a row shows that agent's other windows (for Claude: session, weekly, the model-specific weekly).
 - At the bottom: open the app, settings, quit.
 - Not shown: cost estimates, token counts, charts, past windows.
+- Every provider in use has a row with its share left (owner): Claude, Codex, OpenCode Go, Antigravity and Grok, from the old repository's five usage sources. A provider whose numbers cannot be read keeps its row with the reason and the last known numbers marked stale.
 
 The numbers come from the agents module's usage (T-0005). The panel is a small window placed under the menu bar icon; both Electrobun and Native Shell give the icon's position on click.
 
