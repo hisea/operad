@@ -10,14 +10,11 @@ import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 /** The file name of the project settings under a project folder. */
 export const PROJECT_SETTINGS_FILE = ".operad/project.json";
 
-/** Other file names read when the primary one is missing. */
+/** Other file names read when the primary one is missing, inside .operad only. */
 export const PROJECT_SETTINGS_CANDIDATES: readonly string[] = [
   PROJECT_SETTINGS_FILE,
   ".operad/settings.json",
   ".operad/queues.json",
-  "project.json",
-  "settings.json",
-  "queues.json",
 ];
 
 /** The queue a project has when its settings do not name one. */
