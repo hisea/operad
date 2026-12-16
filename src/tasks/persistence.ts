@@ -10,6 +10,8 @@ import type {
   TaskDoneRule,
   TaskMessage,
   TaskOwnerKind,
+  TaskReport,
+  TaskReview,
   TaskRules,
   TaskStart,
   TaskState,
@@ -83,6 +85,25 @@ function decodeMessages(value: unknown): TaskMessage[] {
   return messages;
 }
 
+function decodeReports(value: unknown): TaskReport[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TaskRuleError("reports in the stored task are not an array");
+  return value.map((item) => {
+    if (!isRecord(item)) throw new TaskRuleError("a report in the stored task is not an object");
+    return {
+      text: text(item.text, "report.text"),
+      time: number(item.time, "report.time"),
+      silent: item.silent === true,
+    };
+  });
+}
+
+function decodeReview(value: unknown): TaskReview | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new TaskRuleError("review in the stored task is not an object");
+  return { of: text(value.of, "review.of"), commit: text(value.commit, "review.commit") };
+}
+
 function decodeWaived(value: unknown): string[] {
   if (Array.isArray(value)) return strings(value, "waived");
   return [];
@@ -118,8 +139,14 @@ function decodeTask(stored: StoredObject): Task {
   const lastRunId = optionalText(data.lastRunId);
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
+  const title = optionalText(data.title);
+  const review = decodeReview(data.review);
+  const reports = decodeReports(data.reports);
   return {
     id: stored.id,
+    ...(title === undefined ? {} : { title }),
+    ...(review === undefined ? {} : { review }),
+    ...(reports === undefined ? {} : { reports }),
     owner: {
       type: text(data.ownerType, "ownerType") as TaskOwnerKind,
       id: text(data.ownerId, "ownerId"),
@@ -197,6 +224,9 @@ function encodeTask(task: Task): JsonObject {
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
+  if (task.title !== undefined) data.title = task.title;
+  if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
+  if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;
   if (task.step !== undefined) data.step = task.step;
   if (task.lastFailure !== undefined) data.lastFailure = task.lastFailure;
