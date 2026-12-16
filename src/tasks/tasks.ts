@@ -379,8 +379,10 @@ class TaskService implements Tasks {
       ) {
         changed = changeTask(invalidated, now, { step: "check", reason: undefined });
       } else if (changed.state === "queued") {
+        const waitingAtCheck =
+          changed.head > 0 && (changed.accepted || changed.step === "check");
         changed = changeTask(invalidated, now, {
-          step: changed.head > 0 ? "check" : undefined,
+          step: waitingAtCheck ? "check" : undefined,
         });
       } else {
         changed = invalidated;

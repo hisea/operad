@@ -1420,6 +1420,39 @@ describe("task gaps from the T-0006 review", () => {
     }
   });
 
+  test("a reply cleared before a check change is still worked on before checking", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      const replied = tasks.reply("a", "also change the docs");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+
+      const changed = tasks.updateRules("a", { checks: ["new check"] });
+      expect(changed.state).toBe("queued");
+      expect(changed.step).toBeUndefined();
+      expect(changed.head).toBe(1);
+
+      const started = tasks.startNext("default");
+      expect(started?.id).toBe("a");
+      expect(started?.step).toBe("work");
+      expect(started?.head).toBe(1);
+      tasks.finishWork("a");
+      expect(tasks.get("a")?.head).toBe(2);
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.accept("a", "person");
+      const done = tasks.completeMerge("a");
+      expect(done.state).toBe("done");
+      expect(done.head).toBe(2);
+      expect(done.merged).toBe(2);
+    } finally {
+      store.close();
+    }
+  });
+
   test("closing an earlier task makes every task after it pending with that reason", async () => {
     const { tasks, store } = await setup();
     try {
