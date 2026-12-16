@@ -1,0 +1,342 @@
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PiAdapter, type PiAdapterOptions } from "../../../src/agents/pi/index.ts";
+import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
+import { waitForChange } from "../../../src/platform/index.ts";
+import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
+
+const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
+
+const base = mkdtempSync(join(tmpdir(), "operad-pi-adapter-"));
+const temps: string[] = [];
+const pendingRefreshes = new Set<Promise<unknown>>();
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+process.on("exit", () => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+afterEach(async () => {
+  while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(base, "t-"));
+  temps.push(dir);
+  return dir;
+}
+
+interface Harness {
+  readonly dir: string;
+  readonly work: string;
+  readonly provider: FakeProvider;
+  readonly adapter: PiAdapter;
+  readonly agentDir: string;
+  readonly sessionDir: string;
+  readonly contexts: string;
+}
+
+function setup(
+  responses: readonly FakeResponse[],
+  options: {
+    readonly model?: string;
+    readonly access?: Record<string, unknown>;
+    readonly env?: Record<string, string>;
+  } = {},
+): Harness {
+  const dir = tempDir();
+  const work = join(dir, "work");
+  mkdirSync(work, { recursive: true });
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const agentDir = join(dir, "agent");
+  const sessionDir = join(dir, "sessions");
+  const contexts = join(dir, "contexts.jsonl");
+  const provider = new FakeProvider();
+  for (const response of responses) provider.enqueue(response);
+  provider.onStream = () => {
+    const context = provider.contexts.at(-1);
+    if (context !== undefined) {
+      writeFileSync(contexts, `${JSON.stringify(context.messages)}\n`, { flag: "a" });
+    }
+  };
+  const adapter = new PiAdapter({
+    home,
+    piCommand: DEV_PI,
+    model: options.model ?? "fake/fake-model",
+    authPath: join(agentDir, "auth.json"),
+    modelsPath: join(agentDir, "models.json"),
+    agentDir,
+    sessionDir,
+    registerProviders: async (runtime) => {
+      const refresh = runtime.refresh.bind(runtime);
+      const tracked = (...args: Parameters<ModelRuntime["refresh"]>): ReturnType<ModelRuntime["refresh"]> => {
+        const running = refresh(...args);
+        const pending = Promise.resolve(running).catch(() => undefined);
+        pendingRefreshes.add(pending);
+        void pending.finally(() => pendingRefreshes.delete(pending));
+        return running;
+      };
+      Reflect.set(runtime, "refresh", tracked);
+      provider.register(runtime);
+      while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
+    },
+  });
+  return { dir, work, provider, adapter, agentDir, sessionDir, contexts };
+}
+
+type ModelRuntime = Parameters<NonNullable<PiAdapterOptions["registerProviders"]>>[0];
+
+async function waitForFile(path: string): Promise<void> {
+  while (!existsSync(path)) {
+    await waitForChange(dirname(path), basename(path), 50);
+  }
+}
+
+async function runSession(
+  session: AgentSession,
+  onEvent?: (event: AgentEvent) => void | Promise<void>,
+): Promise<{ readonly events: AgentEvent[]; readonly end: Extract<AgentEvent, { type: "end" }> }> {
+  const events: AgentEvent[] = [];
+  let end: Extract<AgentEvent, { type: "end" }> | undefined;
+  for await (const event of session.events) {
+    events.push(event);
+    await onEvent?.(event);
+    if (event.type === "end") end = event;
+  }
+  if (end === undefined) throw new Error("the session ended without an end event");
+  return { events, end };
+}
+
+function request(h: Harness, access: Record<string, unknown> = {}) {
+  return { cwd: h.work, prompt: "hello", access };
+}
+
+function contexts(h: Harness): string[] {
+  return existsSync(h.contexts)
+    ? readFileSync(h.contexts, "utf8")
+        .split("\n")
+        .filter((line) => line.length > 0)
+    : [];
+}
+
+describe("the pi adapter session", () => {
+  test("starts a session, streams text, reports a tool call, usage, cost and end", async () => {
+    const h = setup([
+      {
+        text: "",
+        cost: 0.000001,
+        toolCall: { name: "read", arguments: { path: join(tempDir(), "note.txt") } },
+      },
+      { text: "finished", cost: 0.000002 },
+    ]);
+    const session = await h.adapter.start(request(h));
+    const { events, end } = await runSession(session);
+
+    const text = events
+      .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+      .map((event) => event.text)
+      .join("");
+    expect(text).toBe("finished");
+    expect(events.find((event) => event.type === "tool-start")).toMatchObject({
+      type: "tool-start",
+      name: "read",
+    });
+    expect(events.find((event) => event.type === "tool-end")).toMatchObject({
+      type: "tool-end",
+      name: "read",
+    });
+    expect(events.some((event) => event.type === "usage")).toBe(true);
+    expect(end).toMatchObject({
+      type: "end",
+      reason: "done",
+      usage: {
+        inputTokens: 24,
+        outputTokens: 16,
+        cacheReadTokens: 6,
+        cacheWriteTokens: 4,
+        costMicros: 3,
+        contextUsed: 17,
+        contextWindow: 128_000,
+      },
+    });
+    expect(typeof end.sessionId).toBe("string");
+    expect(existsSync(String(end.sessionId))).toBe(true);
+  });
+
+  test("resume opens the earlier session file and sees the earlier answer in context", async () => {
+    const h = setup([{ text: "FIRST_ANSWER" }, { text: "SECOND_ANSWER" }]);
+    const first = await runSession(await h.adapter.start({ ...request(h), prompt: "FIRST_MARKER" }));
+    const sessionId = first.end.sessionId;
+    expect(typeof sessionId).toBe("string");
+
+    const second = await h.adapter.resume({ ...request(h), prompt: "SECOND_MARKER", sessionId: String(sessionId) });
+    const { end } = await runSession(second);
+    expect(end).toMatchObject({ reason: "done", sessionId, usage: expect.anything() });
+
+    const calls = contexts(h);
+    expect(calls.length).toBe(2);
+    expect(calls[0]).not.toContain("SECOND_MARKER");
+    expect(calls[1]).toContain("FIRST_MARKER");
+    expect(calls[1]).toContain("FIRST_ANSWER");
+    expect(calls[1]).toContain("SECOND_MARKER");
+    expect(readdirSync(h.sessionDir).length).toBe(1);
+  });
+
+  test("a denied bash call is blocked, the model gets the reason and the run ends done", async () => {
+    const marker = join(tempDir(), "marker");
+    const h = setup([
+      { text: "", toolCall: { name: "bash", arguments: { command: `echo hi && touch ${marker}` } } },
+      { text: "I was refused" },
+    ]);
+    const session = await h.adapter.start(request(h, { denyCommands: ["touch"] }));
+    const { events, end } = await runSession(session);
+
+    expect(existsSync(marker)).toBe(false);
+    expect(events.find((event) => event.type === "tool-end")).toMatchObject({
+      type: "tool-end",
+      name: "bash",
+      error: "refused by the access profile",
+    });
+    expect(end.reason).toBe("done");
+    expect(contexts(h)[1]).toContain("refused by denyCommands rule");
+  });
+
+  test("a read of a denied path is blocked while an allowed read runs", async () => {
+    const dir = tempDir();
+    const secrets = join(dir, "secrets");
+    mkdirSync(secrets);
+    writeFileSync(join(secrets, "key"), "k\n");
+    const note = join(dir, "note.txt");
+    writeFileSync(note, "x\n");
+    const h = setup(
+      [
+        { text: "", toolCall: { name: "read", arguments: { path: join(secrets, "key") } } },
+        { text: "", toolCall: { name: "read", arguments: { path: note } } },
+        { text: "finished" },
+      ],
+      { access: {} },
+    );
+    const session = await h.adapter.start(request(h, { denyPaths: [secrets] }));
+    const { events, end } = await runSession(session);
+    const ends = events.filter((event) => event.type === "tool-end");
+    expect(ends).toMatchObject([
+      { name: "read", error: "refused by the access profile" },
+      { name: "read" },
+    ]);
+    expect(ends[1]?.type === "tool-end" ? ends[1].error : undefined).toBeUndefined();
+    expect(end.reason).toBe("done");
+  });
+
+  test("an askCommands call emits a question; allowing it lets the command run", async () => {
+    const marker = join(tempDir(), "created");
+    const h = setup([
+      { text: "", toolCall: { name: "bash", arguments: { command: `touch ${marker}` } } },
+      { text: "done" },
+    ]);
+    const session = await h.adapter.start(request(h, { askCommands: ["touch"] }));
+    let asked = false;
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question" || asked) return;
+      asked = true;
+      expect(event.question.prompt).toContain("touch");
+      expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+    });
+    expect(asked).toBe(true);
+    expect(end.reason).toBe("done");
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  test("a mid-run message steers the agent and reaches the next model call", async () => {
+    const h = setup([]);
+    const release = join(h.dir, "release");
+    const gate = waitForFile(release);
+    h.provider.enqueue({ text: "FIRST", before: gate });
+    h.provider.enqueue({ text: "SECOND" });
+    const session = await h.adapter.start(request(h));
+    const running = runSession(session);
+    await h.provider.started;
+    expect(await session.sendMessage("WRAP_UP_MARKER")).toBe(true);
+    writeFileSync(release, "go");
+    const { end } = await running;
+    expect(end.reason).toBe("done");
+    const calls = contexts(h);
+    expect(calls.length).toBe(2);
+    expect(calls[0]).not.toContain("WRAP_UP_MARKER");
+    expect(calls[1]).toContain("WRAP_UP_MARKER");
+    expect(await session.sendMessage("too late")).toBe(false);
+  });
+
+  test("stop during a hung model ends the session once with cancelled and is idempotent", async () => {
+    const h = setup([{ text: "never", before: new Promise<void>(() => undefined) }]);
+    const session = await h.adapter.start(request(h));
+    const seen: AgentEvent[] = [];
+    const running = (async () => {
+      for await (const event of session.events) seen.push(event);
+    })();
+    await h.provider.started;
+    await session.stop();
+    await session.stop();
+    await running;
+    expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
+    expect(seen.filter((event) => event.type === "end")).toHaveLength(1);
+    expect(await session.sendMessage("too late")).toBe(false);
+  });
+
+  test("an unknown model or a missing resumed session fails with a clear message", async () => {
+    const unknown = setup([], { model: "fake/other" });
+    const badModel = await runSession(await unknown.adapter.start(request(unknown)));
+    expect(badModel.end.reason).toBe("failed");
+    expect(badModel.end.message).toContain("fake/other");
+
+    const missing = setup([{ text: "unused" }]);
+    const path = join(missing.dir, "sessions", "nope.jsonl");
+    const badResume = await runSession(
+      await missing.adapter.resume({ ...request(missing), sessionId: path }),
+    );
+    expect(badResume.end.reason).toBe("failed");
+    expect(badResume.end.message).toContain(path);
+  });
+
+  test("a model error ends failed with its message", async () => {
+    const h = setup([]);
+    const { end } = await runSession(await h.adapter.start(request(h)));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("No more fake responses");
+  });
+
+  test("the agent's own ask tool emits a question and its answer reaches the model", async () => {
+    const h = setup([
+      {
+        text: "",
+        toolCall: {
+          name: "operad_ask",
+          arguments: {
+            questions: [
+              { text: "Which branch?", choices: [{ label: "main" }, { label: "feature" }] },
+            ],
+          },
+        },
+      },
+      { text: "on main" },
+    ]);
+    const session = await h.adapter.start(request(h));
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      expect(event.question.prompt).toBe("Which branch?");
+      expect(event.question.choices?.map((choice) => choice.label)).toEqual(["main", "feature"]);
+      expect(
+        await session.answerQuestion(event.question.id, { choices: ["main"], text: "because" }),
+      ).toBe(true);
+    });
+    expect(end.reason).toBe("done");
+    expect(contexts(h)[1]).toContain("main");
+    expect(contexts(h)[1]).toContain("because");
+  });
+});

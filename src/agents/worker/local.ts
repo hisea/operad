@@ -302,7 +302,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
   let sessionId: string | null = null;
   let handler: ((text: string) => void) | undefined;
   const earlyMessages: string[] = [];
-  let textSinceMessage = false;
+  let textSoFar = "";
   let anyText = false;
   let resultSeen = false;
   let resolveDone: () => void = () => undefined;
@@ -332,14 +332,24 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       case "text_delta": {
         const text = line["text"];
         if (typeof text === "string" && text.length > 0) {
-          textSinceMessage = true;
+          textSoFar += text;
           emit({ type: "text", text });
         }
         return;
       }
       case "text_end": {
         const text = line["text"];
-        if (!textSinceMessage && typeof text === "string" && text.length > 0) {
+        if (typeof text !== "string" || text.length === 0) return;
+        if (text.startsWith(textSoFar)) {
+          const rest = text.slice(textSoFar.length);
+          if (rest.length > 0) {
+            textSoFar = text;
+            emit({ type: "text", text: rest });
+          }
+          return;
+        }
+        if (textSoFar.length === 0) {
+          textSoFar = text;
           emit({ type: "text", text });
         }
         return;
@@ -362,7 +372,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       case "message_end": {
         const usage = usageOf(line["usage"]);
         if (usage !== undefined) emit({ type: "usage", usage });
-        textSinceMessage = false;
+        textSoFar = "";
         return;
       }
       case "tool_execution_start": {
