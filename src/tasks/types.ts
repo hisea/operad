@@ -96,8 +96,8 @@ export interface Task {
   readonly fails: number;
   /** The last failed check's reason, when one failed. */
   readonly lastFailure?: string | undefined;
-  /** True once a person said to go on without a closed earlier task. */
-  readonly waived: boolean;
+  /** The closed earlier task ids a person said to go on without. */
+  readonly waived: readonly string[];
   /** True once the task was accepted (by a person, opener, or itself). */
   readonly accepted: boolean;
   readonly acceptedBy?: AcceptedBy | undefined;

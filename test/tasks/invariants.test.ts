@@ -113,7 +113,7 @@ function assertDepsOnMain(tasks: Tasks): void {
       const dep = tasks.get(depId);
       expect(dep).toBeDefined();
       const merged = dep?.merged ?? -1;
-      expect(merged >= 0 || task.waived).toBe(true);
+      expect(merged >= 0 || task.waived.includes(depId)).toBe(true);
     }
   }
 }

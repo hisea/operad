@@ -131,6 +131,13 @@ function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly strin
   return closed;
 }
 
+function unwaivedClosedAfter(
+  task: Task,
+  map: ReadonlyMap<string, Task>,
+): readonly string[] {
+  return closedAfter(task, map).filter((id) => !task.waived.includes(id));
+}
+
 function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
   const waiting: string[] = [];
   for (const id of task.rules.after) {
@@ -140,7 +147,7 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
       continue;
     }
     if (dependency.state === "done") continue;
-    if (dependency.state === "closed" && task.waived) continue;
+    if (dependency.state === "closed" && task.waived.includes(id)) continue;
     waiting.push(id);
   }
   return waiting;
@@ -385,7 +392,7 @@ class TaskService implements Tasks {
     input: OpenTaskInput,
     at: number | undefined,
     seededMessages?: readonly TaskMessage[],
-    internal: { readonly seriesId?: string | undefined; readonly waived?: boolean | undefined } = {},
+    internal: { readonly seriesId?: string | undefined; readonly waived?: readonly string[] | undefined } = {},
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
@@ -437,7 +444,7 @@ class TaskService implements Tasks {
       checked: -1,
       merged: -1,
       fails: 0,
-      waived: internal.waived === true,
+      waived: internal.waived === undefined ? [] : [...internal.waived],
       accepted: false,
       prepareRun: 0,
       createdAt: now,
@@ -586,7 +593,7 @@ class TaskService implements Tasks {
         mergingRevision: undefined,
       });
       if (changed.state === "pending") {
-        const closed = changed.waived ? [] : closedAfter(changed, map);
+        const closed = unwaivedClosedAfter(changed, map);
         const waiting = unfinishedAfter(changed, map);
         if (closed.length > 0) {
           changed = changeTask(invalidated, now, {
@@ -609,22 +616,29 @@ class TaskService implements Tasks {
             agent: undefined,
           });
         } else {
-          const placement = this.placementDecision(changed, map);
-          if (!placement.ok) {
+          const queued = changeTask(invalidated, now, {
+            state: "queued",
+            step: "check",
+            reason: "checks changed, run again",
+          });
+          const decision = this.startDecision(queued, map, now);
+          if (decision.ok) {
+            changed = this.startTransition(
+              queued,
+              now,
+              {},
+              "checks changed, run again",
+            );
+          } else if (decision.blockedBy === "closed") {
             changed = changeTask(invalidated, now, {
-              state: "queued",
-              step: "check",
-              reason: "checks changed, run again",
-              agent: undefined,
+              state: "pending",
+              step: undefined,
+              reason: decision.reason,
             });
+          } else if (decision.blockedBy === "queue") {
+            changed = queued;
           } else {
-            const agent = this.acquireAgent(changed);
-            changed = changeTask(invalidated, now, {
-              state: "working",
-              step: "check",
-              reason: "checks changed, run again",
-              ...(agent === undefined ? {} : { agent }),
-            });
+            changed = changeTask(queued, now, { reason: decision.reason });
           }
         }
       } else if (
@@ -632,6 +646,12 @@ class TaskService implements Tasks {
         (changed.step === "check" || changed.step === "merge")
       ) {
         changed = changeTask(invalidated, now, { step: "check", reason: undefined });
+      } else if (changed.state === "queued") {
+        const waitingAtCheck =
+          changed.head > 0 && (changed.accepted || changed.step === "check");
+        changed = changeTask(invalidated, now, {
+          step: waitingAtCheck ? "check" : undefined,
+        });
       } else {
         changed = invalidated;
       }
@@ -753,11 +773,12 @@ class TaskService implements Tasks {
       });
       return saveTask(this.store, next, "tasks:reply");
     }
-    // Pending with an earlier task closed: go on without it.
+    // Pending with an earlier task closed: go on without those closed tasks.
     const map = taskMap(this.store);
-    if (closedAfter(task, map).length > 0 && !task.waived) {
+    const blockedClosed = unwaivedClosedAfter(task, map);
+    if (blockedClosed.length > 0) {
       const waivedTask = changeTask(withMessage, now, {
-        waived: true,
+        waived: [...task.waived, ...blockedClosed],
         state: "queued",
         step: undefined,
         reason: undefined,
@@ -803,10 +824,17 @@ class TaskService implements Tasks {
     const map = taskMap(this.store);
     map.set(id, saved);
     for (const candidate of map.values()) {
-      if (candidate.id === id || candidate.state !== "queued" || candidate.waived) continue;
+      if (
+        candidate.id === id ||
+        candidate.state === "done" ||
+        candidate.state === "closed"
+      ) {
+        continue;
+      }
       if (!candidate.rules.after.includes(id)) continue;
-      const closedIds = closedAfter(candidate, map);
+      const closedIds = unwaivedClosedAfter(candidate, map);
       if (closedIds.length === 0) continue;
+      if (candidate.state === "working") this.abortActive(candidate.id);
       const next = changeTask(candidate, now, {
         state: "pending",
         reason: closedReason(candidate, closedIds),
@@ -821,6 +849,16 @@ class TaskService implements Tasks {
 
   canStart(id: string, options: StartOptions = {}): StartDecision {
     const task = this.requireTask(id);
+    const map = taskMap(this.store);
+    const now = options.now ?? this.clock();
+    return this.startDecision(task, map, now);
+  }
+
+  private startDecision(
+    task: Task,
+    map: ReadonlyMap<string, Task>,
+    now: number,
+  ): StartDecision {
     if (task.state !== "queued") {
       return {
         ok: false,
@@ -831,13 +869,12 @@ class TaskService implements Tasks {
     if (isRepeatTemplate(task)) {
       return {
         ok: false,
-        reason: repeatTemplateReason(task, taskMap(this.store)),
+        reason: repeatTemplateReason(task, map),
         blockedBy: "start",
       };
     }
-    const map = taskMap(this.store);
-    const closed = closedAfter(task, map);
-    if (!task.waived && closed.length > 0) {
+    const closed = unwaivedClosedAfter(task, map);
+    if (closed.length > 0) {
       return {
         ok: false,
         reason: closedReason(task, closed),
@@ -852,7 +889,6 @@ class TaskService implements Tasks {
         blockedBy: "after",
       };
     }
-    const now = options.now ?? this.clock();
     if (!isStartDue(task, now)) {
       return {
         ok: false,
@@ -871,6 +907,35 @@ class TaskService implements Tasks {
     return { ok: true };
   }
 
+  private startTransition(
+    task: Task,
+    now: number,
+    options: StartOptions,
+    reason: string | undefined,
+  ): Task {
+    const merging = task.accepted && task.checked === task.head && needsMerge(task);
+    const step = merging
+      ? "merge"
+      : task.step === "check" && !merging
+        ? "check"
+        : options.prepare === true
+          ? "prepare"
+          : "work";
+    const preparing = step === "prepare";
+    this.leaveWorking(task.id);
+    const agent = this.acquireAgent(task);
+    return changeTask(task, now, {
+      state: "working",
+      step,
+      reason,
+      mergingRevision: merging ? task.head : undefined,
+      ...(agent === undefined ? { agent: undefined } : { agent }),
+      ...(preparing
+        ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
+        : { prepareCancelled: undefined }),
+    });
+  }
+
   start(id: string, options: StartOptions = {}): Task {
     const task = this.requireTask(id);
     const decision = this.canStart(id, options);
@@ -886,27 +951,7 @@ class TaskService implements Tasks {
       throw new TaskStartRefusedError(decision.reason, decision.blockedBy);
     }
     const now = options.now ?? this.clock();
-    const merging = task.accepted && task.checked === task.head && needsMerge(task);
-    const step = merging
-      ? "merge"
-      : task.step === "check" && !merging
-        ? "check"
-        : options.prepare === true
-          ? "prepare"
-          : "work";
-    const preparing = step === "prepare";
-    this.leaveWorking(id);
-    const agent = this.acquireAgent(task);
-    const next = changeTask(task, now, {
-      state: "working",
-      step,
-      reason: undefined,
-      mergingRevision: merging ? task.head : undefined,
-      ...(agent === undefined ? { agent: undefined } : { agent }),
-      ...(preparing
-        ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
-        : { prepareCancelled: undefined }),
-    });
+    const next = this.startTransition(task, now, options, undefined);
     return saveTask(this.store, next, "tasks:start");
   }
 
@@ -1472,24 +1517,8 @@ class TaskService implements Tasks {
     afterChanged = false,
   ): Task {
     if (task.state === "queued") {
-      if (!task.waived) {
-        const closed = closedAfter(task, map);
-        if (closed.length > 0) {
-          return changeTask(task, now, {
-            state: "pending",
-            step: undefined,
-            reason: closedReason(task, closed),
-            mergingRevision: undefined,
-          });
-        }
-      }
-      return changeTask(task, now, { reason: queuedReason(task, map, now) });
-    }
-    if (task.state === "pending" && !task.waived) {
-      const closed = closedAfter(task, map);
-      const closedReasonShown = task.reason?.startsWith("after task ") === true;
-      if (closed.length > 0 && (afterChanged || closedReasonShown)) {
-        if (closedReasonShown && task.reason === closedReason(task, closed)) return task;
+      const closed = unwaivedClosedAfter(task, map);
+      if (closed.length > 0) {
         return changeTask(task, now, {
           state: "pending",
           step: undefined,
@@ -1497,7 +1526,22 @@ class TaskService implements Tasks {
           mergingRevision: undefined,
         });
       }
-      if (afterChanged && closedReasonShown && closed.length === 0) {
+      return changeTask(task, now, { reason: queuedReason(task, map, now) });
+    }
+    if (task.state === "pending") {
+      const closed = unwaivedClosedAfter(task, map);
+      const closedReasonShown = task.reason?.startsWith("after task ") === true;
+      if (closed.length > 0) {
+        const reason = closedReason(task, closed);
+        if (closedReasonShown && task.reason === reason) return task;
+        return changeTask(task, now, {
+          state: "pending",
+          step: undefined,
+          reason,
+          mergingRevision: undefined,
+        });
+      }
+      if (afterChanged && closedReasonShown) {
         return changeTask(task, now, {
           state: "queued",
           step: undefined,
@@ -1633,8 +1677,8 @@ class TaskService implements Tasks {
 
   private assertDependenciesDone(task: Task): void {
     const map = taskMap(this.store);
-    const closed = closedAfter(task, map);
-    if (!task.waived && closed.length > 0) {
+    const closed = unwaivedClosedAfter(task, map);
+    if (closed.length > 0) {
       throw new TaskStateError(`task "${task.id}" cannot finish: ${closedReason(task, closed)}`);
     }
     const waiting = unfinishedAfter(task, map);

@@ -330,12 +330,12 @@ describe("rework findings for queues and starting", () => {
 
       const waived = tasks.reply("report", "go on without dep");
       expect(waived.state).toBe("queued");
-      expect(waived.waived).toBe(true);
+      expect(waived.waived).toEqual(["dep"]);
       now.value = 1_000;
       const tick = tasks.tick();
       expect(tick.opened).toHaveLength(1);
       const run = tick.opened[0];
-      expect(run?.waived).toBe(true);
+      expect(run?.waived).toEqual(["dep"]);
       expect(run?.state).toBe("working");
       expect(tick.skipped).toEqual([]);
     } finally {

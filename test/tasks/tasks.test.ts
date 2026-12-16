@@ -351,7 +351,7 @@ describe("the five states and the rules from the TLA+ pass", () => {
 
       const waived = tasks.reply("b", "go on without a");
       expect(waived.state).toBe("queued");
-      expect(waived.waived).toBe(true);
+      expect(waived.waived).toEqual(["a"]);
       expect(waived.reason).toBe('waiting for a place in queue "default"');
       expect(tasks.get("b")?.state).toBe("queued");
       expect(tasks.canStart("b")).toEqual({ ok: true });
@@ -371,7 +371,7 @@ describe("the five states and the rules from the TLA+ pass", () => {
       expect(next.reason).toBe("after task old was closed");
       const waived = tasks.reply("new", "go on");
       expect(waived.state).toBe("queued");
-      expect(waived.waived).toBe(true);
+      expect(waived.waived).toEqual(["old"]);
     } finally {
       store.close();
     }
@@ -875,7 +875,7 @@ describe("rework regressions", () => {
       tasks.setAfter("a", ["x"]);
       const replied = tasks.reply("a", "go on without x");
       expect(replied.state).toBe("queued");
-      expect(replied.waived).toBe(true);
+      expect(replied.waived).toEqual(["x"]);
       expect(replied.reason).toBe('waiting for a place in queue "default"');
       expect(tasks.canStart("a").ok).toBe(true);
       expect(tasks.start("a").state).toBe("working");
@@ -1391,6 +1391,175 @@ describe("rework 4 regressions", () => {
       expect(done.head).toBe(2);
       expect(done.merged).toBe(2);
       expect(done.messages.at(-1)?.text).toBe("also X");
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("task gaps from the T-0006 review", () => {
+  test("a check change on a pending task waits for its start time before taking a place", async () => {
+    const { tasks, store, setNow } = await setup({ queuePlaces: { q: 1 } });
+    try {
+      openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+
+      setNow(2_000);
+      const changed = tasks.updateRules("a", {
+        checks: ["new check"],
+        start: { kind: "at", at: 5_000 },
+      });
+      expect(changed.state).toBe("queued");
+      expect(changed.step).toBe("check");
+      expect(changed.reason).toBe("starts at 5000");
+      expect(tasks.queuePlacesUsed("q")).toBe(0);
+      expect(() => tasks.start("a")).toThrow(TaskStartRefusedError);
+      expect(tasks.get("a")?.state).toBe("queued");
+
+      setNow(5_000);
+      const started = tasks.start("a");
+      expect(started.state).toBe("working");
+      expect(started.step).toBe("check");
+      expect(started.head).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a check change on an accepted task waiting for a place keeps a check step", async () => {
+    const { tasks, store } = await setup({ queuePlaces: { q: 1 } });
+    try {
+      openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
+      openBasic(tasks, "b", { queue: "q" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.start("b");
+
+      const accepted = tasks.accept("a", "person");
+      expect(accepted.state).toBe("queued");
+      expect(accepted.accepted).toBe(true);
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+
+      const changed = tasks.updateRules("a", { checks: ["new check"] });
+      expect(changed.state).toBe("queued");
+      expect(changed.step).toBe("check");
+      expect(changed.head).toBe(1);
+      expect(changed.checked).toBe(-1);
+      expect(changed.accepted).toBe(false);
+
+      tasks.close("b");
+      const started = tasks.startNext("q");
+      expect(started?.id).toBe("a");
+      expect(started?.step).toBe("check");
+      expect(started?.head).toBe(1);
+      expect(tasks.get("a")?.step).toBe("check");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply cleared before a check change is still worked on before checking", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a", { doneBy: "accept" });
+      tasks.start("a");
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      const replied = tasks.reply("a", "also change the docs");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+
+      const changed = tasks.updateRules("a", { checks: ["new check"] });
+      expect(changed.state).toBe("queued");
+      expect(changed.step).toBeUndefined();
+      expect(changed.head).toBe(1);
+
+      const started = tasks.startNext("default");
+      expect(started?.id).toBe("a");
+      expect(started?.step).toBe("work");
+      expect(started?.head).toBe(1);
+      tasks.finishWork("a");
+      expect(tasks.get("a")?.head).toBe(2);
+      expect(tasks.checkPassed("a").state).toBe("pending");
+      tasks.accept("a", "person");
+      const done = tasks.completeMerge("a");
+      expect(done.state).toBe("done");
+      expect(done.head).toBe(2);
+      expect(done.merged).toBe(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("closing an earlier task makes every task after it pending with that reason", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "waiting", { doneBy: "accept" });
+      tasks.start("waiting");
+      tasks.finishWork("waiting");
+      expect(tasks.checkPassed("waiting").state).toBe("pending");
+      expect(tasks.get("waiting")?.reason).toBe("waiting for acceptance");
+      openBasic(tasks, "x");
+      tasks.setAfter("waiting", ["x"]);
+      expect(tasks.get("waiting")?.state).toBe("pending");
+      tasks.close("x");
+
+      const pending = tasks.get("waiting");
+      expect(pending?.state).toBe("pending");
+      expect(pending?.reason).toBe("after task x was closed");
+      expect(pending?.step).toBeUndefined();
+      expect(() => tasks.accept("waiting", "person")).toThrow("after task x was closed");
+      expect(tasks.get("waiting")?.state).toBe("pending");
+      expect(tasks.get("waiting")?.merged).toBe(-1);
+      const waived = tasks.reply("waiting", "go on without x");
+      expect(waived.state).toBe("queued");
+      expect(waived.waived).toEqual(["x"]);
+
+      openBasic(tasks, "failed", { doneBy: "accept" });
+      tasks.start("failed");
+      tasks.finishWork("failed");
+      tasks.checkFailed("failed", "bad");
+      tasks.finishWork("failed");
+      expect(tasks.checkFailed("failed", "bad again").state).toBe("pending");
+      openBasic(tasks, "y");
+      tasks.setAfter("failed", ["y"]);
+      tasks.close("y");
+      expect(tasks.get("failed")?.state).toBe("pending");
+      expect(tasks.get("failed")?.reason).toBe("after task y was closed");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("go on without it is recorded per closed task, so a newly added closed task makes it pending again", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openBasic(tasks, "a");
+      openBasic(tasks, "c");
+      tasks.close("a");
+      tasks.close("c");
+      const b = openBasic(tasks, "b", { after: ["a"] });
+      expect(b.state).toBe("pending");
+      expect(b.reason).toBe("after task a was closed");
+
+      const waivedA = tasks.reply("b", "go on without a");
+      expect(waivedA.state).toBe("queued");
+      expect(waivedA.waived).toEqual(["a"]);
+      expect(tasks.canStart("b").ok).toBe(true);
+
+      const added = tasks.setAfter("b", ["a", "c"]);
+      expect(added.state).toBe("pending");
+      expect(added.reason).toBe("after task c was closed");
+      expect(added.waived).toEqual(["a"]);
+      expect(tasks.canStart("b").ok).toBe(false);
+
+      const waivedBoth = tasks.reply("b", "go on without c too");
+      expect(waivedBoth.state).toBe("queued");
+      expect(waivedBoth.waived).toEqual(["a", "c"]);
+      expect(tasks.canStart("b")).toEqual({ ok: true });
     } finally {
       store.close();
     }
