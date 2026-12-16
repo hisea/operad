@@ -1,0 +1,359 @@
+/**
+ * Bots on the store: a bot is a chat that does not end, with its own folder,
+ * memory and knowledge base (ADR 0002 D1, D12). The bot object records where
+ * its folder is and which agent it runs on; its memory files live in that
+ * folder and are loaded through `memory.ts`.
+ */
+
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { isRecord } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
+import { BotError, BotNotFoundError } from "./errors.ts";
+import {
+  MEMORY_DIR,
+  PROFILE_FILE,
+  BOT_TEXT_FILE,
+  MAIN_MEMORY_FILE,
+  ensureMemoryLayout,
+  expandMemoryPath,
+  knowledgeBaseDirectory,
+  memoryDirectory,
+  skillsDirectory,
+  type MemorySnapshot,
+  type SnapshotOptions,
+  loadMemorySnapshot,
+} from "./memory.ts";
+
+/** The store object type of a bot. */
+export const BOT_OBJECT_TYPE = "bot";
+
+/** The name pattern a bot name uses. */
+export const BOT_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+
+/** A bot as it is stored and read. */
+export interface Bot {
+  readonly id: string;
+  readonly name: string;
+  /** The bot's own folder, holding its memory and skills. */
+  readonly folder: string;
+  /** The agent the bot runs on. */
+  readonly agent: string;
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  /** Extra skill directories given to the bot, besides its own `skills/`. */
+  readonly skillPaths: readonly string[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface CreateBotInput {
+  readonly name: string;
+  /** The bot's folder; defaults to `<home>/bot/<name>`. */
+  readonly folder?: string | undefined;
+  readonly agent: string;
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  readonly skillPaths?: readonly string[] | undefined;
+}
+
+export interface BotUpdateInput {
+  readonly agent?: string | undefined;
+  readonly model?: string | null | undefined;
+  readonly effort?: string | null | undefined;
+}
+
+/** What the bot functions need to know: the store, the home and a clock. */
+export interface BotsOptions {
+  readonly store: Store;
+  readonly home: string;
+  readonly clock?: (() => number) | undefined;
+}
+
+function requireName(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new BotError(`${label} must be a non-empty string`);
+  }
+  return value;
+}
+
+/** Refuses a name that cannot be a bot's directory under the bot home. */
+export function validateBotName(name: string): void {
+  if (typeof name !== "string" || !BOT_NAME_PATTERN.test(name)) {
+    throw new BotError(
+      `bot "${String(name)}": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit`,
+    );
+  }
+}
+
+/** The default folder of a bot inside the home. */
+export function botFolder(home: string, name: string): string {
+  validateBotName(name);
+  return join(home, "bot", name);
+}
+
+function decodeBot(object: { readonly id: string; readonly data: Readonly<Record<string, unknown>> }): Bot {
+  const data = object.data;
+  const folder = requireName(data["folder"], "bot folder");
+  const agent = requireName(data["agent"], "bot agent");
+  const id = typeof data["id"] === "string" && data["id"].length > 0 ? data["id"] : object.id;
+  const name = typeof data["name"] === "string" && data["name"].length > 0 ? data["name"] : object.id;
+  const skillPaths = Array.isArray(data["skillPaths"])
+    ? data["skillPaths"].filter((item): item is string => typeof item === "string")
+    : [];
+  const createdAt = typeof data["createdAt"] === "number" ? data["createdAt"] : 0;
+  const updatedAt = typeof data["updatedAt"] === "number" ? data["updatedAt"] : createdAt;
+  const model = typeof data["model"] === "string" ? data["model"] : undefined;
+  const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
+  return {
+    id,
+    name,
+    folder,
+    agent,
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    skillPaths,
+    createdAt,
+    updatedAt,
+  };
+}
+
+function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null } {
+  return {
+    id: bot.id,
+    name: bot.name,
+    folder: bot.folder,
+    agent: bot.agent,
+    model: bot.model ?? null,
+    effort: bot.effort ?? null,
+    skillPaths: [...bot.skillPaths],
+    createdAt: bot.createdAt,
+    updatedAt: bot.updatedAt,
+  };
+}
+
+function resolveFolder(home: string, name: string, folder: string | undefined): string {
+  if (folder === undefined || folder.length === 0) return resolve(botFolder(home, name));
+  return resolve(expandMemoryPath(folder, home));
+}
+
+/** Reads a bot by id, or undefined when there is none. */
+export function findBot(store: Store, id: string): Bot | undefined {
+  const stored = store.get(BOT_OBJECT_TYPE, id);
+  if (stored === undefined) return undefined;
+  return decodeBot({ id: stored.id, data: stored.data });
+}
+
+/** Reads a bot by id, refusing when it does not exist. */
+export function getBot(store: Store, id: string): Bot {
+  const found = findBot(store, id);
+  if (found === undefined) throw new BotNotFoundError(`there is no bot "${id}"`);
+  return found;
+}
+
+/** Every bot, ordered by id. */
+export function listBots(store: Store): readonly Bot[] {
+  const found: Bot[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = store.list(BOT_OBJECT_TYPE, {
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: 1000,
+    });
+    for (const object of page.objects) found.push(decodeBot({ id: object.id, data: object.data }));
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+}
+
+/** Creates a bot, its folder, its memory layout and the shared knowledge base. */
+export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
+  validateBotName(input.name);
+  const store = options.store;
+  if (findBot(store, input.name) !== undefined) {
+    throw new BotError(`there is already a bot "${input.name}"`);
+  }
+  const agent = requireName(input.agent, "agent");
+  if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
+  const folder = resolveFolder(options.home, input.name, input.folder);
+  const now = (options.clock ?? Date.now)();
+  const bot: Bot = {
+    id: input.name,
+    name: input.name,
+    folder,
+    agent,
+    ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
+    ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
+    skillPaths: [...(input.skillPaths ?? [])],
+    createdAt: now,
+    updatedAt: now,
+  };
+  mkdirSync(folder, { recursive: true });
+  ensureMemoryLayout(memoryDirectory(folder));
+  mkdirSync(skillsDirectory(folder), { recursive: true });
+  mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
+  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), `bot.create:${bot.id}`);
+  return bot;
+}
+
+/** Changes a bot's settings; memory and skills change only by approved proposals. */
+export function updateBot(store: Store, id: string, changes: BotUpdateInput, now: number = Date.now()): Bot {
+  const bot = getBot(store, id);
+  const next: Bot = {
+    ...bot,
+    ...(changes.agent === undefined ? {} : { agent: requireName(changes.agent, "agent") }),
+    ...(changes.model === undefined
+      ? {}
+      : changes.model === null
+        ? { model: undefined }
+        : { model: requireName(changes.model, "model") }),
+    ...(changes.effort === undefined
+      ? {}
+      : changes.effort === null
+        ? { effort: undefined }
+        : { effort: requireName(changes.effort, "effort") }),
+    updatedAt: now,
+  };
+  const clean: Bot = {
+    id: next.id,
+    name: next.name,
+    folder: next.folder,
+    agent: next.agent,
+    ...(next.model === undefined ? {} : { model: next.model }),
+    ...(next.effort === undefined ? {} : { effort: next.effort }),
+    skillPaths: next.skillPaths,
+    createdAt: next.createdAt,
+    updatedAt: next.updatedAt,
+  };
+  store.put(BOT_OBJECT_TYPE, clean.id, encodeBot(clean), `bot.update:${clean.id}`);
+  return clean;
+}
+
+/** Removes a bot's object; its folder stays on disk. */
+export function removeBot(store: Store, id: string): void {
+  getBot(store, id);
+  store.remove(BOT_OBJECT_TYPE, id, `bot.remove:${id}`);
+}
+
+/** The directory of one named skill inside the bot's folder. */
+export function botSkillDirectory(bot: Bot, name: string): string {
+  validateBotName(name);
+  return join(skillsDirectory(bot.folder), name);
+}
+
+/** The skill directories a bot mounts: its own approved skills and its listed paths. */
+export function botSkillDirectories(bot: Bot): readonly string[] {
+  const found: string[] = [];
+  const root = skillsDirectory(bot.folder);
+  if (existsSync(root)) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const directory = join(root, entry.name);
+      if (existsSync(join(directory, "SKILL.md"))) found.push(resolve(directory));
+    }
+  }
+  for (const path of bot.skillPaths) {
+    const directory = resolve(path);
+    try {
+      if (statSync(directory).isDirectory()) found.push(directory);
+    } catch {
+      // A listed skill path that is missing is skipped.
+    }
+  }
+  return found.sort();
+}
+
+/** The memory files a bot carries in its snapshot, by relative path. */
+export const SNAPSHOT_FILES = {
+  profile: `${MEMORY_DIR}/${PROFILE_FILE}`,
+  botText: `${MEMORY_DIR}/${BOT_TEXT_FILE}`,
+  mainMemory: `${MEMORY_DIR}/${MAIN_MEMORY_FILE}`,
+} as const;
+
+/** The snapshot of a bot's memory for the start of a new session. */
+export function botMemorySnapshot(bot: Bot, options: SnapshotOptions = {}): MemorySnapshot {
+  return loadMemorySnapshot(bot, options);
+}
+
+/** What the agents module needs to put a bot's memory snapshot into a new session. */
+export interface SessionMemory {
+  readonly bot: string;
+  readonly folder: string;
+  /** The snapshot text, ready to prepend to the session's first prompt. */
+  readonly prompt: string;
+  readonly snapshot: MemorySnapshot;
+}
+
+/** Builds the session-start memory for one bot, giving the agents module its prompt and snapshot. */
+export function sessionMemoryFor(bot: Bot, options: SnapshotOptions = {}): SessionMemory {
+  const snapshot = loadMemorySnapshot(bot, options);
+  return { bot: bot.id, folder: bot.folder, prompt: snapshot.prompt, snapshot };
+}
+
+/** Whether a stored object is a bot; useful to callers that list by hand. */
+export function isBotData(value: unknown): boolean {
+  return isRecord(value) && typeof value["folder"] === "string";
+}
+
+/** A service wrapper over the bot functions, for callers that hold one home. */
+export class Bots {
+  private readonly options: BotsOptions;
+
+  constructor(options: BotsOptions) {
+    this.options = options;
+  }
+
+  create(input: CreateBotInput): Bot {
+    return createBot(this.options, input);
+  }
+
+  get(id: string): Bot {
+    return getBot(this.options.store, id);
+  }
+
+  find(id: string): Bot | undefined {
+    return findBot(this.options.store, id);
+  }
+
+  list(): readonly Bot[] {
+    return listBots(this.options.store);
+  }
+
+  update(id: string, changes: BotUpdateInput): Bot {
+    return updateBot(
+      this.options.store,
+      id,
+      changes,
+      (this.options.clock ?? Date.now)(),
+    );
+  }
+
+  remove(id: string): void {
+    removeBot(this.options.store, id);
+  }
+
+  snapshot(bot: Bot | string, snapshotOptions: SnapshotOptions = {}): MemorySnapshot {
+    const target = typeof bot === "string" ? this.get(bot) : bot;
+    return botMemorySnapshot(target, {
+      ...snapshotOptions,
+      ...(snapshotOptions.clock === undefined && this.options.clock !== undefined
+        ? { clock: this.options.clock }
+        : {}),
+    });
+  }
+
+  sessionMemory(bot: Bot | string, snapshotOptions: SnapshotOptions = {}): SessionMemory {
+    const target = typeof bot === "string" ? this.get(bot) : bot;
+    return sessionMemoryFor(target, {
+      ...snapshotOptions,
+      ...(snapshotOptions.clock === undefined && this.options.clock !== undefined
+        ? { clock: this.options.clock }
+        : {}),
+    });
+  }
+}
+
+/** Opens the bot service over a store and a home. */
+export function openBots(options: BotsOptions): Bots {
+  return new Bots(options);
+}

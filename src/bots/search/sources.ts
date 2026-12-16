@@ -1,0 +1,227 @@
+/**
+ * Where the index reads from: a bot's memory directory, the shared knowledge
+ * base (the wiki), and a chat's messages as a document with numbered lines.
+ * Chat facts are read by their recorded kind so the search module does not
+ * depend on the module that writes chats.
+ */
+
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { isRecord } from "../../platform/support.ts";
+import type { Store } from "../../store/index.ts";
+
+/** The directory a bot's memory lives in, under its working directory. */
+export function botMemoryDirectory(cwd: string): string {
+  return join(cwd, "memory");
+}
+
+function directoryExists(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every existing bot memory directory: the old `home/bot/<name>/memory`
+ * layout and each bot folder given by the caller.
+ */
+export function botMemoryDirectories(
+  home: string,
+  botFolders: readonly string[] = [],
+): readonly string[] {
+  const found = new Set<string>();
+  const root = join(home, "bot");
+  if (directoryExists(root)) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const memory = join(root, entry.name, "memory");
+      if (directoryExists(memory)) found.add(resolve(memory));
+    }
+  }
+  const oldDefault = join(root, "memory");
+  if (directoryExists(oldDefault)) found.add(resolve(oldDefault));
+  for (const folder of botFolders) {
+    const memory = botMemoryDirectory(folder);
+    if (directoryExists(memory)) found.add(resolve(memory));
+  }
+  return [...found].sort();
+}
+
+/** The working directories of the bots a caller knows. */
+export function botWorkingDirectories(
+  home: string,
+  botFolders: readonly string[] = [],
+): readonly string[] {
+  const root = join(home, "bot");
+  const found = new Set<string>();
+  if (directoryExists(root)) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      found.add(resolve(join(root, entry.name)));
+    }
+  }
+  for (const folder of botFolders) found.add(resolve(folder));
+  return [...found].sort();
+}
+
+/** Every Markdown file under a directory, hidden directories left out. */
+export function markdownFiles(directory: string): readonly string[] {
+  if (!directoryExists(directory)) return [];
+  const found: string[] = [];
+  const visit = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      if (entry.isFile() && /\.(?:md|markdown)$/iu.test(entry.name)) found.push(path);
+    }
+  };
+  visit(directory);
+  return found.sort();
+}
+
+/** A chat message as the index reads it. */
+export interface IndexedChatMessage {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+const MESSAGE_FACT = "chat.message";
+const MESSAGE_CHANGE_FACT = "chat.message_change";
+
+function messageOfPayload(payload: unknown): IndexedChatMessage | undefined {
+  if (!isRecord(payload)) return undefined;
+  if (typeof payload["id"] !== "string" || typeof payload["text"] !== "string") return undefined;
+  if (payload["role"] !== "user" && payload["role"] !== "assistant") return undefined;
+  // A message of a stretch that is not remembered stays out of the index (ADR 0038 D10).
+  if (payload["private"] === true) return undefined;
+  // A hidden message is not the person's.
+  if (payload["hidden"] === true) return undefined;
+  return { id: payload["id"], role: payload["role"], text: payload["text"] };
+}
+
+function messagesOfChatData(data: Readonly<Record<string, unknown>>): readonly IndexedChatMessage[] {
+  const messages = data["messages"];
+  if (!Array.isArray(messages)) return [];
+  const found: IndexedChatMessage[] = [];
+  for (const item of messages) {
+    const message = messageOfPayload(item);
+    if (message !== undefined) found.push(message);
+  }
+  return found;
+}
+
+/**
+ * A chat's messages with the latest text and the withdrawn ones left out. It
+ * reads the chat.message and chat.message_change facts of the chat object.
+ */
+export async function chatMessages(
+  store: Store,
+  chat: string,
+): Promise<readonly IndexedChatMessage[]> {
+  const order: string[] = [];
+  const messages = new Map<string, IndexedChatMessage>();
+  const changes = new Map<string, { readonly text?: string; readonly withdrawn?: true }>();
+  let sawFact = false;
+  for await (const fact of store.read({ object: { type: "chat", id: chat } })) {
+    if (fact.kind === MESSAGE_FACT) {
+      sawFact = true;
+      const message = messageOfPayload(fact.payload);
+      if (message === undefined) continue;
+      if (!messages.has(message.id)) order.push(message.id);
+      messages.set(message.id, message);
+      continue;
+    }
+    if (fact.kind !== MESSAGE_CHANGE_FACT) continue;
+    sawFact = true;
+    const payload = fact.payload;
+    if (!isRecord(payload)) continue;
+    const idValue = payload["id"];
+    if (typeof idValue !== "string") continue;
+    const id = idValue;
+    const before = changes.get(id) ?? {};
+    if (payload["kind"] === "withdraw") changes.set(id, { ...before, withdrawn: true });
+    else if (payload["kind"] === "text" && typeof payload["text"] === "string") {
+      changes.set(id, { ...before, text: payload["text"] });
+    }
+  }
+
+  const found: IndexedChatMessage[] = [];
+  for (const id of order) {
+    const message = messages.get(id);
+    if (message === undefined) continue;
+    const change = changes.get(id);
+    if (change?.withdrawn === true) continue;
+    found.push(change?.text === undefined ? message : { ...message, text: change.text });
+  }
+  if (!sawFact) {
+    const stored = store.get("chat", chat);
+    if (stored !== undefined) return messagesOfChatData(stored.data);
+  }
+  return found;
+}
+
+/**
+ * A chat as lines a reader can cite: one heading, then one block per message.
+ * The line numbers stay stable as messages are appended, so a hit's range keeps
+ * meaning the same message.
+ */
+export function chatDocument(chat: string, title: string, messages: readonly IndexedChatMessage[]): string {
+  const lines = [`# ${title.length > 0 ? title : chat}`, `chat ${chat}`, ""];
+  for (const message of messages) {
+    lines.push(`${message.role === "user" ? "person" : "assistant"}:`);
+    for (const line of message.text.split(/\r?\n/u)) lines.push(line);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The message a line of a chat's document belongs to, or undefined for the
+ * heading. It walks the layout `chatDocument` writes: a heading of three
+ * lines, then per message a speaker line, its text and one blank line.
+ */
+export function messageAtLine(messages: readonly IndexedChatMessage[], line: number): string | undefined {
+  let at = 4;
+  for (const message of messages) {
+    const end = at + 1 + message.text.split(/\r?\n/u).length;
+    if (line >= at && line <= end) return message.id;
+    at = end + 1;
+  }
+  return undefined;
+}
+
+/** A chat's title, as its stored object states it. */
+export function chatTitle(id: string, data: Readonly<Record<string, unknown>>): string {
+  const title = data["title"];
+  return typeof title === "string" && title.length > 0 ? title : id;
+}
+
+/** A chat's working directory, path-resolved to the owner a bot search compares. */
+export function chatOwner(data: Readonly<Record<string, unknown>>): string | undefined {
+  const cwd = data["cwd"];
+  return typeof cwd === "string" && cwd.length > 0 ? resolve(cwd) : undefined;
+}
+
+/** The path a file document is shown under: relative to its root. */
+export function documentPath(file: string, root: string): string {
+  return relative(root, file).split("\\").join("/");
+}
+
+/** A file's directory inside its root, empty at the root. */
+export function documentDirectory(file: string, root: string): string {
+  const rel = documentPath(file, root);
+  const directory = dirname(rel);
+  return directory === "." ? "" : directory.split("\\").join("/");
+}
+
+/** A file's name, as an about lookup and a title use it. */
+export function fileName(file: string): string {
+  return basename(file);
+}
