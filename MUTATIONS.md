@@ -219,3 +219,8 @@ merge.
 | T-0003-M25 | src/agents/worker/process-session.ts | the worker sentinel did not watch the host process | the child process worker session > when the host dies the worker watcher kills the worker group |
 | T-0003-M26 | src/agents/claude/index.ts | let the clock option switch the adapter back to the in-process run | the child process worker session > the clock option does not switch either adapter to the in-process run |
 | T-0003-M27 | src/agents/worker/environment.ts | copied every inherited server environment variable into the worker child | the child process worker session > the session folder's bunfig preload and .env do not run, and only the explicit environment is given |
+| T-0003-M28 | src/agents/worker/environment.ts | removed the provider credential suffix rule | the explicit worker environment > keeps pi and vertex provider credentials and other provider keys |
+| T-0003-M29 | src/agents/worker/environment.ts | matched environment names case-sensitively | the explicit worker environment > matches the environment names without case on every system |
+| T-0003-M30 | src/agents/worker/process-session.ts | did not use the Windows job-object worker path | the Windows worker process path > runs the worker in a job and stops it after the stop line and grace period |
+| T-0003-M31 | src/agents/pi/index.ts | dropped the PiAdapter env option from the child process session | the child process worker session > PiAdapter passes its env option and the profile env to the worker child |
+| T-0003-M32 | src/agents/worker/environment.ts | ignored environment names interpolated from models.json | the explicit worker environment > keeps environment names interpolated from models.json |

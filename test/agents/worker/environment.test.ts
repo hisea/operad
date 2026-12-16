@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProfile } from "../../../src/agents/access/index.ts";
 import { workerEnvironment } from "../../../src/agents/worker/environment.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
 
-afterEach(async () => {
+afterAll(cleanupTempRoots);
+
+afterEach(() => {
   for (const name of saved) delete process.env[name];
   saved.clear();
-  await cleanupTempRoots();
 });
 
 const saved = new Set<string>();
