@@ -19,7 +19,8 @@ import {
   recordRerunPasses,
   trackFlakyTests,
 } from "./flaky.ts";
-import type { CheckCommand, FailedRerun } from "./settings.ts";
+import type { Task } from "../tasks/types.ts";
+import type { CheckCommand, FailedRerun } from "./settings.ts"
 
 /** The exit status a prepare command uses to say there is nothing to do. */
 export const PREPARE_NOTHING_EXIT = 10;
@@ -115,13 +116,18 @@ export function readSince(path: string | undefined, offset: number): string {
   }
 }
 
-function sizeOf(path: string | undefined): number {
-  if (path === undefined) return 0;
+async function logMark(logger: ProjectLogger): Promise<number> {
+  if (logger.writtenBytes !== undefined) return logger.writtenBytes();
   try {
-    return statSync(path).size;
+    return statSync(logger.path).size;
   } catch {
     return 0;
   }
+}
+
+async function logSince(logger: ProjectLogger, mark: number): Promise<string> {
+  if (logger.readFrom !== undefined) return logger.readFrom(mark);
+  return readSince(logger.path, mark);
 }
 
 function readLog(path: string): string {
@@ -307,6 +313,9 @@ export function prepareNothingAnswer(
   text: string,
   exitCode: number | null,
 ): { readonly nothing: true; readonly answer: string } | { readonly nothing: false } {
+  if (exitCode !== null && exitCode !== 0 && exitCode !== PREPARE_NOTHING_EXIT) {
+    return { nothing: false };
+  }
   const last = lastNonEmptyLine(text);
   if (exitCode === PREPARE_NOTHING_EXIT) {
     return { nothing: true, answer: last.length > 0 ? last : "nothing to do" };
@@ -338,16 +347,6 @@ export function prepareNothingAnswer(
       };
     }
   }
-  if (exitCode === 0) {
-    const lower = last.toLowerCase();
-    if (lower === "nothing to do" || lower === "nothing new" || lower === "no new mail") {
-      return { nothing: true, answer: last };
-    }
-    const answer = /^nothing to do\s*[:|-]\s*(.+)$/i.exec(last);
-    if (answer?.[1] !== undefined) {
-      return { nothing: true, answer: answer[1].trim() };
-    }
-  }
   return { nothing: false };
 }
 
@@ -369,9 +368,10 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
   const signal = options.signal ?? new AbortController().signal;
   for (const line of options.commands) {
     if (signal.aborted) {
+      await logger.cap();
       return { kind: "failed", reason: "cancelled", log: logger.path, line };
     }
-    const start = sizeOf(logger.path);
+    const start = await logMark(logger);
     const outcome = await runCommandLine({
       line,
       cwd: options.cwd,
@@ -381,18 +381,18 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
       ...(options.env === undefined ? {} : { env: options.env }),
       signal,
     });
-    const output = readSince(logger.path, start);
-    if (outcome.passed) {
+    const output = await logSince(logger, start);
+    const maySayNothing =
+      outcome.kind === "pass" ||
+      (outcome.kind === "exit" && outcome.exitCode === PREPARE_NOTHING_EXIT);
+    if (maySayNothing) {
       const nothing = prepareNothingAnswer(output, outcome.exitCode);
       if (nothing.nothing) {
+        await logger.cap();
         return { kind: "nothing", answer: nothing.answer, log: logger.path, line };
       }
-      continue;
     }
-    const nothing = prepareNothingAnswer(output, outcome.exitCode);
-    if (nothing.nothing) {
-      return { kind: "nothing", answer: nothing.answer, log: logger.path, line };
-    }
+    if (outcome.passed) continue;
     await logger.cap();
     return {
       kind: "failed",
@@ -439,6 +439,19 @@ export interface RunChecksOptions {
   readonly secrets?: readonly string[] | undefined;
 }
 
+/** The check definitions a task gets: its command strings matched to the project's rerun settings. */
+export function taskCheckDefinitions(
+  task: Pick<Task, "rules">,
+  settings: { readonly checks: readonly CheckCommand[] },
+): readonly CheckCommand[] {
+  return task.rules.checks.map((command) => {
+    const found = settings.checks.find(
+      (candidate) => (typeof candidate === "string" ? candidate : candidate.run) === command,
+    );
+    return found ?? command;
+  });
+}
+
 function runOf(command: CheckCommand): string {
   return typeof command === "string" ? command : command.run;
 }
@@ -459,7 +472,7 @@ async function leftoverOf(
   start: number,
 ): Promise<string | undefined> {
   if (outcome.exitCode !== LEFTOVER_EXIT) return undefined;
-  const text = readSince(logger.path, start);
+  const text = await logSince(logger, start);
   return leftoverFailure(text) ?? LEFTOVER_MESSAGE;
 }
 
@@ -469,7 +482,7 @@ async function once(
   logger: ProjectLogger,
   signal: AbortSignal,
 ): Promise<{ readonly outcome: CommandOutcome; readonly start: number }> {
-  const start = sizeOf(logger.path);
+  const start = await logMark(logger);
   const outcome = await runCommandLine({
     line,
     cwd: base.cwd,
@@ -501,11 +514,11 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
   const finish = async (
     outcome: CommandOutcome | undefined,
     reason: string,
-    passedFlag = false,
+    passedResult: boolean,
   ): Promise<CheckRunOutcome> => {
     await logger.cap();
     return {
-      passed: outcome?.passed === true || passedFlag,
+      passed: passedResult,
       reason,
       log: logger.path,
       rerun: reran,
@@ -519,38 +532,34 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
 
   for (const command of options.commands) {
     if (signal.aborted) {
-      return finish(last, "cancelled");
+      return finish(last, "cancelled", false);
     }
     const line = runOf(command);
     const failed = failedOf(command);
     if (failed === undefined) {
-      let first = await once(line, options, logger, signal);
+      const first = await once(line, options, logger, signal);
       last = first.outcome;
       const leftover = await leftoverOf(first.outcome, logger, first.start);
       if (leftover !== undefined) {
-        return finish(first.outcome, `leftover: ${leftover}`);
+        return finish(first.outcome, `leftover: ${leftover}`, false);
       }
       if (first.outcome.passed) continue;
-      if (
-        rerunLimit > 0 &&
-        first.outcome.kind === "exit"
-      ) {
+      if (rerunLimit > 0 && first.outcome.kind === "exit") {
         let passedAgain = false;
         for (let round = 0; round < rerunLimit; round += 1) {
           await heading(logger, RERUN_SEPARATOR);
-          const before = sizeOf(logger.path);
+          const before = await logMark(logger);
           const next = await once(line, options, logger, signal);
           reran = true;
           reruns += 1;
           last = next.outcome;
-          // Fix the start to include only the rerun's own output.
-          const rerunText = readSince(logger.path, before);
+          const rerunText = await logSince(logger, before);
           const rerunLeftover =
             next.outcome.exitCode === LEFTOVER_EXIT
               ? leftoverFailure(rerunText) ?? LEFTOVER_MESSAGE
               : undefined;
           if (rerunLeftover !== undefined) {
-            return finish(next.outcome, `leftover: ${rerunLeftover}`);
+            return finish(next.outcome, `leftover: ${rerunLeftover}`, false);
           }
           if (next.outcome.passed) {
             passedAgain = true;
@@ -560,23 +569,23 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
           if (next.outcome.kind !== "exit") break;
         }
         if (passedAgain) continue;
-        return finish(last, last?.reason ?? "checks failed");
+        return finish(last, last?.reason ?? "checks failed", false);
       }
-      return finish(first.outcome, first.outcome.reason || "checks failed");
+      return finish(first.outcome, first.outcome.reason || "checks failed", false);
     }
 
     const first = await once(line, options, logger, signal);
     last = first.outcome;
     if (first.outcome.passed) continue;
-    const text = readSince(logger.path, first.start);
+    const text = await logSince(logger, first.start);
     if (first.outcome.kind !== "exit") {
-      return finish(first.outcome, first.outcome.reason);
+      return finish(first.outcome, first.outcome.reason, false);
     }
     const leftover = await leftoverOf(first.outcome, logger, first.start);
     const leftoverResult = leftover === undefined ? undefined : `leftover: ${leftover}`;
     const names = failedNames(failed, text);
     if (names.length === 0 || names.length > failed.max) {
-      return finish(first.outcome, leftoverResult ?? first.outcome.reason);
+      return finish(first.outcome, leftoverResult ?? first.outcome.reason, false);
     }
     reran = true;
     for (const name of names) {
@@ -593,15 +602,16 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
       return finish(
         again.outcome,
         `the failed test "${name}" failed again when run alone: ${again.outcome.reason}`,
+        false,
       );
     }
-    if (leftoverResult !== undefined) return finish(first.outcome, leftoverResult);
+    if (leftoverResult !== undefined) return finish(first.outcome, leftoverResult, false);
     notes.push(`passed on rerun: ${passed.join("; ")}`);
   }
 
   const summary = notes.join("; ");
   const outcome = await finish(last, "", true);
-  if (options.store !== undefined && passed.length > 0) {
+  if (options.store !== undefined && outcome.passed && passed.length > 0) {
     recordRerunPasses(options.store, passed);
     const threshold = options.flakyTask ?? 0;
     if (

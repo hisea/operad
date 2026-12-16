@@ -236,6 +236,8 @@ export interface Tasks {
   prepareNothingToDo(id: string, answer: string, run?: number): Task;
   /** A prepare command failed; the task waits for a person with the reason. */
   prepareFailed(id: string, reason: string, run?: number): Task;
+  /** A prepare merge conflicted; the task goes to work with the conflict as a message. */
+  prepareConflicted(id: string, conflict: string, run?: number): Task;
   finishWork(id: string, result?: WorkResult): Task;
   checkPassed(id: string, revision?: number): Task;
   checkFailed(id: string, reason: string, revision?: number): Task;

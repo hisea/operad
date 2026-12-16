@@ -9,12 +9,14 @@ import {
   appendFile,
   mkdir,
   open,
+  readFile,
   rename,
   stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { createHash } from "node:crypto";
 
 /** The bytes kept from the start of a log. */
 export const LOG_HEAD_BYTES = 2 * 1024 * 1024;
@@ -123,6 +125,18 @@ export interface ProjectLogger {
   write(text: string): Promise<string>;
   /** Caps the file now and returns the bytes cut. */
   cap(): Promise<number>;
+  /** The logical bytes written so far, including those later cut. */
+  writtenBytes?(): number;
+  /** The logical output written at or after `offset`, even after the file was capped. */
+  readFrom?(offset: number): Promise<string>;
+}
+
+/** A name safe for a log file, bounded so a long task id cannot break the filesystem. */
+export function safeLogName(name: string): string {
+  const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
+  if (safe.length <= 100) return safe.length === 0 ? "_" : safe;
+  const hash = createHash("sha256").update(safe).digest("hex").slice(0, 8);
+  return `${safe.slice(0, 90)}-${hash}`;
 }
 
 /**
@@ -135,28 +149,56 @@ export async function createProjectLogger(
   options: CapLogOptions = {},
 ): Promise<ProjectLogger> {
   await mkdir(directory, { recursive: true });
-  const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
+  const safe = safeLogName(name);
   const path = join(directory, `${safe}.log`);
   await writeFile(path, "");
-  const limit = (options.headBytes ?? LOG_HEAD_BYTES) + (options.tailBytes ?? LOG_TAIL_BYTES);
+  const headBytes = options.headBytes ?? LOG_HEAD_BYTES;
+  const tailBytes = options.tailBytes ?? LOG_TAIL_BYTES;
+  const limit = headBytes + tailBytes;
+  const autoCapEvery = Math.max(limit * 4, 1024);
   let written = 0;
+  let lastCappedWritten = 0;
+  let capped = false;
   let chain: Promise<void> = Promise.resolve();
+  const capNow = async (): Promise<number> => {
+    if (written <= limit && !capped) return 0;
+    if (capped && written === lastCappedWritten) return 0;
+    const cut = await capLogFile(path, { ...options, totalBytes: written });
+    lastCappedWritten = written;
+    capped = true;
+    return cut;
+  };
   const cap = (): Promise<number> => {
-    const next = chain.then(async () => {
-      let size = 0;
-      try {
-        size = (await stat(path)).size;
-      } catch {
-        return 0;
-      }
-      if (size <= limit && written <= limit) return 0;
-      return capLogFile(path, { ...options, totalBytes: written });
-    });
+    const next = chain.then(capNow);
     chain = next.then(
       () => undefined,
       () => undefined,
     );
     return next;
+  };
+  const readFrom = async (offset: number): Promise<string> => {
+    if (offset >= written) return "";
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(path);
+    } catch {
+      return "";
+    }
+    if (!capped) {
+      const start = Math.max(0, Math.min(offset, bytes.length));
+      return bytes.subarray(start).toString("utf8");
+    }
+    const logicalTailStart = Math.max(0, lastCappedWritten - tailBytes);
+    if (offset >= logicalTailStart) {
+      const fileStart = Math.max(0, bytes.length - (written - offset));
+      return bytes.subarray(fileStart).toString("utf8");
+    }
+    if (offset < headBytes) {
+      return bytes.subarray(Math.max(0, offset)).toString("utf8");
+    }
+    // The requested output starts in the cut middle: return the kept tail and
+    // the marker before it.
+    return bytes.subarray(Math.min(headBytes, bytes.length)).toString("utf8");
   };
   return {
     path,
@@ -165,14 +207,8 @@ export async function createProjectLogger(
         await mkdir(dirname(path), { recursive: true });
         await appendFile(path, text, "utf8");
         written += Buffer.byteLength(text, "utf8");
-        let size = 0;
-        try {
-          size = (await stat(path)).size;
-        } catch {
-          size = 0;
-        }
-        if (size > limit || written > limit) {
-          await capLogFile(path, { ...options, totalBytes: written });
+        if (written > limit && written - lastCappedWritten >= autoCapEvery) {
+          await capNow();
         }
       });
       chain = next.then(
@@ -182,5 +218,7 @@ export async function createProjectLogger(
       return next.then(() => path);
     },
     cap,
+    writtenBytes: () => written,
+    readFrom,
   };
 }

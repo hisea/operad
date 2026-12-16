@@ -1,13 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  LOG_HEAD_BYTES,
+  LOG_TAIL_BYTES,
   TaskStateError,
   mergeInProgress,
   openProjects,
   openStore,
   prepareNothingAnswer,
+  readCheckRecord,
   runCheckCommands,
+  runPrepareCommands,
+  runProjectChecks,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -480,3 +485,372 @@ describe("project merge", () => {
     }
   });
 });
+
+describe("projects rework fixes", () => {
+  test("checks run on the branch commit in a fresh gate, not on uncommitted worktree files", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["test -f needed.txt"],
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["test -f needed.txt"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      // The agent leaves the needed file uncommitted in the live worktree.
+      writeFileSync(join(ensured.path, "needed.txt"), "uncommitted\n");
+      projects.tasks.finishWork("t1");
+      const failed = await projects.runChecks("t1");
+      expect(failed.state).toBe("working");
+      expect(failed.step).toBe("work");
+      expect(failed.lastFailure).toContain("exited");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a task with no committed change is sent back to work instead of merged as already up to date", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const before = git(repo, ["rev-parse", "HEAD"]);
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      projects.ensureWorktree("t1");
+      projects.tasks.finishWork("t1");
+      await projects.runChecks("t1");
+      const result = await projects.runMerge("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.messages.at(-1)?.text).toContain("no committed changes");
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("the task's own checks run on the merged result too", async () => {
+    const { root, repo } = await makeRepo();
+    commitMain(repo, "config.txt", "ok\n", "base config");
+    writeSettings(repo, {
+      checks: ['test "$(cat config.txt)" = "ok"'],
+      mergedCheck: { commands: [], batch: 1 },
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      await prepareTaskForMerge(projects, "t1", "other.txt");
+      commitMain(repo, "config.txt", "broken\n", "main breaks the check");
+      const before = git(repo, ["rev-parse", "HEAD"]);
+      const result = await projects.runMerge("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.messages.at(-1)?.text).toContain("check of the merged branch failed");
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("an exception while building a batch rejects every task instead of hanging", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: ["true"], batch: 2 },
+      queues: { default: { places: 2 } },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      await prepareTaskForMerge(projects, "a", "a.txt");
+      await prepareTaskForMerge(projects, "b", "b.txt");
+      const logs = join(repo, ".operad", "logs");
+      rmSync(logs, { recursive: true, force: true });
+      writeFileSync(logs, "not a directory\n");
+      const settled = await Promise.allSettled([
+        projects.runMerge("a"),
+        projects.runMerge("b"),
+      ]);
+      expect(settled.every((item) => item.status === "rejected")).toBe(true);
+      expect(projects.tasks.get("a")?.step).toBe("merge");
+      expect(projects.tasks.get("b")?.step).toBe("merge");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a batch with many long default task ids does not fail on a too-long log name", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: ["true"], batch: 6 },
+      queues: { default: { places: 6 } },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const ids = Array.from(
+        { length: 6 },
+        (_, index) => `task-00000000-0000-0000-0000-00000000000${index}`,
+      );
+      for (const [index, id] of ids.entries()) {
+        await prepareTaskForMerge(projects, id, `f${index}.txt`);
+      }
+      const merged = await Promise.all(ids.map((id) => projects.runMerge(id)));
+      expect(merged.every((task) => task.state === "done")).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a failed prepare is not read for a nothing-to-do marker", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["echo NOTHING_TO_DO; exit 1"],
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      const result = await projects.prepare("t1");
+      expect(result.state).toBe("pending");
+      expect(result.reason).toContain("prepare failed");
+      expect(result.head).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("an ordinary exit-0 prepare whose last line says nothing to do does not end the task", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ['echo "no new mail"'],
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      const result = await projects.prepare("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("prepare nothing to do after earlier work continues to work instead of leaving the task stuck", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["echo 'nothing new'; exit 10"],
+      checks: ["true"],
+      doneBy: "accept",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "work.txt", "work\n");
+      projects.tasks.finishWork("t1");
+      await projects.runChecks("t1");
+      expect(projects.tasks.get("t1")?.state).toBe("pending");
+      projects.tasks.reply("t1", "please go on");
+      const prepared = await projects.prepare("t1");
+      expect(prepared.state).toBe("working");
+      expect(prepared.step).toBe("work");
+      expect(prepared.head).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a merge conflict during prepare sends the task to work with the conflict message", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "README.md", "# task\n");
+      commitMain(repo, "README.md", "# main\n");
+      const result = await projects.prepare("t1");
+      expect(result.state).toBe("working");
+      expect(result.step).toBe("work");
+      expect(result.messages.at(-1)?.text).toContain("conflicts with the latest main");
+      expect(result.messages.at(-1)?.text).toContain("README.md");
+      expect(mergeInProgress(ensured.path)).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("cancelling between check commands is not a passing check and records no pass", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true", "true"],
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true", "true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "x.txt", "x\n");
+      projects.tasks.finishWork("t1");
+      const signal = abortAfterFirstCommand();
+      const task = projects.tasks.get("t1");
+      if (task === undefined) throw new Error("task missing");
+      const outcome = await runProjectChecks({
+        projectPath: repo,
+        store,
+        task,
+        signal,
+      });
+      expect(outcome.passed).toBe(false);
+      expect(outcome.reason).toBe("cancelled");
+      expect(readCheckRecord(store, repo, "t1")?.passed).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("output offsets stay correct after the log was capped", async () => {
+    const root = await tempRoot();
+    const cap = { headBytes: 100, tailBytes: 200 };
+    const prepared = await runPrepareCommands({
+      cwd: root,
+      commands: [
+        "yes x | head -c 5000",
+        'echo "NOTHING_TO_DO: no new mail"',
+      ],
+      logDirectory: join(root, "logs"),
+      logName: "prepare-cap",
+      timeoutSecs: 30,
+      logCap: cap,
+    });
+    expect(prepared.kind).toBe("nothing");
+    expect(prepared.answer).toBe("no new mail");
+
+    const checked = await runCheckCommands({
+      cwd: root,
+      commands: [
+        "yes x | head -c 5000",
+        {
+          run: "printf 'check.sh:\\n(fail) widget > shape [1ms]\\n'; exit 1",
+          failed: {
+            match: "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+            rerun: "true",
+            max: 10,
+          },
+        },
+      ],
+      logDirectory: join(root, "logs"),
+      logName: "check-cap",
+      timeoutSecs: 30,
+      logCap: cap,
+    });
+    expect(checked.passed).toBe(true);
+    expect(checked.passedOnRerun).toEqual(["widget > shape"]);
+  });
+
+  test("a check writing far over the log cap stays fast and ends capped", async () => {
+    const root = await tempRoot();
+    const result = await runCheckCommands({
+      cwd: root,
+      commands: ["head -c 30000000 /dev/zero | tr '\\0' 'x'"],
+      logDirectory: join(root, "logs"),
+      logName: "huge",
+      timeoutSecs: 30,
+    });
+    expect(result.passed).toBe(true);
+    const size = statSync(result.log).size;
+    expect(size).toBeLessThanOrEqual(LOG_HEAD_BYTES + LOG_TAIL_BYTES + 200);
+    expect(readFileSync(result.log, "utf8")).toContain("bytes were cut from this log");
+  });
+
+  test("a dirty main checkout is an error, not a conflict sent back to the task", async () => {
+    const { root, repo } = await makeRepo();
+    commitMain(repo, "shared.txt", "base\n", "base shared");
+    writeSettings(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: ["true"], batch: 2 },
+      queues: { default: { places: 2 } },
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      const a = openTask(projects, "a", ["true"]);
+      projects.tasks.start("a");
+      const wtA = projects.ensureWorktree("a");
+      if (wtA.kind !== "ready") throw new Error(wtA.message);
+      commitIn(wtA.path, "shared.txt", "from a\n");
+      projects.tasks.finishWork("a");
+      await projects.runChecks("a");
+      expect(a.id).toBe("a");
+
+      openTask(projects, "b", ["true"]);
+      projects.tasks.start("b");
+      const wtB = projects.ensureWorktree("b");
+      if (wtB.kind !== "ready") throw new Error(wtB.message);
+      commitIn(wtB.path, "other.txt", "from b\n");
+      projects.tasks.finishWork("b");
+      await projects.runChecks("b");
+
+      writeFileSync(join(repo, "shared.txt"), "dirty local\n");
+      const settled = await Promise.allSettled([
+        projects.runMerge("a"),
+        projects.runMerge("b"),
+      ]);
+      expect(settled.every((item) => item.status === "rejected")).toBe(true);
+      expect(projects.tasks.get("a")?.step).toBe("merge");
+      expect(projects.tasks.get("b")?.step).toBe("merge");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+    } finally {
+      store.close();
+    }
+  });
+});
+
+function abortAfterFirstCommand(): AbortSignal {
+  let aborted = false;
+  let removals = 0;
+  const listeners = new Set<() => void>();
+  return {
+    get aborted() {
+      return aborted;
+    },
+    get reason() {
+      return undefined;
+    },
+    addEventListener(_type: string, listener: () => void) {
+      listeners.add(listener);
+    },
+    removeEventListener(_type: string, listener: () => void) {
+      listeners.delete(listener);
+      removals += 1;
+      if (removals === 1) aborted = true;
+    },
+    dispatchEvent() {
+      return false;
+    },
+    throwIfAborted() {},
+    onabort: null,
+  } as unknown as AbortSignal;
+}

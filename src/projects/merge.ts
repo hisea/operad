@@ -16,7 +16,12 @@ import type {
   Task,
   TaskMerger,
 } from "../tasks/types.ts";
-import { runCheckCommands, runPrepareCommands } from "./commands.ts";
+import {
+  runCheckCommands,
+  runPrepareCommands,
+  taskCheckDefinitions,
+} from "./commands.ts";
+import { MergeError } from "./errors.ts";
 import {
   baseName,
   baseRef,
@@ -34,7 +39,11 @@ import {
   mergeInProgress,
   treeOf,
 } from "./git.ts";
-import { loadProjectSettingsSync, type ProjectSettings } from "./settings.ts";
+import {
+  loadProjectSettingsSync,
+  type CheckCommand,
+  type ProjectSettings,
+} from "./settings.ts";
 import { readCheckRecord } from "./state.ts";
 import { gateWorktreePath, resolveRemote, workBranch } from "./worktree.ts";
 
@@ -72,6 +81,7 @@ interface MergeRequest {
   readonly commit: () => void;
   readonly context: MergeContext;
   readonly resolve: (result: MergeRunResult) => void;
+  readonly reject: (error: unknown) => void;
   settled: boolean;
   abortListener?: (() => void) | undefined;
 }
@@ -97,7 +107,7 @@ function clearConflict(path: string): void {
   git(path, ["reset", "--hard", "HEAD"]);
 }
 
-async function recreateGateWorktree(
+export async function recreateGateWorktree(
   projectPath: string,
   gate: string,
   base: string,
@@ -143,6 +153,29 @@ async function removeGate(
 
 function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
+}
+
+function noChangesText(): string {
+  return "The task has no committed changes to merge.\n\nCommit the changes in the task worktree and continue.";
+}
+
+function mergeCommands(
+  entries: readonly MergeEntry[],
+  settings: ProjectSettings,
+): readonly CheckCommand[] {
+  const commands: CheckCommand[] = [];
+  const seen = new Set<string>();
+  const add = (command: CheckCommand): void => {
+    const run = typeof command === "string" ? command : command.run;
+    if (seen.has(run)) return;
+    seen.add(run);
+    commands.push(command);
+  };
+  for (const entry of entries) {
+    for (const command of taskCheckDefinitions(entry.task, settings)) add(command);
+  }
+  for (const command of settings.mergedCheck.commands) add(command);
+  return commands;
 }
 
 function conflictText(files: readonly string[], heading: string): string {
@@ -267,6 +300,14 @@ async function attemptLand(
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index];
       if (entry === undefined) continue;
+      if (entry.sha === base || isAncestor(projectPath, entry.sha, base)) {
+        return {
+          kind: "conflict",
+          index,
+          files: [],
+          message: noChangesText(),
+        };
+      }
       const message = `Merge work/${entry.task.id} (${shortSha(entry.sha)})`;
       const merged = mergeCommit(gate, entry.sha, message);
       if (!merged.ok) {
@@ -310,7 +351,7 @@ async function attemptLand(
 
     const check = await runCheckCommands({
       cwd: gate,
-      commands: resolved.mergedCheck.commands,
+      commands: mergeCommands(entries, resolved),
       logDirectory: contextLogDirectory(context),
       logName,
       timeoutSecs: resolved.commandTimeoutSecs,
@@ -392,6 +433,19 @@ function settle(request: MergeRequest, result: MergeRunResult): void {
   request.resolve(result);
 }
 
+function rejectRequest(request: MergeRequest, error: unknown): void {
+  if (request.settled) return;
+  request.settled = true;
+  if (request.abortListener !== undefined) {
+    request.signal.removeEventListener("abort", request.abortListener);
+  }
+  request.reject(error);
+}
+
+function mergeError(message: string): MergeError {
+  return new MergeError(message);
+}
+
 function commitResult(request: MergeRequest): MergeRunResult {
   try {
     request.commit();
@@ -407,12 +461,18 @@ async function processSingle(entry: MergeEntry): Promise<void> {
     settle(request, { ok: false, conflict: "cancelled" });
     return;
   }
-  const attempt = await attemptLand(
-    [entry],
-    contextSettings(request.context),
-    request.context,
-    `merge-${entry.task.id}-r${request.task.head}`,
-  );
+  let attempt: AttemptResult;
+  try {
+    attempt = await attemptLand(
+      [entry],
+      contextSettings(request.context),
+      request.context,
+      `merge-${entry.task.id}-r${request.task.head}`,
+    );
+  } catch (error) {
+    rejectRequest(request, error);
+    return;
+  }
   if (attempt.kind === "ok") {
     settle(request, commitResult(request));
     return;
@@ -432,7 +492,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
     settle(request, { ok: false, conflict: "cancelled" });
     return;
   }
-  settle(request, { ok: false, conflict: attempt.message });
+  rejectRequest(request, mergeError(attempt.message));
 }
 
 async function processBatch(entries: readonly MergeEntry[], batchSize: number): Promise<void> {
@@ -445,8 +505,14 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   if (leader === undefined) return;
   const context = leader.request.context;
   const settings = contextSettings(context);
-  const logName = `merge-batch-${entries.map((entry) => entry.task.id).join("-")}`;
-  const attempt = await attemptLand(entries, settings, context, logName);
+  const logName = `merge-batch-${entries.length}-${leader.task.id}`;
+  let attempt: AttemptResult;
+  try {
+    attempt = await attemptLand(entries, settings, context, logName);
+  } catch (error) {
+    for (const entry of entries) rejectRequest(entry.request, error);
+    return;
+  }
 
   if (attempt.kind === "ok") {
     for (const entry of entries) settle(entry.request, commitResult(entry.request));
@@ -464,8 +530,8 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
     if (live.length > 0) await processBatch(live.slice(0, batchSize), batchSize);
     return;
   }
-  // A conflict or a failed merged-branch check in a batch falls back to
-  // checking each task alone. Only a task that fails alone goes back to work.
+  // A conflict or a failed check in a batch falls back to checking each task
+  // alone. Only a task that fails alone goes back to work.
   if (attempt.kind === "conflict" || attempt.kind === "check-failed") {
     for (const entry of entries) {
       if (entry.request.signal.aborted) {
@@ -476,10 +542,8 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
     }
     return;
   }
-  // A git error building the batch sends the same failure back to every task.
-  for (const entry of entries) {
-    settle(entry.request, { ok: false, conflict: attempt.message });
-  }
+  const error = mergeError(attempt.message);
+  for (const entry of entries) rejectRequest(entry.request, error);
 }
 
 interface QueueState {
@@ -510,7 +574,7 @@ function enqueue(request: MergeRequest, batchSize: number): void {
   request.signal.addEventListener("abort", onAbort, { once: true });
   if (!state.running) {
     state.running = true;
-    void runQueue(key, state, batchSize);
+    void runQueue(key, state, batchSize).catch(() => undefined);
   }
 }
 
@@ -530,31 +594,37 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
         settle(first, { ok: false, conflict: "cancelled" });
         continue;
       }
-      const settings = contextSettings(first.context);
-      const batchSize = Math.max(1, settings.mergedCheck.batch || initialBatch);
-      const entries: MergeEntry[] = [];
-      const firstEntry = await entryFor(first);
-      if (firstEntry.kind === "failed") {
-        settle(first, { ok: false, conflict: firstEntry.message });
-        continue;
-      }
-      entries.push(firstEntry.entry);
-      while (entries.length < batchSize && state.pending.length > 0) {
-        const next = state.pending.shift();
-        if (next === undefined) break;
-        if (next.settled) continue;
-        if (next.signal.aborted) {
-          settle(next, { ok: false, conflict: "cancelled" });
+      const taken: MergeRequest[] = [first];
+      try {
+        const settings = contextSettings(first.context);
+        const batchSize = Math.max(1, settings.mergedCheck.batch || initialBatch);
+        const entries: MergeEntry[] = [];
+        const firstEntry = await entryFor(first);
+        if (firstEntry.kind === "failed") {
+          settle(first, { ok: false, conflict: firstEntry.message });
           continue;
         }
-        const built = await entryFor(next);
-        if (built.kind === "failed") {
-          settle(next, { ok: false, conflict: built.message });
-          continue;
+        entries.push(firstEntry.entry);
+        while (entries.length < batchSize && state.pending.length > 0) {
+          const next = state.pending.shift();
+          if (next === undefined) break;
+          if (next.settled) continue;
+          taken.push(next);
+          if (next.signal.aborted) {
+            settle(next, { ok: false, conflict: "cancelled" });
+            continue;
+          }
+          const built = await entryFor(next);
+          if (built.kind === "failed") {
+            settle(next, { ok: false, conflict: built.message });
+            continue;
+          }
+          entries.push(built.entry);
         }
-        entries.push(built.entry);
+        await processBatch(entries, batchSize);
+      } catch (error) {
+        for (const request of taken) rejectRequest(request, error);
       }
-      await processBatch(entries, batchSize);
     }
   } finally {
     state.running = false;
@@ -563,7 +633,11 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
       const next = state.pending[0];
       if (next !== undefined) {
         state.running = true;
-        void runQueue(key, state, Math.max(1, contextSettings(next.context).mergedCheck.batch));
+        void runQueue(
+          key,
+          state,
+          Math.max(1, contextSettings(next.context).mergedCheck.batch),
+        ).catch(() => undefined);
       } else {
         queues.delete(key);
       }
@@ -653,13 +727,14 @@ export function mergeContextOf(options: {
 export function createProjectMerger(context: MergeContext): TaskMerger {
   return {
     merge(task, signal, commit): Promise<MergeRunResult> {
-      return new Promise<MergeRunResult>((resolve) => {
+      return new Promise<MergeRunResult>((resolve, reject) => {
         const request: MergeRequest = {
           task,
           signal,
           commit,
           context,
           resolve,
+          reject,
           settled: false,
         };
         const batchSize = Math.max(1, contextSettings(context).mergedCheck.batch);

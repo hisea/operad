@@ -643,6 +643,22 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:prepare-failed");
   }
 
+  prepareConflicted(id: string, conflict: string, run?: number): Task {
+    const task = this.requireWorkingStep(id, "prepare");
+    if (run !== undefined && run !== task.prepareRun) return task;
+    const text = requireText(conflict, "conflict");
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "working",
+      step: "work",
+      reason: undefined,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+      messages: [...task.messages, { text, time: now }],
+    });
+    return saveTask(this.store, next, "tasks:prepare-conflict");
+  }
+
   finishWork(id: string, result: WorkResult = {}): Task {
     const task = this.requireWorkingStep(id, "work");
     const now = this.clock();
