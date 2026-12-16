@@ -50,6 +50,16 @@ A new small core is built in this repository, and the parts of the old repositor
 
 This grouping is from each ADR's title and index line only.
 
+## From Noop (huacnlee/noop, read 2026-12-16)
+
+Noop is a Bun + TypeScript server with a Native Shell client, by the author of Native Shell. Taken:
+
+- The server is a system service (launchd, systemd, a Windows scheduled task) that outlives any app; the apps never start it (T-0017, owner 2026-12-16). This also removes Native Shell's gap that a process an app starts ends with the app.
+- For step 7: a decision card for a question (one row per choice, the recommended one marked, an "other" reply, read-only once answered), which maps to our pending items; task ids in a message shown as small chips with the task's state that open the task (TextView renderCustom); a tray item that shows how many things wait for the person; a timeline list that rests at the bottom and keeps its place while a reply grows (List alignment "bottom" with maintainVisibleContentPosition); client code updated in the background as a signed package, separate from updates of the app itself.
+- If the desktop moves to Native Shell: logic (the protocol, state) in plain modules tested with bun:test, views tested with `nsh test`; the test rules then need a desktop exception (no real-time waits stays).
+
+Not there to copy: tool calls, token-by-token streaming, code highlighting, mermaid, a keychain (Noop keeps its token in plain storage).
+
 ## Later, after dogfooding
 
 The first goal is dogfooding: this repository's own tasks run on this server, led over MCP (tasks T-0015 to T-0018). These come after it.
