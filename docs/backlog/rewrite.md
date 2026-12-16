@@ -50,6 +50,13 @@ A new small core is built in this repository, and the parts of the old repositor
 
 This grouping is from each ADR's title and index line only.
 
+## Later, after dogfooding
+
+The first goal is dogfooding: this repository's own tasks run on this server, led over MCP (tasks T-0015 to T-0018). These come after it.
+
+- Built-in tailnet node (step 6, connection): copy the old repository's `packages/tailscale` (libtailscale through bun:ffi, about 2400 lines, hand-tested 2026-12-13/14: login link as a pending item, ts.net certificate, tailnet users limited to the owner, the pairing token still required) into `src/connection/tailnet/` as part of the connection module, with its tests and prebuilt libraries per platform; then the same hand test on the phone over cellular. Windows was never built: try it on the Windows test machine. iOS keeps its embedded TailscaleKit (step 7). The desktop needs a node only when it reaches a server on another computer: with Electrobun it reuses the server's bun:ffi code, with Native Shell it would call the same library from its Rust module; until then such a desktop uses the Tailscale app.
+- Open question (owner, 2026-12-16): should the server move to Rust? Decide after dogfooding, from measurements of the TypeScript server (CPU and memory of serve with real tasks, start time, the size of what is shipped with Bun included) and the cost of the agents' libraries that are TypeScript only (pi runs in process today).
+
 ## Open questions for the owner
 
 1. Decided by the owner on 2026-12-15: the terminal client (TUI) is dropped; Telegram stays; Usage is built in and follows the agents' settings; trigger rules are dropped (confirmed by the owner on 2026-12-16: "trigger先去掉，以后需要再说"; an outside event can open a task through the HTTP or MCP task tools if it is ever needed). The Terminal page stays (owner, 2026-12-16).
