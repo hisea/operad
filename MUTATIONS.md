@@ -54,3 +54,16 @@ merge.
 | T-0006-M22 | src/tasks/tasks.ts | apply a stale async check result after a reply | checks, acceptance, authorisation, merge and the end > a stale async check result arrives after a reply and is ignored |
 | T-0006-M23 | src/tasks/tasks.ts | send a pending task straight to working on a reply | the five states and the rules from the TLA+ pass > a failed check sends the task back to work; repeated failures make it pending |
 | T-0006-M24 | src/tasks/tasks.ts | allow a reply to a closed task | the five states and the rules from the TLA+ pass > closing a task stops a merge or check, ends it and refuses a reply |
+| T-0006-M25 | src/tasks/tasks.ts | ignore the queue place limit when accepting a pending task | rework regressions > accepting a pending task waits for a queue place instead of exceeding the queue cap |
+| T-0006-M26 | src/tasks/tasks.ts | skip the after dependency check when accepting a task | rework regressions > a pending task cannot be accepted while a changed earlier task is not done |
+| T-0006-M27 | src/tasks/tasks.ts | waive a closed earlier task only before any work revision | rework regressions > a reply waives a closed earlier task even after the task has already worked |
+| T-0006-M28 | src/tasks/tasks.ts | keep checked when the checks change | rework regressions > changing checks invalidates a passed check on a pending task; rework regressions > changing checks sends a merge step back to check and invalidates an in-flight check |
+| T-0006-M29 | src/tasks/tasks.ts | keep the failed check count when checks pass | rework regressions > failed checks reset on a pass and on a reply that requeues the task |
+| T-0006-M30 | src/tasks/tasks.ts | keep the failed check count when a reply requeues a task | rework regressions > failed checks reset on a pass and on a reply that requeues the task |
+| T-0006-M31 | src/tasks/tasks.ts | keep an earlier changed:false when a new work round omits changed | rework regressions > a new work round clears an earlier changed:false and result |
+| T-0006-M32 | src/tasks/tasks.ts | keep an earlier result when a new work round omits result | rework regressions > a new work round clears an earlier changed:false and result |
+| T-0006-M33 | src/tasks/tasks.ts | let prepare say nothing to do after earlier work | rework regressions > prepare cannot end a task that has work or replies from an earlier round |
+| T-0006-M34 | src/tasks/tasks.ts | jump from prepare to work on a reply | rework regressions > a reply during prepare keeps the prepare step |
+| T-0006-M35 | src/tasks/tasks.ts | ignore the merge port's commit point | rework regressions > a merger that commits main before its promise resolves is not undone by reply or close |
+| T-0006-M36 | src/tasks/tasks.ts | change a working task's queue without checking the target queue's places | rework regressions > changing the queue of a working task is refused when the target queue is full |
+| T-0006-M37 | src/tasks/tasks.ts | copy a done task's start rule onto its follow-up | rework regressions > a follow-up opened by a reply to a done repeating task does not repeat |

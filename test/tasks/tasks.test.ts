@@ -965,6 +965,20 @@ describe("rework regressions", () => {
       expect(done.state).toBe("done");
       expect(done.head).toBe(2);
       expect(done.merged).toBe(2);
+
+      openBasic(tasks, "b", { checks: [] });
+      tasks.start("b");
+      tasks.finishWork("b", { changed: false, result: "old result" });
+      expect(tasks.checkFailed("b", "rework").step).toBe("work");
+      tasks.finishWork("b");
+      const second = tasks.get("b");
+      expect(second?.changed).toBeUndefined();
+      expect(second?.result).toBeUndefined();
+      const checked = tasks.checkPassed("b");
+      expect(checked.step).toBe("merge");
+      const merged = tasks.completeMerge("b");
+      expect(merged.head).toBe(2);
+      expect(merged.merged).toBe(2);
     } finally {
       store.close();
     }
