@@ -199,3 +199,9 @@ merge.
 | T-0009-M10 | src/chats/attachments.ts | stored empty bytes for an attachment file | attachments > are stored with the message and named in the prompt |
 | T-0009-M11 | src/chats/persistence.ts | omitted a message's attachments from its stored fact | attachments > are stored with the message and named in the prompt |
 | T-0009-M12 | src/chats/chats.ts | left attachments out of the agent's prompt | attachments > are stored with the message and named in the prompt |
+| T-0009-M13 | src/chats/chats.ts | stopped the drain after one round and reused the finishing drain for a queued send | review regressions > a failed round still lets a message queued during it start its own round |
+| T-0009-M14 | src/chats/chats.ts | treated an unfinished agent round as a normal reply | review regressions > a failed round without text records a failed reply for the stream and sender and keeps its session |
+| T-0009-M15 | src/chats/chats.ts | wrote the reply without waiting for an in-flight mid-run message acceptance | review regressions > a mid-run message accepted after the session ends is not delivered again |
+| T-0009-M16 | src/chats/chats.ts | returned the running drain promise to a follow-up sent while the drain was finishing | review regressions > a follow-up sent from a watch listener on the reply is still answered |
+| T-0009-M17 | src/chats/chats.ts | closed a question from the agent's question-end event while its answer was in flight | review regressions > a person's answer is stored as answered even when the agent closes the question first |
+| T-0009-M18 | src/chats/chats.ts | returned a chat's open questions without closing stale ones after a restart | review regressions > a question left open by a crash is closed on restart |
