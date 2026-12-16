@@ -8,7 +8,7 @@
 import { messageOf } from "../../platform/support.ts";
 import { BUN_SCRIPT_FLAGS, findProgram, type CommandProgram } from "../../platform/index.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, posix, resolve, sep, win32 } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isRecord } from "../../platform/support.ts";
 
@@ -279,7 +279,3 @@ export async function loadPiDefaultModels(install: PiInstall): Promise<Readonly<
 export async function loadPi(install: PiInstall): Promise<PiLibrary> {
   return (await import(pathToFileURL(install.entry).href)) as PiLibrary;
 }
-
-// Keep path helpers referenced for the platform shape on every system.
-void posix;
-void win32;

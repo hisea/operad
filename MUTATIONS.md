@@ -186,3 +186,13 @@ merge.
 | T-0002-M69 | src/agents/limits.ts | did not finish a stream-lost session after its stop attempt resolved | `the time limits of a session > a stream error closes the session when stop resolves` |
 | T-0002-M70 | src/agents/limits.ts | did not finish a stream-lost session after rejected stop attempts finally resolved | `the time limits of a session > a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines` |
 | T-0002-M71 | src/agents/limits.ts | queued every unread stuck line without capping them to the last one and its count | `the time limits of a session > unread stuck lines are capped to the last one with the count of the rest` |
+| T-0003-M1 | src/agents/worker/local.ts | dropped the text event of each text_delta line | the claude adapter session > starts a session, streams text once, reports tools, usage, cost, context and ends done |
+| T-0003-M2 | src/agents/worker/local.ts | emitted the whole text again on text_end after the streamed deltas | the claude adapter session > starts a session, streams text once, reports tools, usage, cost, context and ends done |
+| T-0003-M3 | src/agents/worker/local.ts | reported result cost micros as null | the claude adapter session > starts a session, streams text once, reports tools, usage, cost, context and ends done |
+| T-0003-M4 | src/agents/claude/index.ts | sent an empty access profile to claude | the claude adapter session > reports tool start and end, with a refused call denied and the run going on |
+| T-0003-M5 | src/agents/pi/index.ts | sent an empty access profile to pi | the pi adapter session > a denied bash call is blocked, the model gets the reason and the run ends done |
+| T-0003-M6 | src/agents/claude/index.ts | resume dropped the session id | the claude adapter session > resume passes the session id to claude; an unknown one ends failed |
+| T-0003-M7 | src/agents/pi/index.ts | resume dropped the session id | the pi adapter session > resume opens the earlier session file and sees the earlier answer in context |
+| T-0003-M8 | src/agents/worker/local.ts | sendMessage did not hand the message to the runner | the pi adapter session > a mid-run message steers the agent and reaches the next model call |
+| T-0003-M9 | src/agents/worker/local.ts | resolved an allow answer as a deny | the claude adapter session > an askCommands call emits a question and the answer lets the call run once |
+| T-0003-M10 | src/agents/pi/worker.ts | the pi tool_call hook allowed every call | the pi adapter session > a denied bash call is blocked, the model gets the reason and the run ends done |

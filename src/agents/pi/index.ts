@@ -23,7 +23,6 @@ import type {
   WorkerPrune,
   WorkerThinkingLevel,
 } from "./protocol.ts";
-import { THINKING_LEVELS } from "./protocol.ts";
 import type { PiLibrary } from "./pi-install.ts";
 
 export { THINKING_LEVELS, DEFAULT_BASH_TIMEOUT_SECS } from "./protocol.ts";

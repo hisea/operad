@@ -453,41 +453,6 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
   };
 }
 
-/** The prompts after the first, held until the SDK asks for them. */
-class PromptQueue implements AsyncIterable<SDKUserMessage> {
-  private readonly items: SDKUserMessage[] = [];
-  private readonly waiters: Array<(value: IteratorResult<SDKUserMessage>) => void> = [];
-  private closed = false;
-
-  push(message: SDKUserMessage): void {
-    if (this.closed) return;
-    const waiter = this.waiters.shift();
-    if (waiter === undefined) this.items.push(message);
-    else waiter({ value: message, done: false });
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    for (const waiter of this.waiters.splice(0)) waiter({ value: undefined, done: true });
-  }
-
-  [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
-    return {
-      next: (): Promise<IteratorResult<SDKUserMessage>> => {
-        const item = this.items.shift();
-        if (item !== undefined) return Promise.resolve({ value: item, done: false });
-        if (this.closed) return Promise.resolve({ value: undefined, done: true });
-        return new Promise((resolve) => this.waiters.push(resolve));
-      },
-      return: (): Promise<IteratorResult<SDKUserMessage>> => {
-        this.close();
-        return Promise.resolve({ value: undefined, done: true });
-      },
-    };
-  }
-}
-
 /** Whether claude must take the text as written instead of dispatching it as its own command. */
 function leadingSlash(text: string): boolean {
   return text.trimStart().startsWith("/");
@@ -614,24 +579,17 @@ export function spawnWatched(
   );
 }
 
-/**
- * One claude session behind the worker. A plain worker opens it for one reply
- * and closes it; a kept worker opens it for the first reply and leaves it open,
- * so later replies send another prompt through the same query stream and the
- * `claude` process is not started again.
- */
+/** One claude session with its query stream and event stream. */
 class ClaudeSession {
   private readonly controller = new AbortController();
   private readonly now: () => number;
   private readonly hooks: WorkerHooks;
-  private readonly persistent: boolean;
   private readonly secrets: readonly string[];
   private readonly given: ReturnType<typeof readGivenSkills>;
   private readonly skillPlugin: SkillPlugin | undefined;
   private readonly sessionSkillNote: string | undefined;
   private readonly stderrTail: string[] = [];
   private readonly seenMessages = new Set<string>();
-  private readonly queue: PromptQueue | undefined;
   private readonly options: Options;
   private session: ReturnType<typeof query> | undefined;
   private account: Promise<{ subscriptionType?: string } | undefined> | undefined;
@@ -651,24 +609,20 @@ class ClaudeSession {
   private queryEnded = false;
   private closed = false;
   private broken: string | undefined;
-  private readonly endedHandlers: Array<(code: number) => void> = [];
 
   constructor(
     private readonly initial: WorkerInput,
     private readonly firstIo: WorkerIo,
     private readonly firstCancel: AbortSignal,
     hooks: WorkerHooks,
-    persistent: boolean,
   ) {
     this.hooks = hooks;
-    this.persistent = persistent;
     this.now = hooks.now ?? Date.now;
     this.secrets = initial.secretValues ?? [];
     this.given = readGivenSkills(initial.skills ?? []);
     this.skillPlugin = this.given.skills.length === 0 ? undefined : buildSkillPlugin(this.given.skills);
     this.sessionSkillNote =
       this.skillPlugin === undefined ? undefined : `skills: ${this.skillPlugin.names.join(", ")}`;
-    this.queue = persistent ? new PromptQueue() : undefined;
 
     for (const skip of this.given.skipped) {
       const text = `skill ${skip.path}: ${skip.reason}`;
@@ -749,29 +703,14 @@ class ClaudeSession {
     return findClaude(input.command);
   }
 
-  /** Tells a kept worker when the session ends by itself. */
-  onEnded(handler: (code: number) => void): void {
-    this.endedHandlers.push(handler);
-  }
-
-  /** The session the last reply used, as the kept record reports it. */
-  currentSession(): string | null {
-    return this.sessionId;
-  }
-
-  /** The first reply; the query starts here. */
+  /** Runs the one prompt of this session; the query starts here. */
   async first(): Promise<number> {
-    return this.runTurn(this.initial, this.firstIo, this.firstCancel, true);
+    return this.runTurn(this.initial, this.firstIo, this.firstCancel);
   }
 
-  /** A later reply through the session this worker kept. */
-  async next(input: WorkerInput, io: WorkerIo, cancel: AbortSignal): Promise<number> {
-    return this.runTurn(input, io, cancel, false);
-  }
-
-  private async runTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, first: boolean): Promise<number> {
+  private async runTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal): Promise<number> {
     if (this.closed || this.broken !== undefined) {
-      const message = this.broken ?? "the kept session is closed";
+      const message = this.broken ?? "the session is closed";
       io.line(failure("model_error", message));
       return EXIT_FAILED;
     }
@@ -782,13 +721,11 @@ class ClaudeSession {
       new Increments(io, this.now, this.secrets, { firstImmediately: false }),
     );
     this.turn = turn;
-    if (first) {
-      // A new session starts at zero; a resumed one carries what its transcript
-      // already saved, which its first result reports again as a cumulative total.
-      const saved = input.resumeSession === undefined ? 0 : this.sessionCostBefore(input.resumeSession);
-      this.costBaseKnown = saved !== undefined;
-      this.costBaseMicros = saved ?? 0;
-    }
+    // A new session starts at zero; a resumed one carries what its transcript
+    // already saved, which its first result reports again as a cumulative total.
+    const saved = input.resumeSession === undefined ? 0 : this.sessionCostBefore(input.resumeSession);
+    this.costBaseKnown = saved !== undefined;
+    this.costBaseMicros = saved ?? 0;
     const onCancel = (): void => {
       turn.cancelled = true;
       this.controller.abort();
@@ -797,10 +734,6 @@ class ClaudeSession {
     if (cancel.aborted) onCancel();
 
     io.onMessage?.((text) => {
-      if (this.queue !== undefined) {
-        this.queue.push({ ...userMessage(text), priority: "next" as const });
-        return;
-      }
       const next = (async function* () {
         yield { ...userMessage(text), priority: "next" as const };
       })();
@@ -809,50 +742,35 @@ class ClaudeSession {
       });
     });
 
-    if (first) {
-      this.started = true;
-      try {
-        this.session = query({
-          prompt:
-            this.queue ??
-            ((input.images ?? []).length === 0 && !leadingSlash(input.prompt)
-              ? input.prompt
-              : (async function* () {
-                  yield await userMessageWithImages(input);
-                })()),
-          options: this.options,
-        });
-      } catch (error) {
-        turn.cancel.removeEventListener("abort", onCancel);
-        this.removeSkillPlugin();
-        io.line(failure("model_error", messageOf(error)));
-        return EXIT_FAILED;
-      }
-      this.account = this.session.initializationResult().then(
-        (init) => init.account,
-        () => undefined,
-      );
-      this.reading = this.readLoop();
-    } else if (this.initLine !== undefined) {
-      // The session line and the skill note belong to this reply's own log too.
-      io.line({ type: "session", ...this.initLine });
-      if (this.sessionSkillNote !== undefined) {
-        io.log(this.sessionSkillNote);
-        io.line({ type: "log", text: this.sessionSkillNote });
-      }
+    this.started = true;
+    try {
+      this.session = query({
+        prompt:
+          (input.images ?? []).length === 0 && !leadingSlash(input.prompt)
+            ? input.prompt
+            : (async function* () {
+                yield await userMessageWithImages(input);
+              })(),
+        options: this.options,
+      });
+    } catch (error) {
+      turn.cancel.removeEventListener("abort", onCancel);
+      this.removeSkillPlugin();
+      io.line(failure("model_error", messageOf(error)));
+      return EXIT_FAILED;
     }
+    this.account = this.session.initializationResult().then(
+      (init) => init.account,
+      () => undefined,
+    );
+    this.reading = this.readLoop();
 
-    if (this.queue !== undefined) {
-      this.queue.push(await userMessageWithImages(input));
-      await turn.done;
-    } else {
-      await this.reading;
-    }
+    await this.reading;
     turn.cancel.removeEventListener("abort", onCancel);
 
     const outcome = await this.resultOf(turn);
     turn.io.line(outcome.line);
-    if (!this.persistent) this.close();
+    this.close();
     return outcome.code;
   }
 
@@ -887,8 +805,7 @@ class ClaudeSession {
         if (message.subtype === "init" && turn.final !== undefined) {
           turn.io.log("a second session started after the result; stopping");
           turn.continued = true;
-          if (this.persistent) this.broken = "claude went on after its result";
-          return this.persistent ? undefined : "stop";
+          return "stop";
         }
         if (message.subtype === "init") {
           turn.io.log(`claude ${message.claude_code_version}`);
@@ -966,7 +883,6 @@ class ClaudeSession {
       }
       case "result":
         turn.final = message;
-        if (this.persistent) this.resolve(turn);
         break;
       default:
         break;
@@ -993,9 +909,6 @@ class ClaudeSession {
     } finally {
       this.queryEnded = true;
       if (this.turn !== undefined) this.resolve(this.turn);
-      if (this.persistent && !this.closed) {
-        for (const handler of this.endedHandlers.splice(0)) handler(EXIT_FAILED);
-      }
     }
   }
 
@@ -1462,7 +1375,7 @@ class ClaudeSession {
     if (this.skillPlugin !== undefined) rmSync(this.skillPlugin.dir, { recursive: true, force: true });
   }
 
-  /** Ends the session and removes what the kept worker mounted. */
+  /** Ends the session and removes what it mounted. */
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -1471,7 +1384,6 @@ class ClaudeSession {
     } catch {
       // A session that already ended has nothing left to close.
     }
-    this.queue?.close();
     this.removeSkillPlugin();
   }
 }
@@ -1497,7 +1409,6 @@ export async function runWorker(
     io,
     cancel,
     hooks,
-    false,
   );
   return session.first();
 }

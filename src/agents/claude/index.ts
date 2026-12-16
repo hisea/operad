@@ -14,7 +14,6 @@ import { createLocalSession } from "../worker/local.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type { WorkerEffort, WorkerInput } from "./protocol.ts";
-import { EFFORT_LEVELS } from "./protocol.ts";
 
 export { EFFORT_LEVELS, DEFAULT_BASH_TIMEOUT_SECS, claudeContextWindow } from "./protocol.ts";
 export type { WorkerEffort, WorkerInput, WorkerLine } from "./protocol.ts";

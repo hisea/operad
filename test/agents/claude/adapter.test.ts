@@ -125,6 +125,10 @@ describe("the claude adapter session", () => {
       .map((event) => event.text)
       .join("");
     expect(text).toBe("the answer");
+    const firstText = events.findIndex((event) => event.type === "text");
+    const firstUsage = events.findIndex((event) => event.type === "usage");
+    expect(firstText).toBeGreaterThanOrEqual(0);
+    expect(firstText).toBeLessThan(firstUsage);
 
     const usage = events.filter((event) => event.type === "usage");
     expect(usage.length).toBeGreaterThan(0);
