@@ -106,6 +106,138 @@ test("a watch learns of another connection's append through the injected poll", 
   }
 });
 
+test("a local append does not hide an earlier fact from another connection", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const timer = fireableRepeat();
+  const reader = openStore({
+    path,
+    watch: () => () => undefined,
+    repeat: timer.repeat,
+  });
+  const writer = openStore({ path, follow: false });
+  try {
+    const seen: number[] = [];
+    const stop = reader.watch((fact) => seen.push(fact.seq));
+    writer.append([{ kind: "external", payload: {}, cause: "b" }]);
+    reader.append([{ kind: "local", payload: {}, cause: "a" }]);
+    expect(seen).toEqual([1, 2]);
+    timer.tick();
+    expect(seen).toEqual([1, 2]);
+    stop();
+  } finally {
+    reader.close();
+    writer.close();
+  }
+});
+
+test("a fact appended inside a listener arrives after the rest of its batch, for every watcher", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    const first: number[] = [];
+    const second: number[] = [];
+    let replied = false;
+    const stopFirst = store.watch((fact) => {
+      first.push(fact.seq);
+      if (fact.seq === 1 && !replied) {
+        replied = true;
+        store.append([{ kind: "reply", payload: {}, cause: fact.seq }]);
+      }
+    });
+    const stopSecond = store.watch((fact) => second.push(fact.seq));
+
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    expect(first).toEqual([1, 2, 3]);
+    expect(second).toEqual([1, 2, 3]);
+
+    stopFirst();
+    stopSecond();
+  } finally {
+    store.close();
+  }
+});
+
+test("a fact appended during watch replay is delivered after the replayed facts", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    store.append([{ kind: "first", payload: {}, cause: "seed" }]);
+    const seen: number[] = [];
+    let replied = false;
+    const stop = store.watch(
+      (fact) => {
+        seen.push(fact.seq);
+        if (fact.seq === 1 && !replied) {
+          replied = true;
+          store.append([{ kind: "during-replay", payload: {}, cause: fact.seq }]);
+        }
+      },
+      { after: 0 },
+    );
+    expect(store.lastSeq()).toBe(2);
+    expect(seen).toEqual([1, 2]);
+    stop();
+  } finally {
+    store.close();
+  }
+});
+
+test("a throwing listener does not fail a write or skip other listeners and facts", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    const good: number[] = [];
+    const stopBad = store.watch(() => {
+      throw new Error("listener failed");
+    });
+    const stopGood = store.watch((fact) => good.push(fact.seq));
+
+    const result = store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    expect(result.lastSeq).toBe(2);
+    expect(store.lastSeq()).toBe(2);
+    expect(good).toEqual([1, 2]);
+
+    stopBad();
+    stopGood();
+  } finally {
+    store.close();
+  }
+});
+
+test("a throwing listener does not escape the poll timer or skip other watchers", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const timer = fireableRepeat();
+  const reader = openStore({
+    path,
+    watch: () => () => undefined,
+    repeat: timer.repeat,
+  });
+  const writer = openStore({ path, follow: false });
+  try {
+    const good: number[] = [];
+    const stopBad = reader.watch(() => {
+      throw new Error("listener failed");
+    });
+    const stopGood = reader.watch((fact) => good.push(fact.seq));
+
+    writer.append([{ kind: "external", payload: {}, cause: "seed" }]);
+    expect(() => timer.tick()).not.toThrow();
+    expect(good).toEqual([1]);
+
+    stopBad();
+    stopGood();
+  } finally {
+    reader.close();
+    writer.close();
+  }
+});
+
 test("follow: false starts no watch or fallback timer", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   let watches = 0;

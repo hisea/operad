@@ -7,6 +7,7 @@ import {
   PAGE_CACHE_KIB,
   InvalidPayloadError,
   OBJECT_PUT_FACT,
+  OBJECT_REMOVE_FACT,
   SCHEMA_VERSION,
   SchemaVersionError,
   SecretSerializationError,
@@ -334,17 +335,55 @@ describe("objects on the same sqlite file", () => {
         "b",
       ]);
       const before = await collect(store.read({ object: { type: "note", id: "a" } }));
+      const watched: Fact[] = [];
+      const stop = store.watch((fact) => watched.push(fact), {
+        object: { type: "note", id: "a" },
+      });
 
-      store.remove("note", "a");
+      store.remove("note", "a", "cleanup");
       expect(store.get("note", "a")).toBeUndefined();
       expect(store.list("note", { where: { kind: "x" } }).objects.map((object) => object.id)).toEqual([
         "b",
       ]);
-      expect(await collect(store.read({ object: { type: "note", id: "a" } }))).toEqual(before);
+      const afterRemove = await collect(store.read({ object: { type: "note", id: "a" } }));
+      expect(afterRemove).toHaveLength(before.length + 1);
+      expect(afterRemove.slice(0, before.length)).toEqual(before);
+      expect(afterRemove[before.length]).toMatchObject({
+        kind: OBJECT_REMOVE_FACT,
+        cause: "cleanup",
+        object: { type: "note", id: "a" },
+        payload: {},
+      });
+      expect(watched).toEqual(afterRemove.slice(before.length));
 
-      store.remove("note", "a");
-      store.remove("note", "never");
+      store.remove("note", "a", "again");
+      store.remove("note", "never", "missing");
       expect(store.get("note", "b")).toBeDefined();
+      expect(await collect(store.read({ object: { type: "note", id: "a" } }))).toHaveLength(
+        before.length + 1,
+      );
+      stop();
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a put after remove continues the object's version and the log keeps the removal", async () => {
+    const path = join(await tempRoot(), "store.sqlite");
+    const store = openStore({ path });
+    try {
+      const first = store.put("note", "a", { text: "one" }, "create");
+      expect(first.version).toBe(1);
+      store.remove("note", "a", "delete");
+      const second = store.put("note", "a", { text: "two" }, "recreate");
+      expect(second.version).toBe(2);
+      const facts = await collect(store.read({ object: { type: "note", id: "a" } }));
+      expect(facts.map((fact) => fact.kind)).toEqual([
+        OBJECT_PUT_FACT,
+        OBJECT_REMOVE_FACT,
+        OBJECT_PUT_FACT,
+      ]);
+      expect(facts.map((fact) => fact.cause)).toEqual(["create", "delete", "recreate"]);
     } finally {
       store.close();
     }

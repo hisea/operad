@@ -122,8 +122,8 @@ export interface Store {
   get(type: string, id: string): StoredObject | undefined;
   /** One page of objects of a type, ordered by id and filtered by `where`. */
   list(type: string, options?: ListOptions): ListPage;
-  /** Delete the object row. Its facts stay in the log. */
-  remove(type: string, id: string): void;
+  /** Delete the object row, record its removal fact with a cause, and keep earlier facts. */
+  remove(type: string, id: string, cause: FactCause): void;
 
   /** Close the database and stop any watches. */
   close(): void;

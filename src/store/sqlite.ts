@@ -67,6 +67,9 @@ import type {
 /** The fact kind a `put` writes with the object row. */
 export const OBJECT_PUT_FACT = "object.put";
 
+/** The fact kind a `remove` writes when it deletes the object row. */
+export const OBJECT_REMOVE_FACT = "object.remove";
+
 interface FactRow {
   readonly seq: number;
   readonly kind: string;
@@ -95,6 +98,11 @@ interface WatchEntry {
   readonly listener: (fact: Fact) => void;
   readonly object: ObjectRef | undefined;
   cursor: number;
+}
+
+interface QueueItem {
+  readonly fact: Fact;
+  readonly target: WatchEntry | undefined;
 }
 
 function factOfRow(row: FactRow): Fact {
@@ -162,6 +170,8 @@ class SqliteStore implements Store {
   private readonly schema: SchemaVersionGuard;
   private readonly onQuery: ((sql: string) => void) | undefined;
   private readonly listeners = new Set<WatchEntry>();
+  private pending: QueueItem[] = [];
+  private draining = false;
   private stopWatch: (() => void) | undefined;
   private stopPoll: (() => void) | undefined;
   private dataVersion: number | undefined;
@@ -251,19 +261,18 @@ class SqliteStore implements Store {
     this.ensureFollow();
     const latest = this.maxSeq();
     const start = options.after ?? latest;
-    const rows = this.selectFacts(start, options.object);
-    let cursor = Math.max(start, latest);
-    for (const row of rows) {
-      const fact = factOfRow(row);
-      cursor = Math.max(cursor, fact.seq);
-      listener(fact);
-    }
     const entry: WatchEntry = {
       listener,
       object: options.object,
-      cursor,
+      cursor: start,
     };
+    // Register before replaying, so a fact appended from inside the replay is
+    // queued behind the replayed facts instead of being missed.
     this.listeners.add(entry);
+    const rows = this.selectFacts(start, options.object);
+    this.enqueue(
+      rows.map((row) => ({ fact: factOfRow(row), target: entry })),
+    );
     return () => {
       this.listeners.delete(entry);
       if (this.listeners.size === 0) this.stopNotifications();
@@ -285,7 +294,7 @@ class SqliteStore implements Store {
     const result = this.write(() => {
       const previous = this.objectRow(type, id);
       const time = this.clock();
-      const version = (previous?.version ?? 0) + 1;
+      const version = (previous?.version ?? this.objectPutCount(type, id)) + 1;
       const object: StoredObject = {
         type,
         id,
@@ -325,13 +334,30 @@ class SqliteStore implements Store {
     return row === null ? undefined : objectOfRow(row);
   }
 
-  remove(type: string, id: string): void {
+  remove(type: string, id: string, cause: FactCause): void {
     assertName(type, "object type");
     assertName(id, "object id");
+    assertCause(cause);
     this.assertOpen();
-    this.write(() => {
+    const result = this.write(() => {
+      const previous = this.objectRow(type, id);
+      if (previous === null) return { facts: [] as Fact[] };
+      const time = this.clock();
       this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+      const stored = this.insertFactsLocked(
+        [
+          {
+            kind: OBJECT_REMOVE_FACT,
+            payload: {},
+            cause,
+            object: { type, id },
+          },
+        ],
+        time,
+      );
+      return { facts: stored };
     });
+    this.notify(result.facts);
   }
 
   list(type: string, options: ListOptions = {}): ListPage {
@@ -387,6 +413,7 @@ class SqliteStore implements Store {
     this.closed = true;
     this.stopNotifications();
     this.listeners.clear();
+    this.pending = [];
     this.database.close();
   }
 
@@ -417,6 +444,26 @@ class SqliteStore implements Store {
       " ORDER BY seq";
     this.onQuery?.(sql);
     return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
+  }
+
+  private selectFactsBetween(after: number, maxSeq: number): FactRow[] {
+    const sql =
+      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts " +
+      "WHERE seq > ? AND seq <= ? ORDER BY seq";
+    this.onQuery?.(sql);
+    return this.database
+      .query<FactRow, [number, number]>(sql)
+      .all(after, maxSeq);
+  }
+
+  private objectPutCount(type: string, id: string): number {
+    const row = this.database
+      .query<{ readonly count: number }, [string, string, string]>(
+        "SELECT COUNT(*) AS count FROM facts " +
+          "WHERE kind = ? AND object_type = ? AND object_id = ?",
+      )
+      .get(OBJECT_PUT_FACT, type, id);
+    return row?.count ?? 0;
   }
 
   private insertFactsLocked(facts: readonly NewFact[], time: number): Fact[] {
@@ -498,6 +545,7 @@ class SqliteStore implements Store {
     this.stopPoll = undefined;
     this.dataVersion = undefined;
     this.polledSeq = undefined;
+    this.pending = [];
   }
 
   private readDataVersion(): number {
@@ -531,28 +579,76 @@ class SqliteStore implements Store {
       if (isBusy(error)) return;
       throw error;
     }
-    for (const row of rows) {
-      const fact = factOfRow(row);
-      this.polledSeq = Math.max(this.polledSeq ?? 0, fact.seq);
-      this.deliver(fact);
-    }
+    if (rows.length === 0) return;
+    const facts = rows.map(factOfRow);
+    const last = facts[facts.length - 1];
+    if (last !== undefined) this.polledSeq = Math.max(after, last.seq);
+    this.enqueue(facts.map((fact) => ({ fact, target: undefined })));
   }
 
+  /**
+   * Queue the facts a local write committed, including any earlier facts
+   * another connection committed before the poll noticed them. Reading the
+   * range makes the local write and the external write arrive in order and
+   * keeps polledSeq from moving past an undelivered fact.
+   */
   private notify(facts: readonly Fact[]): void {
-    for (const fact of facts) {
-      if (this.polledSeq !== undefined) {
-        this.polledSeq = Math.max(this.polledSeq, fact.seq);
+    if (facts.length === 0 || this.polledSeq === undefined) return;
+    const last = facts[facts.length - 1];
+    if (last === undefined) return;
+    const after = this.polledSeq;
+    if (last.seq <= after) return;
+    const rows = this.selectFactsBetween(after, last.seq);
+    const live = rows.map(factOfRow);
+    this.polledSeq = Math.max(after, last.seq);
+    this.enqueue(live.map((fact) => ({ fact, target: undefined })));
+  }
+
+  private enqueue(items: readonly QueueItem[]): void {
+    if (items.length === 0 || this.closed) return;
+    const lastPending = this.pending[this.pending.length - 1];
+    const firstItem = items[0];
+    if (
+      lastPending === undefined ||
+      firstItem === undefined ||
+      firstItem.fact.seq > lastPending.fact.seq
+    ) {
+      this.pending.push(...items);
+    } else {
+      this.pending.push(...items);
+      this.pending.sort((left, right) => left.fact.seq - right.fact.seq);
+    }
+    if (this.draining || this.closed) return;
+    this.draining = true;
+    try {
+      while (!this.closed) {
+        const item = this.pending.shift();
+        if (item === undefined) break;
+        this.deliver(item);
       }
-      this.deliver(fact);
+    } finally {
+      this.draining = false;
     }
   }
 
-  private deliver(fact: Fact): void {
-    for (const entry of [...this.listeners]) {
-      if (fact.seq <= entry.cursor) continue;
-      entry.cursor = Math.max(entry.cursor, fact.seq);
-      if (!sameObject(fact, entry.object)) continue;
+  private deliver(item: QueueItem): void {
+    const { fact, target } = item;
+    if (target !== undefined) {
+      if (this.listeners.has(target)) this.deliverTo(target, fact);
+      return;
+    }
+    for (const entry of [...this.listeners]) this.deliverTo(entry, fact);
+  }
+
+  private deliverTo(entry: WatchEntry, fact: Fact): void {
+    if (fact.seq <= entry.cursor) return;
+    entry.cursor = Math.max(entry.cursor, fact.seq);
+    if (!sameObject(fact, entry.object)) return;
+    try {
       entry.listener(fact);
+    } catch {
+      // A listener failure must not fail the committed write, skip other
+      // listeners or escape a timer or filesystem callback.
     }
   }
 }
