@@ -186,3 +186,20 @@ merge.
 | T-0002-M69 | src/agents/limits.ts | did not finish a stream-lost session after its stop attempt resolved | `the time limits of a session > a stream error closes the session when stop resolves` |
 | T-0002-M70 | src/agents/limits.ts | did not finish a stream-lost session after rejected stop attempts finally resolved | `the time limits of a session > a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines` |
 | T-0002-M71 | src/agents/limits.ts | queued every unread stuck line without capping them to the last one and its count | `the time limits of a session > unread stuck lines are capped to the last one with the count of the rest` |
+| T-0004-M1 | src/agents/codex/index.ts | started codex with sandbox `danger-full-access` instead of workspace-write | `the codex adapter > runs a prompt over app-server, streams text and tool events, and ends done with usage` |
+| T-0004-M2 | src/agents/codex/index.ts | allowed every approval without judging the access profile | `the codex adapter > approvals without a rule are accepted once; denied commands are declined and summarized` |
+| T-0004-M3 | src/agents/codex/index.ts | did not answer a secret question empty and asked it | `the codex adapter > a secret question is answered empty and never asked` |
+| T-0004-M4 | src/agents/codex/index.ts | mapped a quota failure to unavailable instead of usage_limit | `the codex adapter > a usage limit is a failed end with a usage_limit model error` |
+| T-0004-M5 | src/agents/grok/index.ts | dropped the profile's deny rules from grok's run flags | `the grok adapter > every deny reaches grok as its own --deny rule` |
+| T-0004-M6 | src/agents/grok/index.ts | accepted a level below full at the start | `the grok adapter > a level below full or a read-only directory is refused before grok starts` |
+| T-0004-M7 | src/agents/grok/refusal.ts | stopped allowing the read-only network tools | `the grok adapter > read-only network tools are allowed at full without a person` |
+| T-0004-M8 | src/agents/agy/settings.ts | kept the read deny on a readPath entry | `the agy adapter > a read path through a deny keeps the write deny but not the read deny` |
+| T-0004-M9 | src/agents/agy/index.ts | accepted a readOnly or lower-level profile at the start | `the agy adapter > a level below full or a read-only directory is refused before agy starts` |
+| T-0004-M10 | src/agents/agy/refusal.ts | mapped run_command to a read instead of a command | `the agy adapter > a denied command is refused and a logged denial continues the turn` |
+| T-0004-M11 | src/agents/radian/index.ts | passed 32 instead of 1000 as the model-call fuse | `the radian adapter > starts radian acp with core tools and the model-call fuse, then reads the answer` |
+| T-0004-M12 | src/agents/radian/index.ts | registered no message handler when radian advertised steer | `the radian adapter > a message during a run is steered and counted as taken` |
+| T-0004-M13 | src/agents/radian/refusal.ts | allowed an unknown radian tool instead of refusing it | `the radian adapter > an unknown tool, with or without a path, is refused and not judged as a read` |
+| T-0004-M14 | src/agents/radian/index.ts | did not recognise the too-old `--tools` error | `the radian adapter > a radian too old for --tools core ends failed naming the floor` |
+| T-0004-M15 | src/agents/codex/index.ts | killed the process without sending turn/interrupt on cancel | `the codex adapter > cancel sends turn/interrupt and ends cancelled` |
+| T-0004-M16 | src/agents/acp/acp.ts | sent no session/cancel request on cancel | `the radian adapter > cancel sends session/cancel and ends cancelled` |
+| T-0004-M17 | src/agents/grok/settings.ts | produced no Bash deny patterns for denied commands | `the grok adapter > every deny reaches grok as its own --deny rule` |

@@ -35,7 +35,6 @@ import {
   type AppServerEnd,
   type AppServerError,
   type AppServerQuestionAnswers,
-  type AppServerQuestionRequest,
 } from "./app-server.ts";
 import { decideAccess } from "./access.ts";
 import { CodexEvents } from "./events.ts";
@@ -332,10 +331,6 @@ function envOf(extra: Readonly<Record<string, string | undefined>> | undefined):
     if (value !== undefined) merged[name] = value;
   }
   return merged;
-}
-
-function questionAnswerMap(): void {
-  // Kept out of the adapter: questions go through the runtime directly.
 }
 
 /** The codex adapter. */
