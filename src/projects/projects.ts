@@ -429,24 +429,36 @@ export function openProjects(options: ProjectsOptions): Projects {
   if (projectPath === undefined) throw new TaskRuleError("openProjects needs a projectPath");
   let settings = options.settings ?? loadProjectSettingsSync(projectPath);
   const logDirectory = options.logDirectory ?? projectLogDirectory(projectPath);
-  const context: MergeContext = mergeContextOf({
+  const context: MergeContext = {
     projectPath,
-    settings,
+    get settings() {
+      return settings;
+    },
     store: options.store,
     logDirectory,
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-  });
-  const checkRunner = createProjectCheckRunner({
-    projectPath,
-    settings,
-    store: options.store,
-    logDirectory,
-    ...(options.home === undefined ? {} : { home: options.home }),
-    ...(options.env === undefined ? {} : { env: options.env }),
-    ...(options.clock === undefined ? {} : { clock: options.clock }),
-  });
+  };
+  const checkRunner: TaskCheckRunner = {
+    async run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> {
+      const outcome = await runProjectChecks({
+        projectPath,
+        settings,
+        store: options.store,
+        logDirectory,
+        ...(options.home === undefined ? {} : { home: options.home }),
+        ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.clock === undefined ? {} : { clock: options.clock }),
+        task,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return {
+        passed: outcome.passed,
+        ...(outcome.passed ? {} : { reason: outcome.reason }),
+      };
+    },
+  };
   const merger = createProjectMerger(context);
   const runnerOptions: ProjectRunnerOptions = {
     projectPath,
@@ -549,3 +561,7 @@ export const runProjectCheck = runProjectChecks;
 export function projectTasks(options: ProjectsOptions): Tasks {
   return openProjects(options).tasks;
 }
+
+export const projectCheckRunner = createProjectCheckRunner;
+export const projectMerger = createProjectMergerFor;
+export const openProject = openProjects;
