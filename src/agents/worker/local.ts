@@ -378,6 +378,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
   let handler: ((text: string) => void) | undefined;
   const earlyMessages: string[] = [];
   let textSoFar = "";
+  let thinkingSoFar = "";
   let anyText = false;
   let usageSoFar: AgentUsage | undefined;
   let resultSeen = false;
@@ -430,8 +431,24 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
         }
         return;
       }
-      case "thinking_delta":
-      case "thinking_end":
+      case "thinking_delta": {
+        const text = line["text"];
+        if (typeof text === "string" && text.length > 0) {
+          thinkingSoFar += text;
+          emit({ type: "thinking", text });
+        }
+        return;
+      }
+      case "thinking_end": {
+        // The full text of one block: only what its increments left out is new.
+        const text = line["text"];
+        const seen = thinkingSoFar;
+        thinkingSoFar = "";
+        if (typeof text !== "string" || !text.startsWith(seen)) return;
+        const rest = text.slice(seen.length);
+        if (rest.length > 0) emit({ type: "thinking", text: rest });
+        return;
+      }
       case "log":
       case "blocked":
       case "tool_output":
@@ -480,6 +497,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
           emit({ type: "usage", usage });
         }
         textSoFar = "";
+        thinkingSoFar = "";
         return;
       }
       case "tool_execution_start": {

@@ -387,3 +387,4 @@ merge.
 | T-0003-M38 | src/agents/worker/environment.ts | dropped the VERTEX_REGION_CLAUDE_* allowed prefix family | the explicit worker environment > keeps pi and vertex provider credentials and other provider keys |
 | T-0020-M1 | src/agents/worker/environment.ts | dropped CLAUDE_CODE_SKIP_BEDROCK_AUTH from the explicit list | the explicit worker environment > keeps the cloud sign-in choices claude reads |
 | T-0020-M2 | test/preload.ts | kept the provider names in the test environment | a test run and its children start without the machine's provider keys |
+| T-0020-M3 | src/agents/worker/local.ts | dropped the thinking lines, as before the fix | thinking lines become thinking events, each block's text once |
