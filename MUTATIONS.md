@@ -186,3 +186,18 @@ merge.
 | T-0002-M69 | src/agents/limits.ts | did not finish a stream-lost session after its stop attempt resolved | `the time limits of a session > a stream error closes the session when stop resolves` |
 | T-0002-M70 | src/agents/limits.ts | did not finish a stream-lost session after rejected stop attempts finally resolved | `the time limits of a session > a stream that ends without an end event then rejects twice and resolves ends failed with two stuck lines` |
 | T-0002-M71 | src/agents/limits.ts | queued every unread stuck line without capping them to the last one and its count | `the time limits of a session > unread stuck lines are capped to the last one with the count of the rest` |
+| T-0008-M1 | src/projects/settings.ts | skipped the absolute-path check on worktreeRoot | project settings > refuses invalid fields with their names |
+| T-0008-M2 | src/projects/projects.ts | let a project task open with no check | project settings > a project task that changes code needs at least one check |
+| T-0008-M3 | src/tasks/tasks.ts | dropped the answer when prepare found nothing to do | project prepare > a prepare command may answer that there is nothing to do and the task ends without work |
+| T-0008-M4 | src/projects/commands.ts | did not recognize prepare exit code 10 as nothing to do | project prepare > a prepare command may answer that there is nothing to do and the task ends without work |
+| T-0008-M5 | src/tasks/tasks.ts | left a task working instead of pending after a failed prepare | project prepare > a failing prepare leaves the task pending with the reason |
+| T-0008-M6 | src/projects/commands.ts | treated a failed test that passed alone as still failed | project checks > a failed test that passes alone makes the check pass and is recorded as flaky |
+| T-0008-M7 | src/projects/commands.ts | treated a failed test that failed alone as passed | project checks > a failed test that fails again alone fails the check |
+| T-0008-M8 | src/projects/log.ts | returned before cutting a log over the head and tail limit | check log capping > keeps the first 2 MB and last 8 MB with a line saying how much was cut |
+| T-0008-M9 | src/projects/worktree.ts | skipped merging the latest main into a reused worktree | project worktrees > creates a worktree from main, reuses it and merges main into it |
+| T-0008-M10 | src/projects/worktree.ts | reported a merge conflict as a failed worktree instead of conflict | project worktrees > creates a worktree from main, reuses it and merges main into it |
+| T-0008-M11 | src/projects/merge.ts | merged main even when the check of the merged branch failed | project merge > a failing merged-branch check leaves main alone and sends the task back to work |
+| T-0008-M12 | src/projects/merge.ts | merged the current branch head instead of the commit whose checks passed | project merge > a merge writes main only after the task check passed, and a conflict sends the task back to work |
+| T-0008-M13 | src/projects/merge.ts | dropped the conflicting files from the conflict message | project merge > a merge writes main only after the task check passed, and a conflict sends the task back to work |
+| T-0008-M14 | src/projects/merge.ts | did not collect the waiting merge requests into one batch | project merge > a batch check passing once merges the tasks together |
+| T-0008-M15 | src/projects/merge.ts | did not check each task alone after a batch check failed | project merge > a batch check failure checks each task alone and only a task that fails alone goes back to work |
