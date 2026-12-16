@@ -50,6 +50,34 @@ A new small core is built in this repository, and the parts of the old repositor
 
 This grouping is from each ADR's title and index line only.
 
+## From Noop (huacnlee/noop, read 2026-12-16)
+
+Noop is a Bun + TypeScript server with a Native Shell client, by the author of Native Shell. Taken:
+
+- The server is a system service (launchd, systemd, a Windows scheduled task) that outlives any app; the apps never start it (T-0017, owner 2026-12-16). This also removes Native Shell's gap that a process an app starts ends with the app.
+- For step 7: a decision card for a question (one row per choice, the recommended one marked, an "other" reply, read-only once answered), which maps to our pending items; task ids in a message shown as small chips with the task's state that open the task (TextView renderCustom); a tray item that shows how many things wait for the person; a timeline list that rests at the bottom and keeps its place while a reply grows (List alignment "bottom" with maintainVisibleContentPosition); client code updated in the background as a signed package, separate from updates of the app itself.
+- If the desktop moves to Native Shell: logic (the protocol, state) in plain modules tested with bun:test, views tested with `nsh test`; the test rules then need a desktop exception (no real-time waits stays).
+
+Not there to copy: tool calls, token-by-token streaming, code highlighting, mermaid, a keychain (Noop keeps its token in plain storage).
+
+## The menu bar (owner, 2026-12-16)
+
+The owner wants a menu bar item like CodexBar's, simpler. One panel from the menu bar icon:
+
+- At the top: how many things wait for the person (pending), each opening its task or chat.
+- One row per agent in use (claude, codex, pi's provider, grok, agy): its name, a bar of the share left in its tightest window, and when that window resets; a line under it when the number is stale. Tapping a row shows that agent's other windows (for Claude: session, weekly, the model-specific weekly).
+- At the bottom: open the app, settings, quit.
+- Not shown: cost estimates, token counts, charts, past windows.
+
+The numbers come from the agents module's usage (T-0005). The panel is a small window placed under the menu bar icon; both Electrobun and Native Shell give the icon's position on click.
+
+## Later, after dogfooding
+
+The first goal is dogfooding: this repository's own tasks run on this server, led over MCP (tasks T-0015 to T-0018). These come after it.
+
+- Built-in tailnet node (step 6, connection): copy the old repository's `packages/tailscale` (libtailscale through bun:ffi, about 2400 lines, hand-tested 2026-12-13/14: login link as a pending item, ts.net certificate, tailnet users limited to the owner, the pairing token still required) into `src/connection/tailnet/` as part of the connection module, with its tests and prebuilt libraries per platform; then the same hand test on the phone over cellular. Windows was never built: try it on the Windows test machine. iOS keeps its embedded TailscaleKit (step 7). The desktop needs a node only when it reaches a server on another computer: with Electrobun it reuses the server's bun:ffi code, with Native Shell it would call the same library from its Rust module; until then such a desktop uses the Tailscale app.
+- Open question (owner, 2026-12-16): should the server move to Rust? Decide after dogfooding, from measurements of the TypeScript server (CPU and memory of serve with real tasks, start time, the size of what is shipped with Bun included) and the cost of the agents' libraries that are TypeScript only (pi runs in process today).
+
 ## Open questions for the owner
 
 1. Decided by the owner on 2026-12-15: the terminal client (TUI) is dropped; Telegram stays; Usage is built in and follows the agents' settings; trigger rules are dropped (confirmed by the owner on 2026-12-16: "trigger先去掉，以后需要再说"; an outside event can open a task through the HTTP or MCP task tools if it is ever needed). The Terminal page stays (owner, 2026-12-16).
