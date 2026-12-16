@@ -84,6 +84,10 @@ async function spawnArgs(
   }
 }
 
+// A command for the runs that skip the gate on whatever Bun runs the tests: one
+// that writes nothing cannot block that Bun's spawn (oven-sh/bun#45300).
+const SILENT: PtyOptions["argv"] = ["true", "after the gate"];
+
 const sh = (line: string, ...args: string[]): PtyOptions["argv"] => ["sh", "-c", line, "sh", ...args];
 
 /**
@@ -191,19 +195,19 @@ describe("spawnPty", () => {
   });
 
   test("a macOS Bun with the fix starts the command directly", async () => {
-    const argv = await spawnArgs(["printf", "after the gate"], {
+    const argv = await spawnArgs(SILENT, {
       platform: "darwin",
       bunVersion: "1.4.4",
     });
-    expect(argv).toEqual(["printf", "after the gate"]);
+    expect(argv).toEqual([...SILENT]);
   });
 
   test("another platform starts the command directly", async () => {
-    const argv = await spawnArgs(["printf", "after the gate"], {
+    const argv = await spawnArgs(SILENT, {
       platform: "linux",
       bunVersion: "1.4.3",
     });
-    expect(argv).toEqual(["printf", "after the gate"]);
+    expect(argv).toEqual([...SILENT]);
   });
 
   test("input written is echoed by cat", async () => {
