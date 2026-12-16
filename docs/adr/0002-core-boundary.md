@@ -52,7 +52,7 @@ A task waits for the person to accept it unless the person authorised its opener
 
 When an agent opens a task, it writes the task's rules as fields of the task: the tasks it comes after, when it starts (D7), the queue it is in (D8), the checks to run (commands), and how it becomes done: by itself once the checks pass, or when it is accepted (by the person, or by its opener when the person authorised that, D4). The tool's own description gives the format, and a skill tells the agent how to split work and which checks to choose.
 
-The server enforces what is written: a task does not start before the tasks it comes after are done, and a merge is refused until every check of the task passed on what is merged. A rule that is only prose in a message binds nobody.
+The server enforces what is written: a task does not start before the tasks it comes after are done, and a merge is refused until every check of the task passed on what is merged. Only the person can go past a failed check: Done on a task whose checks failed asks the person to confirm, merges, and the task's chat records a line that it was merged without passing its checks. No agent can do that, an authorised opener included (owner, 2026-12-16). A rule that is only prose in a message binds nobody.
 
 - A new task may name only tasks that already exist as the tasks it comes after, so opening tasks cannot make a cycle. A later change of what a task comes after is refused when it would make a cycle, and the refusal names the cycle (a → b → a).
 - When a task it comes after is closed, the waiting task becomes pending with that reason. A reply from the person means "go on without it": the task goes back to its queue and starts when it has a place.
@@ -81,7 +81,7 @@ There are no priority levels, no areas and no plan to be fair to. Work that must
 
 ### D9: A project's defaults
 
-A project's settings file holds what a task gets when it names nothing else: the commands that prepare a worktree, the checks (each with how a failed test is found and run again alone), the check of the merged main branch and how many tasks it covers at once (when that check fails for several tasks, each is checked alone again and only a task that fails alone goes back to work), the queues (D8), and whether a task becomes done by itself or waits to be accepted. A task that changes code always has at least one check (the owner agreed on 2026-12-16).
+A project's settings file holds what a task gets when it names nothing else: the commands that prepare a worktree, the checks (each with how a failed test is found and run again alone), the check of the merged main branch and how many tasks it covers at once (when that check fails for several tasks, each is checked alone again and only a task that fails alone goes back to work), the queues (D8), and whether a task becomes done by itself or waits to be accepted. A project may have no checks (a documents repository, a small project without tests); its tasks then merge once accepted. The owner loosened the earlier rule that a task changing code always has at least one check on 2026-12-16.
 
 ### D10: Clients have fixed pages
 
