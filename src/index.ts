@@ -4,3 +4,4 @@
  */
 
 export * from "./platform/index.ts";
+export * from "./store/index.ts";
