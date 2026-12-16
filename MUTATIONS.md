@@ -84,3 +84,7 @@ merge.
 | T-0002-M50 | src/agents/limits.ts | cleared the wall timer when a stall stop ran, leaving no limit armed after its stop rejected | `the time limits of a session > a rejected stall stop leaves the wall limit armed and retries stop at the wall time` |
 | T-0002-M51 | src/agents/limits.ts | made stop() wait only on session.stop() and not on the adapter's end event | `the time limits of a session > stop resolves when the adapter ends even if its stop promise never settles` |
 | T-0002-M52 | src/agents/limits.ts | made an early stream exit wait only on session.stop() and not on the adapter's end event | `the time limits of a session > leaving the event stream resolves when the adapter ends even if its stop promise never settles` |
+| T-0002-M53 | src/agents/limits.ts | cleared every open question on any tool-start event | `the time limits of a session > an unrelated tool finishing does not clear a waiting question` |
+| T-0002-M54 | src/agents/limits.ts | cleared every open question on any tool-end event | `the time limits of a session > an unrelated tool finishing does not clear a waiting question` |
+| T-0002-M55 | src/agents/limits.ts | re-armed no limit after a wall stop rejected | `the time limits of a session > a rejected wall stop re-arms the wall limit and retries stop` |
+| T-0002-M56 | src/agents/limits.ts | re-armed no wall limit after a wall retry rejected following a rejected stall stop | `the time limits of a session > a rejected wall retry after a rejected stall stop re-arms the wall limit` |
