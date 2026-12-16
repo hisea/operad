@@ -451,7 +451,7 @@ describe("the time limits of a session", () => {
     const fake = adapter.lastSession;
     if (fake === undefined) throw new Error("no fake session");
     fake.emit({ type: "tool-start", id: "t1", name: "bash" });
-    await clock.when(() => clock.pending === 1);
+    await clock.when(() => clock.clears >= 1);
     clock.advance(20_000);
     expect(fake.running).toBe(true);
     fake.emit({ type: "tool-end", id: "t1", name: "bash" });
@@ -467,7 +467,6 @@ describe("the time limits of a session", () => {
     const { fake, session, events } = await started(clock, 100, 5);
     fake.ask({ id: "q1", prompt: "Which branch?", choices: [{ label: "main" }] });
     await readCount(events.seen, 1);
-    await clock.when(() => clock.pending === 1);
     clock.advance(20_000);
     expect(fake.running).toBe(true);
     expect(events.seen.at(-1)?.type).toBe("question");
