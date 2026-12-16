@@ -1,0 +1,62 @@
+{
+  "name": "operad-next",
+  "concurrency": 2,
+  "maxAutoRework": 4,
+  "workers": {
+    "pi": {
+      "use": "pi/agent",
+      "args": [
+        "--model",
+        "opencode-go/deepseek-v4.1-flash"
+      ],
+      "count": 3,
+      "stallSecs": 900,
+      "wallTimeSecs": 7200
+    }
+  },
+  "pools": {
+    "default": [
+      "pi"
+    ]
+  },
+  "reviewer": {
+    "use": "claude/agent",
+    "args": [
+      "--model",
+      "sonnet",
+      "--effort",
+      "medium"
+    ],
+    "fixLevel": "major",
+    "timeoutSecs": 3600,
+    "stallSecs": 900
+  },
+  "prepare": [
+    "bun install --frozen-lockfile"
+  ],
+  "gate": {
+    "commands": [
+      {
+        "run": "bash scripts/verify.sh",
+        "failed": {
+          "match": "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+          "rerun": "bun test --timeout 30000 -t {pattern}"
+        }
+      }
+    ],
+    "commandTimeoutSecs": 1800,
+    "stallSecs": 900
+  },
+  "integration": {
+    "batch": 3,
+    "keyCommands": [
+      {
+        "run": "bash scripts/verify.sh",
+        "failed": {
+          "match": "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+          "rerun": "bun test --timeout 30000 -t {pattern}"
+        }
+      }
+    ]
+  }
+}

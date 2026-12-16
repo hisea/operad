@@ -1,0 +1,78 @@
+# operad agent instructions
+
+This repository is the rewrite of operad around chats. operad does four things
+for one person: bots, tasks in a project, any coding agent, desktop and phone.
+It is one Bun + TypeScript package.
+
+The decisions in force are the ADRs in `docs/adr/` (start at its README). Read
+the ADRs that touch what you change before you change it, and do not contradict
+one. To change a decision, edit the ADR in its own docs-only commit merged with
+the code. Intended work is in `docs/backlog/`.
+
+## The core stays fixed
+
+ADR 0002: seven modules (store, agents, chats, bots, projects, tasks,
+connection) under `src/<module>/`, and the platform layer in `src/platform/`. A
+module calls another module's functions directly. There is no plugin
+interface, no registry and nothing loaded at run time. There is no command line
+for daily work (ADR 0002 D11).
+
+Code worth keeping from the old repository (operad-io/operad, local
+`~/Code/operad`) is copied in with its tests; read it there, do not import it.
+
+## User vocabulary
+
+A person sees the words in ADR 0002 D2. Internal names (module, fact, adapter,
+worktree pipeline) never appear in output, errors meant for a person, or user
+docs. A new user-visible word needs the owner's approval: say so in the final
+answer instead of adding it.
+
+## Rules
+
+- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is.
+
+- Runtime is Bun. Run TypeScript directly; there is no build step. Use `bun:test`
+  for tests and `bun:sqlite` rather than an npm SQLite package.
+- Add a runtime dependency only when a task says so.
+- Strict TypeScript (`tsconfig.base.json`). No `any`, no `@ts-ignore`, no
+  non-null `!` to silence the checker, and no floating promise (await it, or
+  mark it `void` where it is meant to run on). `bun run lint`
+  (oxlint, `.oxlintrc.json`) checks these four when a person runs
+  it; the checks do not. Do not disable a rule for a file or add a disable
+  comment.
+- Every behaviour has a test. A test that needs time uses an injected clock; a
+  test that needs a crash kills a real child process. No sleeps to wait for
+  something: wait for the event.
+- Repository text (code, comments, commit messages, docs outside
+  `docs/backlog/`) is English.
+- A child process gets at most three stdio entries and no code reads `stdio[3]` or higher: Bun closes an extra pipe twice and kills the process when SQLite owns the number. Send extra output to a file.
+- Never write under `.git`.
+- Modules use `src/platform/` for processes, locks and watching (process groups, file locks, directory watches, sqlite open settings); nothing outside it calls `linkSync(`, `process.kill(-` or `fs.watch(`.
+
+## Mutation records
+
+A mutation check breaks the new code once by hand, runs the tests, names the test
+that fails, and restores the code. One check per new or changed behaviour is
+enough: break that behaviour once and name the test that catches it. A bug fix
+needs one, showing the new test fails on the old code. A refactor or a move that
+changes no behaviour needs none; the existing tests passing is its check.
+Record each in `MUTATIONS.md`. A row's id is the operad task id followed by `-M` and a number starting
+at 1 for each task: `T-0001-M1`. Rows are only appended, and `.gitattributes`
+merges every `MUTATIONS.md` as a union, so both sides' rows are kept on a merge.
+
+## Flaky tests
+
+A test that failed and then passed on rerun is a bug until shown otherwise.
+Never raise a timeout or add a retry inside a test to make it pass.
+
+## Verify
+
+Run before you say a change is done. It must pass.
+
+```sh
+bash scripts/verify.sh
+```
+
+It runs `bun install --frozen-lockfile`, `bunx tsc -b` and `bun test`. Run
+`bun run lint` by hand too (no-explicit-any, ban-ts-comment,
+no-non-null-assertion, no-floating-promises).
