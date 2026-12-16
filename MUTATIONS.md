@@ -191,3 +191,43 @@ merge.
 | T-0014-M3 | src/tasks/tasks.ts | move only queued tasks to pending when an earlier task closes | task gaps from the T-0006 review > closing an earlier task makes every task after it pending with that reason |
 | T-0014-M4 | src/tasks/tasks.ts | treat any waiver as waiving every closed earlier task | task gaps from the T-0006 review > go on without it is recorded per closed task, so a newly added closed task makes it pending again |
 | T-0014-M5 | src/tasks/tasks.ts | force a check step on any queued task whose checks change | task gaps from the T-0006 review > a reply cleared before a check change is still worked on before checking |
+
+| T-0004-M1 | src/agents/codex/index.ts | started codex with sandbox `danger-full-access` instead of workspace-write | `the codex adapter > runs a prompt over app-server, streams text and tool events, and ends done with usage` |
+| T-0004-M2 | src/agents/codex/index.ts | allowed every approval without judging the access profile | `the codex adapter > approvals without a rule are accepted once; denied commands are declined and summarized` |
+| T-0004-M3 | src/agents/codex/index.ts | did not answer a secret question empty and asked it | `the codex adapter > a secret question is answered empty and never asked` |
+| T-0004-M4 | src/agents/codex/index.ts | mapped a quota failure to unavailable instead of usage_limit | `the codex adapter > a usage limit is a failed end with a usage_limit model error` |
+| T-0004-M5 | src/agents/grok/index.ts | dropped the profile's deny rules from grok's run flags | `the grok adapter > every deny reaches grok as its own --deny rule` |
+| T-0004-M6 | src/agents/grok/index.ts | accepted a level below full at the start | `the grok adapter > a level below full or a read-only directory is refused before grok starts` |
+| T-0004-M7 | src/agents/grok/refusal.ts | stopped allowing the read-only network tools | `the grok adapter > read-only network tools are allowed at full without a person` |
+| T-0004-M8 | src/agents/agy/settings.ts | kept the read deny on a readPath entry | `the agy adapter > a read path through a deny keeps the write deny but not the read deny` |
+| T-0004-M9 | src/agents/agy/index.ts | accepted a readOnly or lower-level profile at the start | `the agy adapter > a level below full or a read-only directory is refused before agy starts` |
+| T-0004-M10 | src/agents/agy/refusal.ts | mapped run_command to a read instead of a command | `the agy adapter > a denied command is refused and a logged denial continues the turn` |
+| T-0004-M11 | src/agents/radian/index.ts | passed 32 instead of 1000 as the model-call fuse | `the radian adapter > starts radian acp with core tools and the model-call fuse, then reads the answer` |
+| T-0004-M12 | src/agents/radian/index.ts | registered no message handler when radian advertised steer | `the radian adapter > a message during a run is steered and counted as taken` |
+| T-0004-M13 | src/agents/radian/refusal.ts | allowed an unknown radian tool instead of refusing it | `the radian adapter > an unknown tool, with or without a path, is refused and not judged as a read` |
+| T-0004-M14 | src/agents/radian/index.ts | did not recognise the too-old `--tools` error | `the radian adapter > a radian too old for --tools core ends failed naming the floor` |
+| T-0004-M15 | src/agents/codex/index.ts | killed the process without sending turn/interrupt on cancel | `the codex adapter > cancel sends turn/interrupt and ends cancelled` |
+| T-0004-M16 | src/agents/acp/acp.ts | sent no session/cancel request on cancel | `the radian adapter > cancel sends session/cancel and ends cancelled` |
+| T-0004-M17 | src/agents/grok/settings.ts | produced no Bash deny patterns for denied commands | `the grok adapter > every deny reaches grok as its own --deny rule` |
+| T-0004-M18 | src/agents/codex/index.ts | accepted a readOnly or lower-level profile at the start | `the codex adapter > a lower level or a read-only directory is refused before the server starts` |
+| T-0004-M19 | src/agents/radian/index.ts | ignored the typed or multi-choice answer mapping in radian's own question | `the radian adapter > a radian text question takes the person's own words` |
+| T-0004-M20 | src/agents/codex/events.ts | emitted reasoning deltas as text instead of a thinking event | `the codex adapter > runs a prompt over app-server, streams text and tool events, and ends done with usage` |
+| T-0004-M21 | src/agents/acp/session.ts | dropped the thinking event for ACP thought chunks | `the process runtime > ACP thought chunks emit a thinking event` |
+| T-0004-M22 | src/agents/runtime/session.ts | reported an early message as taken without waiting for a handler | `the codex adapter > a message before a turn that never starts is reported not taken` |
+| T-0004-M23 | src/agents/runtime/process.ts | sent the agent's stderr into its stdout pipe instead of the stderr file | `the process runtime > stdout and stderr are decoded independently across split multibyte characters` |
+| T-0004-M24 | src/agents/runtime/process.ts | killed the group with SIGKILL instead of sending SIGTERM first on terminate | `the process runtime > terminate sends SIGTERM and lets the program flush before it ends` |
+| T-0004-M25 | src/agents/grok/index.ts | let a lowered live level take the graceful cancel path instead of killing immediately | `the grok adapter > a run stops as failed when the live level is lowered below full` |
+| T-0004-M26 | src/agents/runtime/mcp.ts | returned no MCP servers for a request that named them | `the codex adapter > MCP servers and operad's tools reach codex as mcp_servers config` |
+| T-0004-M27 | src/agents/runtime/mcp.ts | allowed a server named operad in the map form | `the codex adapter > a server named operad is refused in map and list form` |
+| T-0004-M28 | src/agents/radian/index.ts | matched option labels by substring again | `the radian adapter > a radian text question sends exact option labels and free text without substring matching` |
+| T-0004-M29 | src/agents/acp/acp.ts | dropped the later selected optionIds from a multi-choice answer | `the radian adapter > a multi-choice answer sends every chosen option and an accompanying free-text answer` |
+| T-0004-M30 | src/agents/radian/index.ts | treated every radian question as taking free text | `the radian adapter > free text is refused with a reason when radian does not take one, and the question stays open` |
+| T-0004-M31 | src/agents/codex/index.ts | read only the start profile instead of the live level at start | `the codex adapter > a lower live level at start is refused before the server starts` |
+| T-0004-M32 | src/agents/codex/index.ts | ended a lowered live-level run as cancelled instead of with the lowered message | `the codex adapter > the live level dropping below full stops the run at once with a lowered message` |
+| T-0004-M33 | src/agents/radian/index.ts | left radian's MCP config directory after the run ended | `the radian adapter > named MCP servers are written to a config that is removed when the run ends` |
+| T-0004-M34 | src/agents/radian/index.ts | dropped a free-text answer instead of sending it | `the radian adapter > a radian text question sends exact option labels and free text without substring matching` |
+| T-0004-M35 | src/agents/runtime/mcp.ts | allowed a server named operad in the list form | `the radian adapter > a server named operad is refused in map and list form` |
+| T-0004-M36 | src/agents/radian/index.ts | accepted more than one chosen option for radian's question | `the radian adapter > multiple choices or an option with a note are refused with a reason, and one option works` |
+| T-0004-M37 | src/agents/radian/index.ts | picked the first option for free text radian cannot take | `the radian adapter > free text is refused with a reason and the question stays open` |
+| T-0004-M38 | src/agents/grok/index.ts | used only the start profile instead of the live level at start | `the grok adapter > a lower live level at start is refused before grok starts` |
+| T-0004-M39 | src/agents/radian/index.ts | ignored a note beside a chosen option instead of refusing it | `the radian adapter > multiple choices or an option with a note are refused with a reason, and one option works` |
