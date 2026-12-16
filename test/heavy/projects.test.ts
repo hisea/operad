@@ -582,6 +582,31 @@ describe("projects rework fixes", () => {
     }
   });
 
+  test("main moving without a branch commit is not labelled as no work when the tree differs", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitMain(repo, "moved.txt", "main moved\n");
+      projects.tasks.finishWork("t1");
+      const checked = await projects.runChecks("t1");
+      expect(checked.step).toBe("merge");
+      expect(checked.changed).not.toBe(false);
+      const merged = await projects.runMerge("t1");
+      expect(merged.state).toBe("done");
+      expect(merged.merged).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
   test("commits merged by hand then a retry finish as merged", async () => {
     const { root, repo } = await makeRepo();
     writeSettings(repo, {

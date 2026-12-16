@@ -312,3 +312,7 @@ merge.
 | T-0008-M40 | src/projects/projects.ts | bypassed the module's git helper with Bun.spawnSync | projects git helper > every git run goes through the module's git helper |
 | T-0008-M41 | src/projects/merge.ts | treated a branch with no commit of its own as already in main and finished it as merged | projects rework fixes > a branch with no commit of its own has no committed changes to merge |
 | T-0008-M42 | src/projects/projects.ts | used the same gate path for a superseded and a newer check run | projects rework fixes > a superseded check run does not remove the newer run's gate |
+| T-0008-M43 | src/projects/projects.ts | never recorded empty work with the same tree as a task that changed nothing | projects rework fixes > fast-forwarding to a newer main with no own commit changes nothing, not merged |
+| T-0008-M44 | src/projects/merge.ts | did not finish a task whose every recorded work commit already reached main | projects rework fixes > commits merged by hand then a retry finish as merged |
+| T-0008-M45 | src/projects/projects.ts | removed the whole task gate folder recursively instead of only its run folders | projects rework fixes > clearCheckGates removes only its run folders and never the parent recursively |
+| T-0008-M46 | src/projects/projects.ts | ignored the tree comparison when deciding whether passing checks found no work | projects rework fixes > main moving without a branch commit is not labelled as no work when the tree differs |
