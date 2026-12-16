@@ -1,0 +1,22 @@
+flowchart TB
+  subgraph 客户端[客户端]
+    direction LR
+    Web[Web 界面] --> API[HTTP 客户端]
+    Mobile[手机客户端] --> API
+  end
+  subgraph 服务端[服务端]
+    API --> Router{路由}
+    Router --> Chats[聊天模块]
+    Router --> Tasks[任务模块]
+    Router --> Bots[机器人模块]
+    subgraph 存储[存储层]
+      DB[(SQLite)]
+      Files[(工作目录)]
+    end
+    Chats --> DB
+    Tasks --> DB
+    Tasks --> Files
+    Bots --> DB
+  end
+  Router -.->|事件流| API
+  Chats ==>|实时更新| Web
