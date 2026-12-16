@@ -5,7 +5,17 @@
  * and supplied by projects later.
  */
 
-import { isRecord } from "../platform/support.ts";
+import {
+  AgentLimiter,
+  DEFAULT_AGENT_NAMES,
+  agentPlaceClaimed,
+  defaultAgentNames,
+  stopAgentPlace,
+  waitingLine,
+  type AgentPlace,
+  type AgentsSettings,
+} from "../agents/index.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
   MergeCancelledError,
@@ -29,11 +39,19 @@ import {
   assertOwner,
   assertStart,
   isStartDue,
+  nextRepeatTime,
   normalizeAfter,
   startDueAt,
 } from "./rules.ts";
+import {
+  DEFAULT_PROJECT_QUEUE,
+  type ProjectSettings,
+  type QueueSettings,
+} from "./project-settings.ts";
 import type {
   OpenTaskInput,
+  ProjectSettingsSource,
+  RepeatSkip,
   StartDecision,
   StartOptions,
   Task,
@@ -42,6 +60,7 @@ import type {
   TaskDoneRule,
   TaskFilter,
   TaskMerger,
+  TaskMessage,
   TaskOwner,
   TaskRuleChanges,
   TaskRuleInput,
@@ -49,6 +68,7 @@ import type {
   TaskStart,
   Tasks,
   TasksOptions,
+  TickResult,
   WorkResult,
 } from "./types.ts";
 
@@ -66,9 +86,16 @@ function requireText(value: unknown, label: string): string {
   return value;
 }
 
-function normalizeRules(input: TaskRuleInput, label = "rules"): NormalizedRules {
+function normalizeRules(
+  input: TaskRuleInput,
+  defaultQueue: string,
+  label = "rules",
+): NormalizedRules {
   if (!isRecord(input)) throw new TaskRuleError(`${label} must be an object`);
-  const queue = requireText(input.queue, `${label}.queue`);
+  const queue =
+    input.queue === undefined
+      ? requireText(defaultQueue, "queue")
+      : requireText(input.queue, `${label}.queue`);
   const after = normalizeAfter(input.after, `${label}.after`);
   const checks = assertChecks(input.checks);
   const doneBy = input.doneBy ?? "accept";
@@ -126,15 +153,78 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
   return waiting;
 }
 
+function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined || start.kind !== "repeat") return undefined;
+  if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
+  return nextRepeatTime(task, task.repeatAfter);
+}
+
+function repeatTemplateReason(
+  task: Task,
+  map: ReadonlyMap<string, Task>,
+  skippedCount = 0,
+): string {
+  if (task.confirmed !== true) return "waiting for confirmation";
+  const waiting = unfinishedAfter(task, map);
+  if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
+  const next = nextTemplateTime(task) ?? task.createdAt;
+  if (skippedCount > 0) return `skipped ${skippedCount} times, next at ${next}`;
+  return `next at ${next}`;
+}
+
 function queuedReason(
   task: Task,
   map: ReadonlyMap<string, Task>,
   now: number,
 ): string {
+  if (isRepeatTemplate(task)) return repeatTemplateReason(task, map);
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   if (!isStartDue(task, now)) return `starts at ${startDueAt(task) ?? now}`;
   return `waiting for a place in queue "${task.rules.queue}"`;
+}
+
+function isProjectSettings(value: unknown): value is ProjectSettings {
+  return isRecord(value) && isRecord(value.queues);
+}
+
+function queueOrderKey(task: Task): string {
+  return `${task.owner.type}:${task.owner.id}\u0000${task.rules.queue}`;
+}
+
+function compareQueueTasks(left: Task, right: Task): number {
+  const leftFront = left.queueFront;
+  const rightFront = right.queueFront;
+  if (leftFront !== undefined || rightFront !== undefined) {
+    if (leftFront === undefined) return 1;
+    if (rightFront === undefined) return -1;
+    if (leftFront !== rightFront) return rightFront - leftFront;
+  }
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+function isRepeatTemplate(task: Task): boolean {
+  return task.rules.start?.kind === "repeat" && task.seriesId === undefined;
+}
+
+function isEnded(task: Task): boolean {
+  return task.state === "done" || task.state === "closed";
+}
+
+function isRepeatNote(message: TaskMessage): boolean {
+  return message.note === true;
+}
+
+function lastDueBefore(task: Task, now: number): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined || start.kind !== "repeat") return undefined;
+  const base = start.from ?? task.createdAt;
+  if (now <= base) return undefined;
+  const steps = Math.ceil((now - base) / start.everyMs) - 1;
+  if (steps < 0) return undefined;
+  return base + steps * start.everyMs;
 }
 
 function closedReason(task: Task, closed: readonly string[]): string {
@@ -166,7 +256,13 @@ class TaskService implements Tasks {
   private readonly checks: TaskCheckRunner | undefined;
   private readonly merge: TaskMerger | undefined;
   private readonly queueCapacities: Readonly<Record<string, number>>;
+  private readonly limiter: AgentLimiter;
+  private readonly homeAgents: AgentsSettings;
+  private readonly agentPlaces = new Map<string, AgentPlace>();
+  private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
+  private globalProjectSettings: ProjectSettings | undefined;
   private readonly active = new Map<string, AbortController>();
+  private frontCounter = 0;
 
   constructor(options: TasksOptions) {
     this.store = options.store;
@@ -184,15 +280,140 @@ class TaskService implements Tasks {
     this.checks = options.checks;
     this.merge = options.merge;
     this.queueCapacities = options.queuePlaces ?? {};
+    const source =
+      options.projectSettings ??
+      options.queues ??
+      options.projectQueues ??
+      options.queueSettings ??
+      options.projectQueueSettings;
+    if (source !== undefined) this.applyProjectSource(source);
+    const providedLimiter =
+      options.agentLimiter ??
+      options.limiter ??
+      (options.agents instanceof AgentLimiter ? options.agents : undefined);
+    this.homeAgents = this.agentSettingsFrom(options);
+    this.limiter =
+      providedLimiter ?? new AgentLimiter({ settings: this.homeAgents });
+    this.reconcileWorkingAgents();
+  }
+
+  private reconcileWorkingAgents(): void {
+    for (const task of this.list({ state: "working" })) {
+      if (task.agent === undefined) continue;
+      const place = this.limiter.restore(task.agent, task.id);
+      this.agentPlaces.set(task.id, place);
+    }
+  }
+
+  private agentSettingsFrom(options: TasksOptions): AgentsSettings {
+    for (const value of [options.agentsSettings, options.agentSettings, options.agents]) {
+      if (value !== undefined && !(value instanceof AgentLimiter)) return value;
+    }
+    return { agents: {} };
+  }
+
+  private applyProjectSource(source: ProjectSettingsSource): void {
+    if (isProjectSettings(source)) {
+      this.globalProjectSettings = source;
+      return;
+    }
+    if (!isRecord(source)) return;
+    const values = Object.values(source);
+    const queueLike =
+      values.length > 0 &&
+      values.every(
+        (value) =>
+          isRecord(value) &&
+          !isProjectSettings(value) &&
+          (value["agents"] !== undefined || value["workers"] !== undefined),
+      );
+    if (queueLike) {
+      this.globalProjectSettings = {
+        defaultQueue: DEFAULT_PROJECT_QUEUE,
+        queues: source as unknown as Readonly<Record<string, QueueSettings>>,
+      };
+      return;
+    }
+    for (const [id, value] of Object.entries(source)) {
+      if (isProjectSettings(value)) this.projectSettingsByOwner.set(id, value);
+    }
+  }
+
+  private settingsForOwner(owner: TaskOwner): ProjectSettings | undefined {
+    const byId =
+      this.projectSettingsByOwner.get(owner.id) ??
+      this.projectSettingsByOwner.get(`${owner.type}:${owner.id}`);
+    if (byId !== undefined) return byId;
+    return this.globalProjectSettings;
+  }
+
+  private settingsFor(task: Task): ProjectSettings | undefined {
+    return this.settingsForOwner(task.owner);
+  }
+
+  private queueConfigFor(task: Task): QueueSettings | undefined {
+    const settings = this.settingsFor(task);
+    const configured = settings?.queues[task.rules.queue];
+    if (configured !== undefined) {
+      if (
+        configured.agents === DEFAULT_AGENT_NAMES &&
+        task.owner.type === "project" &&
+        task.rules.queue === settings?.defaultQueue
+      ) {
+        return { ...configured, agents: defaultAgentNames(this.homeAgents) };
+      }
+      return configured;
+    }
+    const noQueues =
+      settings === undefined || Object.keys(settings.queues).length === 0;
+    if (
+      noQueues &&
+      task.owner.type === "project" &&
+      task.rules.queue === DEFAULT_PROJECT_QUEUE
+    ) {
+      return { agents: defaultAgentNames(this.homeAgents), places: 1 };
+    }
+    return undefined;
+  }
+
+  private agentsFor(task: Task): readonly string[] | undefined {
+    const agents = this.queueConfigFor(task)?.agents;
+    return agents !== undefined && agents.length > 0 ? agents : undefined;
   }
 
   open(input: OpenTaskInput): Task {
+    if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
+      throw new TaskRuleError("open does not accept seriesId or waived");
+    }
+    return this.openAt(input, undefined);
+  }
+
+  private openAt(
+    input: OpenTaskInput,
+    at: number | undefined,
+    seededMessages?: readonly TaskMessage[],
+    internal: { readonly seriesId?: string | undefined; readonly waived?: readonly string[] | undefined } = {},
+  ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
     assertOpener(input.opener);
     const message = requireText(input.message, "message");
-    const rules = normalizeRules(input.rules);
-    const now = this.clock();
+    const settings = this.settingsForOwner(input.owner);
+    const defaultQueue = settings?.defaultQueue ?? DEFAULT_PROJECT_QUEUE;
+    const rules = normalizeRules(input.rules, defaultQueue);
+    const noQueues =
+      settings !== undefined && Object.keys(settings.queues).length === 0;
+    const defaultFallback =
+      input.owner.type === "project" && rules.queue === DEFAULT_PROJECT_QUEUE && noQueues;
+    if (
+      settings !== undefined &&
+      input.owner.type === "project" &&
+      settings.queues[rules.queue] === undefined &&
+      !defaultFallback
+    ) {
+      throw new TaskRuleError(`queue "${rules.queue}" is not in the project settings`);
+    }
+    const now = at ?? this.clock();
     const map = taskMap(this.store);
     let id: string;
     if (input.id !== undefined) {
@@ -210,22 +431,26 @@ class TaskService implements Tasks {
       }
     }
     assertAfterExists(rules.after, (dep) => map.has(dep));
+    const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
     const task: Task = {
       id,
       owner: input.owner,
       opener: input.opener,
       rules,
       state: "queued",
-      messages: [{ text: message, time: now }],
+      messages:
+        seededMessages !== undefined ? [...seededMessages] : [{ text: message, time: now }],
       head: 0,
       checked: -1,
       merged: -1,
       fails: 0,
-      waived: [],
+      waived: internal.waived === undefined ? [] : [...internal.waived],
       accepted: false,
       prepareRun: 0,
       createdAt: now,
       updatedAt: now,
+      ...(repeating ? { confirmed: false } : {}),
+      ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
     };
     const initial = this.refreshDependencyState(task, map, now);
     return saveTask(this.store, initial, "tasks:open");
@@ -233,6 +458,35 @@ class TaskService implements Tasks {
 
   get(id: string): Task | undefined {
     return readTask(this.store, id);
+  }
+
+  agentPlace(id: string): AgentPlace | undefined {
+    const place = this.agentPlaces.get(id);
+    return place !== undefined && place.held ? place : undefined;
+  }
+
+  taskPlace(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
+  }
+
+  placeOf(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
+  }
+
+  placeFor(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
+  }
+
+  agentPlaceOf(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
+  }
+
+  takePlace(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
+  }
+
+  takeAgentPlace(id: string): AgentPlace | undefined {
+    return this.agentPlace(id);
   }
 
   list(filter: TaskFilter = {}): readonly Task[] {
@@ -286,10 +540,21 @@ class TaskService implements Tasks {
     }
     let queue = task.rules.queue;
     if (changes.queue !== undefined) queue = requireText(changes.queue, "queue");
-    if (queue !== task.rules.queue && task.state === "working") {
-      const places = this.placesFor(queue);
-      if (places !== undefined && this.usedPlaces(queue, map) >= places) {
-        throw new TaskStartRefusedError(`queue "${queue}" is full`, "queue");
+    if (queue !== task.rules.queue) {
+      const settings = this.settingsFor(task);
+      if (
+        settings !== undefined &&
+        task.owner.type === "project" &&
+        settings.queues[queue] === undefined
+      ) {
+        throw new TaskRuleError(`queue "${queue}" is not in the project settings`);
+      }
+      if (task.state === "working") {
+        const moved = { ...task, rules: { ...task.rules, queue } };
+        const places = this.placesFor(queue, moved);
+        if (places !== undefined && this.usedPlaces(queue, map, moved) >= places) {
+          throw new TaskStartRefusedError(`queue "${queue}" is full`, "queue");
+        }
       }
     }
     let checks = task.rules.checks;
@@ -317,6 +582,7 @@ class TaskService implements Tasks {
     let changed = changeTask(task, now, { rules });
     changed = this.refreshDependencyState(changed, map, now, afterChanged);
     if (checksChanged) {
+      if (task.state === "working") this.stopTaskSession(id);
       this.abortActive(id);
       const invalidated = changeTask(changed, now, {
         checked: -1,
@@ -340,12 +606,14 @@ class TaskService implements Tasks {
             state: "queued",
             step: changed.head > 0 ? "check" : undefined,
             reason: `waiting for tasks: ${waiting.join(", ")}`,
+            agent: undefined,
           });
         } else if (changed.head === 0) {
           changed = changeTask(invalidated, now, {
             state: "queued",
             step: undefined,
             reason: queuedReason(changed, map, now),
+            agent: undefined,
           });
         } else {
           const queued = changeTask(invalidated, now, {
@@ -388,11 +656,68 @@ class TaskService implements Tasks {
         changed = invalidated;
       }
     }
-    return saveTask(this.store, changed, "tasks:rules");
+    const saved = saveTask(this.store, changed, "tasks:rules");
+    if (saved.state !== "working") this.leaveWorking(id);
+    return saved;
   }
 
   setAfter(id: string, after: readonly string[]): Task {
     return this.updateRules(id, { after });
+  }
+
+  moveToFront(id: string): Task {
+    const task = this.requireTask(id);
+    if (task.state === "done" || task.state === "closed") {
+      throw new TaskStateError(`task "${id}" is ${task.state} and cannot move to the front`);
+    }
+    const maxFront = this.list().reduce(
+      (max, item) => Math.max(max, item.queueFront ?? 0),
+      0,
+    );
+    this.frontCounter = Math.max(this.frontCounter, maxFront) + 1;
+    const now = this.clock();
+    const moved = changeTask(task, now, { queueFront: this.frontCounter });
+    return saveTask(this.store, moved, "tasks:front");
+  }
+
+  confirm(id: string): Task {
+    const task = this.requireTask(id);
+    if (task.rules.start?.kind !== "repeat") return task;
+    if (task.confirmed === true) return task;
+    const now = this.clock();
+    const last = lastDueBefore(task, now);
+    let next = changeTask(task, now, {
+      confirmed: true,
+      ...(last === undefined ? {} : { repeatAfter: last }),
+    });
+    if (next.state === "queued") {
+      next = changeTask(next, now, { reason: queuedReason(next, taskMap(this.store), now) });
+    }
+    return saveTask(this.store, next, "tasks:confirmed");
+  }
+
+  confirmRepeat(id: string): Task {
+    return this.confirm(id);
+  }
+
+  confirmRepeating(id: string): Task {
+    return this.confirm(id);
+  }
+
+  setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
+    if (projectId === undefined) {
+      this.globalProjectSettings = settings;
+      return;
+    }
+    this.projectSettingsByOwner.set(projectId, settings);
+  }
+
+  setQueues(settings: ProjectSettings): void {
+    this.setProjectSettings(undefined, settings);
+  }
+
+  setAgentsSettings(settings: AgentsSettings): void {
+    this.limiter.setSettings(settings);
   }
 
   reply(id: string, text: string): Task {
@@ -435,6 +760,7 @@ class TaskService implements Tasks {
     }
     this.abortActive(id);
     if (task.state === "working") {
+      this.stopTaskSession(id);
       const preparing = task.step === "prepare";
       const next = changeTask(withMessage, now, {
         state: "working",
@@ -456,10 +782,13 @@ class TaskService implements Tasks {
         state: "queued",
         step: undefined,
         reason: undefined,
+        agent: undefined,
         mergingRevision: undefined,
       });
       const next = this.refreshDependencyState(waivedTask, map, now);
-      return saveTask(this.store, next, "tasks:reply");
+      const saved = saveTask(this.store, next, "tasks:reply");
+      this.leaveWorking(id);
+      return saved;
     }
     // A pending task holds no place (D8): it goes back to its queue and waits
     // for a place before it works on the new message.
@@ -467,10 +796,13 @@ class TaskService implements Tasks {
       state: "queued",
       step: undefined,
       reason: undefined,
+      agent: undefined,
       mergingRevision: undefined,
     });
     const next = this.refreshDependencyState(queued, map, now);
-    return saveTask(this.store, next, "tasks:reply");
+    const saved = saveTask(this.store, next, "tasks:reply");
+    this.leaveWorking(id);
+    return saved;
   }
 
   close(id: string): Task {
@@ -484,9 +816,11 @@ class TaskService implements Tasks {
       state: "closed",
       reason: undefined,
       step: undefined,
+      agent: undefined,
       mergingRevision: undefined,
     });
     const saved = saveTask(this.store, closed, "tasks:closed");
+    this.leaveWorking(id);
     const map = taskMap(this.store);
     map.set(id, saved);
     for (const candidate of map.values()) {
@@ -505,6 +839,7 @@ class TaskService implements Tasks {
         state: "pending",
         reason: closedReason(candidate, closedIds),
         step: undefined,
+        agent: undefined,
         mergingRevision: undefined,
       });
       saveTask(this.store, next, "tasks:dependency-closed");
@@ -531,6 +866,13 @@ class TaskService implements Tasks {
         blockedBy: "state",
       };
     }
+    if (isRepeatTemplate(task)) {
+      return {
+        ok: false,
+        reason: repeatTemplateReason(task, map),
+        blockedBy: "start",
+      };
+    }
     const closed = unwaivedClosedAfter(task, map);
     if (closed.length > 0) {
       return {
@@ -554,12 +896,12 @@ class TaskService implements Tasks {
         blockedBy: "start",
       };
     }
-    const places = this.placesFor(task.rules.queue);
-    if (places !== undefined && this.usedPlaces(task.rules.queue, map) >= places) {
+    const placement = this.placementDecision(task, map);
+    if (!placement.ok) {
       return {
         ok: false,
-        reason: `queue "${task.rules.queue}" is full`,
-        blockedBy: "queue",
+        reason: placement.reason,
+        blockedBy: placement.blockedBy,
       };
     }
     return { ok: true };
@@ -580,11 +922,14 @@ class TaskService implements Tasks {
           ? "prepare"
           : "work";
     const preparing = step === "prepare";
+    this.leaveWorking(task.id);
+    const agent = this.acquireAgent(task);
     return changeTask(task, now, {
       state: "working",
       step,
       reason,
       mergingRevision: merging ? task.head : undefined,
+      ...(agent === undefined ? { agent: undefined } : { agent }),
       ...(preparing
         ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
         : { prepareCancelled: undefined }),
@@ -614,29 +959,223 @@ class TaskService implements Tasks {
     queue: string,
     options: Pick<StartOptions, "now" | "prepare"> = {},
   ): Task | undefined {
+    return this.startNextIn(queue, options);
+  }
+
+  private startNextIn(
+    queue: string,
+    options: Pick<StartOptions, "now" | "prepare">,
+    ownerKey: string | undefined = undefined,
+  ): Task | undefined {
     assertName(queue, "queue");
-    const queued = this.list({ queue, state: "queued" }).slice().sort((left, right) => {
-      if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-      return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-    });
+    const queued = this.list({ queue, state: "queued" })
+      .filter((task) => !isRepeatTemplate(task))
+      .filter(
+        (task) => ownerKey === undefined || queueOrderKey(task) === ownerKey,
+      )
+      .slice()
+      .sort(compareQueueTasks);
+    const now = options.now ?? this.clock();
+    let chosen: Task | undefined;
     for (const task of queued) {
       const decision = this.canStart(task.id, {
         ...(options.now === undefined ? {} : { now: options.now }),
       });
       if (decision.ok) {
-        return this.start(task.id, {
-          ...(options.now === undefined ? {} : { now: options.now }),
-          ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
-        });
+        if (chosen === undefined) chosen = task;
+        continue;
       }
-      if (decision.blockedBy === "queue") return undefined;
+      if (task.state === "queued" && task.reason !== decision.reason) {
+        saveTask(
+          this.store,
+          changeTask(task, now, { reason: decision.reason }),
+          "tasks:waiting",
+        );
+      }
     }
-    return undefined;
+    if (chosen === undefined) return undefined;
+    const started = this.start(chosen.id, {
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
+    });
+    for (const task of queued) {
+      if (task.id === chosen.id) continue;
+      const current = this.requireTask(task.id);
+      if (current.state !== "queued") continue;
+      const decision = this.canStart(task.id, {
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+      if (!decision.ok && current.reason !== decision.reason) {
+        saveTask(
+          this.store,
+          changeTask(current, now, { reason: decision.reason }),
+          "tasks:waiting",
+        );
+      }
+    }
+    return started;
   }
 
   queuePlacesUsed(queue: string): number {
     assertName(queue, "queue");
     return this.list({ queue }).filter((task) => task.state === "working").length;
+  }
+
+  tick(now?: number): TickResult {
+    const reopened = this.fireRepeats(now);
+    const started = this.startQueued(now);
+    return {
+      opened: reopened.opened.map((task) => this.requireTask(task.id)),
+      started,
+      skipped: reopened.skipped,
+      lines: reopened.lines,
+    };
+  }
+
+  runDue(now?: number): TickResult {
+    return this.tick(now);
+  }
+
+  schedule(now?: number): TickResult {
+    return this.tick(now);
+  }
+
+  fireRepeats(now?: number): TickResult {
+    const at = now ?? this.clock();
+    const opened: Task[] = [];
+    const skipped: RepeatSkip[] = [];
+    const lines: string[] = [];
+    const templates = this.list()
+      .filter((task) => isRepeatTemplate(task) && task.state === "queued")
+      .slice()
+      .sort(compareQueueTasks);
+    for (const initial of templates) {
+      let template = this.requireTask(initial.id);
+      const skippedTimes: number[] = [];
+      const failures: { readonly time: number; readonly line: string }[] = [];
+      if (template.confirmed === true) {
+        let due = nextTemplateTime(template);
+        while (due !== undefined && due <= at) {
+          const map = taskMap(this.store);
+          let previous: Task | undefined;
+          if (template.lastRunId !== undefined) previous = map.get(template.lastRunId);
+          if (previous === undefined) {
+            const runs = [...map.values()].filter((task) => task.seriesId === template.id);
+            runs.sort((left, right) => {
+              if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+              return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+            });
+            previous = runs.at(-1);
+          }
+          if (previous !== undefined && !isEnded(previous)) {
+            skippedTimes.push(due);
+            template = changeTask(template, at, { repeatAfter: due });
+          } else {
+            const instructions = template.messages.filter((item) => !isRepeatNote(item));
+            const seeded =
+              instructions.length > 0
+                ? instructions
+                : [{ text: template.messages[0]?.text ?? "", time: at }];
+            const message = seeded[0]?.text ?? "";
+            try {
+              const child = this.openAt(
+                {
+                  owner: template.owner,
+                  opener: template.opener,
+                  message,
+                  rules: {
+                    after: template.rules.after,
+                    queue: template.rules.queue,
+                    checks: template.rules.checks,
+                    doneBy: template.rules.doneBy,
+                    openerAuthorised: template.rules.openerAuthorised,
+                  },
+                },
+                at,
+                seeded,
+                { seriesId: template.id, waived: template.waived },
+              );
+              opened.push(child);
+              template = saveTask(
+                this.store,
+                changeTask(template, at, { repeatAfter: due, lastRunId: child.id }),
+                "tasks:repeat-open",
+              );
+            } catch (error) {
+              failures.push({
+                time: due,
+                line: `could not open repeat at ${due}: ${messageOf(error)}`,
+              });
+              template = changeTask(template, at, { repeatAfter: due });
+            }
+          }
+          due = nextTemplateTime(template);
+        }
+      }
+      const next = nextTemplateTime(template) ?? at;
+      const notes: string[] = [];
+      if (skippedTimes.length > 0) {
+        const line = `skipped ${skippedTimes.length} times, next at ${next}`;
+        notes.push(line);
+        skipped.push({
+          taskId: template.id,
+          time: skippedTimes[skippedTimes.length - 1] ?? at,
+          line,
+          count: skippedTimes.length,
+        });
+        lines.push(line);
+      }
+      if (failures.length > 0) {
+        const last = failures[failures.length - 1];
+        if (last !== undefined) {
+          const line =
+            failures.length === 1 ? last.line : `${last.line} (${failures.length} times)`;
+          notes.push(line);
+          lines.push(line);
+        }
+      }
+      const reason = repeatTemplateReason(template, taskMap(this.store), skippedTimes.length);
+      const changes: {
+        lastSkip?: string;
+        messages?: readonly TaskMessage[];
+        reason?: string;
+      } = {};
+      if (notes.length > 0) {
+        const note = notes[notes.length - 1];
+        if (note !== undefined) changes.lastSkip = note;
+        changes.messages = [
+          ...template.messages,
+          ...notes.map((text) => ({ text, time: at, note: true })),
+        ];
+      }
+      if (template.reason !== reason) changes.reason = reason;
+      if (Object.keys(changes).length > 0) {
+        template = saveTask(this.store, changeTask(template, at, changes), "tasks:repeat-tick");
+      }
+    }
+    return { opened, started: [], skipped, lines };
+  }
+
+  startQueued(now?: number): readonly Task[] {
+    const started: Task[] = [];
+    const groups = new Set<string>();
+    for (const task of this.list({ state: "queued" })) {
+      if (!isRepeatTemplate(task)) groups.add(queueOrderKey(task));
+    }
+    for (const group of [...groups].sort()) {
+      for (;;) {
+        const separator = group.indexOf("\u0000");
+        const queue = separator < 0 ? "" : group.slice(separator + 1);
+        const task = this.startNextIn(
+          queue,
+          now === undefined ? {} : { now },
+          group,
+        );
+        if (task === undefined) break;
+        started.push(task);
+      }
+    }
+    return started;
   }
 
   finishPrepare(id: string, run?: number): Task {
@@ -665,10 +1204,13 @@ class TaskService implements Tasks {
       step: undefined,
       reason: undefined,
       result: text,
+      agent: undefined,
       mergingRevision: undefined,
       prepareCancelled: undefined,
     });
-    return saveTask(this.store, next, "tasks:prepare-nothing");
+    const saved = saveTask(this.store, next, "tasks:prepare-nothing");
+    this.leaveWorking(id);
+    return saved;
   }
 
   finishWork(id: string, result: WorkResult = {}): Task {
@@ -765,25 +1307,35 @@ class TaskService implements Tasks {
         state: "done",
         step: undefined,
         result: accepted.result ?? lastMessage(accepted),
+        agent: undefined,
         mergingRevision: undefined,
       });
-      return saveTask(this.store, next, "tasks:accepted");
+      const saved = saveTask(this.store, next, "tasks:accepted");
+      this.leaveWorking(id);
+      return saved;
     }
-    const places = this.placesFor(accepted.rules.queue);
-    if (places !== undefined && this.usedPlaces(accepted.rules.queue) >= places) {
-      const map = taskMap(this.store);
+    const map = taskMap(this.store);
+    map.set(id, accepted);
+    const placement = this.placementDecision(accepted, map);
+    if (!placement.ok) {
       const queued = changeTask(accepted, now, {
         state: "queued",
         step: undefined,
-        reason: queuedReason(accepted, map, now),
+        reason: placement.reason,
+        agent: undefined,
         mergingRevision: undefined,
       });
-      return saveTask(this.store, queued, "tasks:accepted-waiting");
+      const saved = saveTask(this.store, queued, "tasks:accepted-waiting");
+      this.leaveWorking(id);
+      return saved;
     }
+    this.leaveWorking(id);
+    const agent = this.acquireAgent(accepted);
     const next = changeTask(accepted, now, {
       state: "working",
       step: "merge",
       mergingRevision: accepted.head,
+      ...(agent === undefined ? { agent: undefined } : { agent }),
     });
     return saveTask(this.store, next, "tasks:accepted");
   }
@@ -816,9 +1368,12 @@ class TaskService implements Tasks {
       state: "done",
       step: undefined,
       reason: undefined,
+      agent: undefined,
       mergingRevision: undefined,
     });
-    return saveTask(this.store, next, "tasks:merged");
+    const saved = saveTask(this.store, next, "tasks:merged");
+    this.leaveWorking(id);
+    return saved;
   }
 
   mergeConflicted(id: string, conflict: string, revision?: number): Task {
@@ -897,9 +1452,12 @@ class TaskService implements Tasks {
           step: undefined,
           reason: undefined,
           result: passed.result ?? lastMessage(passed),
+          agent: undefined,
           mergingRevision: undefined,
         });
-        return saveTask(this.store, next, "tasks:check-passed");
+        const saved = saveTask(this.store, next, "tasks:check-passed");
+        this.leaveWorking(task.id);
+        return saved;
       }
       const next = changeTask(passed, now, {
         state: "working",
@@ -915,9 +1473,12 @@ class TaskService implements Tasks {
       state: "pending",
       step: undefined,
       reason: "waiting for acceptance",
+      agent: undefined,
       mergingRevision: undefined,
     });
-    return saveTask(this.store, next, "tasks:check-passed");
+    const saved = saveTask(this.store, next, "tasks:check-passed");
+    this.leaveWorking(task.id);
+    return saved;
   }
 
   private applyCheckFailed(task: Task, reason: string): Task {
@@ -933,9 +1494,12 @@ class TaskService implements Tasks {
         state: "pending",
         step: undefined,
         reason: `check failed ${fails} times: ${failure}`,
+        agent: undefined,
         mergingRevision: undefined,
       });
-      return saveTask(this.store, next, "tasks:check-failed");
+      const saved = saveTask(this.store, next, "tasks:check-failed");
+      this.leaveWorking(task.id);
+      return saved;
     }
     const next = changeTask(base, now, {
       state: "working",
@@ -1000,7 +1564,11 @@ class TaskService implements Tasks {
     return task;
   }
 
-  private placesFor(queue: string): number | undefined {
+  private placesFor(queue: string, task?: Task): number | undefined {
+    if (task !== undefined) {
+      const configured = this.queueConfigFor(task);
+      if (configured !== undefined) return configured.places;
+    }
     const places = this.queueCapacities[queue];
     if (places === undefined) return undefined;
     if (!Number.isInteger(places) || places < 1) {
@@ -1009,12 +1577,102 @@ class TaskService implements Tasks {
     return places;
   }
 
-  private usedPlaces(queue: string, map?: ReadonlyMap<string, Task>): number {
+  private usedPlaces(
+    queue: string,
+    map?: ReadonlyMap<string, Task>,
+    task?: Task,
+  ): number {
     const tasks =
       map === undefined
         ? this.list({ queue })
-        : [...map.values()].filter((task) => task.rules.queue === queue);
-    return tasks.filter((task) => task.state === "working").length;
+        : [...map.values()].filter((item) => item.rules.queue === queue);
+    const scoped =
+      task === undefined
+        ? tasks
+        : tasks.filter(
+            (item) =>
+              item.owner.type === task.owner.type && item.owner.id === task.owner.id,
+          );
+    return scoped.filter((item) => item.state === "working").length;
+  }
+
+  private placementDecision(
+    task: Task,
+    map: ReadonlyMap<string, Task>,
+  ):
+    | { readonly ok: true }
+    | {
+        readonly ok: false;
+        readonly reason: string;
+        readonly blockedBy: "queue" | "agent";
+      } {
+    if (this.queueConfigFor(task) === undefined) {
+      const settings = this.settingsFor(task);
+      return {
+        ok: false,
+        reason:
+          settings === undefined
+            ? `queue "${task.rules.queue}" has no settings`
+            : `queue "${task.rules.queue}" is not in the project settings`,
+        blockedBy: "queue",
+      };
+    }
+    const places = this.placesFor(task.rules.queue, task);
+    if (places !== undefined && this.usedPlaces(task.rules.queue, map, task) >= places) {
+      return { ok: false, reason: `queue "${task.rules.queue}" is full`, blockedBy: "queue" };
+    }
+    const agents = this.agentsFor(task);
+    if (agents !== undefined && !agents.some((agent) => this.limiter.hasRoom(agent))) {
+      return {
+        ok: false,
+        reason: this.agentWaitReason(task, agents),
+        blockedBy: "agent",
+      };
+    }
+    return { ok: true };
+  }
+
+  private agentWaitReason(task: Task, agents: readonly string[]): string {
+    const first = agents[0];
+    if (first === undefined) return `waiting for a place in queue "${task.rules.queue}"`;
+    const detail = waitingLine(
+      first,
+      this.limiter.used(first),
+      this.limiter.limitOf(first),
+      this.limiter.holders(first),
+    );
+    return `waiting for an agent in queue "${task.rules.queue}": ${detail}`;
+  }
+
+  private acquireAgent(task: Task): string | undefined {
+    const agents = this.agentsFor(task);
+    if (agents === undefined) return undefined;
+    for (const agent of agents) {
+      const place = this.limiter.tryAcquire(agent, { holder: task.id });
+      if (place !== undefined) {
+        this.agentPlaces.set(task.id, place);
+        return agent;
+      }
+    }
+    throw new TaskStartRefusedError(this.agentWaitReason(task, agents), "agent");
+  }
+
+  private stopTaskSession(id: string): void {
+    const place = this.agentPlaces.get(id);
+    if (place === undefined) return;
+    void stopAgentPlace(place).catch(() => undefined);
+  }
+
+  private leaveWorking(id: string): void {
+    const place = this.agentPlaces.get(id);
+    if (place === undefined) return;
+    this.stopTaskSession(id);
+    if (agentPlaceClaimed(place)) {
+      if (!place.held) this.agentPlaces.delete(id);
+      return;
+    }
+    place.release();
+    this.agentPlaces.delete(id);
   }
 
   private assertDependenciesDone(task: Task): void {
