@@ -63,6 +63,8 @@ The server knows a fixed set of steps: prepare (commands before the work; a prep
 
 A task that changed nothing is done with its last message as the result (D3). A task may work in another task's worktree without writing to it. A review is such a task: the opener of a task opens a review on it, in a queue whose agents review, reads its result, and then accepts the reviewed task as done or replies to it with what to change. Whether to review, how often to send work back and when to stop are the opener's practice, given by a skill; the server enforces only the checks.
 
+A review records the commit it read. Accepting a reviewed task is refused while the commit to be merged differs from the one its latest review read; the refusal says so, and a new review or a reply is the way on (owner, 2026-12-16, from Cindy's stale-review rule).
+
 ### D7: A schedule is a task with a start time
 
 A task's rules may give when it starts: one time, or a rule that repeats. The server starts it then; a repeating task opens a new task from the same rules each time, so each run is its own chat. When the previous run has not ended at the next time, that time is skipped and the skip is said in one line. A task belongs to a project or to a bot. A bot's task works in the bot's folder and ends without a merge. There is no separate object for a routine and no separate scheduler.
