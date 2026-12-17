@@ -1,0 +1,26 @@
+{
+  "$schema": "../src/projects/project.schema.json",
+  "name": "operad-next",
+  "remote": null,
+  "mainBranch": "main",
+  "worktreeRoot": ".operad-worktrees",
+  "prepare": ["bun install"],
+  "checks": [
+    {
+      "run": "bash scripts/verify.sh",
+      "failed": {
+        "match": "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+        "rerun": "bun test --timeout 30000 -t {pattern}"
+      }
+    }
+  ],
+  "queues": {
+    "default": { "agents": ["pi"], "places": 2 },
+    "review": { "agents": ["claude"], "places": 1 }
+  },
+  "defaultQueue": "default",
+  "doneBy": "accept",
+  "openerMayAccept": true,
+  "commandTimeoutSecs": 1800,
+  "stallSecs": 900
+}

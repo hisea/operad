@@ -1,0 +1,49 @@
+import { describe, expect, test } from "bun:test";
+import { makeAdapter, makeHomeAdapters } from "../../src/cli/adapters.ts";
+
+interface Configured {
+  readonly options: {
+    readonly home?: string | undefined;
+    readonly model?: string | undefined;
+  };
+}
+
+describe("making an agent adapter", () => {
+  test("passes the configured model to each adapter and the home to pi", () => {
+    for (const name of ["claude", "codex", "grok", "agy", "radian", "pi"]) {
+      const adapter = makeAdapter(name, { home: "/tmp/a-home", model: "a/model" });
+      const options = (adapter as unknown as Configured).options;
+      expect(options.model, name).toBe("a/model");
+      if (name === "pi") expect(options.home).toBe("/tmp/a-home");
+    }
+  });
+
+  test("leaves the model unset when the settings name none", () => {
+    const adapter = makeAdapter("claude");
+    expect((adapter as unknown as Configured).options.model).toBeUndefined();
+  });
+
+  test("refuses an agent name no adapter has", () => {
+    expect(() => makeAdapter("nobody")).toThrow('no agent is named "nobody"');
+  });
+
+  test("makes the home's adapters with each agent's configured model", () => {
+    const settings = {
+      agents: {
+        pi: {
+          sessions: 3,
+          wallTimeSecs: 7200,
+          stallSecs: 900,
+          model: "opencode-go/deepseek-v4.1-flash",
+        },
+        claude: { sessions: 2, wallTimeSecs: 7200, stallSecs: 900, model: "sonnet" },
+      },
+    };
+    const [pi, claude] = makeHomeAdapters(["pi", "claude"], settings, "/tmp/home");
+    expect((pi as unknown as Configured).options).toMatchObject({
+      home: "/tmp/home",
+      model: "opencode-go/deepseek-v4.1-flash",
+    });
+    expect((claude as unknown as Configured).options.model).toBe("sonnet");
+  });
+});

@@ -28,6 +28,8 @@ export interface AgentSettings {
   readonly sessions: number;
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
+  /** The model every session of this agent uses; unset uses the agent's own default. */
+  readonly model?: string | undefined;
 }
 
 /** The validated home settings: the agents named in the file, each with its limits. */
@@ -91,7 +93,12 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
   const at = `agents.${name}`;
   if (!isRecord(value)) return `${at} must be an object`;
   for (const key of Object.keys(value)) {
-    if (key !== "sessions" && key !== "wallTimeSecs" && key !== "stallSecs") {
+    if (
+      key !== "sessions" &&
+      key !== "wallTimeSecs" &&
+      key !== "stallSecs" &&
+      key !== "model"
+    ) {
       return `${at}.${key} is not an agent setting`;
     }
   }
@@ -119,7 +126,20 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
     if (!positiveNumber(found)) return `${at}.stallSecs must be a positive number of seconds`;
     stallSecs = found;
   }
-  return { sessions, wallTimeSecs, stallSecs };
+  let model: string | undefined;
+  if (value["model"] !== undefined) {
+    const found = value["model"];
+    if (typeof found !== "string" || found.trim().length === 0) {
+      return `${at}.model must be a non-empty string`;
+    }
+    model = found;
+  }
+  return {
+    sessions,
+    wallTimeSecs,
+    stallSecs,
+    ...(model === undefined ? {} : { model }),
+  };
 }
 
 /**
