@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   main,
@@ -8,7 +8,11 @@ import {
   SERVE_STOP_POLL_MS,
   type CliIo,
 } from "../../src/cli/main.ts";
-import { serveStoppingPath } from "../../src/cli/serve.ts";
+import {
+  readServeStopping,
+  serveStoppingPath,
+  writeServeStopping,
+} from "../../src/cli/serve.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
 import { manualClock } from "../manual-clock.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
@@ -50,9 +54,23 @@ const host: ServiceHost = {
   exists: () => false,
 };
 
+function serviceHost(options: {
+  readonly installed: boolean;
+  readonly run: ServiceHost["run"];
+}): ServiceHost {
+  return {
+    platform: "linux",
+    uid: 1,
+    userHome: "/nowhere",
+    run: options.run,
+    write: () => undefined,
+    remove: () => undefined,
+    exists: () => options.installed,
+  };
+}
+
 async function settle(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let index = 0; index < 6; index += 1) await Promise.resolve();
 }
 
 function writeRun(home: string, pid: number): void {
@@ -209,6 +227,162 @@ describe("serve stop", () => {
       expect(stopOutput.text()).toBe("stopped\n");
       expect(stopOutput.errors()).not.toContain("did not stop");
       expect(existsSync(serveStoppingPath(home))).toBe(false);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
+  test("the stopping marker is cleared when stopping the service fails", async () => {
+    const home = await tempRoot();
+    const pid = 6001;
+    writeRun(home, pid);
+    writeServeStopping(home, pid);
+    const output = capture();
+    const failed = serviceHost({
+      installed: true,
+      run: (command) => {
+        if (command.includes("is-active")) {
+          return Promise.resolve({ code: 3, out: "inactive\n" });
+        }
+        if (command.includes("stop")) {
+          return Promise.resolve({ code: 1, out: "no bus\n" });
+        }
+        return Promise.resolve({ code: 0, out: "" });
+      },
+    });
+    expect(
+      await main(["serve", "stop"], {}, {
+        home,
+        port: 0,
+        io: output.io,
+        host: failed,
+        platform: "linux",
+        alive: () => true,
+        signal: () => undefined,
+      }),
+    ).toBe(1);
+    expect(output.errors()).toContain("no bus");
+    expect(readServeStopping(home)).toBeUndefined();
+    expect(existsSync(serveStoppingPath(home))).toBe(false);
+  });
+
+  test("the stopping marker is cleared when sending the stop signal fails", async () => {
+    const home = await tempRoot();
+    const pid = 6101;
+    writeRun(home, pid);
+    writeServeStopping(home, pid);
+    const output = capture();
+    expect(
+      await main(["serve", "stop"], {}, {
+        home,
+        port: 0,
+        io: output.io,
+        host,
+        platform: "linux",
+        alive: () => true,
+        signal: () => {
+          throw new Error("the signal could not be sent");
+        },
+      }),
+    ).toBe(1);
+    expect(output.errors()).toContain("the signal could not be sent");
+    expect(readServeStopping(home)).toBeUndefined();
+    expect(existsSync(serveStoppingPath(home))).toBe(false);
+  });
+
+  test("the bound follows a project's longer command timeout", async () => {
+    const home = await tempRoot();
+    const project = join(home, "repo");
+    mkdirSync(join(project, ".operad"), { recursive: true });
+    writeFileSync(
+      join(home, "projects.json"),
+      JSON.stringify({ projects: { p: { path: project } } }),
+    );
+    writeFileSync(
+      join(project, ".operad", "project.json"),
+      JSON.stringify({ commandTimeoutSecs: 3_600 }),
+    );
+    const pid = 7001;
+    writeRun(home, pid);
+    const clock = manualClock();
+    const output = capture();
+    let settled = false;
+    const stopping = main(["serve", "stop"], {}, {
+      home,
+      port: 0,
+      io: output.io,
+      clock,
+      host,
+      platform: "linux",
+      alive: () => true,
+      signal: () => undefined,
+    }).then((code) => {
+      settled = true;
+      return code;
+    });
+
+    await clock.when(() => clock.pending > 0);
+    clock.advance(SERVE_STOP_BOUND_MS);
+    await settle();
+    expect(settled).toBe(false);
+    expect(clock.pending).toBeGreaterThan(0);
+    expect(output.errors()).toBe("");
+
+    clock.advance(1_800_000);
+    expect(await stopping).toBe(1);
+    expect(output.errors()).toContain("still stopping");
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a stop that sent no signal leaves no stopping marker, so the next serve says the server runs", async () => {
+    const home = await tempRoot();
+    const ready = join(home, "ready");
+    const stoppingPath = join(home, "stopping");
+    const child = Bun.spawn({
+      cmd: [process.execPath, FIXTURE, home, ready, stoppingPath],
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    try {
+      await waitForFile(ready);
+      let markerAtSignal: boolean | undefined;
+      const stopOutput = capture();
+      expect(
+        await main(["serve", "stop"], {}, {
+          home,
+          port: 0,
+          io: stopOutput.io,
+          host,
+          platform: "linux",
+          signal: () => {
+            markerAtSignal = existsSync(serveStoppingPath(home));
+            throw new Error("the stop never sent its signal");
+          },
+        }),
+      ).toBe(1);
+      expect(markerAtSignal).toBe(false);
+      expect(stopOutput.errors()).toContain("the stop never sent its signal");
+      expect(existsSync(serveStoppingPath(home))).toBe(false);
+
+      const startOutput = capture();
+      expect(
+        await main(["serve"], {}, {
+          home,
+          port: 0,
+          io: startOutput.io,
+          host,
+        }),
+      ).toBe(1);
+      expect(startOutput.errors()).toContain("already runs");
+      expect(startOutput.errors()).not.toContain("still stopping");
+
+      child.stdin.write("release\n");
+      await child.stdin.end();
+      expect(await child.exited).toBe(0);
     } finally {
       if (child.exitCode === null) {
         child.kill("SIGKILL");

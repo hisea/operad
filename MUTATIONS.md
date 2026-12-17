@@ -894,3 +894,10 @@ merge.
 | 261217-t4sx-M22 | src/tasks/tasks.ts | read localOnly from the caller's task input instead of only the server option | localOnly stays off caller-facing inputs > an open carries localOnly only through the server-only option, never through the task input |
 | 261217-t4sx-M23 | src/chats/persistence.ts | read localOnly from the agent's question instead of only the server option | localOnly stays off caller-facing inputs > an agent question carrying localOnly true is stored and read as unmarked |
 | 261217-t4sx-M24 | src/connection/telegram/source.ts | stored a file attachment even when the file was too large | a file in a private message > a too-large file leaves no file in the chat's attachment folder |
+| 261217-5n4w-M7 | src/cli/serve.ts | did not clear a stale stopping marker when the next serve took the lock | startServe > a stale stopping marker from a crashed serve is cleared when the next serve takes the lock |
+| 261217-5n4w-M8 | src/cli/serve.ts | stop() did not write and remove the stopping marker | startServe > stop writes the stopping marker and removes it when the stop finishes |
+| 261217-5n4w-M9 | src/cli/main.ts | kept the stopping marker when stopping the service failed | serve stop > the stopping marker is cleared when stopping the service fails |
+| 261217-5n4w-M10 | src/cli/main.ts | kept the stopping marker when sending the stop signal failed | serve stop > the stopping marker is cleared when sending the stop signal fails |
+| 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
+| 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
+| 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
