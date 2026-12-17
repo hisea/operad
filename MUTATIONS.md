@@ -453,3 +453,9 @@ merge.
 | T-0015-M20 | src/chats/chats.ts | took a second agent place for a task that holds one | a started task > shares one agent limit with the tasks of every project |
 | T-0015-M21 | src/projects/projects.ts | let a review that changed files pass | MCP over a git project > a review that changed a file still fails its check |
 | T-0015-M22 | src/tasks/runner.ts | made a first worktree from the main that was not fetched | a started task > starts from the remote's latest main in a project with no prepare step |
+| T-0015-M23 | src/tasks/runner.ts | recorded the worktree head as the read commit on every pass, as before the fix | the commit a review read > is the one it started on, not one made while it ran |
+| T-0015-M24 | src/tasks/tasks.ts | did not mark a reply as unworked, so the older work could be accepted, as before the fix | a reply no round has worked on > keeps the old work from being accepted or checked again |
+| T-0015-M25 | src/tasks/tasks.ts | ran the checks of the older work again after a reply | a reply no round has worked on > keeps the old work from being accepted or checked again |
+| T-0015-M26 | src/tasks/tasks.ts | checked the older work again when its rules changed after a reply | a reply no round has worked on > keeps the old work from being accepted or checked again |
+| T-0015-M27 | src/chats/chats.ts | made the drain only after an await in run(), as before the fix | a task's chat > a stop right after run keeps the session from starting |
+| T-0015-M28 | src/tasks/runner.ts | did not schedule when an agent place was given back, as before the fix | a started task > starts a waiting task when the agent place frees after the last task change |
