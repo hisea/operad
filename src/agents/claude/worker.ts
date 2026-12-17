@@ -1254,12 +1254,11 @@ class ClaudeSession {
 
   /** Switches an ask-person task to refusing when claude later reports another mode. */
   private followReportedMode(turn: Turn, mode: unknown): void {
-    if (this.taskMode !== "default" || mode === "default") return;
-    const reported = typeof mode === "string" && mode.length > 0 ? mode : "no mode";
+    if (this.taskMode !== "default" || typeof mode !== "string" || mode.length === 0 || mode === "default") {
+      return;
+    }
     this.taskMode = "other";
-    const reason = oneLine(
-      `claude reported ${reported} instead of default mode; the task refuses calls that need an answer`,
-    );
+    const reason = oneLine(`claude reported ${mode}; this task now refuses calls that would ask`);
     turn.io.log(reason);
     turn.io.line({ type: "log", text: reason });
   }

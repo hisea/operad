@@ -30,12 +30,12 @@ function initWithoutMode(): Record<string, unknown> {
   return init;
 }
 
-function systemStatus(permissionMode: string): Record<string, unknown> {
+function systemStatus(permissionMode?: string): Record<string, unknown> {
   return {
     type: "system",
     subtype: "status",
     status: null,
-    permissionMode,
+    ...(permissionMode === undefined ? {} : { permissionMode }),
     uuid: "00000000-0000-4000-8000-000000000002",
     session_id: SESSION,
   };
@@ -689,8 +689,102 @@ describe("claude background runs", () => {
     expect(warnings).toHaveLength(2);
     expect(warnings[1]).toContain("bypassPermissions");
     expect(warnings[1]).toContain("refuses");
+    expect(warnings[1]).toContain("this task now refuses calls that would ask");
 
     for (const report of [systemStatus("bypassPermissions"), systemInit(SESSION, undefined, "bypassPermissions")]) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, "default") },
+          { say: report },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines()).decision).toBe("deny");
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+      expect(askAnswer(h.lines()).behavior).toBe("deny");
+      expect(questions).toEqual([]);
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("a later status or init with no mode or default leaves a default task asking", async () => {
+    const reports: ReadonlyArray<Record<string, unknown>> = [
+      systemStatus(),
+      initWithoutMode(),
+      systemStatus("default"),
+      systemInit(SESSION, undefined, "default"),
+    ];
+    for (const report of reports) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, "default") },
+          { say: report },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines())).toMatchObject({ decision: "ask" });
+      expect(questions).toHaveLength(1);
+      expect(askAnswer(h.lines()).behavior).toBe("allow");
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("a later auto report makes the next profile ask refused", async () => {
+    for (const report of [systemStatus("auto"), systemInit(SESSION, undefined, "auto")]) {
       const h = harness(tempDir(), {
         steps: [
           { say: systemInit(SESSION, undefined, "default") },

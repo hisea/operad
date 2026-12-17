@@ -695,3 +695,5 @@ merge.
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
 | 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
+| 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
+| 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
