@@ -42,7 +42,7 @@ export class ToolRefused extends Error {
   }
 }
 
-/** How much of one message a read returns, and how many of a chat's messages. */
+/** How much of a channel event is returned, and how many of a chat's messages read_task returns. */
 const MESSAGE_CHARS = 4000;
 const CHAT_MESSAGES = 30;
 
@@ -66,9 +66,12 @@ function list(value: unknown): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
 }
 
-export function clip(value: string): string {
+export type CutKind = "message" | "report" | "question";
+
+/** A channel event stays short, and when it cuts says where the whole text is. */
+export function clipEvent(value: string, taskId: string, kind: CutKind): string {
   if (value.length <= MESSAGE_CHARS) return value;
-  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut]`;
+  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut; the whole ${kind} is in read_task for task ${taskId}]`;
 }
 
 function visible(context: ToolContext): readonly ServedProject[] {
@@ -186,10 +189,10 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       opener_may_accept: task.rules.openerAuthorised,
     },
     ...(task.review === undefined ? {} : { review: task.review }),
-    instructions: task.messages.map((message) => clip(message.text)),
+    instructions: task.messages.map((message) => message.text),
     chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
       from: message.role,
-      text: clip(message.text),
+      text: message.text,
     })),
     questions: (chat?.pending ?? []).map((question) => ({
       id: question.id,
@@ -201,8 +204,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       answer: question.answer,
       ...(question.relayedBy === undefined ? {} : { relayed_by: question.relayedBy }),
     })),
-    reports: (task.reports ?? []).map((report) => ({ text: clip(report.text), silent: report.silent })),
-    ...(task.result === undefined ? {} : { result: clip(task.result) }),
+    reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent })),
+    ...(task.result === undefined ? {} : { result: task.result }),
     ...(check === undefined
       ? {}
       : {

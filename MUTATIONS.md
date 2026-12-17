@@ -592,6 +592,9 @@ merge.
 | 261217-vfrf-M1 | src/tasks/tasks.ts | counted a merging task as holding a queue place | a task's merge takes no queue place or agent > with every place of the queue taken by working tasks, an accepted task merges at once |
 | 261217-vfrf-M2 | src/tasks/tasks.ts | treated the project's merge as free while another merge was in progress | a task's merge takes no queue place or agent > two accepted tasks of one project merge one after the other |
 | 261217-vfrf-M3 | src/tasks/tasks.ts | gave a task waiting to merge the queue-full reason | a task's merge takes no queue place or agent > the queued reason of a task waiting to merge names the merge, not the queue |
+| 261217-x5wp-M1 | src/connection/tools.ts | clipped the task result in read_task again | long results > read_task returns a 20 000-character result and last chat message whole |
+| 261217-x5wp-M2 | src/connection/tools.ts | dropped the read_task note from a cut channel event | long results > the channel event for a long result is cut and names read_task |
+| 261217-x5wp-M3 | src/connection/tools.ts | removed the short-text early return from clipEvent, so a short event grew a cut note | long results > a short result is unchanged in read_task and the channel event |
 | 261217-wtx5-M1 | test/heavy/file-lock.test.ts | a bad start line rejected the waiting test with a generic error instead of the pid message | the lock holder start reader > a bad start line rejects the waiting test with the pid message |
 | 261217-amnb-M10 | src/agents/claude/worker.ts | returned no ask decision from the hook for a profile ask when claude reported default | claude background runs > the hook tells the SDK to ask when canUseTool could be skipped |
 | 261217-amnb-M11 | src/agents/claude/worker.ts | returned undefined from the hook for AskUserQuestion and ExitPlanMode when claude reported default instead of asking the SDK to ask | claude background runs > with claude reported default, AskUserQuestion reaches askQuestion |
@@ -603,3 +606,5 @@ merge.
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
 | 261217-vfrf-M4 | src/tasks/tasks.ts | sent a failed merge straight back to working instead of its queue | a task's merge takes no queue place or agent > a merge conflict or a failed merged check goes back to the queue and starts when the queue has a place |
 | 261217-vfrf-M5 | src/tasks/runner.ts | did not schedule the queue when a merge ended | a started task > two accepted tasks merge one after the other with no running task or other event |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
