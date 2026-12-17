@@ -18,6 +18,7 @@ import {
   type AgentPlace,
   type AgentQuestion,
   type AgentSession,
+  type AgentsSettings,
 } from "../agents/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, Store } from "../store/index.ts";
@@ -165,7 +166,7 @@ class EventStream implements ChatEventStream {
 
 class ChatService implements Chats {
   private readonly store: Store;
-  private readonly adapters: ReadonlyMap<string, AgentAdapter>;
+  private adapters: ReadonlyMap<string, AgentAdapter>;
   private readonly attachmentsDir: string | undefined;
   private readonly sessions: AgentSessions;
   private readonly clock: () => number;
@@ -417,6 +418,16 @@ class ChatService implements Chats {
         object: { type: CHAT_OBJECT_TYPE, id },
       },
     ]);
+  }
+
+  setAdapters(adapters: readonly AgentAdapter[]): void {
+    const next = new Map<string, AgentAdapter>();
+    for (const adapter of adapters) next.set(adapter.name, adapter);
+    this.adapters = next;
+  }
+
+  setAgentsSettings(settings: AgentsSettings): void {
+    this.sessions.setSettings(settings);
   }
 
   configure(id: string, input: Omit<OpenChatInput, "id">): void {

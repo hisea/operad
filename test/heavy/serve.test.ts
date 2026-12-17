@@ -1,6 +1,6 @@
 /** `operad serve` as a real process on a temporary home: a task over MCP, a stop, a start again. */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listen, ok, type Fixture } from "../connection/support.ts";
@@ -18,14 +18,27 @@ function freePort(): number {
   return port;
 }
 
+const children: ReturnType<typeof Bun.spawn>[] = [];
+
+afterEach(async () => {
+  for (const child of children.splice(0)) {
+    if (child.exitCode === null) {
+      child.kill("SIGTERM");
+      await child.exited;
+    }
+  }
+});
+
 function operad(home: string, args: readonly string[], port: number) {
-  return Bun.spawn({
+  const child = Bun.spawn({
     cmd: [process.execPath, BIN, ...args, "--home", home, "--port", String(port)],
     env: { ...process.env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
+  children.push(child);
+  return child;
 }
 
 async function output(child: ReturnType<typeof operad>): Promise<{ out: string; err: string; code: number }> {
@@ -43,13 +56,22 @@ async function startServe(home: string, port: number) {
   const reader = child.stderr.getReader();
   const decoder = new TextDecoder();
   let seen = "";
-  while (!seen.includes("serving on")) {
-    const chunk = await reader.read();
-    if (chunk.done) throw new Error(`serve ended: ${seen}`);
-    seen += decoder.decode(chunk.value, { stream: true });
+  try {
+    while (!seen.includes("serving on")) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error(`serve ended: ${seen}`);
+      seen += decoder.decode(chunk.value, { stream: true });
+    }
+    return child;
+  } catch (error) {
+    if (child.exitCode === null) {
+      child.kill("SIGTERM");
+      await child.exited;
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-  reader.releaseLock();
-  return child;
 }
 
 describe("operad serve", () => {
