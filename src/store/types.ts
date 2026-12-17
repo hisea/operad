@@ -124,6 +124,8 @@ export interface Store {
 
   /** Store a new version of an object and append its fact in one transaction. */
   put(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
+  /** Insert a new object; fails when an object with this type and id exists. */
+  insert(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
   /**
    * Change one object's data in one immediate transaction. `change` gets the
    * current data and returns the new data, or undefined to leave it unchanged.

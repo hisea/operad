@@ -2,10 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import {
+  AlreadyExistsError,
   createClientToken,
   listClientTokens,
   markClientTokenUsed,
   openStore,
+  replaceClientToken,
   verifyClientToken,
   type Store,
 } from "../../src/index.ts";
@@ -192,6 +194,22 @@ describe("session tokens over HTTP", () => {
 });
 
 describe("token store writes", () => {
+  test("creating a client token fails when its name exists and keeps the first token", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    const first = openStore({ path });
+    const second = openStore({ path });
+    try {
+      const token = createClientToken(first, { client: "phone" }).token;
+      expect(() => createClientToken(second, { client: "phone" })).toThrow(AlreadyExistsError);
+      expect(verifyClientToken(first, token)?.client).toBe("phone");
+      expect(listClientTokens(first).map((item) => item.client)).toEqual(["phone"]);
+    } finally {
+      first.close();
+      second.close();
+    }
+  });
+
   test("recording last use keeps a token paired at the same moment", async () => {
     const root = await tempRoot();
     const store = openStore({ path: join(root, "store.sqlite"), clock: () => 100 });
@@ -202,7 +220,7 @@ describe("token store writes", () => {
       const inject = (): void => {
         if (!armed) return;
         armed = false;
-        paired = createClientToken(store, { client: "desktop" }, () => 50).token;
+        paired = replaceClientToken(store, { client: "desktop" }, () => 50).token;
       };
       // The old read-then-write style sees the old row in get, then a pair
       // lands, then the write puts the old row back. The atomic update never
@@ -213,6 +231,7 @@ describe("token store writes", () => {
         watch: (listener, options) => store.watch(listener, options),
         lastSeq: () => store.lastSeq(),
         put: (type, id, data, cause) => store.put(type, id, data, cause),
+        insert: (type, id, data, cause) => store.insert(type, id, data, cause),
         update: (type, id, change, cause) => {
           if (type === "client-token") inject();
           return store.update(type, id, change, cause);

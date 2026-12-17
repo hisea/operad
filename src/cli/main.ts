@@ -15,7 +15,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isatty } from "node:tty";
-import { CLIENT_TOKEN_OBJECT_TYPE, createClientToken, createSessionToken, pairLink } from "../connection/index.ts";
+import {
+  CLIENT_TOKEN_OBJECT_TYPE,
+  createClientToken,
+  createSessionToken,
+  pairLink,
+  replaceClientToken,
+} from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
 import {
@@ -23,7 +29,7 @@ import {
   watchServeStopRequest,
   writeServeStopRequest,
 } from "../platform/serve-presence.ts";
-import { openStore } from "../store/index.ts";
+import { AlreadyExistsError, openStore } from "../store/index.ts";
 import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
@@ -226,24 +232,29 @@ async function commandPair(
   }
   const url = given === undefined ? `http://127.0.0.1:${settings.port}` : givenBaseUrl(given);
   const store = openStore({ path: storePath(settings.home) });
-  let token: string;
+  let token = "";
   try {
-    let client: string;
     const wanted = givenName?.trim();
-    if (wanted !== undefined) {
-      if (store.get(CLIENT_TOKEN_OBJECT_TYPE, wanted) !== undefined) {
-        throw new UsageError(`a token named "${wanted}" already exists`);
+    for (;;) {
+      let client: string;
+      if (wanted !== undefined) {
+        client = wanted;
+      } else {
+        let number = 1;
+        for (;;) {
+          client = number === 1 ? PAIR_CLIENT : `${PAIR_CLIENT} ${number}`;
+          if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) break;
+          number += 1;
+        }
       }
-      client = wanted;
-    } else {
-      let number = 1;
-      for (;;) {
-        client = number === 1 ? PAIR_CLIENT : `${PAIR_CLIENT} ${number}`;
-        if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) break;
-        number += 1;
+      try {
+        token = createClientToken(store, { client }).token;
+        break;
+      } catch (error) {
+        if (!(error instanceof AlreadyExistsError)) throw error;
+        if (wanted !== undefined) throw new UsageError(`a token named "${wanted}" already exists`);
       }
     }
-    token = createClientToken(store, { client }).token;
   } finally {
     store.close();
   }
@@ -269,7 +280,7 @@ async function serveToken(args: readonly string[], settings: Settings): Promise<
     const store = openStore({ path: storePath(settings.home) });
     try {
       // The only output, for an app's settings. It is not shown again.
-      say(createClientToken(store, { client }).token);
+      say(replaceClientToken(store, { client }).token);
     } finally {
       store.close();
     }

@@ -812,3 +812,8 @@ merge.
 | 261217-255t-M20 | src/connection/tokens.ts | left a renamed token working after revoke | client tokens over HTTP > a renamed token is refused after it is revoked under its new name |
 | 261217-255t-M21 | src/connection/http.ts | accepted a session token on the apps' resources | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |
 | 261217-255t-M22 | src/connection/server.ts | accepted a client token on MCP | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |
+| 261217-255t-M23 | src/store/sqlite.ts | wrote a new version and fact when the update returned unchanged data | Store.update > an unchanged result writes nothing |
+| 261217-255t-M24 | src/store/sqlite.ts | let insert fail with an sqlite constraint error instead of AlreadyExistsError | Store.insert > insert refuses an existing object and keeps its row and facts |
+| 261217-255t-M25 | src/connection/tokens.ts | created a client token with put instead of insert, replacing an existing name | token store writes > creating a client token fails when its name exists and keeps the first token |
+| 261217-255t-M26 | src/connection/server.ts | closed a session stream on its last-use fact | events > a session last-use fact leaves its open stream open |
+| 261217-255t-M27 | src/store/sqlite.ts | did not increment an object's version on update | Store.update > a change writes one fact and one version |

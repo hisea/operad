@@ -183,8 +183,26 @@ function publicClient(grant: ClientGrant): ClientGrant {
   };
 }
 
-/** Makes a client's token. A client has one: an earlier token stops working. */
+/** Makes a new client's token; fails when a client with the name already exists. */
 export function createClientToken(
+  store: Store,
+  input: { readonly client: string },
+  clock: () => number = Date.now,
+): { readonly token: string; readonly grant: ClientGrant } {
+  if (input.client.trim().length === 0) throw new Error("a client token needs a name");
+  const token = `operad_${randomBytes(32).toString("base64url")}`;
+  const grant = { client: input.client, createdAt: clock() };
+  store.insert(
+    CLIENT_TOKEN_OBJECT_TYPE,
+    grant.client,
+    { hash: hashOf(token), createdAt: grant.createdAt },
+    "connection:client-token-created",
+  );
+  return { token, grant };
+}
+
+/** Replaces a client's token. A client has one: an earlier token stops working. */
+export function replaceClientToken(
   store: Store,
   input: { readonly client: string },
   clock: () => number = Date.now,

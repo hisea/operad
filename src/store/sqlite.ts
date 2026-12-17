@@ -23,6 +23,7 @@ import {
 import { messageOf } from "../platform/support.ts";
 import { SchemaVersionGuard } from "../platform/sqlite-schema.ts";
 import {
+  AlreadyExistsError,
   InvalidPayloadError,
   SchemaVersionError,
   SeqConflictError,
@@ -343,6 +344,47 @@ class SqliteStore implements Store {
     return result.object;
   }
 
+  insert(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    assertCause(cause);
+    assertJsonObject(data, "object data");
+    this.assertOpen();
+
+    const result = this.write(() => {
+      const previous = this.objectRow(type, id);
+      if (previous !== null) throw new AlreadyExistsError(type, id);
+      const time = this.clock();
+      const version = this.objectPutCount(type, id) + 1;
+      const object: StoredObject = {
+        type,
+        id,
+        data,
+        version,
+        cause,
+        time,
+      };
+      this.database.run(
+        "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?)",
+        [type, id, JSON.stringify(data), version, JSON.stringify(cause), time],
+      );
+      const stored = this.insertFactsLocked(
+        [
+          {
+            kind: OBJECT_PUT_FACT,
+            payload: { data },
+            cause,
+            object: { type, id },
+          },
+        ],
+        time,
+      );
+      return { object, facts: stored };
+    });
+    this.notify(result.facts);
+    return result.object;
+  }
+
   update(
     type: string,
     id: string,
@@ -357,14 +399,19 @@ class SqliteStore implements Store {
     const result = this.write(() => {
       const previous = this.objectRow(type, id);
       if (previous === null) return { changed: false, facts: [] as Fact[] };
-      const next = change(parseObjectData(previous.data));
+      const current = parseObjectData(previous.data);
+      const next = change(current);
       if (next === undefined) return { changed: false, facts: [] as Fact[] };
       assertJsonObject(next, "object data");
+      const serialized = JSON.stringify(next);
+      if (serialized === JSON.stringify(current)) {
+        return { changed: false, facts: [] as Fact[] };
+      }
       const time = this.clock();
       const version = previous.version + 1;
       this.database.run(
         "UPDATE objects SET data = ?, version = ?, cause = ?, time = ? WHERE type = ? AND id = ?",
-        [JSON.stringify(next), version, JSON.stringify(cause), time, type, id],
+        [serialized, version, JSON.stringify(cause), time, type, id],
       );
       const stored = this.insertFactsLocked(
         [
