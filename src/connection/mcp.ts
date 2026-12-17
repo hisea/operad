@@ -71,7 +71,7 @@ async function dispatch(method: string, params: unknown, context: ToolContext): 
     case "initialize":
       return {
         protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: {}, experimental: { [CHANNEL_CAPABILITY]: {} } },
+        capabilities: { tools: { listChanged: true }, experimental: { [CHANNEL_CAPABILITY]: {} } },
         serverInfo: { name: "operad", version: "0.1.0" },
         instructions: INSTRUCTIONS,
       };

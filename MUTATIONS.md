@@ -598,3 +598,11 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-s2st-M1 | src/connection/mcp.ts | declared the tools capability without listChanged | the protocol > initialize declares the channel, lists the tools and accepts notifications |
+| 261217-s2st-M2 | src/connection/bridge.ts | did not ask for the tool list again when the event stream came back | the stdio bridge > asks for the tool list again after a restart and sends list_changed once when it differs |
+| 261217-s2st-M3 | src/connection/bridge.ts | kept the old tool list after noticing a change, so a second notice repeated | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M4 | src/connection/bridge.ts | sent list_changed on reconnect even when the tool list was the same | the stdio bridge > sends nothing after a restart when the tool list is the same |
+| 261217-s2st-M5 | src/connection/bridge.ts | forwarded the server's tools/list_changed notice instead of asking for the list and comparing it | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M6 | src/connection/bridge.ts | changed the down-server error from not answering to cannot be reached | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M7 | src/connection/bridge.ts | ignored the injected clock for reconnect waits | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M8 | src/connection/bridge.ts | stopped reopening the event stream after it ended | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |

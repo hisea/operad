@@ -73,7 +73,10 @@ describe("the protocol", () => {
     const init = (await (
       await post(f.server.url, f.token, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
     ).json()) as { result: { capabilities: Record<string, unknown> } };
-    expect(init.result.capabilities).toEqual({ tools: {}, experimental: { "claude/channel": {} } });
+    expect(init.result.capabilities).toEqual({
+      tools: { listChanged: true },
+      experimental: { "claude/channel": {} },
+    });
     const listed = (await (
       await post(f.server.url, f.token, { jsonrpc: "2.0", id: 2, method: "tools/list" })
     ).json()) as { result: { tools: { name: string }[] } };
