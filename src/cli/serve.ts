@@ -11,6 +11,10 @@ import {
   readTailnetSettings,
   startMcpServer,
   startTailnet,
+  startTelegram,
+  type BotApi,
+  type RetryPolicy,
+  type RunningTelegram,
   type TailscaleBinding,
 } from "../connection/index.ts";
 import type { Clock } from "../platform/process-group.ts";
@@ -36,6 +40,15 @@ export interface ServeOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The clock of settings and tasks; a clock with timers also drives the repeat tick. */
   readonly clock?: (() => number) | Clock | undefined;
+  /** Test injection for Telegram; production reads the home's token and uses the real API. */
+  readonly telegram?:
+    | {
+        readonly api?: BotApi | undefined;
+        readonly clock?: (() => number) | undefined;
+        readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
+        readonly retry?: RetryPolicy | undefined;
+      }
+    | undefined;
   /** Test injection for the tailnet node; production uses the real binding. */
   readonly tailnet?: {
     readonly binding?: TailscaleBinding | undefined;
@@ -53,6 +66,7 @@ export interface RunningServe {
   readonly tasks: Tasks;
   readonly chats: Chats;
   readonly bots: Bots;
+  readonly telegram: RunningTelegram;
   /** Opens due repeat runs and starts what can start now. */
   tick(): void;
   /** Stops the sessions, the endpoint and the store, and gives the lock back. */
@@ -264,6 +278,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       projects: projects.projects,
       bots,
       home,
+      attachmentsDir: join(home, "attachments"),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       log,
     });
@@ -284,6 +299,22 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       },
     });
     undo.push(() => mcp.stop());
+    const telegram = await startTelegram({
+      home,
+      store,
+      chats: runner.chats,
+      tasks: runner.tasks,
+      log,
+      ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),
+      ...(options.telegram?.clock !== undefined
+        ? { clock: options.telegram.clock }
+        : clockFunction(options.clock) !== undefined
+          ? { clock: clockFunction(options.clock) }
+          : {}),
+      ...(options.telegram?.wait === undefined ? {} : { wait: options.telegram.wait }),
+      ...(options.telegram?.retry === undefined ? {} : { retry: options.telegram.retry }),
+    });
+    undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
     const injected = options.tailnet;
     const tailnet = await startTailnet({
@@ -315,6 +346,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       tasks: runner.tasks,
       chats: runner.chats,
       bots,
+      telegram,
       tick: () => runner.tick(),
       stop: () =>
         (stopping ??= (async () => {

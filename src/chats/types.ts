@@ -84,6 +84,12 @@ export interface ChatMessage {
   readonly seq: number;
 }
 
+/** Server-only metadata for recording a question; never read from an agent's question. */
+export interface QuestionOptions {
+  /** Internal: keep this question in the inbox and out of outside channels. */
+  readonly localOnly?: true | undefined;
+}
+
 /** A question an agent asked during a reply and that still waits for a person. */
 export interface PendingQuestion {
   readonly id: string;
@@ -92,6 +98,8 @@ export interface PendingQuestion {
   readonly choices?: AgentQuestion["choices"] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;
+  /** Internal: keep this question in the inbox and out of outside channels. */
+  readonly localOnly?: true | undefined;
   readonly askedAt: number;
   readonly seq: number;
 }
