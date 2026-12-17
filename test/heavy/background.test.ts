@@ -1,4 +1,4 @@
-/** A background task asks nothing: its refused command adds no pending question. */
+/** A background task asks nothing: its refused command adds no question to the inbox. */
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -18,7 +18,7 @@ import { cleanupTempRoots, tempRoot } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 describe("a background run", () => {
-  test("refuses a call that would ask and adds no question to list_pending", async () => {
+  test("refuses a call that would ask and adds no question to list_inbox", async () => {
     const root = await tempRoot();
     const folder = join(root, "p");
     makeProject(folder, {
@@ -78,9 +78,9 @@ describe("a background run", () => {
       });
       const taskId = String(receipt.task);
       await until(store, () => runner.tasks.get(taskId), (task) => task.state !== "working");
-      const pending = await ok(client, "list_pending");
-      const items = Array.isArray(pending["pending"])
-        ? (pending["pending"] as Array<Record<string, unknown>>)
+      const inbox = await ok(client, "list_inbox");
+      const items = Array.isArray(inbox["inbox"])
+        ? (inbox["inbox"] as Array<Record<string, unknown>>)
         : [];
       expect(items.filter((item) => "question" in item)).toEqual([]);
       expect(await runner.chats.pending(taskId)).toEqual([]);

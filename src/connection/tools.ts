@@ -437,7 +437,7 @@ function runChecksAgain(args: Record<string, unknown>, context: ToolContext): un
   return receipt(project, task.id);
 }
 
-async function listPending(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+async function listInbox(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const items: Record<string, string>[] = [];
   for (const project of visible(context)) {
     for (const task of tasksOf(project)) {
@@ -459,7 +459,7 @@ async function listPending(_args: Record<string, unknown>, context: ToolContext)
       }
     }
   }
-  return { pending: items };
+  return { inbox: items };
 }
 
 const string = (description: string, values?: readonly string[]): PropertySchema => ({
@@ -617,11 +617,11 @@ export const TOOLS: readonly ToolDefinition[] = [
     run: runChecksAgain,
   },
   {
-    name: "list_pending",
+    name: "list_inbox",
     description:
-      "Everything that waits for a person or for you: pending tasks with their reason, and questions asked by running tasks.",
+      "The inbox: everything that waits for a person or for you, with pending tasks and their reason, and questions asked by running tasks.",
     inputSchema: schema({}),
-    run: listPending,
+    run: listInbox,
   },
 ];
 
