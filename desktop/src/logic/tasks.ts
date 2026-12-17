@@ -43,3 +43,19 @@ export function answerFor(
   if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: given.choice };
   return { body: withText, shown: text };
 }
+
+/** A task's four actions (ADR 0002 D2), by the word a person sees. */
+export type TaskAction = "done" | "runChecksAgain" | "moveToFront" | "close";
+
+/**
+ * The actions a task in `state` offers, as the window offers them: Done and
+ * Run checks again while it is pending, Move to front while it is queued, and
+ * Close until it is done or closed.
+ */
+export function taskActions(state: TaskSummary["state"]): readonly TaskAction[] {
+  const actions: TaskAction[] = [];
+  if (state === "pending") actions.push("done", "runChecksAgain");
+  if (state === "queued") actions.push("moveToFront");
+  if (state !== "done" && state !== "closed") actions.push("close");
+  return actions;
+}

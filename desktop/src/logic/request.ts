@@ -45,7 +45,7 @@ export function serverFetch(base: string, fetchImpl: Fetch): Fetch {
     const address = url.startsWith(`${origin}/`) ? serverAddress(origin, url.slice(origin.length)) : undefined;
     if (address === undefined) throw new Error(REFUSED_LINE);
     const response = await fetchImpl(address, { ...init, redirect: "manual" });
-    if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.redirected) {
+    if (String(response.type) === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.redirected) {
       await response.body?.cancel();
       throw new Error(REFUSED_LINE);
     }
