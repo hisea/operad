@@ -23,15 +23,17 @@ describe("the chat page's rows", () => {
 describe("the chat page", () => {
   test("is titled by the task, else by the bot or project", () => {
     expect(chatTitle(chatView(chat({ task: task({ title: "Fix the login page" }) })))).toBe("Fix the login page");
-    expect(chatTitle(chatView(chat({ kind: "bot", owner: "scout", task: undefined })))).toBe("Bot · scout");
-    expect(chatTitle(chatView(chat({ kind: "project", owner: "alpha", task: undefined })))).toBe("Project · alpha");
+    expect(chatTitle(chatView(chat({ kind: "bot", owner: "scout" })))).toBe("Bot · scout");
+    expect(chatTitle(chatView(chat({ kind: "project", owner: "alpha" })))).toBe("Project · alpha");
   });
 
   test("names who said each message", () => {
     const view = chatView(chat({ agent: "claude" }));
     expect(speakerOf(message({ from: "person" }), view)).toBe("You");
     expect(speakerOf(message({ from: "agent" }), view)).toBe("claude");
-    expect(speakerOf(message({ from: "agent" }), { ...view, agent: undefined } as typeof view)).toBe("Agent");
+    const { agent, ...anonymous } = chat();
+    expect(agent).toBe("claude");
+    expect(speakerOf(message({ from: "agent" }), chatView(anonymous))).toBe("Agent");
     expect(speakerOf(message({ from: "note" }), view)).toBe("");
   });
 

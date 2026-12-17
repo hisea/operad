@@ -20,8 +20,17 @@ interface Piece {
 const streams = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
 let connects = 0;
 
+function pieceOf(payload: unknown): Piece {
+  const fields = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {};
+  return {
+    connect: typeof fields["connect"] === "number" ? fields["connect"] : 0,
+    ...(typeof fields["text"] === "string" ? { text: fields["text"] } : {}),
+    end: fields["end"] === true,
+  };
+}
+
 host.on("event", (payload) => {
-  const piece = payload as Piece;
+  const piece = pieceOf(payload);
   const stream = streams.get(piece.connect);
   if (stream === undefined) return;
   if (piece.text !== undefined) stream.enqueue(new TextEncoder().encode(piece.text));
