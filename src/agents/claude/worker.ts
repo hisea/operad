@@ -416,6 +416,8 @@ interface Turn {
   readonly increments: Increments;
   readonly streamBlocks: Map<number, { readonly kind: StreamKind; text: string }>;
   readonly open: Map<string, { readonly name: string; readonly startedAt: number }>;
+  /** Tool calls the PreToolUse hook allowed by spending a one-time grant. */
+  readonly hookAllowed: Set<string>;
   readonly profile: AccessProfile;
   final: Extract<SDKMessage, { type: "result" }> | undefined;
   lastUsage: Required<WorkerUsage> | undefined;
@@ -448,6 +450,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     increments,
     streamBlocks: new Map(),
     open: new Map(),
+    hookAllowed: new Set(),
     profile: (() => {
       const read = readProfile(input.access ?? {});
       return read.ok ? read.profile : {};
@@ -704,7 +707,12 @@ class ClaudeSession {
           }),
       env: childEnv,
       hooks: {
-        PreToolUse: [{ hooks: [this.toolHook("start")] }],
+        // Where operad judges the call in the hook, a failed check must block
+        // the call rather than let it run. A plain chat keeps its behaviour.
+        PreToolUse: [{
+          hooks: [this.toolHook("start")],
+          ...(background || initial.useOwnSettings === true ? { onFailure: "block" as const } : {}),
+        }],
         PostToolUse: [{ hooks: [this.toolHook("end")] }],
         PostToolUseFailure: [{ hooks: [this.toolHook("failed")] }],
       },
@@ -846,6 +854,17 @@ class ClaudeSession {
           return "stop";
         }
         if (message.subtype === "init") {
+          if (liveAccess(turn.profile).background === true && message.permissionMode !== "auto") {
+            const reported =
+              typeof message.permissionMode === "string" && message.permissionMode.length > 0
+                ? message.permissionMode
+                : "no mode";
+            const reason = oneLine(`a background run needs auto mode, but claude reported ${reported}`);
+            turn.io.log(reason);
+            turn.io.line({ type: "log", text: reason });
+            turn.thrown = reason;
+            return "stop";
+          }
           turn.io.log(`claude ${message.claude_code_version}`);
           this.capabilities = new Set(message.capabilities ?? []);
           if (this.sessionSkillNote !== undefined) {
@@ -1166,6 +1185,9 @@ class ClaudeSession {
     toolInput: Record<string, unknown>,
     options: { readonly toolUseID: string },
   ): Promise<Awaited<ReturnType<CanUseTool>>> {
+    if (turn.hookAllowed.delete(options.toolUseID)) {
+      return { behavior: "allow", updatedInput: toolInput };
+    }
     const profile = liveAccess(turn.profile);
     if (toolName === ASK_QUESTION_TOOL || toolName === EXIT_PLAN_MODE_TOOL) {
       return this.backgroundRefusal(
@@ -1387,26 +1409,50 @@ class ClaudeSession {
 
   // The profile's refusals for the `PreToolUse` hook, before any mode or
   // settings rule can let the call through. In a background run an ask is a
-  // refusal too, because nobody is there to answer. A read-only profile asks in
-  // `canUseTool` in a chat so a person can answer, but with the owner's settings
-  // on it is also a refusal that no user allow rule may pass: `{ readOnly: true }`
-  // through the same matcher says whether read-only is what stops the call.
-  private hookRefusal(turn: Turn, name: string, toolInput: unknown): { readonly reason: string } | undefined {
+  // refusal too, because nobody is there to answer, and a one-time grant is
+  // spent here so auto mode cannot approve the same call again. A read-only
+  // profile asks in `canUseTool` in a chat so a person can answer, but with
+  // the owner's settings on it is also a refusal that no user allow rule may
+  // pass: `{ readOnly: true }` through the same matcher says whether read-only
+  // is what stops the call.
+  private async hookRefusal(
+    turn: Turn,
+    name: string,
+    toolInput: unknown,
+  ): Promise<
+    | { readonly decision: "deny"; readonly reason: string }
+    | { readonly decision: "allow" }
+    | undefined
+  > {
     const record = typeof toolInput === "object" && toolInput !== null ? (toolInput as Record<string, unknown>) : {};
     const profile = liveAccess(turn.profile);
     if (profile.background === true) {
       if (name === ASK_QUESTION_TOOL || name === EXIT_PLAN_MODE_TOOL) {
-        return { reason: backgroundQuestionReason(name) };
+        return { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) };
       }
       const check = checkProfile(profile, name, record, turn.input.cwd);
-      if (check.kind === "refuse" || check.kind === "ask") return { reason: oneLine(check.reason) };
+      if (check.kind === "refuse" || check.kind === "ask") {
+        return { decision: "deny", reason: oneLine(check.reason) };
+      }
+      if (check.kind === "grant") {
+        let used = false;
+        if (turn.io.useGrant !== undefined) {
+          try {
+            used = await turn.io.useGrant(check.waitId);
+          } catch {
+            used = false;
+          }
+        }
+        if (used) return { decision: "allow" };
+        return { decision: "deny", reason: oneLine(check.reason) };
+      }
       return undefined;
     }
     const check = checkProfile(profile, name, record, turn.input.cwd);
-    if (check.kind === "refuse") return { reason: oneLine(check.reason) };
+    if (check.kind === "refuse") return { decision: "deny", reason: oneLine(check.reason) };
     if (profile.readOnly === true) {
       const alone = checkProfile({ readOnly: true }, name, record, turn.input.cwd);
-      if (alone.kind !== "allow") return { reason: oneLine(alone.reason) };
+      if (alone.kind !== "allow") return { decision: "deny", reason: oneLine(alone.reason) };
     }
     return undefined;
   }
@@ -1464,15 +1510,35 @@ class ClaudeSession {
         // background run its asks refuse too. A chat's ask stays with
         // `canUseTool` so a person can answer it.
         if (turn.input.useOwnSettings === true || liveAccess(turn.profile).background === true) {
-          const refusal = this.hookRefusal(turn, event.tool_name, event.tool_input);
-          if (refusal !== undefined) {
+          let verdict:
+            | { readonly decision: "deny"; readonly reason: string }
+            | { readonly decision: "allow" }
+            | undefined;
+          try {
+            verdict = await this.hookRefusal(turn, event.tool_name, event.tool_input);
+          } catch (error) {
+            verdict = {
+              decision: "deny",
+              reason: oneLine(`the access check failed: ${messageOf(error)}`),
+            };
+          }
+          if (verdict?.decision === "deny") {
             this.writeLine(turn, { type: "blocked", toolName: event.tool_name, reason: REFUSED_IN_LOG });
             this.endCall(turn, event.tool_use_id, event.tool_name, true, REFUSED_IN_LOG);
             return {
               hookSpecificOutput: {
                 hookEventName: "PreToolUse",
                 permissionDecision: "deny",
-                permissionDecisionReason: refusal.reason,
+                permissionDecisionReason: verdict.reason,
+              },
+            };
+          }
+          if (verdict?.decision === "allow") {
+            turn.hookAllowed.add(event.tool_use_id);
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "allow",
               },
             };
           }

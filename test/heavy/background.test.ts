@@ -10,7 +10,7 @@ import {
   openStore,
   startMcpServer,
 } from "../../src/index.ts";
-import { assistant, fakeSpawn, result, systemInit } from "../agents/claude/fake-claude.ts";
+import { assistant, fakeSpawn, result, SESSION, systemInit } from "../agents/claude/fake-claude.ts";
 import { ok, type Fixture } from "../connection/support.ts";
 import { makeProject, until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -32,7 +32,7 @@ describe("a background run", () => {
       spawnClaudeCodeProcess: fakeSpawn(
         {
           steps: [
-            { say: systemInit() },
+            { say: systemInit(SESSION, undefined, "auto") },
             {
               hook: "PreToolUse",
               toolName: "Bash",
