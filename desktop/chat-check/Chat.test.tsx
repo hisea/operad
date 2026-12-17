@@ -57,7 +57,7 @@ async function openChat(w: World) {
         call: (data: unknown) => {
           const call = data as Call;
           w.calls.push(call);
-          if (call.name === "readChat") return { value: w.read };
+          if (call.name === "readChat") return w.answers["readChat"]?.(call.args) ?? { value: w.read };
           return w.answers[call.name]?.(call.args) ?? { value: {} };
         },
         go: (route: unknown) => void w.routes.push(route),
@@ -96,6 +96,16 @@ test("reads the chat, follows from its last event id and applies the events in o
   await push(1, { type: "question-end", question: "q1", reason: "closed" }, "10");
   await app.waitFor("text:No longer open");
   expect(app.shows("id:yes:q1")).toBe(false);
+});
+
+test("a refused read shows the server's line instead of the chat, and follows nothing", async () => {
+  const w = world();
+  w.answers["readChat"] = () => ({ refusal: { status: 404, message: 'chat "chat-task-aaaa" is not known' } });
+  const { app, named } = await openChat(w);
+  await app.waitFor('text:chat "chat-task-aaaa" is not known');
+  expect(app.shows("id:message:m1")).toBe(false);
+  expect(app.shows("text:…")).toBe(false);
+  expect(named("chatEvents")).toEqual([]);
 });
 
 test("after the stream ends it reconnects with the last id it saw and applies what came after", async () => {
