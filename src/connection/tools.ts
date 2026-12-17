@@ -115,11 +115,13 @@ function whereIs(task: Task): Record<string, string> {
   };
 }
 
-function summaryOf(task: Task): Record<string, string> {
+function summaryOf(project: ServedProject, task: Task): Record<string, string> {
+  const model = project.projects.tasks.modelOf(task);
   return {
     task: task.id,
     project: task.owner.id,
     ...(task.title === undefined ? {} : { title: task.title }),
+    ...(model === undefined ? {} : { model }),
     ...whereIs(task),
   };
 }
@@ -165,10 +167,10 @@ function listTasks(args: Record<string, unknown>, context: ToolContext): unknown
   const projects = only === undefined ? visible(context) : [projectNamed(context, only)];
   return {
     tasks: projects
-      .flatMap(tasksOf)
-      .filter((task) => state === undefined || task.state === state)
-      .sort((left, right) => left.createdAt - right.createdAt)
-      .map(summaryOf),
+      .flatMap((project) => tasksOf(project).map((task) => ({ project, task })))
+      .filter(({ task }) => state === undefined || task.state === state)
+      .sort((left, right) => left.task.createdAt - right.task.createdAt)
+      .map(({ project, task }) => summaryOf(project, task)),
   };
 }
 
@@ -178,8 +180,9 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const path = project.projects.projectPath;
   const check = latestCheck(context.store, path, task.id);
   const diff = diffSummary(path, project.projects.settings(), task.id);
+  const model = project.projects.tasks.modelOf(task);
   return {
-    ...summaryOf(task),
+    ...summaryOf(project, task),
     opened_by_you: isOpener(context, task),
     rules: {
       after: task.rules.after,
@@ -187,6 +190,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       checks: task.rules.checks,
       done: task.rules.doneBy,
       opener_may_accept: task.rules.openerAuthorised,
+      ...(model === undefined ? {} : { model }),
     },
     ...(task.review === undefined ? {} : { review: task.review }),
     instructions: task.messages.map((message, index) =>
@@ -238,11 +242,13 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
   for (const id of after ?? []) taskNamed(context, id);
   const queue = optionalText(args.queue);
   const checks = list(args.checks);
+  const model = optionalText(args.model);
   const task = project.projects.openTask({
     owner: { type: "project", id: project.id },
     opener: { type: "session", id: context.grant.session },
     title: text(args.title),
     message: text(args.text),
+    ...(model === undefined ? {} : { model }),
     rules: {
       ...(after === undefined ? {} : { after }),
       ...(queue === undefined ? {} : { queue }),
@@ -261,12 +267,14 @@ function openReview(args: Record<string, unknown>, context: ToolContext): unknow
     throw new ToolRefused(`task "${task.id}" has no commit to review yet`);
   }
   const queue = optionalText(args.queue);
+  const model = optionalText(args.model);
   const review = project.projects.openTask({
     owner: task.owner,
     opener: { type: "session", id: context.grant.session },
     title: optionalText(args.title) ?? `Review of ${task.title ?? task.id}`,
     message: `Review task ${task.id} at commit ${commit}. Do not change any file.\n\n${text(args.text)}`,
     review: { of: task.id, commit },
+    ...(model === undefined ? {} : { model }),
     rules: { ...(queue === undefined ? {} : { queue }) },
   });
   startWaiting(context, project);
@@ -451,12 +459,12 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
         const yours =
           isOpener(context, task) &&
           (task.reason !== "waiting for acceptance" || task.rules.openerAuthorised);
-        items.push({ ...summaryOf(task), waits_for: yours ? "you" : "person" });
+        items.push({ ...summaryOf(project, task), waits_for: yours ? "you" : "person" });
       } else if (task.state === "working") {
         const chat = await context.chats.get(task.id);
         for (const question of chat?.pending ?? []) {
           items.push({
-            ...summaryOf(task),
+            ...summaryOf(project, task),
             question: question.prompt,
             question_id: question.id,
             waits_for: "person",
@@ -526,6 +534,9 @@ export const TOOLS: readonly ToolDefinition[] = [
           "Shell commands that must all pass before the task's work is merged. Omit to use the project's default checks.",
         ),
         queue: string("The queue of the task. Omit to use the default queue."),
+        model: string(
+          "A model the task's queue allows. Omit to use the queue's default for whichever agent takes the task.",
+        ),
         done: string(
           'How the task becomes done: "accept" waits to be accepted; "checks" is done once the checks pass, when the project allows that.',
           ["accept", "checks"],
@@ -545,6 +556,9 @@ export const TOOLS: readonly ToolDefinition[] = [
         text: string("What to look for."),
         title: string("A short title."),
         queue: string("The queue of the review."),
+        model: string(
+          "A model the review queue allows. Omit to use the queue's default for whichever agent takes the review.",
+        ),
       },
       ["task", "text"],
     ),

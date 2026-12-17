@@ -183,6 +183,35 @@ describe("the radian adapter", () => {
     ).toBe("fake final message");
   });
 
+  test("a task's model reaches radian as its --model flag", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({ ...request(env, {}), model: "task-model" }),
+    );
+    expect(end.reason).toBe("done");
+    const argv = env.recordOf().argv;
+    expect(argv.filter((entry) => entry === "--model" || entry.startsWith("--model="))).toHaveLength(1);
+    expect(argv[argv.indexOf("--model") + 1]).toBe("task-model");
+  });
+
+  test("a task's model replaces a --model in radian's extra arguments", async () => {
+    for (const args of [["--model", "old-model"], ["--model=old-model"]]) {
+      const env = await setup("done", { args });
+      const { end } = await runSession(
+        await env.adapter.start({ ...request(env, {}), model: "task-model" }),
+      );
+      expect(end.reason).toBe("done");
+      const argv = env.recordOf().argv;
+      expect(argv).not.toContain("old-model");
+      expect(argv).not.toContain("--model=old-model");
+      if (argv.includes("--model")) {
+        expect(argv[argv.indexOf("--model") + 1]).toBe("task-model");
+      } else {
+        expect(argv).toContain("--model=task-model");
+      }
+    }
+  });
+
   test("tool updates become events with masked summaries and no tool output", async () => {
     const env = await setup("tool-detail", { secretValues: ["supersecret"] });
     const { events, end } = await runSession(await env.adapter.start(request(env, {})));

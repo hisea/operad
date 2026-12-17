@@ -152,6 +152,8 @@ export interface AgentStartRequest {
   readonly cwd: string;
   readonly prompt: string;
   readonly access: AccessProfile;
+  /** The model for this session; unset uses the adapter's configured model or its default. */
+  readonly model?: string | undefined;
   /** The named MCP servers to start for the agent. */
   readonly mcpServers?: AgentMcpServers | undefined;
 }

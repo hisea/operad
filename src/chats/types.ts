@@ -94,6 +94,8 @@ export interface AnsweredQuestion extends PendingQuestion {
 export interface Chat {
   readonly id: string;
   readonly agent: string;
+  /** The model the next session uses; unset uses the agent's configured model or its default. */
+  readonly model?: string | undefined;
   readonly folder: string;
   readonly access: AccessProfile;
   readonly sessionId?: string | undefined;
@@ -108,6 +110,8 @@ export interface Chat {
 export interface OpenChatInput {
   readonly id?: string | undefined;
   readonly agent: string;
+  /** The model the next session uses; unset uses the agent's configured model or its default. */
+  readonly model?: string | undefined;
   /** The folder the agent works in. */
   readonly folder: string;
   readonly access?: AccessProfile | undefined;

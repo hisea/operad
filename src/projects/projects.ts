@@ -520,6 +520,7 @@ export function openProjectTask(
     ...(input.brief === undefined ? {} : { brief: input.brief }),
     ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
     ...(input.review === undefined ? {} : { review: input.review }),
+    ...(input.model === undefined ? {} : { model: input.model }),
     owner: input.owner,
     opener: input.opener,
     message: input.message,

@@ -145,6 +145,10 @@ export interface Task {
   readonly prepareCancelled?: boolean | undefined;
   /** Internal: a prepare conflict means the next work round runs prepare first. */
   readonly prepareAgain?: boolean | undefined;
+  /** The model named when the task was opened, when it named one. */
+  readonly model?: string | undefined;
+  /** The model the task's agent runs or last ran with, when one was resolved. */
+  readonly agentModel?: string | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
@@ -186,6 +190,8 @@ export interface OpenTaskInput {
   /** The opener's text before the brief, when a brief was added. */
   readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
+  /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
+  readonly model?: string | undefined;
   readonly rules: TaskRuleInput;
 }
 
@@ -321,6 +327,8 @@ export interface Tasks {
   open(input: OpenTaskInput): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
+  /** The model a task runs, ran or will run, when one is named or resolved. */
+  modelOf(task: Task): string | undefined;
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
   taskPlace(id: string): AgentPlace | undefined;

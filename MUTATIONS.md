@@ -625,3 +625,20 @@ merge.
 | 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
 | 261217-5xtn-M9 | src/connection/tools.ts | read the brief live when read_task showed instructions instead of keeping the first message stored | the brief in a task's first message > editing the brief after a task opened leaves that task's first message unchanged |
 | 261217-5xtn-M10 | src/projects/brief.ts | threw on an unreadable brief instead of falling back to the default | project briefs > an unreadable brief falls back to the default and is reported unreadable |
+| 261217-azuv-M1 | src/tasks/tasks.ts | modelForAgent returned no model for a queue entry with models | a task's model > a queue entry with models starts its task on the first model, over the agents' fallback |
+| 261217-azuv-M2 | src/tasks/tasks.ts | modelOf returned the queue's first model instead of the task's named model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M3 | src/tasks/tasks.ts | open skipped checking the named model against the queue's allowed models | a task's model > a task naming a model no agent of its queue allows is refused with the allowed models |
+| 261217-azuv-M4 | src/tasks/tasks.ts | modelForAgent dropped the agents settings' model fallback for a plain agent name | a task's model > a plain agent name still uses the agents settings' model |
+| 261217-azuv-M5 | src/connection/tools.ts | open_review dropped the named model | a task's model > a review opened with a model uses it |
+| 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
+| 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |
+| 261217-azuv-M9 | src/agents/claude/index.ts | dropped the task's model from claude's SDK options | the claude adapter session > a task's model reaches claude's SDK options |
+| 261217-azuv-M10 | src/agents/codex/index.ts | dropped the task's model from codex's thread and turn requests | the codex adapter > a task's model reaches codex's thread and turn requests |
+| 261217-azuv-M11 | src/agents/pi/index.ts | dropped the task's model from pi's session | the pi adapter session > a task's model reaches pi's session over the adapter's own model |
+| 261217-azuv-M12 | src/agents/grok/index.ts | dropped the task's model from grok's session config | the grok adapter > a task's model reaches grok's session config |
+| 261217-azuv-M13 | src/agents/agy/index.ts | dropped the task's model from agy's session config | the agy adapter > a task's model reaches agy's session config |
+| 261217-azuv-M14 | src/agents/radian/index.ts | dropped the task's model from radian's command flag | the radian adapter > a task's model reaches radian as its --model flag |
+| 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
+| 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
+| 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |

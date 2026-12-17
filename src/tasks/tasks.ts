@@ -9,6 +9,7 @@ import {
   AgentLimiter,
   DEFAULT_AGENT_NAMES,
   agentPlaceClaimed,
+  agentSettingsFor,
   defaultAgentNames,
   stopAgentPlace,
   waitingLine,
@@ -46,7 +47,10 @@ import {
 } from "./rules.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
+  queueAgentEntries,
+  queueAllowedModels,
   type ProjectSettings,
+  type QueueAgent,
   type QueueSettings,
 } from "./project-settings.ts";
 import type {
@@ -281,7 +285,7 @@ class TaskService implements Tasks {
   private readonly merge: TaskMerger | undefined;
   private readonly queueCapacities: Readonly<Record<string, number>>;
   private readonly limiter: AgentLimiter;
-  private readonly homeAgents: AgentsSettings;
+  private homeAgents: AgentsSettings;
   private readonly agentPlaces = new Map<string, AgentPlace>();
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
   private globalProjectSettings: ProjectSettings | undefined;
@@ -385,14 +389,14 @@ class TaskService implements Tasks {
     return this.settingsForOwner(task.owner);
   }
 
-  private queueConfigFor(task: Task): QueueSettings | undefined {
-    const settings = this.settingsFor(task);
-    const configured = settings?.queues[task.rules.queue];
+  private queueConfigForOwner(owner: TaskOwner, queue: string): QueueSettings | undefined {
+    const settings = this.settingsForOwner(owner);
+    const configured = settings?.queues[queue];
     if (configured !== undefined) {
       if (
         configured.agents === DEFAULT_AGENT_NAMES &&
-        task.owner.type === "project" &&
-        task.rules.queue === settings?.defaultQueue
+        owner.type === "project" &&
+        queue === settings?.defaultQueue
       ) {
         return { ...configured, agents: defaultAgentNames(this.homeAgents) };
       }
@@ -402,17 +406,53 @@ class TaskService implements Tasks {
       settings === undefined || Object.keys(settings.queues).length === 0;
     if (
       noQueues &&
-      task.owner.type === "project" &&
-      task.rules.queue === DEFAULT_PROJECT_QUEUE
+      owner.type === "project" &&
+      queue === DEFAULT_PROJECT_QUEUE
     ) {
       return { agents: defaultAgentNames(this.homeAgents), places: 1 };
     }
     return undefined;
   }
 
-  private agentsFor(task: Task): readonly string[] | undefined {
-    const agents = this.queueConfigFor(task)?.agents;
-    return agents !== undefined && agents.length > 0 ? agents : undefined;
+  private queueConfigFor(task: Task): QueueSettings | undefined {
+    return this.queueConfigForOwner(task.owner, task.rules.queue);
+  }
+
+  /** The queue's agents with their models, or undefined when it names no agents. */
+  private queueAgentsOf(task: Task): readonly QueueAgent[] | undefined {
+    const queue = this.queueConfigFor(task);
+    if (queue === undefined || queue.agents.length === 0) return undefined;
+    return queueAgentEntries(queue);
+  }
+
+  /** The agents that may run this task, narrowed to those whose models hold its named model. */
+  private agentEntriesFor(task: Task): readonly QueueAgent[] | undefined {
+    const entries = this.queueAgentsOf(task);
+    if (entries === undefined) return undefined;
+    const wanted = task.model;
+    if (wanted === undefined) return entries;
+    return entries.filter((entry) => entry.models?.includes(wanted) === true);
+  }
+
+  private modelForAgent(
+    task: Task,
+    agent: string,
+    entries?: readonly QueueAgent[],
+  ): string | undefined {
+    if (task.model !== undefined) return task.model;
+    const all = entries ?? this.queueAgentsOf(task);
+    const entry = all?.find((item) => item.agent === agent);
+    if (entry?.models !== undefined && entry.models.length > 0) return entry.models[0];
+    return agentSettingsFor(this.homeAgents, agent).model;
+  }
+
+  modelOf(task: Task): string | undefined {
+    if (task.model !== undefined) return task.model;
+    if (task.agentModel !== undefined) return task.agentModel;
+    const entries = this.queueAgentsOf(task);
+    const first = entries?.[0];
+    if (first === undefined) return undefined;
+    return this.modelForAgent(task, first.agent, entries);
   }
 
   open(input: OpenTaskInput): Task {
@@ -447,6 +487,16 @@ class TaskService implements Tasks {
     ) {
       throw new TaskRuleError(`queue "${rules.queue}" is not in the project settings`);
     }
+    const model = input.model === undefined ? undefined : requireText(input.model, "model");
+    if (model !== undefined) {
+      const allowed = queueAllowedModels(this.queueConfigForOwner(input.owner, rules.queue));
+      if (!allowed.includes(model)) {
+        const list = allowed.length === 0 ? "none" : allowed.join(", ");
+        throw new TaskRuleError(
+          `model "${model}" is not allowed in queue "${rules.queue}"; allowed models: ${list}`,
+        );
+      }
+    }
     const now = at ?? this.clock();
     const map = taskMap(this.store);
     let id: string;
@@ -479,6 +529,7 @@ class TaskService implements Tasks {
       owner: input.owner,
       opener: input.opener,
       rules,
+      ...(model === undefined ? {} : { model }),
       state: "queued",
       messages:
         seededMessages !== undefined ? [...seededMessages] : [{ text: message, time: now }],
@@ -714,6 +765,7 @@ class TaskService implements Tasks {
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
+    this.homeAgents = settings;
     this.limiter.setSettings(settings);
   }
 
@@ -844,6 +896,7 @@ class TaskService implements Tasks {
         owner: task.owner,
         opener: task.opener,
         message,
+        ...(task.model === undefined ? {} : { model: task.model }),
         rules: {
           after: [task.id],
           queue: task.rules.queue,
@@ -1028,13 +1081,18 @@ class TaskService implements Tasks {
           : "work";
     const preparing = step === "prepare";
     this.leaveWorking(task.id);
-    const agent = this.acquireAgent(task);
+    const acquired = this.acquireAgent(task);
     return changeTask(task, now, {
       state: "working",
       step,
       reason,
       mergingRevision: merging ? task.head : undefined,
-      ...(agent === undefined ? { agent: undefined } : { agent }),
+      ...(acquired === undefined
+        ? { agent: undefined, agentModel: undefined }
+        : {
+            agent: acquired.agent,
+            ...(acquired.model === undefined ? {} : { agentModel: acquired.model }),
+          }),
       ...(preparing
         ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
         : { prepareCancelled: undefined }),
@@ -1193,6 +1251,7 @@ class TaskService implements Tasks {
                   ...(template.openerText === undefined
                     ? {}
                     : { openerText: template.openerText }),
+                  ...(template.model === undefined ? {} : { model: template.model }),
                   rules: {
                     after: template.rules.after,
                     queue: template.rules.queue,
@@ -1518,12 +1577,17 @@ class TaskService implements Tasks {
       return saved;
     }
     this.leaveWorking(id);
-    const agent = this.acquireAgent(accepted);
+    const acquired = this.acquireAgent(accepted);
     const next = changeTask(accepted, now, {
       state: "working",
       step: "merge",
       mergingRevision: accepted.head,
-      ...(agent === undefined ? { agent: undefined } : { agent }),
+      ...(acquired === undefined
+        ? { agent: undefined, agentModel: undefined }
+        : {
+            agent: acquired.agent,
+            ...(acquired.model === undefined ? {} : { agentModel: acquired.model }),
+          }),
     });
     return saveTask(this.store, next, "tasks:accepted");
   }
@@ -1846,13 +1910,22 @@ class TaskService implements Tasks {
     if (places !== undefined && this.usedPlaces(task.rules.queue, map, task) >= places) {
       return { ok: false, reason: `queue "${task.rules.queue}" is full`, blockedBy: "queue" };
     }
-    const agents = this.agentsFor(task);
-    if (agents !== undefined && !agents.some((agent) => this.limiter.hasRoom(agent))) {
-      return {
-        ok: false,
-        reason: this.agentWaitReason(task, agents),
-        blockedBy: "agent",
-      };
+    const entries = this.agentEntriesFor(task);
+    if (entries === undefined && task.model !== undefined) {
+      return { ok: false, reason: this.noModelAgentReason(task), blockedBy: "agent" };
+    }
+    if (entries !== undefined) {
+      if (entries.length === 0) {
+        return { ok: false, reason: this.noModelAgentReason(task), blockedBy: "agent" };
+      }
+      const agents = entries.map((entry) => entry.agent);
+      if (!agents.some((agent) => this.limiter.hasRoom(agent))) {
+        return {
+          ok: false,
+          reason: this.agentWaitReason(task, agents),
+          blockedBy: "agent",
+        };
+      }
     }
     return { ok: true };
   }
@@ -1869,17 +1942,39 @@ class TaskService implements Tasks {
     return `waiting for an agent in queue "${task.rules.queue}": ${detail}`;
   }
 
-  private acquireAgent(task: Task): string | undefined {
-    const agents = this.agentsFor(task);
-    if (agents === undefined) return undefined;
-    for (const agent of agents) {
-      const place = this.limiter.tryAcquire(agent, { holder: task.id });
+  private noModelAgentReason(task: Task): string {
+    const allowed = queueAllowedModels(this.queueConfigFor(task));
+    const list = allowed.length === 0 ? "none" : allowed.join(", ");
+    return `no agent in queue "${task.rules.queue}" allows model "${task.model ?? ""}"; allowed models: ${list}`;
+  }
+
+  private acquireAgent(
+    task: Task,
+  ): { readonly agent: string; readonly model?: string | undefined } | undefined {
+    const entries = this.agentEntriesFor(task);
+    if (entries === undefined) return undefined;
+    if (entries.length === 0) {
+      throw new TaskStartRefusedError(this.noModelAgentReason(task), "agent");
+    }
+    const all = this.queueAgentsOf(task);
+    for (const entry of entries) {
+      const place = this.limiter.tryAcquire(entry.agent, { holder: task.id });
       if (place !== undefined) {
         this.agentPlaces.set(task.id, place);
-        return agent;
+        const model = this.modelForAgent(task, entry.agent, all);
+        return {
+          agent: entry.agent,
+          ...(model === undefined ? {} : { model }),
+        };
       }
     }
-    throw new TaskStartRefusedError(this.agentWaitReason(task, agents), "agent");
+    throw new TaskStartRefusedError(
+      this.agentWaitReason(
+        task,
+        entries.map((entry) => entry.agent),
+      ),
+      "agent",
+    );
   }
 
   private stopTaskSession(id: string): void {

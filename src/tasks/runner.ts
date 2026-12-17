@@ -362,10 +362,12 @@ class TaskRunner implements Runner {
   }
 
   private async ensureChat(task: Task, project: Projects): Promise<void> {
+    const model = this.tasks.modelOf(task);
     const input = {
       agent: this.agentOf(task),
       folder: this.folderOf(task, project),
       access: taskAccess(project.settings(), task.review !== undefined),
+      ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
     else this.chats.configure(task.id, input);
