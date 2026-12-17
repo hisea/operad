@@ -188,11 +188,12 @@ test("Chinese typed through an input method is sent once it is committed, never 
   w.answers["sendMessage"] = (args) => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-zh", (args[1] as { text: string }).text, { from: "person" }) } });
   const { app, named } = await openChat(w);
   await app.waitFor("id:draft");
-  await app.compose("id:draft", "nihao");
-  await app.submit("id:draft");
+  await app.type("id:draft", "你");
+  await app.compose("id:draft", "hao");
   await app.press("id:send");
   expect(named("sendMessage")).toEqual([]);
   await app.compose("id:draft", "");
+  await app.clear("id:draft");
   await app.type("id:draft", "你好");
   await app.submit("id:draft");
   await app.waitFor("id:message:m-zh");
