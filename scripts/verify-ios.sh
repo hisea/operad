@@ -10,9 +10,11 @@
 # On a machine without Xcode it says it skipped and exits 0, so the server's
 # checks (scripts/verify.sh) still run there.
 #
-# The project is generated from ios/project.yml with XcodeGen. TailscaleKit is
-# built once per machine by ios/scripts/build-tailscalekit.sh (it needs git, Go
-# and a network the first time) and linked into ios/Vendor/.
+# The project is generated from ios/project.yml with XcodeGen. The check never
+# builds TailscaleKit or fetches anything: a person runs
+# `bash ios/scripts/build-tailscalekit.sh` once per machine (it needs git, Go
+# and a network), and the check links that cached build into ios/Vendor/. With
+# no cached build it says so and skips with exit 0, as it does without Xcode.
 #
 # Simulators are shared by every checkout on the machine, and two test runs on
 # one device kill each other. A run takes the lock
@@ -32,10 +34,18 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 1
 fi
 
-bash scripts/build-tailscalekit.sh
+cache="${OPERAD_IOS_CACHE:-$HOME/Library/Caches/operad-ios}"
+# The pinned commit is the build script's; the cached framework is built from it.
+commit=$(sed -n 's/^commit="\([0-9a-f]*\)"$/\1/p' scripts/build-tailscalekit.sh)
+built="$cache/tailscalekit/$commit/TailscaleKit.xcframework"
+if [ -z "$commit" ] || [ ! -f "$built/Info.plist" ] || [ ! -f "$cache/tailscalekit/$commit/done" ]; then
+  echo "verify-ios: skipped: TailscaleKit is not built on this machine; run bash ios/scripts/build-tailscalekit.sh once"
+  exit 0
+fi
+rm -rf Vendor/TailscaleKit.xcframework
+ln -s "$built" Vendor/TailscaleKit.xcframework
 xcodegen generate --quiet
 
-cache="${OPERAD_IOS_CACHE:-$HOME/Library/Caches/operad-ios}"
 lock="$cache/locks/slot-1"
 mkdir -p "$cache/locks"
 alive() { [ -n "$1" ] && ps -p "$1" >/dev/null 2>&1; }

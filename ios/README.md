@@ -40,13 +40,14 @@ the event stream's line parser, and the colours of its palette.
 bash scripts/verify-ios.sh   # from the repository root
 ```
 
-It builds TailscaleKit once per machine when needed
-(`ios/scripts/build-tailscalekit.sh`: git, Go and a network the first time;
-the framework is kept in `~/Library/Caches/operad-ios/tailscalekit/<commit>/`
-and linked into `Vendor/`), generates the project, and runs the unit tests on
-the simulator `operad-slot-1` (or `iPhone 17`; set `OPERAD_IOS_DEVICE`) with
-only the simulator's ad-hoc signature. On a machine without Xcode it says it
-skipped and exits 0.
+The check never builds TailscaleKit or fetches anything. Run
+`bash ios/scripts/build-tailscalekit.sh` once per machine (it needs git, Go
+and a network); it keeps the framework in
+`~/Library/Caches/operad-ios/tailscalekit/<commit>/`. The check links that
+build into `Vendor/`, generates the project, and runs the unit tests on the
+simulator `operad-slot-1` (or `iPhone 17`; set `OPERAD_IOS_DEVICE`) with only
+the simulator's ad-hoc signature. Without Xcode, or without the built
+framework, it says why it skipped and exits 0.
 
 The tests use a fake of the API (`OperadTests/FakeServer.swift`) and, for the
 generated requests themselves, a `URLProtocol` stub. None of them sleeps: a
