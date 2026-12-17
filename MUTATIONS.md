@@ -580,3 +580,6 @@ merge.
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M5 | src/tasks/runner.ts | dropped the default denies from taskAccess's review profile | claude background runs > a review runs read-only grep, git show and git log without a question |
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M6 | src/agents/claude/worker.ts | did not register the PreToolUse hook, so the recorded reply was missing | claude background runs > a review runs read-only grep, git show and git log without a question |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-vfrf-M1 | src/tasks/tasks.ts | counted a merging task as holding a queue place | a task's merge takes no queue place or agent > with every place of the queue taken by working tasks, an accepted task merges at once |
+| 261217-vfrf-M2 | src/tasks/tasks.ts | treated the project's merge as free while another merge was in progress | a task's merge takes no queue place or agent > two accepted tasks of one project merge one after the other |
+| 261217-vfrf-M3 | src/tasks/tasks.ts | gave a task waiting to merge the queue-full reason | a task's merge takes no queue place or agent > the queued reason of a task waiting to merge names the merge, not the queue |
