@@ -1,0 +1,61 @@
+/**
+ * What a task's controls decide, apart from how they look: the note beside a
+ * task, the confirmation a refused Done asks for, and the body of an answer.
+ * Both the Electrobun window and the Native Shell app use it.
+ */
+import type { Answer, Done, Question, TaskSummary } from "../api/operad-api";
+import { STEP_WORDS, WORDS } from "./words";
+
+/** The reason beside a queued or pending task, the step beside a working one (ADR 0002 D3). */
+export function taskNote(task: TaskSummary): string | undefined {
+  if (task.state === "working") return task.step === undefined ? undefined : STEP_WORDS[task.step];
+  if (task.state === "queued" || task.state === "pending") return task.reason;
+  return undefined;
+}
+
+/** The confirmation a refusal of Done asks for, from the server's line; undefined when none helps. */
+export function confirmationFor(message: string, sent: Done): Done | undefined {
+  // The server's lines (src/tasks/tasks.ts, src/projects/review.ts) quote the
+  // task's id; it is left out, so an id cannot change the choice. A server
+  // error code would replace this matching (a later task).
+  const line = message.replace(/"[^"]*"/g, '""');
+  if (line.includes("has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them")) {
+    return sent.pastReviewFindings === true ? undefined : { ...sent, pastReviewFindings: true };
+  }
+  if (line.includes("has not passed its checks on the latest work; a person can confirm to merge it without them")) {
+    return sent.pastFailedChecks === true ? undefined : { ...sent, pastFailedChecks: true };
+  }
+  return undefined;
+}
+
+/** The answer body for a question, and the line that shows it once given. */
+export function answerFor(
+  question: Question,
+  given: { readonly allow?: boolean; readonly choice?: string; readonly choices?: readonly string[]; readonly text?: string },
+): { readonly body: Answer; readonly shown: string } {
+  if (given.allow !== undefined) return { body: { allow: given.allow }, shown: given.allow ? WORDS.yes : WORDS.no };
+  const text = given.text?.trim() ?? "";
+  const withText = text === "" ? {} : { text };
+  if (question.multiple === true) {
+    const choices = given.choices ?? [];
+    return { body: { choices, ...withText }, shown: [...choices, ...(text === "" ? [] : [text])].join(", ") };
+  }
+  if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: given.choice };
+  return { body: withText, shown: text };
+}
+
+/** A task's four actions (ADR 0002 D2), by the word a person sees. */
+export type TaskAction = "done" | "runChecksAgain" | "moveToFront" | "close";
+
+/**
+ * The actions a task in `state` offers, as the window offers them: Done and
+ * Run checks again while it is pending, Move to front while it is queued, and
+ * Close until it is done or closed.
+ */
+export function taskActions(state: TaskSummary["state"]): readonly TaskAction[] {
+  const actions: TaskAction[] = [];
+  if (state === "pending") actions.push("done", "runChecksAgain");
+  if (state === "queued") actions.push("moveToFront");
+  if (state !== "done" && state !== "closed") actions.push("close");
+  return actions;
+}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor } from "../../src/mainview/ui";
+import { confirmationFor, taskActions } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -35,5 +35,15 @@ describe("confirming a refused Done", () => {
     expect(confirmationFor(checksLine("fix-review-checks"), {})).toEqual({ pastFailedChecks: true });
     expect(confirmationFor(reviewLine("run-checks-review"), {})).toEqual({ pastReviewFindings: true });
     expect(confirmationFor('task "a can confirm review" is done', {})).toBeUndefined();
+  });
+});
+
+describe("taskActions", () => {
+  test("offers each of the four actions where the task's state allows it", () => {
+    expect(taskActions("pending")).toEqual(["done", "runChecksAgain", "close"]);
+    expect(taskActions("queued")).toEqual(["moveToFront", "close"]);
+    expect(taskActions("working")).toEqual(["close"]);
+    expect(taskActions("done")).toEqual([]);
+    expect(taskActions("closed")).toEqual([]);
   });
 });

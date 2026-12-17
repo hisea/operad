@@ -2,13 +2,13 @@
 // `src/mainview/electrobun.ts` import Electrobun; everything they call is a
 // plain module tested with bun:test.
 import Electrobun, { BrowserView, BrowserWindow, Tray, Updater, Utils, type RPCSchema } from "electrobun/main";
-import type { HostEvent, ShellRequests } from "../shared/host";
+import type { HostEvent, ShellRequests } from "../logic/host";
 import { Connection } from "./connection";
-import { openInboxLink } from "./links";
+import { openInboxLink } from "../logic/links";
 import { ensureLocal, findOperad, loginPath, operadHome } from "./local";
 import { platformSecrets } from "./secrets";
 import { fileSettings, settingsFolder, settingsPath } from "./settings";
-import { MenuBar, menuConfig, trayClick } from "./tray";
+import { MenuBar, menuConfig, trayClick } from "../logic/tray";
 import { Updates } from "./updates";
 
 type HostRPC = {

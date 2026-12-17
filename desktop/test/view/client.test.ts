@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readEvents, type ChatEvent } from "../../src/api/operad-api";
 import { shellClient } from "../../src/mainview/client";
-import type { Host, HostAnswer, HostEvent, HostFetch } from "../../src/shared/host";
+import type { Host, HostAnswer, HostEvent, HostFetch } from "../../src/logic/host";
 
 /** A shell that answers each request with `answer` and lets the test send events. */
 function fakeHost(answer: (request: HostFetch) => HostAnswer): {

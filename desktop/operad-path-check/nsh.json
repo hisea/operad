@@ -1,0 +1,11 @@
+{
+  "name": "operad-path-check",
+  "id": "io.operad.desktop.path-check",
+  "version": "0.1.0",
+  "build": 1,
+  "capabilities": {
+    "homeDir": true,
+    "fs": { "write": ["${homeDir}"] },
+    "process": { "execute": ["operad"] }
+  }
+}

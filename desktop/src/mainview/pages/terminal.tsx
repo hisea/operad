@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readEvents, type OperadClient, type Terminal, type TerminalEvent } from "../../api/operad-api";
-import { messageOf } from "../../shared/host";
-import { WORDS } from "../../shared/words";
+import { messageOf } from "../../logic/host";
+import { WORDS } from "../../logic/words";
 import type { OpenScreen, TerminalScreen, TerminalSize } from "../terminalscreen";
 import { LoadedView, PageHead, useLoad, type PageProps } from "../ui";
 

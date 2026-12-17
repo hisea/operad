@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Message } from "../../api/operad-api";
-import { messageOf } from "../../shared/host";
-import { WORDS } from "../../shared/words";
-import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowOptions, type FollowState } from "../chatstate";
+import { messageOf } from "../../logic/host";
+import { WORDS } from "../../logic/words";
+import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowOptions, type FollowState } from "../../logic/chatstate";
 import { PageHead, QuestionCard, TaskActions, TaskLine, type PageProps } from "../ui";
 
 function speaker(message: Message, view: ChatView): string {

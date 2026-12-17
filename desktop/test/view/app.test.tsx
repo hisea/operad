@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appears, button, cleanup, fireEvent, render, screen, text } from "./dom";
 import { App } from "../../src/mainview/App";
-import type { Host, HostEvent, PairInput, ServerState } from "../../src/shared/host";
+import type { Host, HostEvent, PairInput, ServerState } from "../../src/logic/host";
 import { chat, fakeClient, task } from "./fake";
 
 afterEach(() => cleanup());

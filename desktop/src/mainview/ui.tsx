@@ -7,10 +7,11 @@ import {
   type Question,
   type TaskSummary,
 } from "../api/operad-api";
-import { messageOf } from "../shared/host";
-import { STATE_WORDS, STEP_WORDS, WORDS } from "../shared/words";
+import { messageOf } from "../logic/host";
+import { answerFor, confirmationFor, taskNote } from "../logic/tasks";
+import { STATE_WORDS, WORDS } from "../logic/words";
 
-/** The pages of the app. The agents' usage is in the menu bar (`src/bun/tray.ts`). */
+/** The pages of the app. The agents' usage is in the menu bar (`src/logic/tray.ts`). */
 export type Route =
   | { readonly page: "inbox" }
   | { readonly page: "projects" }
@@ -76,13 +77,6 @@ export function StateBadge(props: { readonly task: TaskSummary }): ReactNode {
   return <span className={`badge state-${props.task.state}`}>{STATE_WORDS[props.task.state]}</span>;
 }
 
-/** The reason beside a queued or pending task, the step beside a working one (ADR 0002 D3). */
-export function taskNote(task: TaskSummary): string | undefined {
-  if (task.state === "working") return task.step === undefined ? undefined : STEP_WORDS[task.step];
-  if (task.state === "queued" || task.state === "pending") return task.reason;
-  return undefined;
-}
-
 export function TaskLine(props: { readonly task: TaskSummary; readonly onOpen?: () => void }): ReactNode {
   const note = taskNote(props.task);
   const title = props.task.title ?? props.task.id;
@@ -99,21 +93,6 @@ export function TaskLine(props: { readonly task: TaskSummary; readonly onOpen?: 
       {note === undefined ? null : <span className="task-note">{note}</span>}
     </div>
   );
-}
-
-/** The confirmation a refusal of Done asks for, from the server's line; undefined when none helps. */
-export function confirmationFor(message: string, sent: Done): Done | undefined {
-  // The server's lines (src/tasks/tasks.ts, src/projects/review.ts) quote the
-  // task's id; it is left out, so an id cannot change the choice. A server
-  // error code would replace this matching (a later task).
-  const line = message.replace(/"[^"]*"/g, '""');
-  if (line.includes("has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them")) {
-    return sent.pastReviewFindings === true ? undefined : { ...sent, pastReviewFindings: true };
-  }
-  if (line.includes("has not passed its checks on the latest work; a person can confirm to merge it without them")) {
-    return sent.pastFailedChecks === true ? undefined : { ...sent, pastFailedChecks: true };
-  }
-  return undefined;
 }
 
 /**
@@ -188,22 +167,6 @@ export function TaskActions(props: {
       )}
     </div>
   );
-}
-
-/** The answer body for a question, and the line that shows it once given. */
-export function answerFor(
-  question: Question,
-  given: { readonly allow?: boolean; readonly choice?: string; readonly choices?: readonly string[]; readonly text?: string },
-): { readonly body: Answer; readonly shown: string } {
-  if (given.allow !== undefined) return { body: { allow: given.allow }, shown: given.allow ? WORDS.yes : WORDS.no };
-  const text = given.text?.trim() ?? "";
-  const withText = text === "" ? {} : { text };
-  if (question.multiple === true) {
-    const choices = given.choices ?? [];
-    return { body: { choices, ...withText }, shown: [...choices, ...(text === "" ? [] : [text])].join(", ") };
-  }
-  if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: given.choice };
-  return { body: withText, shown: text };
 }
 
 /**

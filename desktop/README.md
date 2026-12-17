@@ -11,14 +11,57 @@ never imported. The old app is retired.
 | Path | What it is |
 |---|---|
 | `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
-| `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates |
-| `src/shared/host.ts` | what the window and the shell say to each other |
-| `src/shared/words.ts` | every word a person sees |
-| `src/mainview/` | the window (React): one page per fixed resource and one chat page |
-| `test/` | `bun:test`: `test/bun/` the shell, `test/view/` the window on happy-dom with a fake of the generated client |
+| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state, the tray's lines |
+| `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages and the tray; `App.test.tsx` runs headless with `nsh test` |
+| `native/` | the desktop's own nsh module (Rust): the keychain and mermaid |
+| `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates (to be removed) |
+| `src/mainview/` | the Electrobun window (React): one page per fixed resource and one chat page (to be removed) |
+| `test/` | `bun:test`: `test/logic/` the shared logic, `test/bun/` the shell, `test/view/` the window on happy-dom with a fake of the generated client |
 
 Only `src/bun/index.ts`, `src/mainview/electrobun.ts` and `src/mainview/main.tsx`
 import Electrobun; everything they call is a plain module with tests.
+
+## The Native Shell app
+
+`app/` replaces the Electrobun app (owner, 2026-12-17); both live here until a
+later task removes the Electrobun code. It keeps the identity
+`io.operad.desktop`, the name "operad" and the old app's settings folder
+(`desktop.json`, which also notes `askedService` once the person was asked).
+
+- **The server.** The app never starts `operad serve`. When no server answers
+  on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad-next`), it
+  asks once and registers the server as the person's service with
+  `operad serve install`, then waits for it to answer, and makes its token
+  with `operad serve token --client "operad desktop"`. Until operad is packaged
+  into the app, it runs `operad` from PATH, in the home folder
+  (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
+  order, passing over empty and relative entries; `operad-path-check/` checks
+  that for real. When none of them has `operad` the app says so. nsh 0.10
+  gives a child no environment of its own, so `operad` itself runs with the
+  host's PATH as it is, relative entries included. A person who said no
+  pairs, or presses This computer on the server page.
+- **Pairing.** By the pasted link or an address and a token. The token is kept
+  in the keychain through `operad-desktop-native`, and only after the server
+  took it.
+- **Requests.** Only the generated client forms them, through `serverFetch`:
+  only to the paired server's origin under `/v1/`, never following a redirect.
+- **Pages.** Inbox, projects, bots and tasks, with a task's actions where its
+  state allows them and Done's confirmation for the server's two refusal
+  lines. The inbox's login link opens only if the server gave it and it is
+  https. A link to a chat shows a placeholder: the chat page, the menu bar's
+  usage, the Terminal page and packaging are later tasks.
+- **Tray.** Its title is how many things wait, read again every 30 seconds.
+
+`nsh.json` grants what this needs: the tray (`application`), windows, the home
+folder's path, http to any host but only under `/v1/`, reading and writing
+under the home folder (the settings and `serve.json`; nsh also needs the home
+folder as a write root to run `operad` there), running `operad` with
+`OPERAD_HOME`, and opening https links.
+
+```sh
+cd app && nsh check && nsh test   # verify-desktop.sh runs both, and operad-path-check
+cd app && nsh run App.tsx         # the app, in a development host
+```
 
 ## How the window reaches the server
 
@@ -31,7 +74,7 @@ comes back as `chunk` events and is read with the generated `readEvents`.
 
 The window never asks the shell to open a URL. For the inbox's login link it
 names the item; the shell reads that item from the server itself and opens
-its link only if it is https (`src/bun/links.ts`). The tray does the same.
+its link only if it is https (`src/logic/links.ts`). The tray does the same.
 
 ## The server and pairing
 
@@ -75,7 +118,7 @@ the server's tests use the generated client.
 
 ## The menu bar
 
-`src/bun/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
+`src/logic/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
 many things wait in the inbox and the share left in the tightest usage window
 of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
 use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share

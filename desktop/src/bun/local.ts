@@ -3,18 +3,12 @@ import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { OperadApiError, operadClient } from "../api/operad-api";
-import { messageOf } from "../shared/host";
+import { messageOf } from "../logic/host";
+import { LOCAL_CLIENT, runFileOrigin, START_GAP_MS, START_TRIES } from "../logic/service";
 import { run, type Runner } from "./run";
 import type { SecretStore } from "./secrets";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
-
-/** The name of the token this app makes for itself on this computer's server. */
-export const LOCAL_CLIENT = "operad desktop";
-
-/** How often, and how far apart, a started server is asked whether it answers. */
-export const START_TRIES = 50;
-export const START_GAP_MS = 200;
 
 /** The server's home, as `operad` finds it: `OPERAD_HOME`, else `~/.operad-next`. */
 export function operadHome(env: Readonly<Record<string, string | undefined>> = process.env): string {
@@ -83,19 +77,6 @@ const realRead = (path: string): string | undefined => {
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-
-/** The origin the home's running server answers on, from its `serve.json`. */
-export function runFileOrigin(text: string | undefined): string | undefined {
-  if (text === undefined) return undefined;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== "object" || value === null) return undefined;
-    const url: unknown = Reflect.get(value, "url");
-    return typeof url === "string" ? new URL(url).origin : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The last lines of the log a started server wrote, for the reason it stopped. */
 function logTail(text: string | undefined): string {

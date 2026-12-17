@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Inbox } from "../../src/api/operad-api";
-import { httpsLink, LOGIN_ITEM, openInboxLink } from "../../src/bun/links";
+import { httpsLink, LOGIN_ITEM, openInboxLink } from "../../src/logic/links";
 
 const SERVER_LINK = "https://login.tailscale.com/a/abc";
 

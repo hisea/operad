@@ -1043,3 +1043,18 @@ merge.
 | 261217-xpwm-M9 | desktop/native/src/mermaid.rs | drew with merman's default pipeline instead of resvg_safe | every_research_diagram_draws_as_svg_resvg_draws (cargo test, tests/mermaid.rs) |
 | 261217-xpwm-M10 | desktop/native/src/mermaid.rs | drew on the calling thread instead of a thread of its own | a_panic_while_drawing_gives_the_short_text (cargo test, tests/mermaid.rs) |
 | 261217-xpwm-M11 | desktop/native/src/lib.rs | made Mermaid.render reject every drawing | App.test.tsx › draws a mermaid diagram as an image (nsh test, desktop/native/check) |
+| 261217-ndk3-M1 | desktop/src/logic/request.ts | serverFetch returned a redirect instead of refusing it | serverFetch > never follows a redirect, so the token reaches no other origin (bun test, desktop/test/logic/request.test.ts) |
+| 261217-ndk3-M2 | desktop/src/logic/request.ts | serverFetch sent a request outside the paired server's /v1/ | serverFetch > refuses another origin, a path outside /v1/ and a path that names another host (bun test) |
+| 261217-ndk3-M3 | desktop/src/logic/service.ts | registered the service without asking the person | ensureService > registers nothing when the person says no, or when it may not ask (bun test, desktop/test/logic/service.test.ts) |
+| 261217-ndk3-M4 | desktop/src/logic/service.ts | kept a made token without the server taking it | ensureService > makes a new token when the kept one is refused, and keeps only one the server takes (bun test) |
+| 261217-ndk3-M5 | desktop/src/logic/session.ts | kept a pairing token before the server took it | Session > pairs by a pasted link, keeping the token only after the server takes it (bun test, desktop/test/logic/session.test.ts) |
+| 261217-ndk3-M6 | desktop/src/logic/service.ts | took a PATH with relative folders | absoluteFoldersOnly > takes a PATH of absolute folders only (bun test) |
+| 261217-ndk3-M7 | desktop/src/logic/tasks.ts | a queued task lost Move to front | taskActions > offers each of the four actions where the task's state allows it (bun test, desktop/test/logic/tasks.test.ts) |
+| 261217-ndk3-M8 | desktop/src/logic/settings.ts | forgot that the person was asked | App.test.tsx › asks only once: declined, it shows pairing now and on the next open (nsh test, desktop/app) |
+| 261217-ndk3-M9 | desktop/app/App.tsx | the tray's title ignored how many things wait | App.test.tsx › the tray shows how many things wait, read again every 30 seconds (nsh test) |
+| 261217-ndk3-M10 | desktop/app/pages.tsx | showed Open the link for a login link that is not https | App.test.tsx › the inbox's login link opens only when the server gave it and it is https (nsh test) |
+| 261217-ndk3-M11 | desktop/app/pages.tsx | a refused Done never offered Done anyway | App.test.tsx › a Done refused for failed checks asks once more and confirms past them (nsh test) |
+| 261217-ndk3-M12 | desktop/app/App.tsx | the tray never read the inbox again | App.test.tsx › the tray shows how many things wait, read again every 30 seconds (nsh test) |
+| 261217-ndk3-M13 | desktop/app/ports.ts | ran operad from a PATH with a relative folder | App.test.tsx › runs operad only from a PATH of absolute folders (nsh test) |
+| 261217-ndk3-M14 | desktop/app/operad.ts | refused to run operad when the PATH had a relative or empty folder, instead of finding it in the absolute ones | operad-path-check/App.test.tsx › runs operad from the PATH's absolute folders only, passing over relative and empty ones (nsh test, PATH rel:.::<abs>:/usr/bin:/bin) |
+| 261217-ndk3-M15 | desktop/app/operad.ts | passed on nsh's not-found error instead of saying no PATH folder has operad | operad-path-check/App.test.tsx › finds no operad when only relative and empty PATH entries have one (nsh test, PATH rel:.::/usr/bin:/bin) |

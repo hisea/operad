@@ -5,12 +5,11 @@ import {
   cleanPath,
   ensureLocal,
   findOperad,
-  LOCAL_CLIENT,
-  runFileOrigin,
   workingFolder,
   type LocalOptions,
   type ServeChild,
 } from "../../src/bun/local";
+import { LOCAL_CLIENT, runFileOrigin } from "../../src/logic/service";
 import type { RunOptions, RunResult } from "../../src/bun/run";
 import type { SecretStore } from "../../src/bun/secrets";
 

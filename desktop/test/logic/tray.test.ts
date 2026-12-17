@@ -9,8 +9,8 @@ import {
   trayClick,
   type MenuClock,
   type TrayEntry,
-} from "../../src/bun/tray";
-import type { OpenTarget } from "../../src/shared/host";
+} from "../../src/logic/tray";
+import type { OpenTarget } from "../../src/logic/host";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

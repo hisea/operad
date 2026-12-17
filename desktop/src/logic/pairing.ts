@@ -1,4 +1,4 @@
-import type { PairInput } from "../shared/host";
+import type { PairInput } from "./host";
 
 /** A server's address and the token it gave this app. */
 export interface Pairing {

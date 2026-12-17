@@ -1,5 +1,5 @@
-import type { UpdateState } from "../shared/host";
-import { messageOf } from "../shared/host";
+import type { UpdateState } from "../logic/host";
+import { messageOf } from "../logic/host";
 
 /** Splits a version into its numbers and prerelease; anything else is not comparable. */
 function parseVersion(version: string): { nums: number[]; pre: string } | undefined {

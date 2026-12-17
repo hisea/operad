@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { messageOf, type Host, type ServerState } from "../../shared/host";
-import { WORDS } from "../../shared/words";
+import { messageOf, type Host, type ServerState } from "../../logic/host";
+import { WORDS } from "../../logic/words";
 import { PageHead } from "../ui";
 
 /** What the app says about its server. */

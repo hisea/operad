@@ -1,0 +1,112 @@
+/**
+ * The Native Shell app's connection to one server: the saved choice, pairing,
+ * and the generated client for the server in use. Only the generated client
+ * forms requests, through `serverFetch`, so the token goes only to the
+ * paired server's origin under `/v1/`. A token is kept in the keychain only
+ * after the server takes it.
+ */
+import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
+import { messageOf, type Choice, type PairInput, type ServerState } from "./host";
+import { readPairing } from "./pairing";
+import { serverFetch, type Fetch } from "./request";
+import type { Keychain, LocalResult } from "./service";
+
+export interface SessionPorts {
+  /** The saved choice of server. */
+  readonly readChoice: () => Promise<Choice>;
+  readonly writeChoice: (choice: Choice) => Promise<void>;
+  readonly keychain: Keychain;
+  /** This computer's server with the app's token (`ensureService`); `ask` says whether the person may be asked. */
+  readonly local: (ask: boolean) => Promise<LocalResult>;
+  readonly fetch: Fetch;
+}
+
+interface Target {
+  readonly url: string;
+  readonly token: string;
+}
+
+export class Session {
+  private target: Target | undefined;
+
+  constructor(private readonly ports: SessionPorts) {}
+
+  /** The generated client for the server in use, undefined when there is none. */
+  client(): OperadClient | undefined {
+    const target = this.target;
+    if (target === undefined) return undefined;
+    return operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch) });
+  }
+
+  /** Connects to the saved choice; `ask` lets it ask about this computer's server. */
+  async start(ask: boolean): Promise<ServerState> {
+    const choice = await this.ports.readChoice();
+    if (choice.kind === "local") return this.connectLocal(ask);
+    const token = await this.ports.keychain.get(choice.address).catch(() => null);
+    if (token === null) {
+      this.target = undefined;
+      return { state: "unpaired", address: choice.address };
+    }
+    const checked = await this.check({ url: choice.address, token });
+    this.target = checked.state === "running" ? { url: choice.address, token } : undefined;
+    return checked;
+  }
+
+  /** Uses this computer's server, registering it when none answers, and forgets another server's token. */
+  async useLocal(): Promise<ServerState> {
+    const previous = await this.ports.readChoice();
+    const state = await this.connectLocal(true);
+    if (state.state === "running") {
+      if (previous.kind === "remote") await this.ports.keychain.delete(previous.address).catch(() => undefined);
+      await this.ports.writeChoice({ kind: "local" });
+    }
+    return state;
+  }
+
+  /** Pairs from a pairing link, or an address and a token; keeps the token only once the server takes it. */
+  async pair(input: PairInput): Promise<ServerState> {
+    let pairing: Target;
+    try {
+      pairing = readPairing(input);
+    } catch (error) {
+      return { state: "failed", message: messageOf(error) };
+    }
+    const checked = await this.check(pairing);
+    if (checked.state !== "running") return checked;
+    try {
+      await this.ports.keychain.set(pairing.url, pairing.token);
+    } catch (error) {
+      return { state: "failed", message: messageOf(error) };
+    }
+    const previous = await this.ports.readChoice();
+    await this.ports.writeChoice({ kind: "remote", address: pairing.url });
+    if (previous.kind === "remote" && previous.address !== pairing.url) {
+      await this.ports.keychain.delete(previous.address).catch(() => undefined);
+    }
+    this.target = pairing;
+    return checked;
+  }
+
+  private async check(target: Target): Promise<ServerState> {
+    try {
+      await operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch) }).listProjects();
+      return { state: "running", kind: "remote", url: target.url };
+    } catch (error) {
+      if (error instanceof OperadApiError && error.status === 401) {
+        return { state: "unpaired", address: target.url, message: error.message };
+      }
+      return { state: "failed", message: `${target.url} does not answer: ${messageOf(error)}` };
+    }
+  }
+
+  private async connectLocal(ask: boolean): Promise<ServerState> {
+    const local = await this.ports.local(ask);
+    if (local.state === "running") {
+      this.target = { url: local.url, token: local.token };
+      return { state: "running", kind: "local", url: local.url };
+    }
+    this.target = undefined;
+    if (local.state === "declined") return { state: "unpaired" };
+    return local;
+  }
+}
