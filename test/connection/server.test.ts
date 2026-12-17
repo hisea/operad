@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   createSessionToken,
   listSessionTokens,
+  markSessionTokenUsed,
   revokeSessionToken,
   verifySessionToken,
 } from "../../src/index.ts";
@@ -91,6 +92,7 @@ describe("the protocol", () => {
       "rename_task",
       "report_on_task",
       "accept_task",
+      "dismiss_findings",
       "close_task",
       "move_task_to_front",
       "run_checks_again",
@@ -343,6 +345,17 @@ describe("events", () => {
     revokeSessionToken(f.store, "lead");
     f.alpha.tasks.close(task);
     expect(await stream.next()).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a session last-use fact leaves its open stream open", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    markSessionTokenUsed(f.store, "lead", () => Date.now() + 120_000);
+    const task = await open(f, "one");
+    f.alpha.tasks.close(task);
+    expect((await stream.next())?.meta.id).toBe(task);
+    stream.close();
     await f.stop();
   });
 });

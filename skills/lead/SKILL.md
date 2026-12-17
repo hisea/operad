@@ -12,8 +12,8 @@ them in the task, not only in prose.
 
 Use `list_projects`, `list_tasks`, `read_task`, `open_task`, `open_review`,
 `reply_to_task`, `answer_question`, `rename_task`, `report_on_task`,
-`accept_task`, `close_task`, `move_task_to_front`, `run_checks_again` and
-`list_inbox`. Read before you act: `read_task` returns the rules, state, step,
+`accept_task`, `dismiss_findings`, `close_task`, `move_task_to_front`,
+`run_checks_again` and `list_inbox`. Read before you act: `read_task` returns the rules, state, step,
 chat, reports, check result, diff and any review. `list_inbox` shows what
 waits for the person or for you. When a task's brief changed and its title no
 longer says what the task does, call `rename_task` with the new title.
@@ -39,9 +39,13 @@ longer says what the task does, call `rename_task` with the new title.
 
 - If the project's settings name a `review` queue, the server opens the review
   itself when a task changes code and waits for acceptance (`pending`, reason
-  `waiting for acceptance`). Do not call `open_review` for it. Act on what the
-  inbox escalates (such as `review found major problems` or `review gave no
-  findings`) and on the minor findings shown in `list_inbox`.
+  `waiting for acceptance`). Do not call `open_review` for it. When
+  `acceptWhenClean` is on, the server accepts a clean review itself unless the
+  task changed a file matching `acceptByPerson`; such a task stays pending
+  until the person accepts. Act on what the inbox escalates (such as `review
+  found major problems` or `review gave no findings`) and on the minor findings
+  shown in `list_inbox`: open a task that comes after the accepted task for
+  them, or call `dismiss_findings`.
 - Without that setting, when a task changes code and waits for acceptance
   (`pending`, reason `waiting for acceptance`), open a review task with
   `open_review` before you accept it. Give a clear `text`: what to check. The
@@ -58,6 +62,10 @@ longer says what the task does, call `rename_task` with the new title.
   merged and has no open major or critical finding, and the task's checks
   passed. If accepting is refused because the opener is not authorised or the
   review is stale, do not work around it: open a new review or ask the person.
+- A task that changed a file matching `acceptByPerson` is accepted only by the
+  person. When the person said in their own words to accept that task, relay
+  their decision with `accept_task` and `relayed: true`; never pass `relayed`
+  otherwise, and never accept such a task on your own.
 - Never ask an agent to accept a task without its checks, and never accept one
   yourself: only a person can go past a failed check.
 - A report is for progress. A silent report (`silent: true`) is routine and

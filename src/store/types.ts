@@ -124,6 +124,19 @@ export interface Store {
 
   /** Store a new version of an object and append its fact in one transaction. */
   put(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
+  /** Insert a new object; fails when an object with this type and id exists. */
+  insert(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
+  /**
+   * Change one object's data in one immediate transaction. `change` gets the
+   * current data and returns the new data, or undefined to leave it unchanged.
+   * Returns true when the object existed and was changed.
+   */
+  update(
+    type: string,
+    id: string,
+    change: (data: JsonObject) => JsonObject | undefined,
+    cause: FactCause,
+  ): boolean;
   /** One object by type and id, or undefined when it is missing. */
   get(type: string, id: string): StoredObject | undefined;
   /** One page of objects of a type, ordered by id and filtered by `where`. */

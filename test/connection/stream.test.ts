@@ -1,6 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chatEventStream } from "../../src/connection/stream.ts";
-import type { Chats, Store } from "../../src/index.ts";
+import {
+  markClientTokenUsed,
+  renameClientToken,
+  revokeClientToken,
+  verifyClientToken,
+  type Chats,
+  type Store,
+} from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
 import { follow, httpFixture, outputReaches, type HttpFixture } from "./http-support.ts";
 
@@ -48,7 +55,12 @@ function counted(f: HttpFixture) {
 function openStream(
   f: HttpFixture,
   limits: { heartbeatMs: number; streamLimitBytes?: number },
-  parts: { store?: Store; chats?: Chats; lastEventId?: string } = {},
+  parts: {
+    store?: Store;
+    chats?: Chats;
+    lastEventId?: string;
+    authorised?: () => boolean;
+  } = {},
 ) {
   const ended = Promise.withResolvers<void>();
   let closed = false;
@@ -57,7 +69,7 @@ function openStream(
     {
       chat: "project-alpha",
       lastEventId: parts.lastEventId ?? null,
-      authorised: () => true,
+      authorised: parts.authorised ?? (() => true),
       track: () => () => {
         closed = true;
         ended.resolve();
@@ -147,6 +159,32 @@ describe("a chat's stream", () => {
     expect(parts.held).toEqual({ facts: 1, output: 1 });
     await live.response.body?.cancel();
     expect(parts.held).toEqual({ facts: 0, output: 0 });
+    await f.stop();
+  });
+
+  test("reacts to revoke and rename facts, not to last-use facts", async () => {
+    const f = await httpFixture();
+    let checks = 0;
+    const stream = openStream(
+      f,
+      { heartbeatMs: 15_000 },
+      {
+        lastEventId: String(f.store.lastSeq()),
+        authorised: () => {
+          checks += 1;
+          return verifyClientToken(f.store, f.token) !== undefined;
+        },
+      },
+    );
+    markClientTokenUsed(f.store, "desktop", f.now);
+    expect(checks).toBe(0);
+    expect(stream.closed()).toBe(false);
+    renameClientToken(f.store, "desktop", "mac");
+    expect(checks).toBeGreaterThan(0);
+    expect(stream.closed()).toBe(false);
+    revokeClientToken(f.store, "mac");
+    expect(stream.closed()).toBe(true);
+    await stream.ended;
     await f.stop();
   });
 

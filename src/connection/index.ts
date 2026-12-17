@@ -1,6 +1,7 @@
 /** The connection module: the apps' HTTP resources, MCP over HTTP, their tokens and the stdio bridge. */
 
 export * from "./tokens.ts";
+export * from "./link.ts";
 export * from "./server.ts";
 export * from "./bridge.ts";
 export { CHANNEL_CAPABILITY, CHANNEL_METHOD, type ChannelNotification } from "./events.ts";

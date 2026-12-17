@@ -19,6 +19,15 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
+import {
+  listClientTokens,
+  listSessionTokens,
+  renameClientToken,
+  revokeClientToken,
+  revokeSessionToken,
+  type ClientGrant,
+  type SessionGrant,
+} from "./tokens.ts";
 import { answerFor, startWaiting, type ServedProject } from "./tools.ts";
 
 /** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
@@ -48,6 +57,8 @@ export interface ResourcesOptions {
   readonly log: (message: string) => void;
   /** The clock a stream's heartbeat runs on; a test injects its own. */
   readonly clock?: Clock | undefined;
+  /** The time last use is recorded at; defaults to `Date.now`. */
+  readonly now?: (() => number) | undefined;
   /** How often a quiet stream is written to (`stream.ts`). */
   readonly heartbeatMs?: number | undefined;
   /** How much a client may leave unread before its stream is closed (`stream.ts`). */
@@ -219,6 +230,23 @@ function projectJson(project: ServedProject): Json {
     queues: Object.keys(settings.queues),
     defaultQueue: settings.defaultQueue,
     doneBy: settings.doneBy,
+  };
+}
+
+function clientTokenJson(grant: ClientGrant): Json {
+  return {
+    name: grant.client,
+    createdAt: grant.createdAt,
+    ...optional("lastUsedAt", grant.lastUsedAt),
+  };
+}
+
+function sessionTokenJson(grant: SessionGrant): Json {
+  return {
+    name: grant.session,
+    projects: [...grant.projects],
+    createdAt: grant.createdAt,
+    ...optional("lastUsedAt", grant.lastUsedAt),
   };
 }
 
@@ -563,6 +591,38 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readInbox,
   readAgentSettings,
   readAgentUsage,
+  listClientTokens: (_input, options) => ({
+    clients: listClientTokens(options.store).map(clientTokenJson),
+  }),
+  renameClientToken: (input, options) => {
+    const client = param(input, "client");
+    const name = String(body(input).name);
+    let renamed: ClientGrant | undefined;
+    try {
+      renamed = renameClientToken(options.store, client, name);
+    } catch (error) {
+      throw new HttpRefusal(409, messageOf(error));
+    }
+    if (renamed === undefined) throw new HttpRefusal(404, `there is no token named "${client}"`);
+    return clientTokenJson(renamed);
+  },
+  revokeClientToken: (input, options) => {
+    const client = param(input, "client");
+    const grant = listClientTokens(options.store).find((item) => item.client === client);
+    if (grant === undefined) throw new HttpRefusal(404, `there is no token named "${client}"`);
+    revokeClientToken(options.store, client);
+    return clientTokenJson(grant);
+  },
+  listSessionTokens: (_input, options) => ({
+    sessions: listSessionTokens(options.store).map(sessionTokenJson),
+  }),
+  revokeSessionToken: (input, options) => {
+    const session = param(input, "session");
+    const grant = listSessionTokens(options.store).find((item) => item.session === session);
+    if (grant === undefined) throw new HttpRefusal(404, `there is no token named "${session}"`);
+    revokeSessionToken(options.store, session);
+    return sessionTokenJson(grant);
+  },
 };
 
 /** Resolves a chat id to what it belongs to, for the stream; throws a 404 refusal for no chat. */
