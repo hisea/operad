@@ -120,6 +120,8 @@ export interface Task {
   readonly failures?: number | undefined;
   /** The latest revision whose checks failed. */
   readonly failedRevision?: number | undefined;
+  /** A reply came that no finished round has worked on yet. */
+  readonly unworked?: boolean | undefined;
   /** The revision a person accepted although its checks failed (ADR 0002 D5). */
   readonly unchecked?: number | undefined;
   /** The closed earlier task ids a person said to go on without. */

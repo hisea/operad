@@ -700,7 +700,7 @@ class TaskService implements Tasks {
   recheck(id: string): Task {
     const task = this.requireTask(id);
     const atCheck = task.state === "working" && (task.step === "check" || task.step === "merge");
-    if (!atCheck && !(task.state === "pending" && task.head > 0)) {
+    if (!atCheck && !(task.state === "pending" && task.head > 0 && task.unworked !== true)) {
       throw new TaskStateError(`task "${id}" has no finished work to check now`);
     }
     const map = taskMap(this.store);
@@ -733,6 +733,8 @@ class TaskService implements Tasks {
     now: number,
     note: string,
   ): Task {
+    // Checking the older work would pass over the reply: it stays with a person.
+    if (task.unworked === true && task.head > 0) return invalidated;
     const closed = unwaivedClosedAfter(task, map);
     if (closed.length > 0) {
       return changeTask(invalidated, now, {
@@ -784,6 +786,7 @@ class TaskService implements Tasks {
       accepted: false,
       acceptedBy: undefined,
       unchecked: undefined,
+      unworked: true,
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
@@ -1342,6 +1345,7 @@ class TaskService implements Tasks {
     const now = this.clock();
     const next = changeTask(task, now, {
       head: task.head + 1,
+      unworked: undefined,
       step: "check",
       reason: undefined,
       mergingRevision: undefined,
@@ -1410,6 +1414,11 @@ class TaskService implements Tasks {
     const task = this.requireTask(id);
     if (task.state !== "pending") {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
+    }
+    if (task.unworked === true) {
+      throw new TaskStateError(
+        `no work has answered the latest reply to task "${id}"; reply again to have it done`,
+      );
     }
     const passed = task.head > 0 && task.checked === task.head;
     const failed = !passed && task.head > 0 && task.failedRevision === task.head;

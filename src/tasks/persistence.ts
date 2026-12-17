@@ -190,6 +190,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(failures === undefined ? {} : { failures }),
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
+    ...(data.unworked === true ? { unworked: true } : {}),
   };
 }
 
@@ -254,6 +255,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.failures !== undefined) data.failures = task.failures;
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;
+  if (task.unworked === true) data.unworked = true;
   return data;
 }
 

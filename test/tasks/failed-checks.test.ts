@@ -60,6 +60,43 @@ describe("a task whose checks failed", () => {
   });
 });
 
+describe("a reply no round has worked on", () => {
+  async function replied(): Promise<{ tasks: Tasks; id: string }> {
+    const root = await tempRoot();
+    const tasks = openTasks({ store: openStore({ path: join(root, "store.sqlite") }) });
+    const { id } = tasks.open({
+      owner: { type: "project", id: "p" },
+      opener: { type: "session", id: "lead" },
+      message: "change",
+      rules: { checks: ["true"], openerAuthorised: true, doneBy: "accept" },
+    });
+    tasks.start(id);
+    tasks.finishWork(id);
+    tasks.checkPassed(id);
+    tasks.reply(id, "rewrite it");
+    tasks.start(id);
+    tasks.stepFailed(id, "the agent stopped");
+    return { tasks, id };
+  }
+
+  test("keeps the old work from being accepted or checked again", async () => {
+    const { tasks, id } = await replied();
+    expect(() => tasks.accept(id, "person")).toThrow(TaskStateError);
+    expect(() => tasks.accept(id, "opener")).toThrow(TaskStateError);
+    expect(() => tasks.recheck(id)).toThrow(TaskStateError);
+    expect(tasks.updateRules(id, { checks: ["other"], doneBy: "checks" }).state).toBe("pending");
+  });
+
+  test("is worked on by the next finished round", async () => {
+    const { tasks, id } = await replied();
+    tasks.reply(id, "try again");
+    tasks.start(id);
+    tasks.finishWork(id);
+    tasks.checkPassed(id);
+    expect(tasks.accept(id, "person").step).toBe("merge");
+  });
+});
+
 test("a review records the commit it read", async () => {
   const root = await tempRoot();
   const tasks = openTasks({ store: openStore({ path: join(root, "store.sqlite") }) });
