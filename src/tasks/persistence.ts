@@ -187,6 +187,7 @@ function decodeTask(stored: StoredObject): Task {
   const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
+  const proposed = data.proposed === true ? true : undefined;
   const repeatAfter = optionalNumber(data.repeatAfter);
   const seriesId = optionalText(data.seriesId);
   const lastRunId = optionalText(data.lastRunId);
@@ -246,6 +247,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
     ...(confirmed === undefined ? {} : { confirmed }),
+    ...(proposed === undefined ? {} : { proposed }),
     ...(repeatAfter === undefined ? {} : { repeatAfter }),
     ...(seriesId === undefined ? {} : { seriesId }),
     ...(lastRunId === undefined ? {} : { lastRunId }),
@@ -325,6 +327,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;
   if (task.confirmed !== undefined) data.confirmed = task.confirmed;
+  if (task.proposed === true) data.proposed = true;
   if (task.repeatAfter !== undefined) data.repeatAfter = task.repeatAfter;
   if (task.seriesId !== undefined) data.seriesId = task.seriesId;
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;

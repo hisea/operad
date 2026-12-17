@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type Store } from "../../src/store/index.ts";
@@ -233,6 +233,19 @@ describe("topic loading on demand", () => {
     expect(() => readTopic(r.bot, "missing")).toThrow("no topic");
     expect(() => readTopic(r.bot, "../profile.md")).toThrow("not a topic name");
     expect(() => readTopic(r.bot, "/etc/passwd")).toThrow("not a topic name");
+  });
+
+  test("a topic name cannot reach outside the bot's memory by traversal, an absolute path or a symlink", () => {
+    const r = rig();
+    writeMemory(r.bot, `${TOPICS_DIR}/inside.md`, "# Inside\n\nSafe text.\n");
+    expect(() => readTopic(r.bot, "../x")).toThrow("not a topic name");
+    expect(() => readTopic(r.bot, "/tmp/x")).toThrow("not a topic name");
+    const outside = join(r.root, "outside.md");
+    writeFileSync(outside, "OUTSIDE_SECRET\n");
+    symlinkSync(outside, join(r.bot.folder, "memory", TOPICS_DIR, "escaped.md"));
+    expect(listTopics(r.bot).map((topic) => topic.name)).toEqual(["inside"]);
+    expect(() => readTopic(r.bot, "escaped")).toThrow("no topic");
+    expect(JSON.stringify(listTopics(r.bot))).not.toContain("OUTSIDE_SECRET");
   });
 
   test("a Latin topic name matches as a word, not inside another word", () => {

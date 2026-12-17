@@ -494,11 +494,22 @@ class TaskService implements Tasks {
     return this.openAt(input, undefined);
   }
 
+  propose(input: OpenTaskInput): Task {
+    if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
+      throw new TaskRuleError("propose does not accept seriesId or waived");
+    }
+    return this.openAt(input, undefined, undefined, { proposed: true });
+  }
+
   private openAt(
     input: OpenTaskInput,
     at: number | undefined,
     seededMessages?: readonly TaskMessage[],
-    internal: { readonly seriesId?: string | undefined; readonly waived?: readonly string[] | undefined } = {},
+    internal: {
+      readonly seriesId?: string | undefined;
+      readonly waived?: readonly string[] | undefined;
+      readonly proposed?: boolean | undefined;
+    } = {},
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
@@ -569,7 +580,7 @@ class TaskService implements Tasks {
       opener: input.opener,
       rules,
       ...(model === undefined ? {} : { model }),
-      state: "queued",
+      state: internal.proposed === true ? "pending" : "queued",
       messages:
         seededMessages !== undefined
           ? [...seededMessages]
@@ -584,9 +595,13 @@ class TaskService implements Tasks {
       createdAt: now,
       updatedAt: now,
       ...(repeating ? { confirmed: false } : {}),
+      ...(internal.proposed === true ? { proposed: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
     };
-    const initial = this.refreshDependencyState(task, map, now);
+    const initial =
+      internal.proposed === true
+        ? changeTask(task, now, { reason: "waiting for acceptance" })
+        : this.refreshDependencyState(task, map, now);
     return saveTask(this.store, initial, "tasks:open");
   }
 
@@ -1601,6 +1616,22 @@ class TaskService implements Tasks {
 
   async runChecks(id: string): Promise<Task> {
     const task = this.requireWorkingStep(id, "check");
+    // ADR 0002 D6: the server enforces only the checks. A bot task with no
+    // checks has no check that can pass on its behalf, so it never becomes
+    // done unseen by a pass that ran nothing; it waits for the person (D3).
+    if (task.owner.type === "bot" && task.rules.checks.length === 0) {
+      const now = this.clock();
+      const next = changeTask(task, now, {
+        state: "pending",
+        step: undefined,
+        reason: "waiting for acceptance",
+        agent: undefined,
+        mergingRevision: undefined,
+      });
+      const saved = saveTask(this.store, next, "tasks:awaiting-acceptance");
+      this.leaveWorking(id);
+      return saved;
+    }
     const runner = this.checks;
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
@@ -1639,13 +1670,36 @@ class TaskService implements Tasks {
     if (task.state !== "pending") {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
+    if (task.proposed === true) {
+      if (by !== "person" && !(by === "opener" && task.rules.openerAuthorised)) {
+        throw new TaskAuthorisationError(
+          `only a person can accept proposed task "${id}"`,
+        );
+      }
+      this.assertDependenciesDone(task);
+      const now = this.clock();
+      const map = taskMap(this.store);
+      const accepting = changeTask(task, now, {
+        proposed: undefined,
+        state: "queued",
+        step: undefined,
+        reason: undefined,
+        ...(task.rules.start?.kind === "repeat" ? { confirmed: true } : {}),
+      });
+      map.set(id, accepting);
+      const opened = changeTask(accepting, now, {
+        reason: this.queuedReasonFor(accepting, map, now),
+      });
+      return saveTask(this.store, opened, "tasks:proposed-opened");
+    }
     if (task.unworked === true) {
       throw new TaskStateError(
         `no work has answered the latest reply to task "${id}"; reply again to have it done`,
       );
     }
-    const passed = task.head > 0 && task.checked === task.head;
-    const failed = !passed && task.head > 0 && task.failedRevision === task.head;
+    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
+    const passed = noChecks || (task.head > 0 && task.checked === task.head);
+    const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
     if (failed && by !== "person") {
       throw new TaskAuthorisationError(
         `the checks of task "${id}" failed; only a person can accept it without them`,

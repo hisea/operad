@@ -195,6 +195,8 @@ export interface ChatsOptions {
   readonly sessions?: AgentSessions | undefined;
   /** The agent place a chat's owner already holds for it, if any. */
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
+  /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
+  readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
   readonly clock?: (() => number) | undefined;
   /** Generates a chat id; defaults to a random id. */
   readonly newId?: (() => string) | undefined;
