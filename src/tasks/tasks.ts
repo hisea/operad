@@ -238,6 +238,16 @@ function queueOrderKey(task: Task): string {
   return `${task.owner.type}:${task.owner.id}\u0000${task.rules.queue}`;
 }
 
+function newerTask(candidate: Task, latest: Task): boolean {
+  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
+    return candidate.createdOrder > latest.createdOrder;
+  }
+  if (candidate.createdAt !== latest.createdAt) {
+    return candidate.createdAt > latest.createdAt;
+  }
+  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
+}
+
 function compareQueueTasks(left: Task, right: Task): number {
   const leftFront = left.queueFront;
   const rightFront = right.queueFront;
@@ -1663,8 +1673,8 @@ class TaskService implements Tasks {
   }
 
   accept(id: string, by: TaskAcceptActor, options: AcceptOptions = {}): Task {
-    if (by !== "person" && by !== "opener") {
-      throw new TaskRuleError('an acceptance must come from "person" or "opener"');
+    if (by !== "person" && by !== "opener" && by !== "server") {
+      throw new TaskRuleError('an acceptance must come from "person", "opener" or "server"');
     }
     const task = this.requireTask(id);
     if (task.state !== "pending") {
@@ -1896,6 +1906,25 @@ class TaskService implements Tasks {
     if (task.state !== "pending" || task.reason === text) return task;
     const next = changeTask(task, this.clock(), { reason: text });
     return saveTask(this.store, next, "tasks:review-wait");
+  }
+
+  dismissFindings(id: string): Task {
+    const task = this.requireTask(id);
+    let target: Task | undefined;
+    if (task.review !== undefined) {
+      target = task;
+    } else {
+      for (const candidate of this.list({ owner: task.owner })) {
+        if (candidate.review?.of !== task.id || candidate.state === "closed") continue;
+        if (target === undefined || newerTask(candidate, target)) target = candidate;
+      }
+    }
+    if (target === undefined) {
+      throw new TaskStateError(`task "${id}" has no findings to dismiss`);
+    }
+    if (target.followUpsDismissed === true) return target;
+    const next = changeTask(target, this.clock(), { followUpsDismissed: true });
+    return saveTask(this.store, next, "tasks:findings-dismissed");
   }
 
   private cancelAutomaticRound(task: Task, now: number): void {

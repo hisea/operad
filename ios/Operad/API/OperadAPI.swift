@@ -723,6 +723,56 @@ public struct UsageList: Codable, Sendable, Equatable {
     }
 }
 
+public struct ClientToken: Codable, Sendable, Equatable {
+    public var name: String
+    public var createdAt: Int
+    public var lastUsedAt: Int?
+
+    public init(name: String, createdAt: Int, lastUsedAt: Int? = nil) {
+        self.name = name
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+public struct ClientTokenList: Codable, Sendable, Equatable {
+    public var clients: [ClientToken]
+
+    public init(clients: [ClientToken]) {
+        self.clients = clients
+    }
+}
+
+public struct SessionToken: Codable, Sendable, Equatable {
+    public var name: String
+    public var projects: [String]
+    public var createdAt: Int
+    public var lastUsedAt: Int?
+
+    public init(name: String, projects: [String], createdAt: Int, lastUsedAt: Int? = nil) {
+        self.name = name
+        self.projects = projects
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+public struct SessionTokenList: Codable, Sendable, Equatable {
+    public var sessions: [SessionToken]
+
+    public init(sessions: [SessionToken]) {
+        self.sessions = sessions
+    }
+}
+
+public struct RenameToken: Codable, Sendable, Equatable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
 /// A refused or failed request, with the server's line for a person.
 public struct OperadAPIError: Error, Sendable, Equatable {
     public let status: Int
@@ -776,9 +826,20 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/bots", query: [], body: Optional<NoBody>.none)
     }
 
+    /// The apps' tokens, with their name, creation time and last use; never their secret.
+    public func listClientTokens() async throws -> ClientTokenList {
+        try await send("GET", path: "/v1/clients", query: [], body: Optional<NoBody>.none)
+    }
+
     /// The projects.
     public func listProjects() async throws -> ProjectList {
         try await send("GET", path: "/v1/projects", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// The agent sessions' tokens, with their name, projects, creation time and last use; never
+    /// their secret.
+    public func listSessionTokens() async throws -> SessionTokenList {
+        try await send("GET", path: "/v1/sessions", query: [], body: Optional<NoBody>.none)
     }
 
     /// Tasks, oldest first, of every project and bot or of one.
@@ -832,6 +893,21 @@ public struct OperadAPI: Sendable {
     /// One task with its rules, reports, check and result.
     public func readTask(task: String) async throws -> TaskDetail {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Rename an app's token; the token keeps working.
+    public func renameClientToken(client: String, body: RenameToken) async throws -> ClientToken {
+        try await send("POST", path: "/v1/clients/\(Self.segment(client))/rename", query: [], body: body)
+    }
+
+    /// Revoke an app's token; it stops working at once, open streams included.
+    public func revokeClientToken(client: String) async throws -> ClientToken {
+        try await send("POST", path: "/v1/clients/\(Self.segment(client))/revoke", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Revoke an agent session's token; it stops working at once, open streams included.
+    public func revokeSessionToken(session: String) async throws -> SessionToken {
+        try await send("POST", path: "/v1/sessions/\(Self.segment(session))/revoke", query: [], body: Optional<NoBody>.none)
     }
 
     /// Run checks again on the task's latest work.

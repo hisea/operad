@@ -22,7 +22,11 @@ import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import { chatOwner, messageJson, questionJson, taskSummary, HttpRefusal, type ResourcesOptions } from "./resources.ts";
-import { CLIENT_TOKEN_OBJECT_TYPE } from "./tokens.ts";
+import {
+  CLIENT_TOKEN_OBJECT_TYPE,
+  CLIENT_TOKEN_RENAMED_CAUSE,
+  CLIENT_TOKEN_REVOKED_CAUSE,
+} from "./tokens.ts";
 
 /** How much a client may leave unread before its stream is closed. */
 export const STREAM_LIMIT_BYTES = 1024 * 1024;
@@ -126,7 +130,12 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
               const object = fact.object;
               if (object === undefined) return;
               if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
-                if (!input.authorised()) close();
+                if (
+                  (fact.cause === CLIENT_TOKEN_REVOKED_CAUSE || fact.cause === CLIENT_TOKEN_RENAMED_CAUSE) &&
+                  !input.authorised()
+                ) {
+                  close();
+                }
                 return;
               }
               if (object.type === CHAT_OBJECT_TYPE && object.id === chat) {

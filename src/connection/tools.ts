@@ -485,14 +485,46 @@ function report(args: Record<string, unknown>, context: ToolContext): unknown {
   return { ...receipt(project, task.id), recorded: true, silent };
 }
 
-function accept(args: Record<string, unknown>, context: ToolContext): unknown {
+async function noteInChat(
+  context: ToolContext,
+  taskId: string,
+  text: string,
+  sender?: { readonly type: "session"; readonly id: string },
+): Promise<void> {
+  if ((await context.chats.get(taskId)) !== undefined) {
+    context.chats.note(taskId, text, sender === undefined ? undefined : { sender });
+  }
+}
+
+async function accept(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const { task, project } = taskNamed(context, text(args.task));
   if (!isOpener(context, task)) {
     throw new ToolRefused(`only the opener of task "${task.id}" or a person may accept it`);
   }
-  acceptProjectTask(project.projects.tasks, project.projects.projectPath, task.id, "opener");
+  const projectPath = project.projects.projectPath;
+  if (args.relayed === true) {
+    acceptProjectTask(project.projects.tasks, projectPath, task.id, "person");
+    await noteInChat(
+      context,
+      task.id,
+      `Accepted by the person, relayed by ${context.grant.session}.`,
+      { type: "session", id: context.grant.session },
+    );
+    startWaiting(context, project);
+    return receipt(project, task.id);
+  }
+  acceptProjectTask(project.projects.tasks, projectPath, task.id, "opener");
   startWaiting(context, project);
   return receipt(project, task.id);
+}
+
+function dismissFindings(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  if (!isOpener(context, task)) {
+    throw new ToolRefused(`only the opener of task "${task.id}" or a person may dismiss its findings`);
+  }
+  project.projects.tasks.dismissFindings(task.id);
+  return { ...receipt(project, task.id), dismissed: true };
 }
 
 function close(args: Record<string, unknown>, context: ToolContext): unknown {
@@ -520,12 +552,10 @@ function runChecksAgain(args: Record<string, unknown>, context: ToolContext): un
 
 async function listInbox(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const items: Record<string, unknown>[] = [];
-  const login = tailnetLoginItem(context.store);
-  if (login !== undefined) {
-    items.push({ kind: "login", prompt: login.prompt, url: login.url, waits_for: "person" });
-  }
+  const followUps: Record<string, unknown>[] = [];
   for (const project of visible(context)) {
-    for (const task of tasksOf(project)) {
+    const all = tasksOf(project);
+    for (const task of all) {
       if (task.state === "pending") {
         const yours =
           isOpener(context, task) &&
@@ -547,9 +577,30 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
           });
         }
       }
+      if (task.state !== "done" || task.review !== undefined) continue;
+      const review = latestReview(project.projects.tasks, task);
+      if (review === undefined || review.followUpsDismissed === true) continue;
+      const minors = (review.findings ?? []).filter(
+        (finding) => finding.severity === "minor" || finding.severity === "nit",
+      );
+      if (minors.length === 0) continue;
+      const taken = all.some(
+        (candidate) =>
+          candidate.id !== task.id &&
+          (candidate.createdOrder ?? 0) > (review.createdOrder ?? 0) &&
+          candidate.rules.after.includes(task.id),
+      );
+      if (taken) continue;
+      followUps.push({
+        project: project.id,
+        task: task.id,
+        ...(task.title === undefined ? {} : { title: task.title }),
+        review: review.id,
+        findings: minors,
+      });
     }
   }
-  return { inbox: items };
+  return { inbox: items, follow_ups: followUps };
 }
 
 const string = (description: string, values?: readonly string[]): PropertySchema => ({
@@ -703,9 +754,29 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "accept_task",
     description:
-      "Accept a pending task you opened as done, which merges its work. Only when a person allowed its opener to, and its checks passed.",
-    inputSchema: schema(TASK, ["task"]),
+      "Accept a pending task you opened as done, which merges its work. Only when a person allowed its opener to, and its checks passed. A task that changed a file matching acceptByPerson is accepted only by the person, or with relayed: true when the opener relays the person's own decision.",
+    inputSchema: schema(
+      {
+        ...TASK,
+        relayed: {
+          type: "boolean",
+          description:
+            "True only when the person said in their own words to accept this task; the opener relays the person's decision.",
+        },
+      },
+      ["task"],
+    ),
     run: accept,
+  },
+  {
+    name: "dismiss_findings",
+    description:
+      "Dismiss the minor and nit findings of a task you opened, or of its review, so they leave list_inbox's follow-ups. Open a task for them instead when they should be fixed.",
+    inputSchema: schema(
+      { task: string("The accepted task id, or the id of its review task.") },
+      ["task"],
+    ),
+    run: dismissFindings,
   },
   {
     name: "close_task",

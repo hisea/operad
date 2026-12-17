@@ -497,4 +497,56 @@ describe("a bot's chat memory and tasks", () => {
       store.close();
     }
   });
+
+  test("a bot task is not reviewed or auto-accepted and waits for the person", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const bots = openBots({ store, home });
+      bots.create({ name: "helper", agent: "fake" });
+      const adapter = new FakeAdapter("fake");
+      const runner = openRunner({
+        store,
+        home,
+        projects: [],
+        adapters: [adapter],
+        bots,
+        agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+        clock: () => 0,
+        log: () => undefined,
+      });
+      try {
+        runner.tasks.open({
+          id: "bot-task",
+          owner: { type: "bot", id: "helper" },
+          opener: { type: "chat", id: "bot-helper" },
+          message: "read the mail",
+          rules: { checks: ["true"] },
+        });
+        await waitFor(() => runner.tasks.get("bot-task")?.state === "working");
+        await waitFor(() => adapter.sessions.length === 1);
+        adapter.lastSession?.text("read");
+        adapter.lastSession?.end("done");
+        await waitFor(() => runner.tasks.get("bot-task")?.state === "pending");
+        expect(runner.tasks.get("bot-task")).toMatchObject({
+          state: "pending",
+          reason: "waiting for acceptance",
+          accepted: false,
+          merged: -1,
+        });
+        expect(runner.tasks.list().filter((task) => task.review?.of === "bot-task")).toHaveLength(0);
+        runner.tasks.accept("bot-task", "person");
+        expect(runner.tasks.get("bot-task")).toMatchObject({
+          state: "done",
+          acceptedBy: "person",
+          merged: -1,
+        });
+      } finally {
+        await runner.stop();
+      }
+    } finally {
+      store.close();
+    }
+  });
 });
