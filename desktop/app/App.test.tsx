@@ -45,6 +45,8 @@ interface World {
   /** What the person answers when asked about this computer's server, and how often they were asked. */
   answer: "yes" | "no";
   asked: number;
+  /** The title of the question asked on first open. */
+  askedWith?: string;
   /** The Last-Event-ID of each chat stream opened. */
   readonly lastEventIds: string[];
 }

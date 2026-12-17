@@ -5,14 +5,14 @@
 // server in use, so an ended terminal keeps its tab and output until it is
 // closed. The server serves terminals only to its own computer; another
 // server's refusal is shown as it is.
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { Input, Terminal } from "nsh/base";
 import type { OperadClient, Project } from "../src/api/operad-api";
 import { shownOf, terminalName, type Terminals } from "../src/logic/terminals";
 import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { currentTheme } from "./theme";
-import { Button, Problem as Refusal, Weak as Muted } from "./ui";
+import { Button, Icon, Problem as Refusal, Weak as Muted } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
 function TerminalScreenView(props: { readonly terminals: Terminals; readonly id: string }) {
@@ -127,7 +127,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                     onPress={() => void props.terminals().close(terminal.id)}
                     class="px-2 py-1"
                   >
-                    <Text class="text-[13px] text-weak">×</Text>
+                    <Icon name="x" color={token("weak")} />
                   </View>
                 </View>
               );
