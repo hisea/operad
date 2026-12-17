@@ -4,13 +4,53 @@
  */
 
 import { TaskStateError } from "../tasks/errors.ts";
+import {
+  fileMatchesAcceptByPerson,
+  loadProjectSettingsSync,
+  type ProjectSettings,
+  type ResolvedProjectSettings,
+} from "../tasks/project-settings.ts";
 import type { AcceptOptions, Task, TaskAcceptActor, Tasks } from "../tasks/types.ts";
-import { commitOf } from "./git.ts";
-import { workBranch } from "./worktree.ts";
+import { baseRef, commitOf, git } from "./git.ts";
+import { resolveRemote, workBranch } from "./worktree.ts";
 
 /** The commit of a task's branch, the one a merge would take. */
 export function taskCommit(projectPath: string, taskId: string): string | undefined {
   return commitOf(projectPath, `refs/heads/${workBranch(taskId)}`);
+}
+
+/** The files a task changed since it left main, sorted. */
+export function taskChangedFiles(
+  projectPath: string,
+  settings: ProjectSettings,
+  taskId: string,
+): readonly string[] {
+  const commit = taskCommit(projectPath, taskId);
+  if (commit === undefined) return [];
+  const base = baseRef(resolveRemote(projectPath, settings));
+  const result = git(projectPath, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    `${base}...${commit}`,
+  ]);
+  if (!result.ok || result.out.length === 0) return [];
+  return [...new Set(
+    result.out
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+  )].sort();
+}
+
+/** The changed files that match the project's acceptByPerson globs. */
+export function filesOnlyPersonAccepts(
+  settings: Pick<ResolvedProjectSettings, "acceptByPerson">,
+  files: readonly string[],
+): readonly string[] {
+  const patterns = settings.acceptByPerson ?? [];
+  if (patterns.length === 0) return [];
+  return files.filter((file) => fileMatchesAcceptByPerson(patterns, file));
 }
 
 /** The latest review of a task that was not closed. */
@@ -43,6 +83,16 @@ export function acceptProjectTask(
 ): Task {
   const task = tasks.get(taskId);
   if (task !== undefined) {
+    const settings = loadProjectSettingsSync(projectPath);
+    const listed = filesOnlyPersonAccepts(
+      settings,
+      taskChangedFiles(projectPath, settings, taskId),
+    ).slice(0, 3);
+    if (listed.length > 0 && by === "opener") {
+      throw new TaskStateError(
+        `task "${taskId}" changes files only the person accepts: ${listed.join(", ")}; only the person may accept it, or its opener may relay the person's decision with relayed: true`,
+      );
+    }
     const latest = latestReview(tasks, task);
     const read = latest?.review?.commit;
     if (read !== undefined) {

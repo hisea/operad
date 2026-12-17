@@ -76,10 +76,12 @@ export interface QueueSettings {
   readonly places: number;
 }
 
-/** A project's automatic review: its queue and how many rounds with majors it tries. */
+/** A project's automatic review: its queue, rounds with majors and clean acceptance. */
 export interface ReviewSettings {
   readonly queue: string;
   readonly rounds: number;
+  /** Whether the server accepts a reviewed task when its review is clean. */
+  readonly acceptWhenClean: boolean;
 }
 
 /** The check of the merged main branch and how many tasks it covers at once. */
@@ -141,6 +143,8 @@ export interface ProjectSettings {
   readonly doneBy?: TaskDoneRule | undefined;
   /** Whether a task's opener may accept it as done (ADR 0002 D4). */
   readonly openerMayAccept?: boolean | undefined;
+  /** Globs of files, from the project root, whose changes only the person accepts. */
+  readonly acceptByPerson?: readonly string[] | undefined;
   /** Added to the access profile of every task agent of the project. */
   readonly access?: ProjectAccess | undefined;
   readonly commandTimeoutSecs?: number | undefined;
@@ -157,6 +161,7 @@ export interface ResolvedProjectSettings extends ProjectSettings {
   readonly checks: readonly CheckCommand[];
   readonly mergedCheck: MergedCheckSettings;
   readonly doneBy: TaskDoneRule;
+  readonly acceptByPerson: readonly string[];
   readonly commandTimeoutSecs: number;
   readonly check: ProjectCheckSettings;
 }
@@ -193,6 +198,7 @@ export function defaultProjectSettings(): ResolvedProjectSettings {
     },
     defaultQueue: DEFAULT_PROJECT_QUEUE,
     doneBy: "accept",
+    acceptByPerson: [],
     commandTimeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
     check: { rerun: 0, flakyTask: 2 },
   };
@@ -252,6 +258,45 @@ export function queueFirstDefaultModel(queue: QueueSettings | undefined): string
   return queueAgentEntries(queue)[0]?.models?.[0];
 }
 
+/** Whether a slash-separated project path matches one glob: `**` any depth, `*` one name. */
+export function fileMatchesGlob(pattern: string, path: string): boolean {
+  let source = "^";
+  for (let index = 0; index < pattern.length; ) {
+    const char = pattern[index];
+    if (char === "*") {
+      if (pattern[index + 1] === "*") {
+        while (pattern[index] === "*") index += 1;
+        if (pattern[index] === "/") {
+          source += "(?:.*/)?";
+          index += 1;
+        } else {
+          source += ".*";
+        }
+        continue;
+      }
+      while (pattern[index] === "*") index += 1;
+      source += "[^/]*";
+      continue;
+    }
+    if (char === "?") {
+      source += "[^/]";
+      index += 1;
+      continue;
+    }
+    source += (char ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    index += 1;
+  }
+  return new RegExp(`${source}$`).test(path);
+}
+
+/** Whether any of a project's acceptByPerson globs matches the path. */
+export function fileMatchesAcceptByPerson(
+  patterns: readonly string[],
+  path: string,
+): boolean {
+  return patterns.some((pattern) => fileMatchesGlob(pattern, path));
+}
+
 /** The queue a task belongs to when it names none. */
 export function defaultQueueOf(settings: ProjectSettings): string {
   return settings.defaultQueue;
@@ -286,9 +331,18 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     mergedCheck: settings.mergedCheck ?? defaults.mergedCheck,
     queues,
     defaultQueue,
-    ...(settings.review === undefined ? {} : { review: settings.review }),
+    ...(settings.review === undefined
+      ? {}
+      : {
+          review: {
+            queue: settings.review.queue,
+            rounds: settings.review.rounds,
+            acceptWhenClean: settings.review.acceptWhenClean === true,
+          },
+        }),
     doneBy: settings.doneBy ?? defaults.doneBy,
     ...(settings.openerMayAccept === true ? { openerMayAccept: true } : {}),
+    acceptByPerson: settings.acceptByPerson ?? defaults.acceptByPerson,
     ...(settings.access === undefined ? {} : { access: settings.access }),
     commandTimeoutSecs: settings.commandTimeoutSecs ?? defaults.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
@@ -545,7 +599,8 @@ function queuesOf(raw: Record<string, unknown>): {
         key !== "name" &&
         key !== "queues" &&
         key !== "defaultQueue" &&
-        key !== "review",
+        key !== "review" &&
+        key !== "acceptByPerson",
     );
     let agents: QueueAgentEntry[] = [];
     if (rawAgents === undefined && extended) {
@@ -644,6 +699,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "doneRule",
     "defaultDoneBy",
     "openerMayAccept",
+    "acceptByPerson",
     "access",
     "commandTimeoutSecs",
     "timeoutSecs",
@@ -755,13 +811,23 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
   const openerMayAccept = raw["openerMayAccept"] ?? false;
   if (typeof openerMayAccept !== "boolean") fail("openerMayAccept", "must be true or false");
 
+  let acceptByPerson: readonly string[] = [];
+  if (raw["acceptByPerson"] !== undefined) {
+    if (!Array.isArray(raw["acceptByPerson"])) {
+      fail("acceptByPerson", "must be an array of glob patterns");
+    }
+    acceptByPerson = raw["acceptByPerson"].map((item, index) =>
+      nonEmpty(item, `acceptByPerson[${index}]`),
+    );
+  }
+
   const { queues, defaultQueue } = queuesOf(raw);
   let review: ReviewSettings | undefined;
   if (raw["review"] !== undefined) {
     if (!isRecord(raw["review"])) fail("review", "must be an object");
     const given = raw["review"];
     for (const key of Object.keys(given)) {
-      if (key !== "queue" && key !== "rounds") {
+      if (key !== "queue" && key !== "rounds" && key !== "acceptWhenClean") {
         fail(`review.${key}`, "is not a review setting");
       }
     }
@@ -773,7 +839,14 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     if (queues[queue] === undefined) {
       fail("review.queue", `"${queue}" is not one of the project's queues`);
     }
-    review = { queue, rounds };
+    let acceptWhenClean = false;
+    if (given["acceptWhenClean"] !== undefined) {
+      if (typeof given["acceptWhenClean"] !== "boolean") {
+        fail("review.acceptWhenClean", "must be true or false");
+      }
+      acceptWhenClean = given["acceptWhenClean"];
+    }
+    review = { queue, rounds, acceptWhenClean };
   }
   return {
     ...(name === undefined ? {} : { name }),
@@ -789,6 +862,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     ...(review === undefined ? {} : { review }),
     doneBy,
     ...(openerMayAccept ? { openerMayAccept: true } : {}),
+    acceptByPerson,
     ...(raw["access"] === undefined ? {} : { access: accessOf(raw["access"]) }),
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),

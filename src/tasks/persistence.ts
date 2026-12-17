@@ -210,6 +210,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
     ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
     ...(data.reviewCancelled === true ? { reviewCancelled: true } : {}),
+    ...(data.followUpsDismissed === true ? { followUpsDismissed: true } : {}),
     ...(reviewSeries === undefined ? {} : { reviewSeries }),
     ...(createdOrder === undefined ? {} : { createdOrder }),
     ...(reports === undefined ? {} : { reports }),
@@ -309,6 +310,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.reviewAutomatic === true) data.reviewAutomatic = true;
   if (task.reviewHandled === true) data.reviewHandled = true;
   if (task.reviewCancelled === true) data.reviewCancelled = true;
+  if (task.followUpsDismissed === true) data.followUpsDismissed = true;
   if (task.reviewSeries !== undefined) data.reviewSeries = task.reviewSeries;
   if (task.createdOrder !== undefined) data.createdOrder = task.createdOrder;
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));

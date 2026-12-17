@@ -771,3 +771,14 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-f4un-M1 | src/tasks/runner.ts | ignored acceptWhenClean when accepting a clean review | automatic review > a clean review of a task touching no listed file merges it and records the acceptance |
+| 261217-f4un-M2 | src/tasks/runner.ts | ignored an acceptByPerson match and accepted a task that changed a listed file | automatic review > a task touching a listed file waits for the person with the reason |
+| 261217-f4un-M3 | src/projects/review.ts | let an opener accept a task that changed a file only the person accepts | automatic review > accept_task without relayed is refused for a listed file, and the opener's relayed accept is accepted and recorded |
+| 261217-f4un-M4 | src/connection/tools.ts | recorded a relayed acceptance without the opener's id | automatic review > accept_task without relayed is refused for a listed file, and the opener's relayed accept is accepted and recorded |
+| 261217-f4un-M5 | src/connection/tools.ts | let another session's relayed acceptance through for a listed file | automatic review > accept_task without relayed is refused for a listed file, and the opener's relayed accept is accepted and recorded |
+| 261217-f4un-M6 | src/tasks/runner.ts | ignored that the review read an older commit than the one to merge | automatic review > a review of an older commit never accepts automatically |
+| 261217-f4un-M7 | src/tasks/runner.ts | treated acceptWhenClean as on when it was off | automatic review > acceptWhenClean off changes nothing |
+| 261217-f4un-M8 | src/connection/tools.ts | never listed an accepted task's minor findings as follow-ups | automatic review > minor findings of an accepted task show as follow-ups and dismiss_findings clears them |
+| 261217-f4un-M9 | src/tasks/tasks.ts | did not mark findings dismissed | automatic review > minor findings of an accepted task show as follow-ups and dismiss_findings clears them |
+| 261217-f4un-M10 | src/connection/tools.ts | kept follow-ups after a task came after the accepted task | automatic review > opening a task that comes after an accepted task clears its follow-ups |
+| 261217-f4un-M11 | src/tasks/project-settings.ts | matched ** as one path name instead of any depth | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |

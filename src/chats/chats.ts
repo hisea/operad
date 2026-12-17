@@ -407,7 +407,11 @@ class ChatService implements Chats {
     }
   }
 
-  note(id: string, text: string): void {
+  note(
+    id: string,
+    text: string,
+    options?: { readonly sender?: ChatMessageSender | undefined },
+  ): void {
     if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) throw new ChatNotFoundError(id);
     this.store.append([
       {
@@ -416,6 +420,7 @@ class ChatService implements Chats {
           id: this.newMessageId(),
           role: "note",
           text: requireText(text, "note"),
+          ...(options?.sender === undefined ? {} : { sender: options.sender }),
           attachments: [],
         }),
         cause: "chats:note",

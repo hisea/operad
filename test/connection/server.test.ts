@@ -91,6 +91,7 @@ describe("the protocol", () => {
       "rename_task",
       "report_on_task",
       "accept_task",
+      "dismiss_findings",
       "close_task",
       "move_task_to_front",
       "run_checks_again",

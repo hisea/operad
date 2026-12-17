@@ -32,7 +32,12 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
-import { acceptProjectTask, taskCommit } from "../projects/review.ts";
+import {
+  acceptProjectTask,
+  filesOnlyPersonAccepts,
+  taskChangedFiles,
+  taskCommit,
+} from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
@@ -671,6 +676,31 @@ class TaskRunner implements Runner {
       (finding) => finding.severity === "critical" || finding.severity === "major",
     );
     if (majors.length === 0) {
+      const projectPath = served.projects.projectPath;
+      const commit = taskCommit(projectPath, reviewed.id);
+      if (
+        review.acceptWhenClean === true &&
+        commit !== undefined &&
+        task.review.commit === commit &&
+        reviewed.head > 0 &&
+        reviewed.checked === reviewed.head
+      ) {
+        const listed = filesOnlyPersonAccepts(
+          settings,
+          taskChangedFiles(projectPath, settings, reviewed.id),
+        );
+        if (listed.length > 0) {
+          this.tasks.reviewWait(
+            reviewed.id,
+            `changes files only the person accepts: ${listed.slice(0, 3).join(", ")}`,
+          );
+          return;
+        }
+        acceptProjectTask(this.tasks, projectPath, reviewed.id, "server");
+        this.chats.note(reviewed.id, `Accepted after review ${task.id}.`);
+        this.schedule();
+        return;
+      }
       this.tasks.reviewWait(reviewed.id, "review is clean");
       return;
     }

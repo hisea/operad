@@ -86,7 +86,7 @@ export interface TaskMessage {
   readonly delivered?: boolean | undefined;
 }
 
-export type AcceptedBy = "person" | "opener" | "itself";
+export type AcceptedBy = "person" | "opener" | "itself" | "server";
 
 /** What an agent said about its task; a silent one tells nobody. */
 export interface TaskReport {
@@ -131,6 +131,8 @@ export interface Task {
   readonly reviewCancelled?: boolean | undefined;
   /** Internal: the series of automatic review rounds; a reply starts a new one. */
   readonly reviewSeries?: number | undefined;
+  /** Internal: the opener dismissed this task's minor and nit findings. */
+  readonly followUpsDismissed?: boolean | undefined;
   /** Internal: creation order, used to pick the latest review. */
   readonly createdOrder?: number | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
@@ -306,7 +308,7 @@ export interface TaskMerger {
   ): Promise<MergeRunResult> | MergeRunResult;
 }
 
-export type TaskAcceptActor = "person" | "opener";
+export type TaskAcceptActor = "person" | "opener" | "server";
 
 export interface AcceptOptions {
   /**
@@ -472,6 +474,8 @@ export interface Tasks {
   reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
   /** Sets the one-line reason a pending task waits with after its review. */
   reviewWait(id: string, reason: string): Task;
+  /** Dismisses the minor and nit findings of a task or its latest review. */
+  dismissFindings(id: string): Task;
   runMerge(id: string): Promise<Task>;
 }
 
