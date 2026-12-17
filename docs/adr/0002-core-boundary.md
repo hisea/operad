@@ -77,7 +77,7 @@ The home's settings name the agents: how many of each may run at once and their 
 
 A project's settings name its queues. A queue lists the agents that work on it, in the order they are tried, and how many of its tasks run at once. Every task is in one queue, and a project has a default queue.
 
-The server starts a task when three things hold: the tasks it comes after are done, its start time has come, and its queue has a free place with a free agent. A task takes a place while it is working, checking or merging. A pending task does not hold a place: when it goes back to work it waits for a place again. A queue gives its places in the order of its tasks; a person, or the task's opener, can move a task to the front. A task that cannot start yet says why in one line.
+The server starts a task when three things hold: the tasks it comes after are done, its start time has come, and its queue has a free place with a free agent. A task takes a place while it is working or checking. A merge takes no place in its queue and no agent: it waits for the project's merge queue, and a task waiting to merge says so in one line. A pending task does not hold a place: when it goes back to work it waits for a place again. A queue gives its places in the order of its tasks; a person, or the task's opener, can move a task to the front. A task that cannot start yet says why in one line.
 
 There are no priority levels, no areas and no plan to be fair to. Work that must not run together goes into a queue that runs one task at a time. Two tasks that still changed the same code meet at the merge; the later one gets the conflict as a message and works again.
 

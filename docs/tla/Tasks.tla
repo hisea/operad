@@ -1,7 +1,9 @@
 ---------------------------- MODULE Tasks ----------------------------
 (* A model of the task rules in ADR 0002 of the rewrite (adr-0002-core-boundary.md).
    States: queued, working, checking, pending, merging, done, closed.
-   A task starts only when the tasks it comes after are done (D5). *)
+   A task starts only when the tasks it comes after are done (D5).
+   A task holds a queue place while it is working or checking; merging takes
+   no place (D8). *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Tasks, After, Queue, Cap, Preauth, MaxRev, MaxFail, Holding

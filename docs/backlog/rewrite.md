@@ -115,7 +115,7 @@ The first tasks on the new server (subscription usage, short task ids, `rename_t
 
 ## Checked with TLA+ (2026-12-16)
 
-`docs/tla/Tasks.tla` models ADR 0002's task rules: states, the tasks a task comes after, queues with places, checks, repeated failures, acceptance and authorisation, merge and conflict, replies and close. `MC.tla` (two tasks, one queue of one place) and `MC3.tla` (three tasks, two queues) are checked with TLC against five invariants: work starts only on top of the tasks it comes after, what reaches main passed its checks, main only gets an accepted or authorised task, a done task's last instruction is on main, and a queue never holds more than its places.
+`docs/tla/Tasks.tla` models ADR 0002's task rules: states, the tasks a task comes after, queues with places, checks, repeated failures, acceptance and authorisation, merge and conflict, replies and close. A task holds a queue place while it is working or checking, not while it is merging (`Holding`). `MC.tla` (two tasks, one queue of one place) and `MC3.tla` (three tasks, two queues) are checked with TLC against five invariants: work starts only on top of the tasks it comes after, what reaches main passed its checks, main only gets an accepted or authorised task, a done task's last instruction is on main, and a queue never holds more than its places.
 
 Run: `java -cp tla2tools.jar tlc2.TLC -config MC.cfg MC` (and `MC3`), with `tla2tools.jar` from the TLA+ releases (1.8.0 was used).
 
