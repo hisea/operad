@@ -41,17 +41,35 @@ interface World {
   readonly calls: Call[];
   readonly routes: unknown[];
   /** Answers by request name; a request with none gets `{}`. */
-  readonly answers: Record<string, (args: readonly unknown[]) => Answer>;
+  readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
   return { read, calls: [], routes: [], answers: {} };
 }
 
-async function openChat(w: World) {
+/** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
+interface Drawing {
+  readonly sources: string[];
+  readonly draw: (source: string) => string;
+}
+
+async function openChat(w: World, drawing?: Drawing) {
   const app = await open("./App.tsx", {
     platform: "macos",
     clock: {},
+    ...(drawing === undefined
+      ? {}
+      : {
+          modules: {
+            "operad-desktop-native": {
+              "Mermaid.render": (source: string) => {
+                drawing.sources.push(source);
+                return drawing.draw(source);
+              },
+            },
+          },
+        }),
     host: {
       handlers: {
         call: (data: unknown) => {
@@ -247,4 +265,73 @@ test("an agent's message is Markdown: its links are not live, its mermaid blocks
   expect(app.texts().some((line) => line.includes("const port = 8766;"))).toBe(true);
   await app.press("text:the guide");
   expect(app.openedUrls()).toEqual([]);
+});
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>';
+const MERMAID = ["Here is the flow.", "", "```mermaid", "flowchart TD", "  A --> B", "```"].join("\n");
+const showsCode = (app: Awaited<ReturnType<typeof openChat>>["app"]): boolean => app.texts().some((line) => line.includes("flowchart TD"));
+
+test("a mermaid block the native module refuses shows as code, with no diagram", async () => {
+  const drawing: Drawing = {
+    sources: [],
+    draw: () => {
+      throw new Error("the diagram could not be drawn");
+    },
+  };
+  const w = world(chat({ messages: [message("m1", MERMAID)] }));
+  const { app } = await openChat(w, drawing);
+  await app.waitFor("id:message:m1");
+  await app.waitUntil(() => drawing.sources.length === 1);
+  await app.wait(0);
+  expect(drawing.sources).toEqual(["flowchart TD\n  A --> B"]);
+  expect(app.shows("id:diagram")).toBe(false);
+  expect(showsCode(app)).toBe(true);
+});
+
+test("while a reply is written its mermaid block shows as code; once the message comes it is drawn", async () => {
+  const drawing: Drawing = { sources: [], draw: () => SVG };
+  const w = world();
+  const { app, named, push } = await openChat(w, drawing);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "output", from: 0, text: MERMAID });
+  await app.waitFor("id:output");
+  await app.waitUntil(() => showsCode(app));
+  expect(drawing.sources).toEqual([]);
+  expect(app.shows("id:diagram")).toBe(false);
+  await push(1, { type: "message", message: message("m2", MERMAID) }, "6");
+  await app.waitFor("id:diagram");
+  expect(drawing.sources).toEqual(["flowchart TD\n  A --> B"]);
+});
+
+test("a page left mid-stream asks for nothing more", async () => {
+  const w = world();
+  const { app, named, end } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await app.host.send("leave");
+  await end(1);
+  await app.wait(60_000);
+  expect(named("chatEvents").length).toBe(1);
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents"]);
+});
+
+test("a page left while a reply is sent does nothing with the answer: no new chat is opened", async () => {
+  const w = world();
+  const { app, named } = await openChat(w);
+  // The page is left before the answer comes: the leave is sent first.
+  const leaving: Promise<void>[] = [];
+  w.answers["sendMessage"] = async () => {
+    const left = app.host.send("leave");
+    leaving.push(left);
+    await left;
+    return { value: { chat: "chat-new", delivered: true } };
+  };
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "One more thing");
+  await app.press("id:send");
+  await Promise.all(leaving);
+  await app.waitFor("id:draft", { state: "gone" });
+  await app.wait(60_000);
+  expect(named("sendMessage").length).toBe(1);
+  expect(w.routes).toEqual([]);
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
 });

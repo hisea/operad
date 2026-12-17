@@ -114,6 +114,8 @@ export function ChatPage(props: ChatPageProps) {
     refusal.set(undefined);
     try {
       const receipt = await client.sendMessage(chat, { text });
+      // The page was left while the reply was sent: nothing here is shown any more.
+      if (stop.signal.aborted) return;
       draft.set("");
       if (receipt.chat !== chat) {
         // A reply to a done task opened a new task: follow it there.
@@ -123,7 +125,7 @@ export function ChatPage(props: ChatPageProps) {
       const sent = receipt.message;
       if (sent !== undefined) change((now) => withSent(now, sent));
     } catch (error) {
-      refusal.set(messageOf(error));
+      if (!stop.signal.aborted) refusal.set(messageOf(error));
     } finally {
       sending.set(false);
     }

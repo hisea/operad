@@ -1,8 +1,9 @@
 // The app's chat page (../app/chat.tsx) alone, for `nsh test`, on a fake of
 // the generated client: each request is a call to the embedding app the test
 // plays (`host.call("call", { name, args })`), which answers with the value or
-// the server's refusal; each chat stream is fed by the test's `event`s.
-import { host, mount } from "nsh";
+// the server's refusal; each chat stream is fed by the test's `event`s, and
+// its `leave` takes the page away.
+import { host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { ChatPage } from "../app/chat";
@@ -68,8 +69,12 @@ const client = new Proxy(
   },
 ) as OperadClient;
 
+// The test's `leave` event leaves the page, as going to another page does.
+const shown = signal(true);
+host.on("leave", () => shown.set(false));
+
 mount(() => (
   <Window id="main">
-    {() => <ChatPage client={client} chat="chat-task-aaaa" go={(route) => host.post("go", route)} />}
+    {() => (shown() ? <ChatPage client={client} chat="chat-task-aaaa" go={(route) => host.post("go", route)} /> : null)}
   </Window>
 ));
