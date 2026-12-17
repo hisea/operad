@@ -1,0 +1,548 @@
+/**
+ * The fixed HTTP resources (ADR 0002 D10): bots, projects, chats, tasks, the
+ * inbox, and the agents' settings with their usage. One handler per operation
+ * of `api.json`, named by its operationId. A client acts for the person: its
+ * answers are the person's own and it may do every task action (ADR 0002 D2).
+ * The server describes no layout: each answer is data.
+ */
+
+import {
+  agentSettingsFor,
+  providerOfAgent,
+  type AgentsSettings,
+  type SubscriptionUsage,
+} from "../agents/index.ts";
+import type { Bot, Bots } from "../bots/index.ts";
+import type { Chat, ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
+import { acceptProjectTask, latestCheck } from "../projects/index.ts";
+import type { Store } from "../store/index.ts";
+import type { Task, Tasks } from "../tasks/types.ts";
+import { answerFor, startWaiting, type ServedProject } from "./tools.ts";
+
+/** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
+export const PROJECT_CHAT_PREFIX = "project-";
+export const BOT_CHAT_PREFIX = "bot-";
+
+export function projectChatId(project: string): string {
+  return `${PROJECT_CHAT_PREFIX}${project}`;
+}
+
+export function botChatId(bot: string): string {
+  return `${BOT_CHAT_PREFIX}${bot}`;
+}
+
+export interface ResourcesOptions {
+  readonly store: Store;
+  readonly chats: Chats;
+  readonly projects: readonly ServedProject[];
+  /** The tasks of the home, for the bots' tasks; a project's tasks are read through its project. */
+  readonly tasks?: Tasks | undefined;
+  readonly bots?: Bots | undefined;
+  /** The home's agent settings and the agents it uses. */
+  readonly agents: AgentsSettings;
+  readonly agentNames: readonly string[];
+  /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
+  readonly readUsage: () => Promise<readonly SubscriptionUsage[]>;
+  readonly log: (message: string) => void;
+}
+
+/** A request the server refuses, with the status and the line a person reads. */
+export class HttpRefusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpRefusal";
+  }
+}
+
+export interface HandlerInput {
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+  readonly request: Request;
+}
+
+/** A handler's answer: a JSON value sent with the operation's success status, or a whole response. */
+export type Handler = (input: HandlerInput, options: ResourcesOptions) => Promise<unknown> | unknown;
+
+type Json = Record<string, unknown>;
+
+function param(input: HandlerInput, name: string): string {
+  const value = input.params[name];
+  if (value === undefined) throw new HttpRefusal(400, `the path needs a ${name}`);
+  return value;
+}
+
+function body(input: HandlerInput): Json {
+  return isRecord(input.body) ? input.body : {};
+}
+
+function optional<T>(key: string, value: T | undefined): Record<string, T> {
+  return value === undefined ? {} : { [key]: value };
+}
+
+// --- lookups -------------------------------------------------------------
+
+function projectNamed(options: ResourcesOptions, id: string): ServedProject {
+  const found = options.projects.find((project) => project.id === id);
+  if (found === undefined) throw new HttpRefusal(404, `there is no project "${id}"`);
+  return found;
+}
+
+function botNamed(options: ResourcesOptions, id: string): Bot {
+  const found = options.bots?.find(id);
+  if (found === undefined) throw new HttpRefusal(404, `there is no bot "${id}"`);
+  return found;
+}
+
+interface FoundTask {
+  readonly task: Task;
+  readonly tasks: Tasks;
+  /** The project of a project's task; undefined for a bot's task. */
+  readonly project?: ServedProject | undefined;
+}
+
+function findTask(options: ResourcesOptions, id: string): FoundTask | undefined {
+  for (const project of options.projects) {
+    const task = project.projects.tasks.get(id);
+    if (task?.owner.type === "project" && task.owner.id === project.id) {
+      return { task, tasks: project.projects.tasks, project };
+    }
+  }
+  const tasks = options.tasks;
+  const task = tasks?.get(id);
+  if (tasks !== undefined && task?.owner.type === "bot" && options.bots?.find(task.owner.id) !== undefined) {
+    return { task, tasks };
+  }
+  return undefined;
+}
+
+function taskNamed(options: ResourcesOptions, id: string): FoundTask {
+  const found = findTask(options, id);
+  if (found === undefined) throw new HttpRefusal(404, `there is no task "${id}"`);
+  return found;
+}
+
+function allTasks(options: ResourcesOptions): FoundTask[] {
+  const found: FoundTask[] = [];
+  for (const project of options.projects) {
+    for (const task of project.projects.tasks.list({ owner: { type: "project", id: project.id } })) {
+      found.push({ task, tasks: project.projects.tasks, project });
+    }
+  }
+  const tasks = options.tasks;
+  if (tasks !== undefined) {
+    for (const bot of options.bots?.list() ?? []) {
+      for (const task of tasks.list({ owner: { type: "bot", id: bot.id } })) found.push({ task, tasks });
+    }
+  }
+  return found.sort((left, right) => left.task.createdAt - right.task.createdAt);
+}
+
+type ChatTarget =
+  | { readonly kind: "task"; readonly found: FoundTask }
+  | { readonly kind: "project"; readonly project: ServedProject }
+  | { readonly kind: "bot"; readonly bot: Bot };
+
+function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
+  const task = findTask(options, id);
+  if (task !== undefined) return { kind: "task", found: task };
+  if (id.startsWith(PROJECT_CHAT_PREFIX)) {
+    const project = options.projects.find((item) => item.id === id.slice(PROJECT_CHAT_PREFIX.length));
+    if (project !== undefined) return { kind: "project", project };
+  }
+  if (id.startsWith(BOT_CHAT_PREFIX)) {
+    const bot = options.bots?.find(id.slice(BOT_CHAT_PREFIX.length));
+    if (bot !== undefined) return { kind: "bot", bot };
+  }
+  throw new HttpRefusal(404, `there is no chat "${id}"`);
+}
+
+/** Every chat that is not a task's: the projects' and the bots'. */
+function ownChatIds(options: ResourcesOptions): string[] {
+  return [
+    ...options.projects.map((project) => projectChatId(project.id)),
+    ...(options.bots?.list() ?? []).map((bot) => botChatId(bot.id)),
+  ];
+}
+
+// --- shapes --------------------------------------------------------------
+
+export function taskSummary(tasks: Tasks, task: Task): Json {
+  return {
+    id: task.id,
+    ...optional("title", task.title),
+    owner: { type: task.owner.type, id: task.owner.id },
+    state: task.state,
+    ...((task.state === "queued" || task.state === "pending") ? optional("reason", task.reason) : {}),
+    ...(task.state === "working" ? optional("step", task.step) : {}),
+    queue: task.rules.queue,
+    ...optional("model", tasks.modelOf(task)),
+    chat: task.id,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  };
+}
+
+function botJson(bot: Bot): Json {
+  return {
+    id: bot.id,
+    name: bot.name,
+    agent: bot.agent,
+    ...optional("model", bot.model),
+    chat: botChatId(bot.id),
+  };
+}
+
+function projectJson(project: ServedProject): Json {
+  const settings = project.projects.settings();
+  return {
+    id: project.id,
+    ...optional("name", settings.name),
+    chat: projectChatId(project.id),
+    queues: Object.keys(settings.queues),
+    defaultQueue: settings.defaultQueue,
+    doneBy: settings.doneBy,
+  };
+}
+
+const SENDER_TYPES = new Set(["person", "session", "server"]);
+
+/** A message as a client reads it, with the text the server added and its sender when stored. */
+export function messageJson(message: ChatMessage): Json {
+  // The two fields come with message senders (task 261217-wzxp); older messages have neither.
+  const extra = message as ChatMessage & { readonly appended?: unknown; readonly sender?: unknown };
+  const sender = extra.sender;
+  return {
+    id: message.id,
+    from: message.role,
+    text: message.text,
+    ...(typeof extra.appended === "string" && extra.appended.length > 0 ? { added: extra.appended } : {}),
+    ...(isRecord(sender) && typeof sender.type === "string" && SENDER_TYPES.has(sender.type)
+      ? { sender: { type: sender.type, ...(typeof sender.id === "string" ? { id: sender.id } : {}) } }
+      : {}),
+    attachments: message.attachments.map((file) => ({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      ...optional("caption", file.caption),
+    })),
+    ...(message.failed === true ? { failed: true } : {}),
+    time: message.time,
+  };
+}
+
+export function questionJson(question: PendingQuestion): Json {
+  return {
+    id: question.id,
+    text: question.prompt,
+    ...(question.choices === undefined
+      ? {}
+      : {
+          choices: question.choices.map((choice) => ({
+            label: choice.label,
+            ...optional("description", choice.description),
+          })),
+        }),
+    ...optional("multiple", question.multiple),
+    ...optional("freeText", question.freeText),
+    askedAt: question.askedAt,
+  };
+}
+
+function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
+  const owner =
+    target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
+  return {
+    id,
+    kind: target.kind,
+    owner,
+    ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
+    ...optional("model", chat?.model),
+    messages: (chat?.messages ?? []).map(messageJson),
+    questions: (chat?.pending ?? []).map(questionJson),
+    answered: (chat?.answered ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+      answer: {
+        ...(question.answer.choices === undefined ? {} : { choices: [...question.answer.choices] }),
+        ...optional("text", question.answer.text),
+        ...optional("skipped", question.answer.skipped),
+      },
+      ...optional("relayedBy", question.relayedBy),
+      answeredAt: question.answeredAt,
+    })),
+    ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task) } : {}),
+    lastEventId: String(lastEventId),
+  };
+}
+
+// --- handlers ------------------------------------------------------------
+
+function afterAction(options: ResourcesOptions, found: FoundTask): Json {
+  if (found.project !== undefined) startWaiting(options, found.project);
+  const task = found.tasks.get(found.task.id) ?? found.task;
+  return taskSummary(found.tasks, task);
+}
+
+/** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
+function projectChatAgent(project: ServedProject): { agent: string; model?: string } {
+  const settings = project.projects.settings();
+  const entry = settings.queues[settings.defaultQueue]?.agents[0];
+  if (entry === undefined) throw new HttpRefusal(409, `project "${project.id}" names no agent in its default queue`);
+  if (typeof entry === "string") return { agent: entry };
+  const model = entry.models?.[0];
+  return { agent: entry.agent, ...(model === undefined ? {} : { model }) };
+}
+
+/** Opens a project's or a bot's chat on its first message. */
+async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
+  if ((await options.chats.get(id)) !== undefined) return;
+  if (target.kind === "project") {
+    options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(target.project) });
+  } else if (target.kind === "bot") {
+    options.chats.open({
+      id,
+      agent: target.bot.agent,
+      folder: target.bot.folder,
+      ...optional("model", target.bot.model),
+    });
+  }
+}
+
+async function sendMessage(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = param(input, "chat");
+  const text = String(body(input).text);
+  const target = chatTarget(options, id);
+  if (target.kind === "task") {
+    const { task, tasks, project } = target.found;
+    let delivered = false;
+    if (task.state === "working" && task.step === "work" && (await options.chats.get(task.id)) !== undefined) {
+      delivered = await options.chats.deliver(task.id, text);
+    }
+    const after = tasks.reply(task.id, text, { delivered });
+    if (project !== undefined) startWaiting(options, project);
+    return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after) };
+  }
+  await ensureOwnChat(options, id, target);
+  if (await options.chats.deliver(id, text)) return { chat: id, delivered: true };
+  const message = await options.chats.post(id, { text });
+  void options.chats.run(id).catch((error: unknown) => {
+    options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
+  });
+  return { chat: id, delivered: false, message: messageJson(message) };
+}
+
+async function answerQuestion(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = param(input, "chat");
+  const questionId = param(input, "question");
+  chatTarget(options, id);
+  const chat = await options.chats.get(id);
+  const question = chat?.pending.find((item) => item.id === questionId);
+  if (question === undefined) throw new HttpRefusal(404, `there is no open question "${questionId}" in chat "${id}"`);
+  let answer;
+  try {
+    answer = answerFor(question, body(input));
+  } catch (error) {
+    throw new HttpRefusal(400, messageOf(error));
+  }
+  // The person's own answer: nobody relayed it.
+  if (!(await options.chats.answerQuestion(id, questionId, answer))) {
+    throw new HttpRefusal(409, `the question "${questionId}" is no longer open`);
+  }
+  return { chat: id, question: questionId };
+}
+
+async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const items: { time: number; item: Json }[] = [];
+  for (const { task, tasks } of allTasks(options)) {
+    if (task.state === "pending") {
+      items.push({ time: task.updatedAt, item: { kind: "task", task: taskSummary(tasks, task) } });
+    } else if (task.state === "working") {
+      for (const question of (await options.chats.get(task.id))?.pending ?? []) {
+        items.push({
+          time: question.askedAt,
+          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task) },
+        });
+      }
+    }
+  }
+  for (const id of ownChatIds(options)) {
+    for (const question of (await options.chats.get(id))?.pending ?? []) {
+      items.push({ time: question.askedAt, item: { kind: "question", chat: id, question: questionJson(question) } });
+    }
+  }
+  return { items: items.sort((left, right) => left.time - right.time).map(({ item }) => item) };
+}
+
+function readTask(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, tasks, project } = taskNamed(options, param(input, "task"));
+  const check = project === undefined ? undefined : latestCheck(options.store, project.projects.projectPath, task.id);
+  return {
+    ...taskSummary(tasks, task),
+    after: [...task.rules.after],
+    checks: [...task.rules.checks],
+    doneBy: task.rules.doneBy,
+    openerMayAccept: task.rules.openerAuthorised,
+    instructions: task.messages.filter((message) => message.note !== true).map((message) => message.text),
+    reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent, time: report.time })),
+    ...optional("result", task.result),
+    ...(check === undefined
+      ? {}
+      : {
+          check: {
+            passed: check.record.passed,
+            current: check.record.revision === task.head,
+            ...optional("commit", check.record.commit),
+            ...optional("reason", check.record.reason),
+            ...optional("logTail", check.logTail),
+          },
+        }),
+    ...(task.review === undefined ? {} : { review: { of: task.review.of, commit: task.review.commit } }),
+  };
+}
+
+function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
+  const project = input.query.get("project");
+  const bot = input.query.get("bot");
+  const state = input.query.get("state");
+  if (project !== null) projectNamed(options, project);
+  if (bot !== null) botNamed(options, bot);
+  return {
+    tasks: allTasks(options)
+      .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
+      .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
+      .filter(({ task }) => state === null || task.state === state)
+      .map(({ task, tasks }) => taskSummary(tasks, task)),
+  };
+}
+
+function openTask(input: HandlerInput, options: ResourcesOptions): Json {
+  const project = projectNamed(options, param(input, "project"));
+  const given = body(input);
+  const list = (value: unknown): string[] | undefined =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+  const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+  const after = list(given.after);
+  const checks = list(given.checks);
+  const queue = text(given.queue);
+  const done = given.done === "accept" || given.done === "checks" ? given.done : undefined;
+  const model = text(given.model);
+  const task = project.projects.openTask({
+    owner: { type: "project", id: project.id },
+    // A person opens a task from the project's page, so the project's chat is its opener.
+    opener: { type: "chat", id: projectChatId(project.id) },
+    title: String(given.title),
+    message: String(given.text),
+    ...optional("model", model),
+    rules: {
+      ...optional("after", after),
+      ...optional("queue", queue),
+      ...optional("checks", checks),
+      ...optional("doneBy", done),
+    },
+  });
+  return afterAction(options, { task, tasks: project.projects.tasks, project });
+}
+
+async function readChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  // Taken before the read, so following from it misses nothing.
+  const last = options.store.lastSeq();
+  return chatJson(id, target, await options.chats.get(id), last);
+}
+
+function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Json {
+  return {
+    agents: options.agentNames.map((name) => {
+      const settings = agentSettingsFor(options.agents, name);
+      return {
+        name,
+        sessions: settings.sessions,
+        wallTimeSecs: settings.wallTimeSecs,
+        stallSecs: settings.stallSecs,
+        ...optional("model", settings.model),
+        usage: providerOfAgent(name, settings.model),
+      };
+    }),
+  };
+}
+
+async function readAgentUsage(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const rows = await options.readUsage();
+  const window = (item: SubscriptionUsage["windows"][number]): Json => ({
+    label: item.label,
+    ...optional("group", item.group),
+    leftPercent: item.leftPercent,
+    ...optional("resetsAt", item.resetsAt),
+    ...optional("limited", item.limited),
+  });
+  return {
+    usage: rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      ...optional("plan", row.plan),
+      windows: row.windows.map(window),
+      ...(row.tightest === undefined ? {} : { tightest: window(row.tightest) }),
+      ...optional("checkedAt", row.checkedAt),
+      stale: row.stale,
+      ...optional("error", row.error),
+    })),
+  };
+}
+
+/** The handlers by operationId; the stream (`chatEvents`) is served by `stream.ts`. */
+export const HANDLERS: Readonly<Record<string, Handler>> = {
+  listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map(botJson) }),
+  readBot: (input, options) => botJson(botNamed(options, param(input, "bot"))),
+  listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
+  readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
+  openTask,
+  listTasks,
+  readTask,
+  doneTask: (input, options) => {
+    const found = taskNamed(options, param(input, "task"));
+    const pastFailedChecks = body(input).pastFailedChecks === true;
+    if (found.project === undefined) {
+      found.tasks.accept(found.task.id, "person", { pastFailedChecks });
+    } else {
+      acceptProjectTask(found.tasks, found.project.projects.projectPath, found.task.id, "person", {
+        pastFailedChecks,
+      });
+    }
+    return afterAction(options, found);
+  },
+  closeTask: (input, options) => {
+    const found = taskNamed(options, param(input, "task"));
+    found.tasks.close(found.task.id);
+    return afterAction(options, found);
+  },
+  moveTaskToFront: (input, options) => {
+    const found = taskNamed(options, param(input, "task"));
+    found.tasks.moveToFront(found.task.id);
+    return afterAction(options, found);
+  },
+  runChecksAgain: (input, options) => {
+    const found = taskNamed(options, param(input, "task"));
+    found.tasks.recheck(found.task.id);
+    return afterAction(options, found);
+  },
+  readChat,
+  sendMessage,
+  answerQuestion,
+  readInbox,
+  readAgentSettings,
+  readAgentUsage,
+};
+
+/** Resolves a chat id to what it belongs to, for the stream; throws a 404 refusal for no chat. */
+export function chatOwner(options: ResourcesOptions, id: string): { readonly task?: FoundTask } {
+  const target = chatTarget(options, id);
+  return target.kind === "task" ? { task: target.found } : {};
+}
+
+export type { FoundTask };

@@ -127,7 +127,10 @@ function summaryOf(project: ServedProject, task: Task): Record<string, string> {
 }
 
 /** Starts what can start now (ADR 0002 D8), so a receipt says what happened. */
-function startWaiting(context: ToolContext, project: ServedProject): void {
+export function startWaiting(
+  context: { readonly log: (message: string) => void },
+  project: ServedProject,
+): void {
   try {
     project.projects.tasks.startQueued(undefined, {
       owner: { type: "project", id: project.id },
@@ -327,7 +330,7 @@ function permissionChoices(question: PendingQuestion): { allow: string; deny: st
   return { allow, deny };
 }
 
-function answerFor(question: PendingQuestion, args: Record<string, unknown>): AgentAnswer {
+export function answerFor(question: PendingQuestion, args: Record<string, unknown>): AgentAnswer {
   const allow = typeof args.allow === "boolean" ? args.allow : undefined;
   const choice = optionalText(args.choice);
   const chosen = list(args.choices) ?? [];

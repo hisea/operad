@@ -1,0 +1,199 @@
+/**
+ * A real server with the apps' resources over one project and one bot, a fake
+ * agent, and the generated desktop client. Every answer the client gets is
+ * checked against its schema in the description.
+ */
+
+import { expect } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  operadClient,
+  readEvents,
+  type ChatEvent,
+  type OperadClient,
+  type StreamEvent,
+} from "../../desktop/src/api/operad-api.ts";
+import { API, matchRoute, routesOf, schemaProblem, successOf } from "../../src/connection/api.ts";
+import {
+  FakeAdapter,
+  createClientToken,
+  createSessionToken,
+  openBots,
+  openChats,
+  openProjects,
+  openStore,
+  startMcpServer,
+  type SubscriptionUsage,
+} from "../../src/index.ts";
+import { tempRoot } from "../support.ts";
+import { writeSettings } from "./support.ts";
+
+const ROUTES = routesOf(API);
+
+/** Fails the test when an answer does not fit the description. */
+export async function checkAnswer(method: string, url: string, response: Response): Promise<void> {
+  const match = matchRoute(ROUTES, method, new URL(url).pathname);
+  if (match.kind !== "found") return;
+  const success = successOf(API, match.route.operation);
+  if (!response.ok) {
+    const problem = schemaProblem(API, { $ref: "#/components/schemas/Refusal" }, await response.clone().json());
+    expect(problem).toBeUndefined();
+    return;
+  }
+  expect(response.status).toBe(success.status);
+  if (success.type !== "application/json") return;
+  const problem = schemaProblem(API, success.schema, await response.clone().json(), "the answer");
+  expect(problem, `${match.route.operation.operationId}: ${problem ?? ""}`).toBeUndefined();
+}
+
+export const USAGE: readonly SubscriptionUsage[] = [
+  {
+    id: "claude",
+    title: "Claude Max",
+    plan: "Max",
+    windows: [
+      { label: "5h", leftPercent: 60, resetsAt: 1_000 },
+      { label: "7d", group: "opus", leftPercent: 20, resetsAt: 9_000 },
+    ],
+    tightest: { label: "7d", group: "opus", leftPercent: 20, resetsAt: 9_000 },
+    checkedAt: 500,
+    stale: false,
+  },
+  { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+];
+
+export async function httpFixture() {
+  const root = await tempRoot();
+  const alphaPath = join(root, "alpha");
+  mkdirSync(alphaPath);
+  writeSettings(alphaPath, { queues: { default: { agents: ["fake"], places: 1 } } });
+  let now = 1_000;
+  const clock = (): number => now;
+  const store = openStore({ path: join(root, "store.sqlite"), clock });
+  const adapter = new FakeAdapter("fake");
+  const chats = openChats({ store, adapters: [adapter], clock });
+  const alpha = openProjects({ store, projectPath: alphaPath, clock });
+  const bots = openBots({ store, home: root, clock });
+  bots.create({ name: "helper", agent: "fake", model: "small" });
+  const logged: string[] = [];
+  const server = startMcpServer({
+    store,
+    chats,
+    projects: [{ id: "alpha", projects: alpha }],
+    log: (line) => logged.push(line),
+    resources: {
+      tasks: alpha.tasks,
+      bots,
+      agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
+      agentNames: ["fake", "pi"],
+      readUsage: () => Promise.resolve(USAGE),
+    },
+  });
+  const { token } = createClientToken(store, { client: "desktop" });
+  const session = createSessionToken(store, { session: "lead", projects: ["alpha"] }).token;
+  const checked: Promise<void>[] = [];
+  const client = (given = token): OperadClient =>
+    operadClient({
+      baseUrl: server.origin,
+      token: given,
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        checked.push(checkAnswer(init.method ?? "GET", url, response));
+        return response;
+      },
+    });
+  return {
+    root,
+    store,
+    adapter,
+    chats,
+    alpha,
+    bots,
+    server,
+    token,
+    session,
+    logged,
+    api: client(),
+    client,
+    tick(ms: number): void {
+      now += ms;
+    },
+    async stop(): Promise<void> {
+      await Promise.all(checked);
+      await server.stop();
+      store.close();
+    },
+  };
+}
+
+export type HttpFixture = Awaited<ReturnType<typeof httpFixture>>;
+
+/** A raw request with a token, for what the generated client does not send. */
+export function raw(f: HttpFixture, method: string, path: string, token?: string, body?: string): Promise<Response> {
+  return fetch(`${f.server.origin}${path}`, {
+    method,
+    headers: {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body }),
+  });
+}
+
+/** A chat's stream; `next` waits for its next event, and `until` for one that fits. */
+export async function follow(f: HttpFixture, chat: string, lastEventId?: string) {
+  const abort = new AbortController();
+  const response = await f.api.chatEvents(chat, lastEventId, abort.signal);
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+  const events = readEvents<ChatEvent>(response);
+  const next = async (): Promise<StreamEvent<ChatEvent> | undefined> => {
+    const result = await events.next();
+    if (result.done === true) return undefined;
+    const problem = schemaProblem(API, { $ref: "#/components/schemas/ChatEvent" }, result.value.data, "the event");
+    expect(problem).toBeUndefined();
+    return result.value;
+  };
+  return {
+    next,
+    async until(fits: (event: ChatEvent) => boolean): Promise<StreamEvent<ChatEvent>> {
+      for (;;) {
+        const event = await next();
+        if (event === undefined) throw new Error("the stream ended");
+        if (fits(event.data)) return event;
+      }
+    },
+    close: () => abort.abort(),
+  };
+}
+
+/** Moves a task to pending, waiting for acceptance with its checks passed. */
+export function toAcceptance(f: HttpFixture, task: string): void {
+  f.alpha.tasks.finishWork(task);
+  f.alpha.tasks.checkPassed(task);
+}
+
+/** Resolves once the chat has stored `count` events of a type. */
+export async function chatEvent(f: HttpFixture, chat: string, type: "message" | "question", count: number): Promise<void> {
+  const stream = f.chats.stream(chat, { after: 0 });
+  let seen = 0;
+  try {
+    for await (const event of stream) {
+      if (event.type === type) seen += 1;
+      if (seen >= count) return;
+    }
+  } finally {
+    stream.close();
+  }
+}
+
+/** Resolves once the chat's running reply says `text` so far. */
+export function outputReaches(f: HttpFixture, chat: string, text: string): Promise<void> {
+  const reached = Promise.withResolvers<void>();
+  let sofar = "";
+  const stop = f.chats.watchOutput(chat, (output) => {
+    sofar = sofar.slice(0, output.from) + output.text;
+    if (sofar === text) reached.resolve();
+  });
+  return reached.promise.finally(stop);
+}

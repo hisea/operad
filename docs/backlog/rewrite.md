@@ -85,7 +85,7 @@ The first tasks on the new server (subscription usage, short task ids, `rename_t
 
 - A model per use (owner, 2026-12-16): today `agents.json` gives one model per agent for every project and queue, and an agent's name must be one of the known agents, so claude cannot write code with one model and review with another. Wanted: a model chosen per queue (and perhaps per task), for example claude on opus for work and on sonnet for reviews. Changes a setting a person sees: settle the setting's name and place with the owner first.
 - Settings are read only when the server starts: a change to `.operad/project.json` (the review queue raised to 2 places) or to `agents.json` needs a restart, and a restart interrupts running tasks. Reread them while running, or say in `doctor` that a restart is pending.
-- A person cannot see task state without asking the lead: the server has only `/mcp` until the desktop and iPhone apps are wired to it.
+- A person cannot see task state without asking the lead: the server has only `/mcp` until the desktop and iPhone apps are wired to it. The fixed resources are in `src/connection/api.json` (T 261217-s76j, in review); the apps are not wired yet.
 - The lead's opening message shows in the task's chat as from the person, not from its opener.
 - `.operad/logs/` is left untracked in the main checkout: ignore it in `.gitignore`, or write logs outside the repository.
 - A task's title could not follow its brief when the brief changed: `rename_task` added (in review).

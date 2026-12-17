@@ -632,3 +632,29 @@ merge.
 | 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
 | 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
 | 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-s76j-M1 | src/connection/http.ts | let any token through to the resources | client tokens > no resource is served without a client token, with a wrong one, or with a session's |
+| 261217-s76j-M2 | src/connection/http.ts | kept a stream open after its client token was revoked | client tokens > a revoked client token is refused, and its open stream ends |
+| 261217-s76j-M3 | src/connection/stream.ts | ignored Last-Event-ID and replayed the chat from its start | the stream > delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect |
+| 261217-s76j-M4 | src/chats/chats.ts | did not give a new output listener the reply so far | the stream > a reconnect during a reply gets the reply so far again |
+| 261217-s76j-M5 | src/chats/chats.ts | did not pass the agent's output on as it came | the stream > delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect |
+| 261217-s76j-M6 | src/connection/stream.ts | sent no task state or step changes on a task's chat stream | the stream > a task's chat streams its state and step changes |
+| 261217-s76j-M7 | src/connection/resources.ts | recorded a person's answer as relayed | the inbox > shows a pending task and a question, and a person's answer reaches the waiting session |
+| 261217-s76j-M8 | src/connection/resources.ts | listed a working task's question in the inbox as the task | the inbox > shows a pending task and a question, and a person's answer reaches the waiting session |
+| 261217-s76j-M9 | src/connection/resources.ts | Done merged past failed checks without the person confirming | tasks > Done merges a task waiting to be accepted, and asks to confirm past failed checks |
+| 261217-s76j-M10 | src/connection/resources.ts | Move to front did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M11 | src/connection/resources.ts | Run checks again did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M12 | src/connection/resources.ts | Close did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M13 | src/connection/resources.ts | recorded a session, not the project's chat, as the opener of a task a person opened | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M14 | src/connection/http.ts | skipped checking a body against its schema | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M15 | src/connection/resources.ts | did not give a reply to a working task to its running session | chats > a reply to a working task reaches its running session, and one to a queued task waits |
+| 261217-s76j-M16 | src/connection/resources.ts | ran a project's chat outside the project's folder | chats > a reply in a project's chat opens it and its agent answers in the project's folder |
+| 261217-s76j-M17 | src/connection/resources.ts | dropped the bot's model from its chat | chats > a reply in a bot's chat runs the bot's agent and model in its folder |
+| 261217-s76j-M18 | src/connection/resources.ts | named the agent, not its subscription, as its usage row | the agents' settings > shows each agent's settings and the usage of its subscription |
+| 261217-s76j-M19 | src/connection/resources.ts | dropped a usage row's stale mark and reason | the agents' settings > shows each agent's settings and the usage of its subscription |
+| 261217-s76j-M20 | src/connection/resources.ts | ignored the state filter of the task list | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M21 | src/connection/resources.ts | dropped the text the server added to a message | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M22 | src/connection/resources.ts | served a chat that does not exist | chats > a reply in a bot's chat runs the bot's agent and model in its folder |
+| 261217-s76j-M23 | scripts/generate-api.ts | never found a generated file out of date | the generated files > a file that differs from the description is out of date |
+| 261217-s76j-M24 | scripts/generate-api.ts | did not check that a property's $ref resolves | the description > the check finds an inline object, a lost reference and a path parameter with no definition |
+| 261217-s76j-M25 | src/connection/api.ts | served a route for any method | the routes > a path the description does not name is not served, and a wrong method is refused |
+| 261217-s76j-M26 | src/cli/main.ts | printed no token for serve token --client | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |

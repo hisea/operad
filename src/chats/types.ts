@@ -139,6 +139,12 @@ export type ChatEvent =
       readonly relayedBy?: string | undefined;
     };
 
+/** A piece of the running reply's text: `text` goes at character `from` of the reply so far. */
+export interface ChatOutput {
+  readonly from: number;
+  readonly text: string;
+}
+
 /** A live stream of a chat's new events; close it or break out of the loop when done. */
 export interface ChatEventStream extends AsyncIterable<ChatEvent> {
   close(): void;
@@ -213,6 +219,13 @@ export interface Chats {
     answer: AgentAnswer,
     options?: AnswerQuestionOptions,
   ): Promise<boolean>;
+
+  /**
+   * The agent's output of the running reply as it comes, which is stored only
+   * as the reply message when the round ends. A listener first gets what the
+   * reply said so far, from 0, then each new piece.
+   */
+  watchOutput(id: string, listener: (output: ChatOutput) => void): () => void;
 
   /** A live stream of the chat's new events, optionally from a sequence. */
   stream(id: string, options?: ChatStreamOptions): ChatEventStream;

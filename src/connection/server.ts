@@ -1,14 +1,18 @@
 /**
- * MCP over HTTP (ADR 0002 D10, D11). `POST /mcp` answers one JSON-RPC message
- * and `GET /mcp` is the server-sent event stream of the session's channel
- * messages. Every request needs a session token; nothing logs it.
+ * The server's HTTP: MCP over HTTP (ADR 0002 D11) and, when given, the fixed
+ * resources of the apps (ADR 0002 D10, `http.ts`). `POST /mcp` answers one
+ * JSON-RPC message and `GET /mcp` is the server-sent event stream of the
+ * session's channel messages. MCP needs a session token, every other request a
+ * client token; nothing logs either.
  */
 
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
+import { bearer, resourceServer, type ResourceServer } from "./http.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
 import { verifySessionToken, type SessionGrant } from "./tokens.ts";
+import type { ResourcesOptions } from "./resources.ts";
 import type { ServedProject } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
@@ -21,10 +25,15 @@ export interface McpServerOptions {
   readonly port?: number | undefined;
   readonly hostname?: string | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /** The apps' resources; without them only MCP is served. */
+  readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
 
 export interface McpServer {
+  /** The MCP endpoint. */
   readonly url: string;
+  /** The server's origin, where the resources are. */
+  readonly origin: string;
   stop(): Promise<void>;
 }
 
@@ -32,16 +41,15 @@ interface Stream {
   readonly close: () => void;
 }
 
-function bearer(request: Request): string | undefined {
-  const header = request.headers.get("authorization");
-  return header === null ? undefined : /^Bearer +(\S+)$/i.exec(header)?.[1];
-}
-
 export function startMcpServer(options: McpServerOptions): McpServer {
   const { store, chats, projects } = options;
   const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
   /** One stream for each session: a newer one replaces the older. */
   const streams = new Map<string, Stream>();
+  const resources: ResourceServer | undefined =
+    options.resources === undefined
+      ? undefined
+      : resourceServer({ ...options.resources, store, chats, projects, log });
 
   const events = (token: string, grant: SessionGrant): Response => {
     const encoder = new TextEncoder();
@@ -91,6 +99,9 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     hostname: options.hostname ?? "127.0.0.1",
     port: options.port ?? 0,
     async fetch(request, self) {
+      if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
+        return resources.answer(request, () => self.timeout(request, 0));
+      }
       const token = bearer(request);
       const grant = token === undefined ? undefined : verifySessionToken(store, token);
       if (token === undefined || grant === undefined) {
@@ -122,8 +133,10 @@ export function startMcpServer(options: McpServerOptions): McpServer {
 
   return {
     url: `http://${server.hostname}:${server.port}${MCP_PATH}`,
+    origin: `http://${server.hostname}:${server.port}`,
     async stop() {
       for (const stream of [...streams.values()]) stream.close();
+      resources?.closeStreams();
       await server.stop(true);
     },
   };
