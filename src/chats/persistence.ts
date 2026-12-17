@@ -27,6 +27,7 @@ import {
 /** The metadata a chat object row holds. */
 export interface ChatMeta {
   readonly agent: string;
+  readonly model?: string | undefined;
   readonly folder: string;
   readonly access: AccessProfile;
   readonly sessionId?: string | undefined;
@@ -43,6 +44,11 @@ function nonEmpty(value: unknown, label: string): string {
   const found = text(value, label);
   if (found.length === 0) throw new ChatInputError(`${label} in the stored chat is empty`);
   return found;
+}
+
+function optionalModel(value: unknown, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  return nonEmpty(value, label);
 }
 
 function number(value: unknown, label: string): number {
@@ -72,6 +78,7 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
+  if (meta.model !== undefined) data.model = meta.model;
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
   return data;
 }
@@ -83,8 +90,10 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
   }
   const data = stored.data;
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
+  const model = optionalModel(data.model, "model");
   return {
     agent: nonEmpty(data.agent, "agent"),
+    ...(model === undefined ? {} : { model }),
     folder: nonEmpty(data.folder, "folder"),
     access: decodeAccess(data.access),
     ...(sessionId === undefined ? {} : { sessionId }),
@@ -357,6 +366,7 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
   return {
     id: stored.id,
     agent: meta.agent,
+    ...(meta.model === undefined ? {} : { model: meta.model }),
     folder: meta.folder,
     access: meta.access,
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),

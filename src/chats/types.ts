@@ -104,6 +104,8 @@ export interface AnsweredQuestion extends PendingQuestion {
 export interface Chat {
   readonly id: string;
   readonly agent: string;
+  /** The model the next session uses; unset uses the agent's configured model or its default. */
+  readonly model?: string | undefined;
   readonly folder: string;
   readonly access: AccessProfile;
   readonly sessionId?: string | undefined;
@@ -118,6 +120,8 @@ export interface Chat {
 export interface OpenChatInput {
   readonly id?: string | undefined;
   readonly agent: string;
+  /** The model the next session uses; unset uses the agent's configured model or its default. */
+  readonly model?: string | undefined;
   /** The folder the agent works in. */
   readonly folder: string;
   readonly access?: AccessProfile | undefined;
@@ -129,9 +133,13 @@ export interface SendMessageInput {
   readonly attachments?: readonly AttachmentInput[] | undefined;
   /** Start a new agent session for this message, not resume the earlier one. */
   readonly newSession?: boolean | undefined;
-  /** Internal: the session that sent it; omitted when the person sends it. */
+}
+
+/** Server-only metadata for storing a message; never read from caller input. */
+export interface PostOptions {
+  /** The session that sent it; omitted means the person. */
   readonly sender?: ChatMessageSender | undefined;
-  /** Internal: server-written text sent after it to the agent, not part of it. */
+  /** Server-written text sent after it to the agent, not part of it. */
   readonly appended?: string | undefined;
 }
 
@@ -210,7 +218,7 @@ export interface Chats {
    */
   deliver(id: string, text: string, options?: DeliverOptions): Promise<boolean>;
   /** Stores a person's message without starting a round; `run` answers it. */
-  post(id: string, input: SendMessageInput): Promise<ChatMessage>;
+  post(id: string, input: SendMessageInput, options?: PostOptions): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
   /** Stops the running reply, if any, and resolves when its round has ended. */

@@ -174,6 +174,16 @@ describe("the codex adapter", () => {
     ).toBe(true);
   });
 
+  test("a task's model reaches codex's thread and turn requests", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({ ...accessOf(env, {}), model: "task-model" }),
+    );
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("thread/start")[0]?.model).toBe("task-model");
+    expect(env.paramsOf("turn/start")[0]?.model).toBe("task-model");
+  });
+
   test("a prompt that starts with a slash reaches codex as text", async () => {
     const env = await setup("done");
     const { end } = await runSession(await env.adapter.start({ ...accessOf(env, {}), prompt: "/clear hi" }));

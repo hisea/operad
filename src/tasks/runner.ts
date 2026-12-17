@@ -362,10 +362,12 @@ class TaskRunner implements Runner {
   }
 
   private async ensureChat(task: Task, project: Projects): Promise<void> {
+    const model = this.tasks.modelOf(task);
     const input = {
       agent: this.agentOf(task),
       folder: this.folderOf(task, project),
       access: taskAccess(project.settings(), task.review !== undefined),
+      ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
     else this.chats.configure(task.id, input);
@@ -444,14 +446,26 @@ class TaskRunner implements Runner {
     const run = unanswered.length > 0 && !news && !changedAgent && (session !== undefined || !answeredBefore);
     if (!run) {
       const sources = full ? task.messages.filter((item) => item.note !== true) : fresh;
-      const posts: {
-        text: string;
-        sender?: TaskMessage["sender"];
-        appended?: string;
-      }[] = sources.map((item) => ({
-        text: item.text,
-        ...(item.sender === undefined ? {} : { sender: item.sender }),
-      }));
+      // Keep one joined message when the sender is the same; only different
+      // senders need separate messages so read_task reports each one.
+      const senderKey = (sender: TaskMessage["sender"]): string =>
+        sender === undefined || sender.type === "person"
+          ? "person"
+          : sender.type === "session"
+            ? `session:${sender.id}`
+            : "server";
+      const posts: { text: string; sender?: TaskMessage["sender"]; appended?: string }[] = [];
+      for (const item of sources) {
+        const last = posts[posts.length - 1];
+        if (last !== undefined && senderKey(last.sender) === senderKey(item.sender)) {
+          last.text = `${last.text}\n\n---\n\n${item.text}`;
+        } else {
+          posts.push({
+            text: item.text,
+            ...(item.sender === undefined ? {} : { sender: item.sender }),
+          });
+        }
+      }
       const trailing: string[] = [];
       // A new session is told of the last failure again.
       if (failed || (full && task.lastFailure !== undefined)) {
@@ -475,14 +489,19 @@ class TaskRunner implements Runner {
         if (last !== undefined) last.appended = trailing.join("\n\n---\n\n");
       }
       for (const [index, post] of posts.entries()) {
-        const message = await this.chats.post(id, {
-          text: post.text,
-          ...(post.sender === undefined ? {} : { sender: post.sender }),
-          ...(post.appended === undefined ? {} : { appended: post.appended }),
-          ...(index === posts.length - 1 && full && session !== undefined
-            ? { newSession: true }
-            : {}),
-        });
+        const message = await this.chats.post(
+          id,
+          {
+            text: post.text,
+            ...(index === posts.length - 1 && full && session !== undefined
+              ? { newSession: true }
+              : {}),
+          },
+          {
+            ...(post.sender === undefined ? {} : { sender: post.sender }),
+            ...(post.appended === undefined ? {} : { appended: post.appended }),
+          },
+        );
         posted = message.id;
       }
       sent = task.messages.length;

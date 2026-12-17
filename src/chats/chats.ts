@@ -58,6 +58,7 @@ import {
   type DeliverOptions,
   type OpenChatInput,
   type PendingQuestion,
+  type PostOptions,
   type SendMessageInput,
 } from "./types.ts";
 
@@ -202,6 +203,7 @@ class ChatService implements Chats {
     if (!isRecord(input)) throw new ChatInputError("open needs a chat input object");
     const agent = requireText(input.agent, "agent");
     if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    const model = input.model === undefined ? undefined : requireText(input.model, "model");
     const folder = requireText(input.folder, "folder");
     const access = input.access ?? defaultAccess();
     if (!isRecord(access)) throw new ChatInputError("access must be an object");
@@ -212,6 +214,7 @@ class ChatService implements Chats {
     const now = this.clock();
     const meta: ChatMeta = {
       agent,
+      ...(model === undefined ? {} : { model }),
       folder,
       access,
       createdAt: now,
@@ -278,7 +281,7 @@ class ChatService implements Chats {
     return message;
   }
 
-  async post(id: string, input: SendMessageInput): Promise<ChatMessage> {
+  async post(id: string, input: SendMessageInput, options: PostOptions = {}): Promise<ChatMessage> {
     await this.requireChat(id);
     if (!isRecord(input)) throw new ChatInputError("a message must be an object");
     const rawText = input.text;
@@ -290,7 +293,7 @@ class ChatService implements Chats {
     if (rawAttachments !== undefined && !Array.isArray(rawAttachments)) {
       throw new ChatInputError("a message's attachments must be an array");
     }
-    if (input.appended !== undefined && typeof input.appended !== "string") {
+    if (options.appended !== undefined && typeof options.appended !== "string") {
       throw new ChatInputError("a message's appended text must be a string");
     }
     const attachmentsInput = rawAttachments ?? [];
@@ -299,8 +302,8 @@ class ChatService implements Chats {
     }
     const messageId = this.newMessageId();
     const attachments = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
-    const sender: ChatMessageSender = (input as SendMessageInput).sender ?? { type: "person" };
-    const appended = (input as SendMessageInput).appended;
+    const sender: ChatMessageSender = options.sender ?? { type: "person" };
+    const appended = options.appended;
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -424,9 +427,11 @@ class ChatService implements Chats {
     if (stored === undefined) throw new ChatNotFoundError(id);
     const agent = requireText(input.agent, "agent");
     if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    const model = input.model === undefined ? undefined : requireText(input.model, "model");
     const meta = decodeChatMeta(stored);
     const next: ChatMeta = {
       agent,
+      ...(model === undefined ? {} : { model }),
       folder: requireText(input.folder, "folder"),
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
@@ -768,6 +773,7 @@ class ChatService implements Chats {
         cwd: meta.folder,
         prompt: promptFor(pending),
         access: meta.access,
+        ...(meta.model === undefined ? {} : { model: meta.model }),
       };
       const held = this.placeFor?.(chatId);
       const options = {

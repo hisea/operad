@@ -621,3 +621,27 @@ merge.
 | 261217-wzxp-M4 | src/chats/chats.ts | stored a person's new message without a sender and defaulted it to the server | who sent a task's chat messages > a person's message through the chats function reads from the person |
 | 261217-wzxp-M5 | src/chats/persistence.ts | defaulted a stored message without a sender to the server instead of leaving it old | who sent a task's chat messages > a message stored before senders were kept reads as it did |
 | 261217-wzxp-M6 | src/tasks/runner.ts | put the server's first-message line into the opener's message text | who sent a task's chat messages > open_task's first message reads from the opener, without the server's line |
+| 261217-azuv-M1 | src/tasks/tasks.ts | modelForAgent returned no model for a queue entry with models | a task's model > a queue entry with models starts its task on the first model, over the agents' fallback |
+| 261217-azuv-M2 | src/tasks/tasks.ts | modelOf returned the queue's first model instead of the task's named model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M3 | src/tasks/tasks.ts | open skipped checking the named model against the queue's allowed models | a task's model > a task naming a model no agent of its queue allows is refused with the allowed models |
+| 261217-azuv-M4 | src/tasks/tasks.ts | modelForAgent dropped the agents settings' model fallback for a plain agent name | a task's model > a plain agent name still uses the agents settings' model |
+| 261217-azuv-M5 | src/connection/tools.ts | open_review dropped the named model | a task's model > a review opened with a model uses it |
+| 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
+| 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |
+| 261217-azuv-M9 | src/agents/claude/index.ts | dropped the task's model from claude's SDK options | the claude adapter session > a task's model reaches claude's SDK options |
+| 261217-azuv-M10 | src/agents/codex/index.ts | dropped the task's model from codex's thread and turn requests | the codex adapter > a task's model reaches codex's thread and turn requests |
+| 261217-azuv-M11 | src/agents/pi/index.ts | dropped the task's model from pi's session | the pi adapter session > a task's model reaches pi's session over the adapter's own model |
+| 261217-azuv-M12 | src/agents/grok/index.ts | dropped the task's model from grok's session config | the grok adapter > a task's model reaches grok's session config |
+| 261217-azuv-M13 | src/agents/agy/index.ts | dropped the task's model from agy's session config | the agy adapter > a task's model reaches agy's session config |
+| 261217-azuv-M14 | src/agents/radian/index.ts | dropped the task's model from radian's command flag | the radian adapter > a task's model reaches radian as its --model flag |
+| 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
+| 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
+| 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-wzxp-M7 | src/chats/chats.ts | read sender and appended text from the caller's message input | who sent a task's chat messages > an app-style input cannot set a sender or appended text |
+| 261217-wzxp-M8 | src/connection/tools.ts | omitted the server's added text from a chat message in read_task | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
+| 261217-wzxp-M9 | src/tasks/runner.ts | split a new-session re-run's same-sender messages instead of joining them | after the server is killed > a re-run in a new session posts several messages as one joined message |
+| 261217-wzxp-M10 | src/tasks/runner.ts | dropped newSession from a new-session re-run | after the server is killed > a re-run in a new session posts several messages as one joined message |
+| 261217-wzxp-M11 | src/tasks/tasks.ts | dropped the server sender from a prepare conflict note | who sent a task's chat messages > a conflict note reads as from the server |
+| 261217-wzxp-M12 | src/tasks/tasks.ts | dropped the sender when seeding a repeating task's child | who sent a task's chat messages > a repeating child inherits its sender |
+| 261217-wzxp-M13 | src/chats/persistence.ts | read a malformed stored sender as the server instead of leaving it a person | who sent a task's chat messages > a malformed stored sender reads as a person message |

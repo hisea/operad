@@ -47,6 +47,7 @@ function setup(
   responses: readonly FakeResponse[],
   options: {
     readonly model?: string;
+    readonly extraModels?: readonly string[];
     readonly access?: Record<string, unknown>;
     readonly env?: Record<string, string>;
     readonly adapter?: Partial<PiAdapterOptions>;
@@ -60,7 +61,7 @@ function setup(
   const agentDir = join(dir, "agent");
   const sessionDir = join(dir, "sessions");
   const contexts = join(dir, "contexts.jsonl");
-  const provider = new FakeProvider();
+  const provider = new FakeProvider("fake", "fake-model", options.extraModels ?? []);
   for (const response of responses) provider.enqueue(response);
   provider.onStream = () => {
     const context = provider.contexts.at(-1);
@@ -412,6 +413,18 @@ describe("the pi adapter session", () => {
     expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
     expect(seen.filter((event) => event.type === "end")).toHaveLength(1);
     expect(await session.sendMessage("too late")).toBe(false);
+  });
+
+  test("a task's model reaches pi's session over the adapter's own model", async () => {
+    const h = setup([{ text: "ok" }], {
+      extraModels: ["task-model"],
+      adapter: { model: undefined },
+    });
+    const { end } = await runSession(
+      await h.adapter.start({ ...request(h), model: "fake/task-model" }),
+    );
+    expect(end.reason).toBe("done");
+    expect(h.provider.modelIds.at(-1)).toBe("fake/task-model");
   });
 
   test("an unknown model or a missing resumed session fails with a clear message", async () => {

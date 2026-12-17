@@ -164,6 +164,19 @@ describe("the agy adapter", () => {
     ).toBe(true);
   });
 
+  test("a task's model reaches agy's session config", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({ ...request(env, { level: "full" }), model: "task-model" }),
+    );
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("session/set_config_option")).toContainEqual({
+      sessionId: "fake-agy-session",
+      configId: "model",
+      value: "task-model",
+    });
+  });
+
   test("the run's temporary settings carry the profile's path denies and asks", async () => {
     const env = await setup("done");
     await runSession(
