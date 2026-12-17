@@ -104,6 +104,7 @@ export interface WorldOptions {
   readonly projects?: readonly string[] | undefined;
   readonly agents?: AgentsSettings | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly onLog?: ((line: string) => void) | undefined;
 }
 
 export function openWorld(options: WorldOptions) {
@@ -129,7 +130,10 @@ export function openWorld(options: WorldOptions) {
     projects,
     home,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-    log: (line) => logged.push(line),
+    log: (line) => {
+      logged.push(line);
+      options.onLog?.(line);
+    },
   });
   const project = (id = names[0] ?? "p") => {
     const found = runner.served.find((item) => item.id === id);

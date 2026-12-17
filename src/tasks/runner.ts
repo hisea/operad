@@ -45,9 +45,10 @@ import {
 import { openProjects, type Projects } from "../projects/projects.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
-import { acceptProjectTask } from "../projects/review.ts";
+import { acceptProjectTask, taskCommit } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
+import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
 import {
   DEFAULT_COMMAND_TIMEOUT_SECS,
@@ -105,6 +106,8 @@ export interface RunnerDoneOptions {
   readonly by: TaskAcceptActor;
   /** The person confirmed merging although the checks failed. */
   readonly pastFailedChecks?: boolean | undefined;
+  /** The person confirmed accepting past a critical or major review finding. */
+  readonly pastReviewFindings?: boolean | undefined;
 }
 
 export interface Runner {
@@ -183,8 +186,19 @@ export function taskAccess(settings: ResolvedProjectSettings, review: boolean): 
   });
 }
 
+export const MAX_FINDING_FIELD_CHARS = 200;
+
 function oneLine(text: string): string {
-  return text.replace(/\r?\n/g, " ").trim();
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findingField(text: string): string {
+  const line = oneLine(text);
+  if (line.length <= MAX_FINDING_FIELD_CHARS) return line;
+  return `${line.slice(0, MAX_FINDING_FIELD_CHARS - 1)}…`;
 }
 
 function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
@@ -392,6 +406,13 @@ class TaskRunner implements Runner {
       })) {
         this.restarted.add(task.id);
         this.drive(task.id);
+      }
+      for (const task of this.tasks.list({
+        owner: { type: "project", id: project.id },
+      })) {
+        if (task.state === "pending" || (task.review !== undefined && task.state === "done")) {
+          this.advanceReview(task);
+        }
       }
     }
     for (const bot of this.botsList()) {
@@ -726,6 +747,7 @@ class TaskRunner implements Runner {
   private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
+    if (task !== undefined) this.advanceReview(task);
     if (task?.state !== "working") this.retiredTasks.delete(id);
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
@@ -742,6 +764,107 @@ class TaskRunner implements Runner {
     }
     if (task?.state === "working") this.drive(id);
     if (schedule) this.schedule();
+  }
+
+  private advanceReview(task: Task): void {
+    try {
+      if (task.review !== undefined) this.finishReview(task);
+      else this.maybeOpenReview(task);
+    } catch (error) {
+      this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
+    }
+  }
+
+  private maybeOpenReview(task: Task): void {
+    if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
+    if (task.changed === false || task.head < 1 || task.checked !== task.head) return;
+    if (task.owner.type !== "project") return;
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const commit = taskCommit(served.projects.projectPath, task.id);
+    if (commit === undefined) return;
+    const opened = this.tasks.list({ owner: task.owner }).some(
+      (candidate) =>
+        candidate.review?.of === task.id && candidate.review.commit === commit,
+    );
+    if (opened) return;
+    served.projects.openTask({
+      owner: task.owner,
+      opener: task.opener,
+      title: `Review of ${task.title ?? task.id}`,
+      message: `Please review this task's latest commit against its brief and messages (task ${task.id}, commit ${commit}).`,
+      sender: { type: "server" },
+      review: { of: task.id, commit },
+      reviewAutomatic: true,
+      reviewSeries: task.reviewSeries ?? 0,
+      rules: { queue: review.queue },
+    });
+    this.schedule();
+  }
+
+  private finishReview(task: Task): void {
+    if (task.review === undefined || task.state !== "done" || task.reviewHandled === true) {
+      return;
+    }
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const findings = parseFindingsBlock(task.result ?? "");
+    this.tasks.reviewFinished(task.id, findings);
+    if (task.reviewAutomatic !== true) return;
+    if (task.reviewCancelled === true) return;
+    const reviewed = this.tasks.get(task.review.of);
+    if (
+      reviewed === undefined ||
+      reviewed.state !== "pending" ||
+      reviewed.reason !== "waiting for acceptance"
+    ) {
+      return;
+    }
+    if (findings === undefined) {
+      this.tasks.reviewWait(reviewed.id, "review gave no findings");
+      return;
+    }
+    const majors = findings.filter(
+      (finding) => finding.severity === "critical" || finding.severity === "major",
+    );
+    if (majors.length === 0) {
+      this.tasks.reviewWait(reviewed.id, "review is clean");
+      return;
+    }
+    const majorRounds = this.tasks
+      .list({ owner: task.owner })
+      .filter(
+        (candidate) =>
+          candidate.review?.of === reviewed.id &&
+          candidate.reviewAutomatic === true &&
+          (candidate.reviewSeries ?? 0) === (reviewed.reviewSeries ?? 0) &&
+          candidate.reviewCancelled !== true &&
+          candidate.findings?.some(
+            (finding) => finding.severity === "critical" || finding.severity === "major",
+          ) === true,
+      ).length;
+    if (majorRounds >= review.rounds) {
+      this.tasks.reviewWait(
+        reviewed.id,
+        `review found major problems ${majorRounds} times`,
+      );
+      return;
+    }
+    const lines = majors.map(
+      (finding) =>
+        `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
+    );
+    const header = `These are findings from the review of task ${reviewed.id}:`;
+    this.tasks.reply(reviewed.id, `${header}\n${lines.join("\n")}`, {
+      sender: { type: "server" },
+    });
+    this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */

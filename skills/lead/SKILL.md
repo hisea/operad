@@ -37,16 +37,23 @@ longer says what the task does, call `rename_task` with the new title.
 
 ## Review and acceptance
 
-- When a task changes code and waits for acceptance (`pending`, reason
-  `waiting for acceptance`), open a review task with `open_review` before you
-  accept it. Give a clear `text`: what to check. The review brief is added by
-  the server, so do not repeat it.
+- If the project's settings name a `review` queue, the server opens the review
+  itself when a task changes code and waits for acceptance (`pending`, reason
+  `waiting for acceptance`). Do not call `open_review` for it. Act on what the
+  inbox escalates (such as `review found major problems` or `review gave no
+  findings`) and on the minor findings shown in `list_inbox`.
+- Without that setting, when a task changes code and waits for acceptance
+  (`pending`, reason `waiting for acceptance`), open a review task with
+  `open_review` before you accept it. Give a clear `text`: what to check. The
+  review brief is added by the server, so do not repeat it.
 - Read the review with `read_task` when it ends. A review is done with its last
-  message as the result and records the commit it read.
+  message as the result and records the commit it read. Its `findings` are
+  shown on both the review and the reviewed task.
 - Never call `accept_task` while a major or critical finding is open. If the
   review found one, call `reply_to_task` on the reviewed task with what to
   change, in concrete terms that name the trigger or the missing requirement.
-  The task goes back to work; after the new work, open a new review.
+  The task goes back to work; after the new work, open a new review when the
+  server does not.
 - Accept with `accept_task` only when the latest review read the commit to be
   merged and has no open major or critical finding, and the task's checks
   passed. If accepting is refused because the opener is not authorised or the
