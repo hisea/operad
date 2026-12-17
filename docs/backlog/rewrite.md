@@ -79,6 +79,19 @@ The first goal is dogfooding: this repository's own tasks run on this server, le
 - Built-in tailnet node (step 6, connection): copy the old repository's `packages/tailscale` (libtailscale through bun:ffi, about 2400 lines, hand-tested 2026-12-13/14: login link as a pending item, ts.net certificate, tailnet users limited to the owner, the pairing token still required) into `src/connection/tailnet/` as part of the connection module, with its tests and prebuilt libraries per platform; then the same hand test on the phone over cellular. Windows was never built: try it on the Windows test machine. iOS keeps its embedded TailscaleKit (step 7). The desktop needs a node only when it reaches a server on another computer: with Electrobun it reuses the server's bun:ffi code, with Native Shell it would call the same library from its Rust module; until then such a desktop uses the Tailscale app.
 - Open question (owner, 2026-12-16): should the server move to Rust? Decide after dogfooding, from measurements of the TypeScript server (CPU and memory of serve with real tasks, start time, the size of what is shipped with Bun included) and the cost of the agents' libraries that are TypeScript only (pi runs in process today).
 
+## Found while dogfooding (2026-12-16)
+
+The first tasks on the new server (subscription usage, short task ids, `rename_task`) showed these. Not started unless a line says so.
+
+- A model per use (owner, 2026-12-16): today `agents.json` gives one model per agent for every project and queue, and an agent's name must be one of the known agents, so claude cannot write code with one model and review with another. Wanted: a model chosen per queue (and perhaps per task), for example claude on opus for work and on sonnet for reviews. Changes a setting a person sees: settle the setting's name and place with the owner first.
+- Settings are read only when the server starts: a change to `.operad/project.json` (the review queue raised to 2 places) or to `agents.json` needs a restart, and a restart interrupts running tasks. Reread them while running, or say in `doctor` that a restart is pending.
+- A person cannot see task state without asking the lead: the server has only `/mcp` until the desktop and iPhone apps are wired to it.
+- The lead's opening message shows in the task's chat as from the person, not from its opener.
+- `.operad/logs/` is left untracked in the main checkout: ignore it in `.gitignore`, or write logs outside the repository.
+- A task's title could not follow its brief when the brief changed: `rename_task` added (in review).
+- Task ids were `task-<uuid>`: the owner chose `YYMMDD-xxxx`, for example `261216-k3m9` (in review).
+- Channel events from the new server reach a Claude Code session only when it starts with `--dangerously-load-development-channels server:operad-next` (checked: a pending event arrived).
+
 ## Open questions for the owner
 
 1. Decided by the owner on 2026-12-15: the terminal client (TUI) is dropped; Telegram stays; Usage is built in and follows the agents' settings; trigger rules are dropped (confirmed by the owner on 2026-12-16: "trigger先去掉，以后需要再说"; an outside event can open a task through the HTTP or MCP task tools if it is ever needed). The Terminal page stays (owner, 2026-12-16).
