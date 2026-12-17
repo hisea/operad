@@ -5,7 +5,6 @@ import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
   ProjectSettingsError,
-  TaskRuleError,
   capLogFile,
   capLogText,
   createProjectLogger,
@@ -141,25 +140,25 @@ describe("project settings", () => {
     expect(read.settings.mergedCheck.batch).toBe(1);
   });
 
-  test("a project task that changes code needs at least one check", async () => {
+  test("a project with no checks opens code tasks that wait to be accepted", async () => {
     const root = await tempRoot();
     const path = join(root, "settings.json");
     const store = openStore({ path });
     try {
       const tasks = openTasks({ store });
       const settings = defaultProjectSettings();
-      expect(() =>
-        openProjectTask(
-          tasks,
-          {
-            owner: { type: "project", id: "p" },
-            opener: { type: "chat", id: "c" },
-            message: "change code",
-            rules: {},
-          },
-          settings,
-        ),
-      ).toThrow(TaskRuleError);
+      const unchecked = openProjectTask(
+        tasks,
+        {
+          owner: { type: "project", id: "p" },
+          opener: { type: "chat", id: "c" },
+          message: "change code",
+          rules: { doneBy: "checks" },
+        },
+        settings,
+      );
+      expect(unchecked.rules.checks).toEqual([]);
+      expect(unchecked.rules.doneBy).toBe("accept");
 
       const opened = openProjectTask(
         tasks,

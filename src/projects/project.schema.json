@@ -83,7 +83,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/checkCommand" },
       "default": [],
-      "description": "The checks a task gets when it names none. A task that changes code always has at least one check."
+      "description": "The checks a task gets when it names none. A project may have none; its tasks then merge once accepted."
     },
     "mergedCheck": {
       "type": "object",

@@ -700,16 +700,6 @@ async function entryFor(
       message: "The task cannot merge until its checks passed on the latest work.",
     };
   }
-  if (
-    task.owner.type === "project" &&
-    task.changed !== false &&
-    task.rules.checks.length === 0
-  ) {
-    return {
-      kind: "failed",
-      message: "A task that changes code needs at least one check before it can merge.",
-    };
-  }
   const context = request.context;
   const record =
     context.store === undefined

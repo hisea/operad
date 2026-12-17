@@ -165,6 +165,14 @@ export async function runProjectChecks(
   options: ProjectCheckOptions,
 ): Promise<CheckRunOutcome> {
   const task = options.task;
+  // A review works in the reviewed task's worktree: with no branch of its own
+  // there is nothing to check.
+  if (
+    task.review !== undefined &&
+    commitOf(options.projectPath, `refs/heads/${workBranch(task.id)}`) === undefined
+  ) {
+    return passedCheck("", false);
+  }
   const context = resolveContext(options);
   const settings = resolveProjectSettings(
     context.settings ?? loadProjectSettingsSync(options.projectPath),
@@ -221,7 +229,7 @@ export async function runProjectChecks(
     return passedCheck();
   }
   if (task.rules.checks.length === 0) {
-    // A review has no checks and need not say it changed nothing: look. The
+    // A task with no checks need not say it changed nothing: look. The
     // diff is from where the branch left main, so main moving on is no change.
     const main = commitOf(options.projectPath, baseRef(settings));
     const status = git(ensured.path, ["status", "--porcelain", "--untracked-files=normal"]);
@@ -235,9 +243,11 @@ export async function runProjectChecks(
       saveRecord({ revision: task.head, commit, passed: true });
       return passedCheck("", false);
     }
-    const reason = "a task that changes code needs at least one check";
-    saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
-    return failedCheck(reason);
+    if (task.review !== undefined) {
+      const reason = "a review changed files; it may only read";
+      saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
+      return failedCheck(reason);
+    }
   }
   if (commit === undefined) {
     const reason = "the task branch has no commit to check";
@@ -477,7 +487,7 @@ export type ProjectTaskInput = Omit<OpenTaskInput, "rules"> & {
   };
 };
 
-/** Opens a task with the project's defaults, enforcing at least one check for code. */
+/** Opens a task with the project's defaults. */
 export function openProjectTask(
   tasks: Tasks,
   input: ProjectTaskInput,
@@ -493,13 +503,12 @@ export function openProjectTask(
     : given.checks !== undefined
       ? given.checks
       : full.checks.map((command) => (typeof command === "string" ? command : command.run));
-  if (!review && input.owner.type === "project" && checks.length === 0) {
-    throw new TaskRuleError("a task that changes code needs at least one check");
-  }
+  // With no check nothing speaks for code, so it waits to be accepted (D9).
+  const unchecked = input.owner.type === "project" && checks.length === 0;
   const rules: TaskRuleInput = {
     queue,
     checks,
-    doneBy: review ? "checks" : (given.doneBy ?? full.doneBy),
+    doneBy: review ? "checks" : unchecked ? "accept" : (given.doneBy ?? full.doneBy),
     ...(given.after === undefined ? {} : { after: given.after }),
     ...(given.start === undefined ? {} : { start: given.start }),
     openerAuthorised: given.openerAuthorised ?? full.openerMayAccept === true,
