@@ -32,7 +32,8 @@ final class TailnetNodeTests: XCTestCase {
         backend: FakeTailnetNode,
         hostname: String = "operad-test",
         network: (any NetworkPathObserving)? = nil,
-        startWait: TimeInterval = TailnetNodeManager.foregroundWait
+        startWait: TimeInterval = TailnetNodeManager.foregroundWait,
+        protectState: @escaping (URL) throws -> Void = { _ in }
     ) -> TailnetNodeManager {
         let clock = self.clock!
         return TailnetNodeManager(
@@ -45,7 +46,8 @@ final class TailnetNodeTests: XCTestCase {
             presentLogin: { [weak self] url in self?.opened.append(url) },
             dismissLogin: { [weak self] in self?.dismissed += 1 },
             network: network,
-            startWait: startWait
+            startWait: startWait,
+            protectState: protectState
         )
     }
 
@@ -894,6 +896,21 @@ final class TailnetNodeTests: XCTestCase {
         XCTAssertEqual(directory.deletingLastPathComponent().standardizedFileURL, base.standardizedFileURL)
         let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
+    func testTheStateDirectoryIsProtectedBeforeTheNodeStarts() async {
+        let backend = FakeTailnetNode()
+        var protected: [(name: String, startedBefore: Int)] = []
+        let manager = makeManager(backend: backend, protectState: { url in
+            protected.append((url.lastPathComponent, backend.started.count))
+        })
+
+        await manager.setEnabled(true)
+
+        XCTAssertEqual(backend.started.count, 1)
+        XCTAssertEqual(protected.first?.name, "tailscale")
+        XCTAssertEqual(protected.first?.startedBefore, 0)
+        XCTAssertEqual(backend.started.first?.stateDirectory.lastPathComponent, "tailscale")
     }
 
     func testTheStateAndItsFilesAreProtectedUntilTheFirstUnlock() throws {

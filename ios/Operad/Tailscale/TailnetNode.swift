@@ -199,6 +199,9 @@ final class TailnetNodeManager {
     /// How long a foreground request waits for a starting node. Tests set a
     /// shorter wait to check the timeout.
     private let startWait: TimeInterval
+    /// Gives the state directory and its files their protection; a test
+    /// records it, since the simulator has no data protection to read back.
+    private let protectState: (URL) throws -> Void
     /// Long-lived streams to wake when a path change drops the cached session.
     nonisolated private let sessionDropObservers = SessionDropObservers()
 
@@ -287,7 +290,8 @@ final class TailnetNodeManager {
         },
         controlURL: String = TailnetNodeManager.defaultControlURL,
         network: (any NetworkPathObserving)? = nil,
-        startWait: TimeInterval = TailnetNodeManager.foregroundWait
+        startWait: TimeInterval = TailnetNodeManager.foregroundWait,
+        protectState: @escaping (URL) throws -> Void = TailnetStateDirectory.protect
     ) {
         self.defaults = defaults
         // The device name is read here, on the main actor, not in a default
@@ -302,6 +306,7 @@ final class TailnetNodeManager {
         self.dismissLogin = dismissLogin
         self.controlURL = controlURL
         self.startWait = startWait
+        self.protectState = protectState
         self.isEnabled = defaults.bool(forKey: Self.enabledKey)
         self.lastNetworkSnapshot = network?.current
         self.backend.onStateChange = { [weak self] state in
@@ -744,7 +749,7 @@ final class TailnetNodeManager {
         defer { isStarting = false }
 
         do {
-            let directory = try TailnetStateDirectory.make(in: stateBase, fileManager: fileManager)
+            let directory = try TailnetStateDirectory.make(in: stateBase, fileManager: fileManager, protect: protectState)
             let configuration = TailnetNodeConfiguration(
                 hostname: hostname,
                 stateDirectory: directory,
