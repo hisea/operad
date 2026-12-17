@@ -753,6 +753,16 @@ merge.
 | 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
+| 261217-255t-M1 | src/cli/main.ts | replaced the client token pair wrote with a fixed token that was not stored | operad pair > writes a token the HTTP interface accepts whether the server runs or not |
+| 261217-255t-M2 | src/cli/main.ts | printed the token line in the default QR mode | operad pair > --show-token prints the token as text and the default prints only the QR code |
+| 261217-255t-M3 | src/connection/link.ts | used connect instead of pair as the link host | operad pair > the QR payload decodes to the paired address and token |
+| 261217-255t-M4 | src/connection/resources.ts | returned no client tokens from the list | client tokens over HTTP > lists name, created and last used, never a secret |
+| 261217-255t-M5 | src/connection/http.ts | did not record last use when a client token was accepted | client tokens over HTTP > lists name, created and last used, never a secret |
+| 261217-255t-M6 | src/connection/tokens.ts | left a renamed client token under its old name | client tokens over HTTP > renaming keeps the token working under its new name |
+| 261217-255t-M7 | src/connection/tokens.ts | put the client token back after revoking it | client tokens over HTTP > revoking refuses the next request and ends its open stream |
+| 261217-255t-M8 | src/connection/resources.ts | returned no session tokens from the list | session tokens over HTTP > lists name, projects, created and last used, never a secret |
+| 261217-255t-M9 | src/connection/server.ts | did not record last use when a session token was accepted | session tokens over HTTP > lists name, projects, created and last used, never a secret |
+| 261217-255t-M10 | src/connection/tokens.ts | put the session token back after revoking it | session tokens over HTTP > revoking refuses the next request and ends its open stream |
 | 261217-zxrq-M1 | src/cli/serve.ts | skipped applying the home's bots settings to the store | bots from the home settings > a bot from the home settings is running after serve starts, and its chat replies |
 | 261217-zxrq-M2 | src/tasks/runner.ts | returned no memory prompt for a bot's new session | a bot's chat memory and tasks > a message to its chat gets a reply with its memory snapshot loaded |
 | 261217-zxrq-M3 | src/tasks/runner.ts | skipped starting the queued tasks of every bot on schedule | a bot's chat memory and tasks > a repeating task opens on time from the injected clock and skips while the previous run is not ended |
@@ -790,3 +800,20 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-255t-M11 | src/cli/main.ts | always gave pair the default client name, so a second pair replaced the first token | operad pair > a second pair gets its own name and keeps the first token working |
+| 261217-255t-M12 | src/cli/main.ts | let pair replace an existing client named with --name | operad pair > a second pair gets its own name and keeps the first token working |
+| 261217-255t-M13 | src/connection/tokens.ts | read and wrote the whole client token row to record last use, overwriting a pair that landed between | token store writes > recording last use keeps a token paired at the same moment |
+| 261217-255t-M14 | src/connection/http.ts | recorded client last use on every request instead of once a minute | client tokens over HTTP > records last use at most once a minute on the injected clock |
+| 261217-255t-M15 | src/connection/server.ts | recorded session last use on every request instead of once a minute | session tokens over HTTP > records session last use at most once a minute on the injected clock |
+| 261217-255t-M16 | src/connection/stream.ts | reacted to last-use facts instead of only revoke and rename facts | a chat's stream > reacts to revoke and rename facts, not to last-use facts |
+| 261217-255t-M17 | src/connection/resources.ts | refused to rename another client's token | client tokens over HTTP > any client can list, rename and revoke every client and session |
+| 261217-255t-M18 | src/connection/resources.ts | reported an unknown token on rename as 409 instead of 404 | client tokens over HTTP > unknown names are 404 and renaming onto an existing name is 409 |
+| 261217-255t-M19 | src/connection/resources.ts | reported renaming onto an existing name as 400 instead of 409 | client tokens over HTTP > unknown names are 404 and renaming onto an existing name is 409 |
+| 261217-255t-M20 | src/connection/tokens.ts | left a renamed token working after revoke | client tokens over HTTP > a renamed token is refused after it is revoked under its new name |
+| 261217-255t-M21 | src/connection/http.ts | accepted a session token on the apps' resources | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |
+| 261217-255t-M22 | src/connection/server.ts | accepted a client token on MCP | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |
+| 261217-255t-M23 | src/store/sqlite.ts | wrote a new version and fact when the update returned unchanged data | Store.update > an unchanged result writes nothing |
+| 261217-255t-M24 | src/store/sqlite.ts | let insert fail with an sqlite constraint error instead of AlreadyExistsError | Store.insert > insert refuses an existing object and keeps its row and facts |
+| 261217-255t-M25 | src/connection/tokens.ts | created a client token with put instead of insert, replacing an existing name | token store writes > creating a client token fails when its name exists and keeps the first token |
+| 261217-255t-M26 | src/connection/server.ts | closed a session stream on its last-use fact | events > a session last-use fact leaves its open stream open |
+| 261217-255t-M27 | src/store/sqlite.ts | did not increment an object's version on update | Store.update > a change writes one fact and one version |

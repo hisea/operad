@@ -21,7 +21,7 @@ import {
 } from "./api.ts";
 import { HANDLERS, HttpRefusal, type ResourcesOptions } from "./resources.ts";
 import { chatEventStream, type OpenStream } from "./stream.ts";
-import { verifyClientToken } from "./tokens.ts";
+import { markClientTokenUsed, verifyClientToken } from "./tokens.ts";
 
 /** The operation served as a stream rather than by a handler. */
 export const STREAM_OPERATION = "chatEvents";
@@ -60,11 +60,13 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
 
   const answer = async (request: Request, keepOpen: () => void): Promise<Response> => {
     const token = bearer(request);
-    if (token === undefined || verifyClientToken(options.store, token) === undefined) {
+    const grant = token === undefined ? undefined : verifyClientToken(options.store, token);
+    if (token === undefined || grant === undefined) {
       return refusal(401, "this request has no valid token", {
         "www-authenticate": "Bearer",
       });
     }
+    markClientTokenUsed(options.store, grant.client, options.now ?? Date.now);
     const url = new URL(request.url);
     const match = matchRoute(routes, request.method, url.pathname);
     if (match.kind === "none") return refusal(404, "there is nothing at this address");

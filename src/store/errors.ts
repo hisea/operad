@@ -17,6 +17,17 @@ export class SchemaVersionError extends StoreError {}
 
 export class InvalidPayloadError extends StoreError {}
 
+export class AlreadyExistsError extends StoreError {
+  readonly type: string;
+  readonly id: string;
+
+  constructor(type: string, id: string) {
+    super(`object ${type}/${id} already exists`);
+    this.type = type;
+    this.id = id;
+  }
+}
+
 export class SecretSerializationError extends StoreError {
   constructor() {
     super("a Secret cannot be serialised: store a reference to it, not the secret itself");
