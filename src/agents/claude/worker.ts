@@ -27,7 +27,7 @@ import {
   type AccessProfile,
 } from "../access/index.ts";
 import { oneLine } from "../access/base.ts";
-import { checkProfile, decideAccess, type CallAnswer } from "./access.ts";
+import { checkProfile, decideAccess, type CallAnswer, type CallQuestion, type ProfileCheck } from "./access.ts";
 import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT, type WorkerIo as SharedWorkerIo } from "../worker/io.ts";
 import { Increments, maskSecrets, STREAM_GROUP_MS, toolOutputLines } from "../worker/lines.ts";
 import { readGivenSkills, type GivenSkill } from "../worker/skills.ts";
@@ -176,6 +176,53 @@ function backgroundQuestionReason(name: string): string {
   return name === EXIT_PLAN_MODE_TOOL
     ? "a task does not ask a person to review a plan"
     : "a task does not ask a person; continue without an answer";
+}
+
+/**
+ * A profile ask that stays a refusal in a task even when auto mode did not
+ * engage: read-only writes and MCP rules. Other asks become a question to the
+ * person through `canUseTool`.
+ */
+function backgroundAskRefusal(
+  profile: AccessProfile,
+  name: string,
+  input: Readonly<Record<string, unknown>>,
+  cwd: string,
+  check: ProfileCheck,
+): string | undefined {
+  if (check.kind !== "ask") return undefined;
+  if (profile.readOnly === true) {
+    const alone = checkProfile({ readOnly: true }, name, input, cwd);
+    if (alone.kind !== "allow") return alone.reason;
+  }
+  if (name.startsWith("mcp__")) return check.reason;
+  return undefined;
+}
+
+/** The question a person is asked about a call that reaches `canUseTool`. */
+function backgroundCallQuestion(
+  profile: AccessProfile,
+  name: string,
+  input: Record<string, unknown>,
+  cwd: string,
+  secrets: readonly string[],
+): CallQuestion {
+  const shown = summarizeCall(profile, name, input, cwd, { secrets, forQuestion: true });
+  const command = stringOf(input["command"]);
+  if (command !== undefined) {
+    return { kind: "command", value: command, ...(shown === undefined ? {} : { shown }) };
+  }
+  const path = stringOf(input["file_path"]) ?? stringOf(input["notebook_path"]) ?? stringOf(input["path"]);
+  if (path !== undefined) {
+    return {
+      kind: "path",
+      value: path,
+      tool: name.toLowerCase(),
+      ...(shown === undefined ? {} : { shown }),
+    };
+  }
+  const value = shown ?? name;
+  return { kind: "command", value, ...(shown === undefined ? {} : { shown }) };
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -418,6 +465,8 @@ interface Turn {
   readonly open: Map<string, { readonly name: string; readonly startedAt: number }>;
   /** Tool calls the PreToolUse hook allowed by spending a one-time grant. */
   readonly hookAllowed: Set<string>;
+  /** Tool calls the PreToolUse hook refused because a one-time grant was not used. */
+  readonly hookGrantRefused: Map<string, string>;
   readonly profile: AccessProfile;
   final: Extract<SDKMessage, { type: "result" }> | undefined;
   lastUsage: Required<WorkerUsage> | undefined;
@@ -451,6 +500,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     streamBlocks: new Map(),
     open: new Map(),
     hookAllowed: new Set(),
+    hookGrantRefused: new Map(),
     profile: (() => {
       const read = readProfile(input.access ?? {});
       return read.ok ? read.profile : {};
@@ -625,6 +675,8 @@ class ClaudeSession {
     | undefined;
   /** What this claude said it supports, from the init line's capabilities. */
   private capabilities = new Set<string>();
+  /** Whether a task's claude reported auto mode; false means asks go to the person. */
+  private autoModeEngaged = true;
   private started = false;
   private queryEnded = false;
   private closed = false;
@@ -854,16 +906,19 @@ class ClaudeSession {
           return "stop";
         }
         if (message.subtype === "init") {
-          if (liveAccess(turn.profile).background === true && message.permissionMode !== "auto") {
-            const reported =
-              typeof message.permissionMode === "string" && message.permissionMode.length > 0
-                ? message.permissionMode
-                : "no mode";
-            const reason = oneLine(`a task needs claude's auto mode, but claude reported ${reported}`);
-            turn.io.log(reason);
-            turn.io.line({ type: "log", text: reason });
-            turn.thrown = reason;
-            return "stop";
+          if (liveAccess(turn.profile).background === true) {
+            this.autoModeEngaged = message.permissionMode === "auto";
+            if (!this.autoModeEngaged) {
+              const reported =
+                typeof message.permissionMode === "string" && message.permissionMode.length > 0
+                  ? message.permissionMode
+                  : "no mode";
+              const reason = oneLine(
+                `claude reported ${reported} instead of auto mode; the task will ask the person when a call needs an answer`,
+              );
+              turn.io.log(reason);
+              turn.io.line({ type: "log", text: reason });
+            }
           }
           turn.io.log(`claude ${message.claude_code_version}`);
           this.capabilities = new Set(message.capabilities ?? []);
@@ -1188,6 +1243,11 @@ class ClaudeSession {
     if (turn.hookAllowed.delete(options.toolUseID)) {
       return { behavior: "allow", updatedInput: toolInput };
     }
+    const grantRefused = turn.hookGrantRefused.get(options.toolUseID);
+    if (grantRefused !== undefined) {
+      turn.hookGrantRefused.delete(options.toolUseID);
+      return this.backgroundRefusal(turn, toolName, options.toolUseID, grantRefused);
+    }
     const profile = liveAccess(turn.profile);
     if (toolName === ASK_QUESTION_TOOL || toolName === EXIT_PLAN_MODE_TOOL) {
       return this.backgroundRefusal(
@@ -1229,7 +1289,30 @@ class ClaudeSession {
     const profile = liveAccess(turn.profile);
     io.log(`canUseTool ${toolName}`);
     if (profile.background === true) {
-      return this.backgroundCanUseTool(turn, toolName, toolInput, options);
+      if (this.autoModeEngaged) {
+        return this.backgroundCanUseTool(turn, toolName, toolInput, options);
+      }
+      if (turn.hookAllowed.delete(options.toolUseID)) {
+        return { behavior: "allow", updatedInput: toolInput };
+      }
+      const grantRefused = turn.hookGrantRefused.get(options.toolUseID);
+      if (grantRefused !== undefined) {
+        turn.hookGrantRefused.delete(options.toolUseID);
+        return this.backgroundRefusal(turn, toolName, options.toolUseID, grantRefused);
+      }
+      if (toolName !== ASK_QUESTION_TOOL && toolName !== EXIT_PLAN_MODE_TOOL) {
+        const check = checkProfile(profile, toolName, toolInput, input.cwd);
+        if (check.kind === "refuse") {
+          return this.backgroundRefusal(turn, toolName, options.toolUseID, check.reason);
+        }
+        const refused = backgroundAskRefusal(profile, toolName, toolInput, input.cwd, check);
+        if (refused !== undefined) {
+          return this.backgroundRefusal(turn, toolName, options.toolUseID, refused);
+        }
+        if (check.kind === "allow") {
+          return this.askBackgroundCall(turn, toolName, toolInput, options);
+        }
+      }
     }
     if (toolName === ASK_QUESTION_TOOL) return this.askQuestion(turn, toolInput, options);
     if (toolName === EXIT_PLAN_MODE_TOOL) return this.reviewPlan(turn, toolInput, options);
@@ -1266,6 +1349,66 @@ class ClaudeSession {
     this.endCall(turn, options.toolUseID, toolName, true, REFUSED_IN_LOG);
     return { behavior: "deny", message: verdict.reason };
   };
+
+  /** A call that reaches `canUseTool` while auto mode is not engaged waits for the person. */
+  private async askBackgroundCall(
+    turn: Turn,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    options: { readonly toolUseID: string },
+  ): Promise<Awaited<ReturnType<CanUseTool>>> {
+    const io = turn.io;
+    const input = turn.input;
+    if (io.ask === undefined) {
+      return this.backgroundRefusal(
+        turn,
+        toolName,
+        options.toolUseID,
+        "this host cannot ask a person about this call",
+      );
+    }
+    const question = backgroundCallQuestion(
+      liveAccess(turn.profile),
+      toolName,
+      toolInput,
+      input.cwd,
+      input.secretValues ?? [],
+    );
+    if (
+      question.value.length === 0 ||
+      (input.secretValues ?? []).some((secret) => secret.length > 0 && question.value.includes(secret))
+    ) {
+      return this.backgroundRefusal(
+        turn,
+        toolName,
+        options.toolUseID,
+        "the call holds a secret value, so nobody is asked about it",
+      );
+    }
+    let answer;
+    try {
+      answer = await io.ask({ ...question, session: this.sessionId });
+    } catch {
+      return this.backgroundRefusal(
+        turn,
+        toolName,
+        options.toolUseID,
+        "the question could not be asked",
+      );
+    }
+    if (answer.decision === "allow") return { behavior: "allow", updatedInput: toolInput };
+    if (answer.decision === "stop") {
+      await new Promise<void>((resolve) => {
+        if (this.controller.signal.aborted) resolve();
+        this.controller.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      this.endCall(turn, options.toolUseID, toolName, true, REFUSED_IN_LOG);
+      return { behavior: "deny", message: "waiting for an answer", interrupt: true };
+    }
+    this.writeLine(turn, { type: "blocked", toolName, reason: REFUSED_IN_LOG });
+    this.endCall(turn, options.toolUseID, toolName, true, REFUSED_IN_LOG);
+    return { behavior: "deny", message: oneLine(answer.reason ?? "a person refused it") };
+  }
 
   /**
    * The agent's own question, as a form the person fills in (ADR 0026 D6). The
@@ -1417,6 +1560,7 @@ class ClaudeSession {
   // is what stops the call.
   private async hookRefusal(
     turn: Turn,
+    toolUseId: string,
     name: string,
     toolInput: unknown,
   ): Promise<
@@ -1428,10 +1572,12 @@ class ClaudeSession {
     const profile = liveAccess(turn.profile);
     if (profile.background === true) {
       if (name === ASK_QUESTION_TOOL || name === EXIT_PLAN_MODE_TOOL) {
-        return { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) };
+        return this.autoModeEngaged
+          ? { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) }
+          : undefined;
       }
       const check = checkProfile(profile, name, record, turn.input.cwd);
-      if (check.kind === "refuse" || check.kind === "ask") {
+      if (check.kind === "refuse") {
         return { decision: "deny", reason: oneLine(check.reason) };
       }
       if (check.kind === "grant") {
@@ -1444,7 +1590,15 @@ class ClaudeSession {
           }
         }
         if (used) return { decision: "allow" };
-        return { decision: "deny", reason: oneLine(check.reason) };
+        const reason = oneLine(check.reason);
+        turn.hookGrantRefused.set(toolUseId, reason);
+        return { decision: "deny", reason };
+      }
+      if (check.kind === "ask") {
+        if (this.autoModeEngaged) return { decision: "deny", reason: oneLine(check.reason) };
+        const refused = backgroundAskRefusal(profile, name, record, turn.input.cwd, check);
+        if (refused !== undefined) return { decision: "deny", reason: oneLine(refused) };
+        return undefined;
       }
       return undefined;
     }
@@ -1515,7 +1669,7 @@ class ClaudeSession {
             | { readonly decision: "allow" }
             | undefined;
           try {
-            verdict = await this.hookRefusal(turn, event.tool_name, event.tool_input);
+            verdict = await this.hookRefusal(turn, event.tool_use_id, event.tool_name, event.tool_input);
           } catch (error) {
             verdict = {
               decision: "deny",
