@@ -351,25 +351,23 @@ async function runTurn(): Promise<void> {
       await questionTurn();
       return;
     case "text-blocks": {
-      const agentItem = (id: string, text: string) => ({
+      const item = {
         type: "agentMessage",
-        id,
-        text,
+        id: "m1",
+        text: "",
         phase: null,
         memoryCitation: null,
         delivery: null,
         questions: null,
-      });
-      notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item: agentItem("m1", "") });
+      };
+      notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item });
       agentDelta("m1", "First ");
       agentDelta("m1", "block.");
-      notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: agentItem("m1", "First block.") });
       notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item: commandItem("t1", "make test", "inProgress", null, null) });
       notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: commandItem("t1", "make test", "completed", "ok", 0) });
-      notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item: agentItem("m2", "") });
-      agentDelta("m2", "Second ");
-      agentDelta("m2", "block.");
-      notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: agentItem("m2", "Second block.") });
+      agentDelta("m1", "Second ");
+      agentDelta("m1", "block.");
+      notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: { ...item, text: "First block.Second block." } });
       finish();
       return;
     }
