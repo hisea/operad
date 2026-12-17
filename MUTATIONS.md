@@ -1043,3 +1043,4 @@ merge.
 | 261217-xpwm-M9 | desktop/native/src/mermaid.rs | drew with merman's default pipeline instead of resvg_safe | every_research_diagram_draws_as_svg_resvg_draws (cargo test, tests/mermaid.rs) |
 | 261217-xpwm-M10 | desktop/native/src/mermaid.rs | drew on the calling thread instead of a thread of its own | a_panic_while_drawing_gives_the_short_text (cargo test, tests/mermaid.rs) |
 | 261217-xpwm-M11 | desktop/native/src/lib.rs | made Mermaid.render reject every drawing | App.test.tsx › draws a mermaid diagram as an image (nsh test, desktop/native/check) |
+| 261217-bwy6-M1 | src/cli/service.ts | kept empty, relative and duplicate PATH folders in service files | each service file keeps only absolute PATH folders, in order, without duplicates |
