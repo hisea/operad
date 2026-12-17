@@ -11,11 +11,11 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 
 ## Visual foundations
 
-- **One sheet.** The window is `ground`. The sidebar and the list sit directly on it, with no panel and no line between them. Only the open thing is a `sheet`: 8px from the window's edge, `radius-14`, a 1px `edge`, no shadow. The selected row in the list takes the same `sheet` color, so the eye joins the two.
+- **One sheet.** The window is `ground`, and only the sidebar sits on it. Everything else is one `sheet`: 8px from the window's edge, `radius-14`, a 1px `edge`, no shadow. It starts at the same place on every page. In the Inbox and a project it holds the list and the open thing side by side, with one `edge` line between them; on other pages it is the whole page.
 - **Navigation recedes.** Sidebar items are `weak`; the current page is a `hov` pill with `ink` text. No color, no badge.
 - **Color means now.** `now` marks what is selected or focused, `step` the step a task is on. `err` is a failure, `warn` is usage that is nearly spent, `ok` is connected or passed. Everything else is neutral. Code is the one exception: keywords use `syn-k`.
 - **One solid button.** A view has one `pri` button. Other buttons are `fill` or have no fill.
-- **Space, not lines.** The only lines are the sheet's `edge` and the rows of a table. Groups are separated by 24 to 26px.
+- **Space, not lines.** The only lines are the sheet's `edge`, the one at the right of the list, and those between the rows of a table or of findings in a chat. The Tasks page has none. Groups are separated by 24 to 26px.
 - **Shadow floats.** `pop` is for menus, popovers and dialogs. No gradients, no glow, no icon in a tinted square.
 - **Type.** Geist for the interface, with PingFang SC for Chinese. Both Chinese faces come with macOS and are not bundled; where they are missing, use Noto Sans SC and Noto Serif SC. Interface text is 13px by default, nothing under 12px, weights 400, 500 and 600. The open thing has one `title`. Chats are set in `reading`. JetBrains Mono is only for ids, commands and code.
 - **Never color alone.** A state always has words beside its color, and a failed step is also broken in two.
@@ -34,11 +34,18 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 
 ## Layout
 
-- Sidebar `sidebar` (196px), list `list-column` (316px), then the sheet. A page without a list (Tasks, Terminal, a task's own chat) is the sidebar and the sheet.
-- The sheet's header is `toolbar` (56px): the project on the left, the actions on the right. Text is centered in a column of `text-column`, or `chat-column` when there is no list.
+- Sidebar `sidebar` (196px), then the sheet. In the Inbox and a project the sheet starts with the list, `list-column` (316px). Tasks, Terminal and a task opened from Tasks have no list.
+- The sheet's header is `toolbar` (56px): where you are on the left, the actions on the right. Text is centered in a column of `text-column`, or `chat-column` when there is no list.
+- **Way back.** A task opened from a page without a list fills the sheet. Its toolbar starts with a chevron and the name of the page it came from (Tasks, Inbox). That button, Escape, ⌘[ and the item in the sidebar all go back, to the same filter and the same place in the list.
+- **Actions.** From right to left: the solid button (Done), Run checks again, More. A working task has only More; a task that is done or closed has no actions. Once the title has scrolled away, the toolbar shows it after the back button, 13px, weight 500, cut with an ellipsis.
+- **Scrolling.** The list, the Tasks page and the chat scroll each on their own. The toolbar and the message field stay. A chat opens at its newest message.
+- The window has no title bar of its own above the design: the traffic lights sit in the sidebar's first 52px.
 - In a narrow window the list goes away, a back button leads to it, and the sidebar is `sidebar-icon` (72px).
-- The Tasks page is a table with rows of `table-row` (50px), grouped by state.
-- The person's messages are on `fill` at the right. An agent's messages have no bubble.
+- **The Tasks page** is a table with rows of `table-row` (50px), grouped by state in the order Pending, Working, Queued, Done, Closed. It is as wide as the sheet less 40px at each side, at most 1120px, and its title and filters keep the same edges.
+- Its columns: the title takes all free width, never under 240px; steps 104, id 108, model 140, actions 84, with 16px between. When the title would go under 240px, the model goes first, then the id. The model is the part after the last slash; the queue is not shown. Actions are Done for a pending task and More; Run checks again, Move to front and Close are in More.
+- **The empty Inbox** has no list column. It is one page: the title, "Nothing here", then the working tasks as a group with its count, in the same rows as on Tasks. When something starts to wait, the list comes back. With nothing working either, only the first two lines stay.
+- The failed step comes from the result of the checks, never from words in the reason.
+- Messages to the agent are on `fill`, the person's at the right. An agent's messages have no bubble. See `Transcript`.
 
 ## Iconography
 
@@ -50,6 +57,6 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 
 ## Components
 
-`Button`, `Steps`, `Row`, `SidebarItem`, `Tabs`, `Question`, `MessageField`, `Notice` and `FormField` are plain HTML with `op-` classes from `components/bundle.css`. Load the tokens stylesheet first, then `bundle.css`, and put `op-surface` on the window root. Add `op-ground` where a part sits on the ground.
+`Button`, `Steps`, `Row`, `SidebarItem`, `Tabs`, `Question`, `Transcript`, `MessageField`, `Notice` and `FormField` are plain HTML with `op-` classes from `components/bundle.css`. Load the tokens stylesheet first, then `bundle.css`, and put `op-surface` on the window root. Add `op-ground` where a part sits on the ground.
 
 The components of the earlier design (`ActionBar`, `StageCard`, `StateGlyph`, `StateTag`) are under `archived/`. They use tokens that no longer exist; do not use them.

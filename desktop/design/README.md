@@ -11,8 +11,13 @@ every page in four themes, both private to the owner.
   its `preview.html`.
 - `boards/`: the pages, as the design tool's markup. They do not render outside
   the tool (they load the tool's own script); read them for structure, classes,
-  sizes and words. Plain names are the light theme; `InboxDark` and
-  `InboxPaper` show the other themes on one page.
+  sizes and words. Plain names are the light theme; `InboxDark`,
+  `InboxPaper`, `TaskReviewDark` and `TaskReviewPaper` show the other themes.
 
 The words on the boards that are not in ADR 0002 D2 are not approved yet: the
 owner reviews them after the pages are built.
+
+Updated 2026-12-17 (design system 1797544276-b994, boards 1797544334-7d15)
+after the owner's first look at the nsh app: TaskPending, TaskClose and
+TaskReview are new, the Transcript component and the `sel` token are new.
+The Layout section's list inside the sheet is not approved yet.
