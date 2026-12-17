@@ -817,3 +817,32 @@ merge.
 | 261217-255t-M25 | src/connection/tokens.ts | created a client token with put instead of insert, replacing an existing name | token store writes > creating a client token fails when its name exists and keeps the first token |
 | 261217-255t-M26 | src/connection/server.ts | closed a session stream on its last-use fact | events > a session last-use fact leaves its open stream open |
 | 261217-255t-M27 | src/store/sqlite.ts | did not increment an object's version on update | Store.update > a change writes one fact and one version |
+| 261217-yyvz-M1 | desktop/src/mainview/ui.tsx | Move to front called Close's request | the tasks page > each action calls its request and shows the task the server answers |
+| 261217-yyvz-M2 | desktop/src/mainview/ui.tsx | a refused Done over failed checks offered no confirmation | the tasks page > a refused Done that a person may confirm asks once more and sends the confirmation |
+| 261217-yyvz-M3 | desktop/src/mainview/ui.tsx | a working task showed its reason instead of its step | the tasks page > shows each task's state, the reason beside queued and pending, the step beside working |
+| 261217-yyvz-M4 | desktop/src/mainview/pages/lists.tsx | the state filter was left out of the tasks request | the tasks page > a state filter reads only the tasks in that state |
+| 261217-yyvz-M5 | desktop/src/mainview/pages/lists.tsx | a project's Tasks opened every task | the projects page > lists the projects and opens a project's chat and tasks |
+| 261217-yyvz-M6 | desktop/src/mainview/pages/lists.tsx | a bot opened a chat named by the bot's id | the bots page > lists the bots with their agent and model, and opens a bot's chat |
+| 261217-yyvz-M7 | desktop/src/mainview/ui.tsx | a choice was answered as text | the inbox page > shows pending tasks and questions, and answers a question with a choice |
+| 261217-yyvz-M8 | desktop/src/mainview/ui.tsx | the No button answered allow true | the inbox page > a yes or no question sends allow |
+| 261217-yyvz-M9 | desktop/src/mainview/pages/lists.tsx | an answered question stayed in the inbox | the inbox page > shows pending tasks and questions, and answers a question with a choice |
+| 261217-yyvz-M10 | desktop/src/mainview/chatstate.ts | output was appended without cutting at from | the chat page > shows the chat as read and applies the stream's events in order |
+| 261217-yyvz-M11 | desktop/src/mainview/chatstate.ts | the agent's message left the reply so far | the chat page > shows the chat as read and applies the stream's events in order |
+| 261217-yyvz-M12 | desktop/src/mainview/chatstate.ts | a reconnect followed from the read's event id, not the last seen | the chat page > after a reconnect it follows from the last event id and applies what came after |
+| 261217-yyvz-M13 | desktop/src/mainview/chatstate.ts | a message seen twice was shown twice | the chat's events > are applied in order: output grows and is cut, the agent's message replaces it |
+| 261217-yyvz-M14 | desktop/src/mainview/pages/chat.tsx | an answered question stayed open in the chat | the chat page > a question is answered in place and stays, read only, with its answer |
+| 261217-yyvz-M15 | desktop/src/mainview/pages/chat.tsx | a reply that opened a new task stayed in the old chat | the chat page > a reply is sent to the chat; a reply that opened a new task opens its chat |
+| 261217-yyvz-M16 | desktop/src/mainview/client.ts | chunks before the answer's head were dropped | the window's client > a stream's chunks, even those before the answer, are read as its events until its end |
+| 261217-yyvz-M17 | desktop/src/mainview/client.ts | the window sent its own authorization header | the window's client > hands each request of the generated client to the shell, without a token |
+| 261217-yyvz-M18 | desktop/src/mainview/pages/server.tsx | pairing ignored the pairing link | the app > without a token it asks to pair, and pairs with the link |
+| 261217-yyvz-M19 | desktop/src/mainview/App.tsx | the tray's open was ignored | the app > the tray opens a chat, and a waiting update offers a restart |
+| 261217-yyvz-M20 | desktop/src/bun/secrets.ts | tokens kept under another keychain service than the old app's | pairing > stores the token in the keychain where the old app stored it, and remembers the server |
+| 261217-yyvz-M21 | desktop/src/bun/connection.ts | pairing kept a token without asking the server | pairing > a token the server refuses is not kept |
+| 261217-yyvz-M22 | desktop/src/bun/connection.ts | the window's authorization header won over the shell's token | the window's requests > go to the server in use with the shell's token, never the window's |
+| 261217-yyvz-M23 | desktop/src/bun/connection.ts | a stream's chunks were not forwarded | the window's requests > a stream's body comes as chunk events, then its end |
+| 261217-yyvz-M24 | desktop/src/bun/local.ts | a refused keychain token was used anyway | this computer's server > without a token the server takes, it makes the app's token and keeps it in the keychain |
+| 261217-yyvz-M25 | desktop/src/bun/local.ts | no serve was started when none answered | this computer's server > with no server running it starts operad serve for the home and waits until it answers |
+| 261217-yyvz-M26 | desktop/src/bun/local.ts | a serve that stopped as it started was waited for | this computer's server > a server that stops as it starts says why, from its log |
+| 261217-yyvz-M27 | desktop/src/bun/tray.ts | the tray never showed the inbox count | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M28 | desktop/src/bun/pairing.ts | the link's address was not normalized | what a person gives to pair > the pairing link of operad pair gives the address and the token |
+| 261217-yyvz-M29 | desktop/src/bun/secrets.ts | the Windows token file was readable by others | fileSecrets > keeps tokens by address in a file only the person reads |
