@@ -46,6 +46,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  type AnswerQuestionOptions,
   type Chat,
   type ChatEvent,
   type ChatEventStream,
@@ -426,11 +427,20 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, data, "chats:configure");
   }
 
-  async answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean> {
+  async answerQuestion(
+    id: string,
+    questionId: string,
+    answer: AgentAnswer,
+    options?: AnswerQuestionOptions,
+  ): Promise<boolean> {
     await this.ready;
     const chatId = requireText(id, "chat id");
     if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
       throw new ChatNotFoundError(chatId);
+    }
+    const relayedBy = options?.relayedBy;
+    if (relayedBy !== undefined && relayedBy.trim().length === 0) {
+      throw new ChatInputError("relayedBy must be a non-empty string");
     }
     if (this.isQuestionClaimed(chatId, questionId)) return false;
     const active = this.active.get(chatId);
@@ -451,7 +461,7 @@ class ChatService implements Chats {
         }
         return false;
       }
-      this.endQuestion(chatId, active, questionId, "answered", answer);
+      this.endQuestion(chatId, active, questionId, "answered", answer, relayedBy);
       return true;
     } catch (error) {
       this.releaseQuestionClaim(chatId, questionId, claim);
@@ -958,13 +968,14 @@ class ChatService implements Chats {
     questionId: string,
     reason: "answered" | "closed",
     answer?: AgentAnswer | undefined,
+    relayedBy?: string | undefined,
   ): boolean {
     if (!active.questions.has(questionId)) return false;
     active.questions.delete(questionId);
     this.store.append([
       {
         kind: QUESTION_END_FACT,
-        payload: questionEndFactPayload(questionId, reason, answer),
+        payload: questionEndFactPayload(questionId, reason, answer, relayedBy),
         cause: reason === "answered" ? "chats:answer" : "chats:question-closed",
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
       },

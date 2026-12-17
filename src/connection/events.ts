@@ -4,7 +4,7 @@
  * chat, so the opener hears of it whether or not an agent reported.
  */
 
-import type { Chats } from "../chats/index.ts";
+import { CHAT_OBJECT_TYPE, QUESTION_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
@@ -19,7 +19,7 @@ export const CHANNEL_CAPABILITY = "claude/channel";
 export const CHANNEL_METHOD = "notifications/claude/channel";
 
 export const CHANNEL_INSTRUCTIONS =
-  "Events about tasks you opened arrive as `<channel>` blocks with the meta attributes `id`, `project`, `state` and `reason`. `reason` is `waiting` (the task is pending), `ended` (it is done or closed) or `report` (its agent reported something). They are one-way; use the tools to read the task or reply.";
+  "Events about tasks you opened arrive as `<channel>` blocks with the meta attributes `id`, `project`, `state` and `reason`. `reason` is `waiting` (the task is pending or asks a question), `ended` (it is done or closed) or `report` (its agent reported something). They are one-way; use the tools to read the task, answer its question or reply.";
 
 export interface ChannelNotification {
   readonly content: string;
@@ -37,6 +37,7 @@ const TOLD_OBJECT_TYPE = "mcp-told";
 interface Told {
   readonly key: string;
   readonly reports: number;
+  readonly questions: readonly number[];
 }
 
 export interface FeedOptions {
@@ -61,7 +62,10 @@ function readTold(store: Store, session: string): Map<string, Told> {
   if (!isRecord(data)) return told;
   for (const [id, value] of Object.entries(data)) {
     if (isRecord(value) && typeof value.key === "string" && typeof value.reports === "number") {
-      told.set(id, { key: value.key, reports: value.reports });
+      const questions = Array.isArray(value.questions)
+        ? value.questions.filter((seq): seq is number => typeof seq === "number")
+        : [];
+      told.set(id, { key: value.key, reports: value.reports, questions });
     }
   }
   return told;
@@ -69,7 +73,9 @@ function readTold(store: Store, session: string): Map<string, Told> {
 
 function writeTold(store: Store, session: string, told: ReadonlyMap<string, Told>): void {
   const tasks: { [id: string]: JsonValue } = {};
-  for (const [id, value] of told) tasks[id] = { key: value.key, reports: value.reports };
+  for (const [id, value] of told) {
+    tasks[id] = { key: value.key, reports: value.reports, questions: [...value.questions] };
+  }
   store.put(TOLD_OBJECT_TYPE, session, { tasks }, "connection:told");
 }
 
@@ -124,7 +130,16 @@ export function openFeed(options: FeedOptions): Feed {
     const before = readTold(store, grant.session).get(id);
     const key = stateKey(task);
     const reports = task.reports ?? [];
-    if (before?.key === key && before.reports === reports.length) return;
+    const openQuestions = (await options.chats.get(id))?.pending ?? [];
+    const toldQuestions = new Set(before?.questions ?? []);
+    const newQuestions = openQuestions.filter((question) => !toldQuestions.has(question.seq));
+    if (
+      before?.key === key &&
+      before.reports === reports.length &&
+      newQuestions.length === 0
+    ) {
+      return;
+    }
     const out: ChannelNotification[] = [];
     for (const report of reports.slice(before?.reports ?? 0)) {
       if (report.silent) continue;
@@ -142,10 +157,17 @@ export function openFeed(options: FeedOptions): Feed {
         ),
       );
     }
+    for (const question of newQuestions) {
+      out.push(notification(task, "waiting", clip(question.prompt)));
+    }
     if (closed) return;
     for (const item of out) options.send(item);
     const told = readTold(store, grant.session);
-    told.set(id, { key, reports: reports.length });
+    told.set(id, {
+      key,
+      reports: reports.length,
+      questions: [...toldQuestions, ...newQuestions.map((question) => question.seq)],
+    });
     writeTold(store, grant.session, told);
   };
 
@@ -157,6 +179,9 @@ export function openFeed(options: FeedOptions): Feed {
 
   const stop = store.watch((fact) => {
     if (fact.object?.type === TASK_OBJECT_TYPE) later(fact.object.id);
+    else if (fact.object?.type === CHAT_OBJECT_TYPE && fact.kind === QUESTION_FACT) {
+      later(fact.object.id);
+    }
   });
   const grant = options.grant();
   for (const project of options.served) {
