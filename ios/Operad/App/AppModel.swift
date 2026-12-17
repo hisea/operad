@@ -34,7 +34,7 @@ final class AppModel {
         self.makeServer = makeServer ?? { credentials, model in
             RoutedServer(
                 credentials: credentials,
-                dialer: TailnetDialer(systemSession: .shared, node: tailnet),
+                dialer: TailnetDialer(systemSession: RefuseRedirects.system, node: tailnet),
                 onRefusedToken: { [weak model] in
                     _Concurrency.Task { @MainActor in model?.tokenRefused(credentials) }
                 }

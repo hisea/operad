@@ -38,7 +38,7 @@ extension OperadAPI: OperadServer {
         return AsyncThrowingStream { continuation in
             let reader = _Concurrency.Task {
                 do {
-                    let (bytes, response) = try await session.bytes(for: request)
+                    let (bytes, response) = try await session.bytes(for: request, delegate: RefuseRedirects.shared)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard (200..<300).contains(status) else {
                         var body = Data()

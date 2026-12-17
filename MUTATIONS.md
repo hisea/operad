@@ -997,3 +997,5 @@ merge.
 | 261217-ujhf-M25 | ios/Operad/Pages/TaskModel.swift | the review-findings line no longer matched the server's | TaskPageTests.testDoneRefusedForReviewFindingsAcceptsPastThemAndKeepsWhatWasConfirmed |
 | 261217-ujhf-M26 | ios/Operad/Pairing/PairingCode.swift | plain HTTP was taken for any IPv4 address, public ones included | PairingAddressTests.testAPublicIPAddressInPlainHTTPIsRefused |
 | 261217-ujhf-M27 | ios/Operad/Tailscale/TailnetNode.swift | the node's existing state files were left without file protection | TailnetNodeTests.testTheStateAndItsFilesAreProtectedUntilTheFirstUnlock |
+| 261217-ujhf-M28 | ios/Operad/Server/RefuseRedirects.swift | the session followed a redirect to another origin | StreamTests.testARedirectToAnotherOriginIsNotFollowed |
+| 261217-ujhf-M29 | ios/Operad/Server/OperadServer.swift | the chat stream followed a redirect | StreamTests.testTheStreamFollowsNoRedirect |

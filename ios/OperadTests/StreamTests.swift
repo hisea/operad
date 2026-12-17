@@ -36,6 +36,43 @@ final class StreamTests: XCTestCase {
         }
     }
 
+    func testARedirectToAnotherOriginIsNotFollowed() async {
+        let elsewhere = URL(string: "https://elsewhere.example/v1/projects")!
+        let session = RefuseRedirects.session(StubURLProtocol.configuration { request in
+            request.url?.host == "elsewhere.example"
+                ? .init(status: 200, body: Data(#"{"projects":[]}"#.utf8))
+                : .init(status: 302, body: Data(), location: elsewhere)
+        })
+        let api = OperadAPI(baseURL: URL(string: "http://192.168.1.5:4242")!, token: "tok", session: session)
+
+        do {
+            _ = try await api.listProjects()
+            XCTFail("the redirect was followed")
+        } catch {
+            XCTAssertEqual((error as? OperadAPIError)?.status, 302)
+        }
+        XCTAssertEqual(StubURLProtocol.requests.map { $0.url?.host }, ["192.168.1.5"])
+    }
+
+    func testTheStreamFollowsNoRedirect() async {
+        let elsewhere = URL(string: "https://elsewhere.example/v1/chats/c1/events")!
+        // A session that would follow redirects: the stream refuses them itself.
+        let session = StubURLProtocol.session { request in
+            request.url?.host == "elsewhere.example"
+                ? .init(status: 200, body: Data(": open\n\n".utf8))
+                : .init(status: 307, body: Data(), location: elsewhere)
+        }
+        let api = OperadAPI(baseURL: URL(string: "http://192.168.1.5:4242")!, token: "tok", session: session)
+
+        do {
+            for try await _ in api.chatEvents(chat: "c1", lastEventId: nil) {}
+            XCTFail("the redirect was followed")
+        } catch {
+            XCTAssertEqual((error as? OperadAPIError)?.status, 307)
+        }
+        XCTAssertEqual(StubURLProtocol.requests.map { $0.url?.host }, ["192.168.1.5"])
+    }
+
     func testTheParserReadsAFrameSplitAcrossChunks() throws {
         var parser = SSELineParser()
         XCTAssertEqual(try parser.consume("id: 3\nda"), [])

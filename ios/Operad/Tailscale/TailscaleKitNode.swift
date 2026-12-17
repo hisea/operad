@@ -148,7 +148,7 @@ final class TailscaleKitNode: TailnetNodeBackend {
                   self.sessionGeneration == currentSession, self.node === node else {
                 throw TailnetNodeError.notRunning
             }
-            let session = URLSession(configuration: configuration)
+            let session = RefuseRedirects.session(configuration)
             self.routedSession = session
             return session
         }

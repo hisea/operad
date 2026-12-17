@@ -6,6 +6,8 @@ final class StubURLProtocol: URLProtocol {
     struct Reply {
         let status: Int
         let body: Data
+        /// Where a redirect points, for a 3xx reply.
+        var location: URL? = nil
     }
 
     private static let lock = NSLock()
@@ -13,13 +15,18 @@ final class StubURLProtocol: URLProtocol {
     nonisolated(unsafe) private static var seen: [URLRequest] = []
 
     static func session(_ handler: @escaping (URLRequest) -> Reply) -> URLSession {
+        URLSession(configuration: configuration(handler))
+    }
+
+    /// A configuration whose requests the handler answers.
+    static func configuration(_ handler: @escaping (URLRequest) -> Reply) -> URLSessionConfiguration {
         lock.lock()
         self.handler = handler
         seen = []
         lock.unlock()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
-        return URLSession(configuration: configuration)
+        return configuration
     }
 
     static var requests: [URLRequest] {
@@ -37,12 +44,17 @@ final class StubURLProtocol: URLProtocol {
         let handler = Self.handler
         Self.lock.unlock()
         let reply = handler?(request) ?? Reply(status: 404, body: Data())
+        var headers = ["Content-Type": "application/json"]
+        if let location = reply.location { headers["Location"] = location.absoluteString }
         let response = HTTPURLResponse(
             url: request.url ?? URL(fileURLWithPath: "/"),
             statusCode: reply.status,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: headers
         )
+        if let location = reply.location, let response {
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: location), redirectResponse: response)
+        }
         if let response {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }
