@@ -43,23 +43,34 @@ test("without options the real watch and the default period are used", () => {
   expect(resolved.watch).toBe(watchDirectory);
 });
 
-test("a change in the directory is reported with its entry name", async () => {
+test("a change in the directory is reported with its entry name", () => {
   const directory = mkdtempSync(join(tmpdir(), "operad-watch-test-"));
   directories.push(directory);
-  // The platform may start delivering events a moment after `watch` returns,
-  // so the entry is rewritten until the first event arrives.
-  const changed = new Promise<string | null>((resolve) => {
-    let writes = 0;
-    const writer = setInterval(() => {
-      writeFileSync(join(directory, "entry.txt"), String((writes += 1)));
-    }, 20);
-    const stop = watchDirectory(directory, (name) => {
-      clearInterval(writer);
-      stop();
-      resolve(name);
-    });
-  });
-  expect(await changed).toBe("entry.txt");
+  const clock = manualClock();
+  let fire: ((filename: string | null) => void) | undefined;
+  let seen: string | null | undefined;
+  const stop = watchDirectory(
+    directory,
+    (name) => {
+      seen = name;
+    },
+    {
+      watch: (_path, onChange) => {
+        fire = onChange;
+        return () => undefined;
+      },
+      clock,
+    },
+  );
+  try {
+    writeFileSync(join(directory, "entry.txt"), "one");
+    fire?.("entry.txt");
+    expect(seen).toBe("entry.txt");
+    clock.advance(25);
+    expect(seen).toBe("entry.txt");
+  } finally {
+    stop();
+  }
 });
 
 test("watching a missing directory does nothing and can be stopped", () => {
@@ -302,6 +313,52 @@ test("watchFile fallback re-arms after its directory is replaced when no event a
   expect(closed).toBe(4);
 });
 
+test("watchFile fallback re-arms when a missing directory is created without an event", () => {
+  const root = mkdtempSync(join(tmpdir(), "operad-watch-file-missing-clock-"));
+  directories.push(root);
+  const folder = join(root, ".operad");
+  const file = join(folder, "project.json");
+  const clock = manualClock();
+  const fires = new Map<string, (filename: string | null) => void>();
+  let changes = 0;
+  let opened = 0;
+  let closed = 0;
+  const stop = watchFile(
+    file,
+    () => {
+      changes += 1;
+    },
+    {
+      watch: (path, onChange) => {
+        opened += 1;
+        fires.set(path, onChange);
+        return () => {
+          closed += 1;
+        };
+      },
+      clock,
+      pollMs: 25,
+    },
+  );
+  try {
+    expect(opened).toBe(1);
+    clock.advance(25);
+    expect(changes).toBe(0);
+    mkdirSync(folder);
+    writeFileSync(file, "one");
+    expect(changes).toBe(0);
+    clock.advance(25);
+    expect(changes).toBe(1);
+    expect(closed).toBe(1);
+    expect(opened).toBe(3);
+    expect(fires.has(folder)).toBe(true);
+    clock.advance(25);
+    expect(changes).toBe(1);
+  } finally {
+    stop();
+  }
+});
+
 test("watchFile reports an in-place edit that keeps size and mtime from the directory event", () => {
   const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-edit-"));
   directories.push(directory);
@@ -344,43 +401,53 @@ test("watchFile reports an in-place edit that keeps size and mtime from the dire
   }
 });
 
-test("watchFile re-arms after its directory is replaced", async () => {
+test("watchFile re-arms after its directory is replaced", () => {
   const root = mkdtempSync(join(tmpdir(), "operad-watch-file-rearm-"));
   directories.push(root);
   const folder = join(root, ".operad");
   mkdirSync(folder);
   const file = join(folder, "project.json");
   writeFileSync(file, "one");
+  const clock = manualClock();
+  const fires = new Map<string, (filename: string | null) => void>();
   let changes = 0;
-  let wake: (() => void) | undefined;
-  const nextChange = (): Promise<void> =>
-    new Promise((resolve) => {
-      wake = resolve;
-    });
-  const stop = watchFile(file, () => {
-    changes += 1;
-    const resolve = wake;
-    wake = undefined;
-    resolve?.();
-  });
-  const gone = nextChange();
-  rmSync(folder, { recursive: true, force: true });
-  await gone;
-  const appeared = nextChange();
-  mkdirSync(folder);
-  writeFileSync(file, "two");
-  await appeared;
-  const changed = nextChange();
-  writeFileSync(file, "three");
-  await changed;
-  const renamed = nextChange();
-  renameSync(folder, join(root, "old-operad"));
-  mkdirSync(folder);
-  writeFileSync(file, "four");
-  await renamed;
-  const afterRename = nextChange();
-  writeFileSync(file, "five");
-  await afterRename;
-  expect(changes).toBeGreaterThanOrEqual(5);
-  stop();
+  let opened = 0;
+  let closed = 0;
+  const stop = watchFile(
+    file,
+    () => {
+      changes += 1;
+    },
+    {
+      watch: (path, onChange) => {
+        opened += 1;
+        fires.set(path, onChange);
+        return () => {
+          closed += 1;
+        };
+      },
+      clock,
+      pollMs: 25,
+    },
+  );
+  try {
+    expect(opened).toBe(2);
+    const oldDirectoryWatch = fires.get(folder);
+    expect(oldDirectoryWatch).toBeDefined();
+    renameSync(folder, join(root, "old-operad"));
+    mkdirSync(folder);
+    writeFileSync(file, "two");
+    expect(changes).toBe(0);
+    clock.advance(25);
+    expect(changes).toBe(1);
+    expect(closed).toBe(2);
+    expect(opened).toBe(4);
+    expect(fires.get(folder)).not.toBe(oldDirectoryWatch);
+    clock.advance(25);
+    expect(changes).toBe(1);
+    fires.get(folder)?.("project.json");
+    expect(changes).toBe(2);
+  } finally {
+    stop();
+  }
 });

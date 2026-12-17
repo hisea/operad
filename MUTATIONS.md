@@ -947,3 +947,5 @@ merge.
 | 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
 | 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
+| 261217-h9we-M3 | src/platform/watch.ts | plain watchDirectory ignored the injected watch and used the platform watch | a change in the directory is reported with its entry name |
+| 261217-h9we-M4 | src/platform/watch.ts | watchFile's fallback did not re-arm when the directory identity changed from missing | watchFile fallback re-arms when a missing directory is created without an event |

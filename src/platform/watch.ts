@@ -90,6 +90,7 @@ export function watchDirectory(
   options: DirectoryWatchOptions = {},
 ): () => void {
   if (options.parent === true) return watchDirectoryWithParent(directory, onChange, options);
+  const customWatch = options.watch;
   let stopped = false;
   let generation = 0;
   let closeCurrent: (() => void) | undefined;
@@ -99,6 +100,13 @@ export function watchDirectory(
     const mine = generation;
     closeCurrent?.();
     closeCurrent = undefined;
+    if (customWatch !== undefined) {
+      closeCurrent = customWatch(directory, (filename) => {
+        if (stopped || mine !== generation) return;
+        onChange(filename);
+      });
+      return;
+    }
     const handle = rawWatch(
       directory,
       (_eventType, filename) => {
