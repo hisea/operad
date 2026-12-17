@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/listen.schema.json",
+  "title": "operad listen settings",
+  "description": "The addresses the server listens on, in $OPERAD_HOME/listen.json. The server always listens on 127.0.0.1; list a private address of this machine (10.x.x.x, 172.16-31.x.x, 192.168.x.x or fc00::/7) to reach it over the home network. Each address takes the same port.",
+  "type": "object",
+  "properties": {
+    "addresses": {
+      "type": "array",
+      "title": "Addresses",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": ["127.0.0.1"],
+      "description": "The addresses the server listens on. 0.0.0.0, :: and public addresses are refused."
+    }
+  },
+  "additionalProperties": false
+}

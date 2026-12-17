@@ -1133,3 +1133,12 @@ merge.
 | 261217-kj6j-M8 | desktop/src/logic/chatpage.ts | joined the time and tokens with a space, not " · " | the line under an agent's reply > joins the two as "3m 48s · 86k tokens" and shows each half only when known |
 | 261217-kj6j-M9 | desktop/app/chat.tsx | removed the line under the reply from the message row | Chat.test.tsx › an agent's reply shows its time and tokens under it, and a reply that has neither shows no line |
 | 261217-kj6j-M10 | ios/Operad/Pages/ChatPage.swift | joined the time and tokens with a space, not " · " | ChatTests.testAnAgentsReplyShowsItsTimeAndTokensEachOnlyWhenKnown |
+| 261217-gmdk-M1 | src/connection/listen.ts | accepted 0.0.0.0 and :: | the addresses the server listens on > 0.0.0.0, :: and a public address are refused with one line naming the address |
+| 261217-gmdk-M2 | src/connection/listen.ts | accepted a public address | the addresses the server listens on > 0.0.0.0, :: and a public address are refused with one line naming the address |
+| 261217-gmdk-M3 | src/connection/listen.ts | accepted a private address no interface has | the addresses the server listens on > a private address no interface has is refused |
+| 261217-gmdk-M4 | src/connection/listen.ts | left 127.0.0.1 out of the list | the addresses the server listens on > 127.0.0.1 always comes first, once; a private address of this machine is kept |
+| 261217-gmdk-M5 | src/cli/serve.ts | did not pass the configured addresses to the server | serve and the addresses it listens on > a configured private address answers with a token and not without |
+| 261217-gmdk-M6 | src/connection/server.ts | treated every request as local | a server on addresses > a terminal route refuses a request that came through the LAN address |
+| 261217-gmdk-M7 | src/cli/main.ts | pair ignored the configured address | operad pair and the addresses > it pairs on the configured address and says which it chose |
+| 261217-gmdk-M8 | src/connection/server.ts | listened on 0.0.0.0 by default | a server on addresses > by default it listens on 127.0.0.1 only |
+| 261217-gmdk-M9 | src/cli/serve.ts | started serve after a refused address | serve and the addresses it listens on > 0.0.0.0 makes serve refuse to start, before it listens |
