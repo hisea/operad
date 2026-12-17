@@ -16,7 +16,7 @@
   ],
   "queues": {
     "default": { "agents": ["pi", { "agent": "claude", "models": ["sonnet", "opus"] }], "places": 3 },
-    "review": { "agents": [{ "agent": "agy", "models": ["gemini-4-neon-high"] }], "places": 2 }
+    "review": { "agents": ["pi"], "places": 2 }
   },
   "review": {
     "queue": "review",
