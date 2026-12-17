@@ -27,7 +27,12 @@ if (variant === "extra") {
 const store = openStore({ path: join(root, "store.sqlite") });
 const adapter = new FakeAdapter("fake");
 const chats = openChats({ store, adapters: [adapter] });
-const projects = openProjects({ store, projectPath: join(root, "p") });
+const projects = openProjects({
+  store,
+  projectPath: join(root, "p"),
+  projectId: "p",
+  home: join(root, "home"),
+});
 const server = startMcpServer({
   store,
   chats,

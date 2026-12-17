@@ -12,6 +12,9 @@ import { resolveRemote } from "./worktree.ts";
 /** How much of the end of a check log a reader gets. */
 export const LOG_TAIL_READ_BYTES = 8 * 1024;
 
+/** The reason a reader gets when the recorded check log is gone. */
+export const MISSING_CHECK_LOG = "the check log is no longer there";
+
 /** The latest check of a task with the end of its log. */
 export interface TaskCheckView {
   readonly record: CheckRecord;
@@ -23,7 +26,7 @@ function tailOf(path: string, bytes: number): string | undefined {
   try {
     file = openSync(path, "r");
   } catch (error) {
-    if (isMissingFile(error)) return undefined;
+    if (isMissingFile(error)) return MISSING_CHECK_LOG;
     throw error;
   }
   try {

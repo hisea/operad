@@ -7,6 +7,7 @@ import type {
   AgentPlace,
   AgentQuestion,
   AgentSessions,
+  AgentsSettings,
 } from "../agents/index.ts";
 import type { AccessProfile } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
@@ -236,6 +237,10 @@ export interface Chats {
   note(id: string, text: string): void;
   /** Changes the agent, folder or access of later rounds. */
   configure(id: string, input: Omit<OpenChatInput, "id">): void;
+  /** Uses these adapters for sessions started after this call. */
+  setAdapters(adapters: readonly AgentAdapter[]): void;
+  /** Uses new home agent settings for sessions started after this call. */
+  setAgentsSettings(settings: AgentsSettings): void;
   /**
    * Answers a pending question on the running session. False when the chat is
    * not running, the question is not open, or the agent refused the answer.

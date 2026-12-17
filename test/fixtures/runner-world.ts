@@ -110,12 +110,24 @@ export function openWorld(options: WorldOptions) {
   const store = openStore({ path: join(options.root, "store.sqlite") });
   const adapter = new AwaitedAdapter("fake");
   const names = options.projects ?? ["p"];
+  const agents = options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } };
+  const projects = names.map((id) => ({ id, path: join(options.root, id) }));
+  const home = join(options.root, "home");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(
+    join(home, "projects.json"),
+    JSON.stringify({
+      projects: Object.fromEntries(projects.map((project) => [project.id, { path: project.path }])),
+    }),
+  );
+  writeFileSync(join(home, "agents.json"), JSON.stringify(agents));
   const logged: string[] = [];
   const runner = openRunner({
     store,
     adapters: [adapter],
-    agents: options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } },
-    projects: names.map((id) => ({ id, path: join(options.root, id) })),
+    agents,
+    projects,
+    home,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     log: (line) => logged.push(line),
   });

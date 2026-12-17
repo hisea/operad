@@ -105,12 +105,16 @@ function sessionIdOf(end: AcpEnd | undefined, resume: string | undefined): strin
 /** The agy adapter. */
 export class AgyAdapter implements AgentAdapter {
   readonly name = "agy";
-  private readonly options: AgyAdapterOptions;
+  private options: AgyAdapterOptions;
   private readonly grants: GrantTracker;
 
   constructor(options: AgyAdapterOptions = {}) {
     this.options = options;
     this.grants = new GrantTracker(options.useGrant);
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {

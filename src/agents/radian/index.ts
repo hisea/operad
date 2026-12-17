@@ -230,12 +230,16 @@ export interface RadianAdapterOptions {
 /** The radian adapter. */
 export class RadianAdapter implements AgentAdapter {
   readonly name = "radian";
-  private readonly options: RadianAdapterOptions;
+  private options: RadianAdapterOptions;
   private readonly grants: GrantTracker;
 
   constructor(options: RadianAdapterOptions = {}) {
     this.options = options;
     this.grants = new GrantTracker(options.useGrant);
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {
