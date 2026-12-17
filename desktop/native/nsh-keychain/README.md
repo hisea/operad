@@ -7,7 +7,7 @@ secret)` and `Keychain.delete(service, account)`; TSX imports it from
 `nsh-keychain`. The service and account belong to the caller.
 
 ```sh
-nsh add nsh-keychain
+nsh add github:hisea/nsh-keychain
 # or, in an app while developing:
 nsh add --path ../nsh-keychain
 ```
@@ -50,3 +50,7 @@ cd check && nsh test       # a small TSX use of the module with a faked keychain
 |---|---|
 | `nsh-core` 0.10 | Apache-2.0 |
 | `keyring` 4.2.0 | MIT OR Apache-2.0 |
+
+## Licence
+
+MIT; see `LICENSE`.

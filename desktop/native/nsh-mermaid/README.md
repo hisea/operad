@@ -4,7 +4,7 @@ A Native Shell module (nshm) that draws Mermaid diagrams as SVG. It exports
 `Mermaid.render(source)`; TSX imports it from `nsh-mermaid`.
 
 ```sh
-nsh add nsh-mermaid
+nsh add github:hisea/nsh-mermaid
 # or, in an app while developing:
 nsh add --path ../nsh-mermaid
 ```
@@ -49,3 +49,7 @@ cd check && nsh test       # a small TSX use of the module, headless
 |---|---|
 | `nsh-core` 0.10 | Apache-2.0 |
 | `merman` 0.12.5 (`all-diagrams`, `svg`, `layout-dagre`, `layout-cytoscape`, `layout-elk`) | MIT OR Apache-2.0; brings in `merman-elk-layered` (EPL-2.0) and `cssparser`, `cssparser-macros`, `dtoa-short` (MPL-2.0) |
+
+## Licence
+
+MIT; see `LICENSE`.

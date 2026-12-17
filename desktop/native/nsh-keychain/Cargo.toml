@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "The system keychain for Native Shell apps: get, set and delete a service and account's secret."
+repository = "https://github.com/hisea/nsh-keychain"
 keywords = ["nshm"]
 
 # A crate of its own, not part of a parent workspace.
