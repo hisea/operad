@@ -87,3 +87,25 @@ impl SecretStore for SystemKeychain {
         entry.delete_credential().map_err(store_error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_item_is_not_found() {
+        assert_eq!(store_error(keyring::Error::NoEntry), StoreError::NotFound);
+        assert_eq!(
+            store_error(keyring::Error::NoDefaultStore),
+            StoreError::Failed
+        );
+    }
+
+    #[test]
+    fn a_platform_error_holding_the_secret_carries_none_of_it() {
+        // keyring's BadEncoding holds the item's bytes; the error kept is bare.
+        let error = store_error(keyring::Error::BadEncoding(b"secret-token".to_vec()));
+        assert_eq!(error, StoreError::Failed);
+        assert!(!format!("{error:?}").contains("secret"));
+    }
+}
