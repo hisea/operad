@@ -35,6 +35,8 @@ interface World {
   /** What the person answers when asked about this computer's server, and how often they were asked. */
   answer: "yes" | "no";
   asked: number;
+  /** The PATH the app sees. */
+  path: string;
 }
 
 function world(): World {
@@ -49,6 +51,7 @@ function world(): World {
     sentDone: [],
     answer: "yes",
     asked: 0,
+    path: "/usr/bin:/opt/homebrew/bin",
   };
 }
 
@@ -91,7 +94,7 @@ async function openApp(w: World) {
         mkdir: () => undefined,
       },
       process: {
-        env: { PATH: "/usr/bin:/opt/homebrew/bin" },
+        env: { PATH: w.path },
         run: (command: string, args: string[]) => {
           w.ran.push([command, ...args]);
           if (args[1] === "install") {
@@ -271,4 +274,13 @@ test("a page's link to a chat leads to the chat's placeholder", async () => {
   await app.waitFor("text:Alpha");
   await app.press("id:chat:p1");
   await app.waitFor("text:Chat");
+});
+
+test("runs operad only from a PATH of absolute folders", async () => {
+  const w = world();
+  w.path = "/usr/bin:bin:/opt/homebrew/bin";
+  const app = await openApp(w);
+  await app.waitFor("text:operad is not installed on this computer, and no server answers");
+  expect(w.asked).toBe(1);
+  expect(w.ran).toEqual([]);
 });

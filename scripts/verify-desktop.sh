@@ -28,3 +28,11 @@ if command -v nsh >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
 else
   echo "verify-desktop: nsh or cargo is not installed; the native module's nsh tests are skipped"
 fi
+
+# The Native Shell app (desktop/app/): its type check and its views' tests,
+# headless. It builds the native module, so it needs cargo as well.
+if command -v nsh >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
+  (cd app && nsh check && nsh test)
+else
+  echo "verify-desktop: nsh or cargo is not installed; the app's nsh check and tests are skipped"
+fi
