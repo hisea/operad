@@ -17,9 +17,9 @@ every page in four themes, both private to the owner.
 The words on the boards that are not in ADR 0002 D2 are not approved yet: the
 owner reviews them after the pages are built.
 
-Updated 2026-12-17 (design system 1797546752-deb6, boards 1797546788-4f93)
+Updated 2026-12-17 (design system 1797549768-39f9, boards 1797549766-1e27)
 after the owner's first look at the nsh app: TaskPending, TaskClose,
 TaskReview and InboxRail are new, and so is the Transcript component. Three
 tones: the sidebar on `ground`, the list on `panel`, the open thing on
 `sheet`, list and open thing in one frame. The sidebar closes to 72px. Each
-theme has its own 16 terminal colours.
+theme has its own 16 terminal colours. Nested corners, no text under 12px, focusable rows and the connection dot's two shapes come from a later interface review.
