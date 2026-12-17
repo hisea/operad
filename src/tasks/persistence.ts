@@ -144,11 +144,15 @@ function decodeTask(stored: StoredObject): Task {
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
   const title = optionalText(data.title);
+  const brief = optionalText(data.brief);
+  const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
   const reports = decodeReports(data.reports);
   return {
     id: stored.id,
     ...(title === undefined ? {} : { title }),
+    ...(brief === undefined ? {} : { brief }),
+    ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
     ...(reports === undefined ? {} : { reports }),
     owner: {
@@ -234,6 +238,8 @@ function encodeTask(task: Task): JsonObject {
     updatedAt: task.updatedAt,
   };
   if (task.title !== undefined) data.title = task.title;
+  if (task.brief !== undefined) data.brief = task.brief;
+  if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;

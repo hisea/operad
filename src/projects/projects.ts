@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
+import { composeBrief } from "./brief.ts";
 import type {
   CheckRunResult,
   OpenTaskInput,
@@ -516,6 +517,8 @@ export function openProjectTask(
   return tasks.open({
     ...(input.id === undefined ? {} : { id: input.id }),
     ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.brief === undefined ? {} : { brief: input.brief }),
+    ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
     ...(input.review === undefined ? {} : { review: input.review }),
     owner: input.owner,
     opener: input.opener,
@@ -658,7 +661,18 @@ export function openProjects(options: ProjectsOptions): Projects {
       return settings;
     },
     openTask(input) {
-      return openProjectTask(tasks, input, settings);
+      const kind = input.review === undefined ? "work" : "review";
+      const brief = composeBrief(projectPath, kind, input.message);
+      return openProjectTask(
+        tasks,
+        {
+          ...input,
+          message: brief.message,
+          brief: brief.brief,
+          openerText: input.message,
+        },
+        settings,
+      );
     },
     ensureWorktree(taskId, overrides = {}) {
       return ensureWorktree({

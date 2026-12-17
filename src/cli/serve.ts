@@ -9,6 +9,8 @@ import { startMcpServer } from "../connection/index.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
+import { watchDirectory } from "../platform/watch.ts";
+import { ensureProjectBriefs } from "../projects/brief.ts";
 import { openStore } from "../store/index.ts";
 import { openRunner } from "../tasks/runner.ts";
 import { makeHomeAdapters } from "./adapters.ts";
@@ -97,6 +99,33 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     if (!agents.ok) throw new Error(agents.message);
     const projects = await readHomeProjects(home);
     if (!projects.ok) throw new Error(projects.message);
+
+    const ensureBriefs = (paths: readonly string[]): void => {
+      for (const path of paths) {
+        try {
+          ensureProjectBriefs(path, log);
+        } catch (error) {
+          log(`writing the brief in ${path} failed: ${messageOf(error)}`);
+        }
+      }
+    };
+    ensureBriefs(projects.projects.map((project) => project.path));
+    let refreshing = Promise.resolve();
+    const stopProjectsWatch = watchDirectory(home, (name) => {
+      if (name !== null && name !== "projects.json") return;
+      refreshing = refreshing
+        .then(async () => {
+          const latest = await readHomeProjects(home);
+          if (latest.ok) ensureBriefs(latest.projects.map((project) => project.path));
+        })
+        .catch((error: unknown) => {
+          log(`reading projects.json again failed: ${messageOf(error)}`);
+        });
+    });
+    undo.push(async () => {
+      stopProjectsWatch();
+      await refreshing;
+    });
 
     const store = openStore({ path: storePath(home) });
     undo.push(() => store.close());

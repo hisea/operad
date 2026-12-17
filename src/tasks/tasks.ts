@@ -464,6 +464,10 @@ class TaskService implements Tasks {
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
+      ...(input.brief === undefined ? {} : { brief: requireText(input.brief, "brief") }),
+      ...(input.openerText === undefined
+        ? {}
+        : { openerText: requireText(input.openerText, "openerText") }),
       ...(input.review === undefined
         ? {}
         : {
@@ -1185,6 +1189,10 @@ class TaskService implements Tasks {
                   opener: template.opener,
                   message,
                   ...(template.title === undefined ? {} : { title: template.title }),
+                  ...(template.brief === undefined ? {} : { brief: template.brief }),
+                  ...(template.openerText === undefined
+                    ? {}
+                    : { openerText: template.openerText }),
                   rules: {
                     after: template.rules.after,
                     queue: template.rules.queue,
