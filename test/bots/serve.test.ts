@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  botsSettingsPath,
   createClientToken,
   FakeAdapter,
   openBots,
@@ -9,9 +10,10 @@ import {
   openStore,
   proposeTask,
   readHomeBots,
+  type ProposedTaskInput,
 } from "../../src/index.ts";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { cleanupTempRoots, manualClock, tempRoot, waitUntil } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -178,7 +180,7 @@ describe("a bot's chat memory and tasks", () => {
           rules: {
             start: { kind: "repeat", everyMs: 1_000, from: 1_000 },
             doneBy: "checks",
-            checks: [],
+            checks: ["true"],
           },
         });
         expect(runner.tasks.get("report")?.reason).toBe("waiting for confirmation");
@@ -212,7 +214,7 @@ describe("a bot's chat memory and tasks", () => {
     }
   });
 
-  test("a bot's task runs in the bot's folder and ends without a merge", async () => {
+  test("a bot's task runs its own checks in the bot's folder and ends without a merge", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const store = openStore({ path: join(root, "store.sqlite") });
@@ -236,9 +238,9 @@ describe("a bot's chat memory and tasks", () => {
           owner: { type: "bot", id: "helper" },
           opener: { type: "chat", id: "bot-helper" },
           message: "read the mail",
-          rules: {},
+          rules: { checks: ["printf ran > check-ran.txt"] },
         });
-        expect(runner.tasks.get("bot-task")?.rules.doneBy).toBe("checks");
+        expect(runner.tasks.get("bot-task")?.rules.doneBy).toBe("accept");
         await waitFor(() => runner.tasks.get("bot-task")?.state === "working");
         await waitFor(() => adapter.sessions.length === 1);
         const session = adapter.lastSession;
@@ -247,9 +249,19 @@ describe("a bot's chat memory and tasks", () => {
         expect(await runner.chats.get("bot-task")).toMatchObject({ folder: bot.folder });
         session.text("three messages");
         session.end("done");
-        await waitFor(() => runner.tasks.get("bot-task")?.state === "done");
-        const done = runner.tasks.get("bot-task");
-        expect(done).toMatchObject({ result: "three messages", merged: -1 });
+        await waitFor(() => runner.tasks.get("bot-task")?.state === "pending");
+        expect(readFileSync(join(bot.folder, "check-ran.txt"), "utf8")).toBe("ran");
+        expect(runner.tasks.get("bot-task")).toMatchObject({
+          reason: "waiting for acceptance",
+          merged: -1,
+        });
+        expect(runner.tasks.get("bot-task")?.checked).toBe(1);
+        runner.tasks.accept("bot-task", "person");
+        expect(runner.tasks.get("bot-task")).toMatchObject({
+          state: "done",
+          result: "three messages",
+          merged: -1,
+        });
         expect(adapter.resumes).toHaveLength(0);
       } finally {
         await runner.stop();
@@ -259,7 +271,7 @@ describe("a bot's chat memory and tasks", () => {
     }
   });
 
-  test("a bot can propose a task that waits in the inbox until the person accepts it", async () => {
+  test("a bot's task with no checks waits for the person instead of passing checks that never ran", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const store = openStore({ path: join(root, "store.sqlite") });
@@ -278,25 +290,210 @@ describe("a bot's chat memory and tasks", () => {
         log: () => undefined,
       });
       try {
+        runner.tasks.open({
+          id: "no-checks",
+          owner: { type: "bot", id: "helper" },
+          opener: { type: "chat", id: "bot-helper" },
+          message: "tell me the weather",
+          rules: {},
+        });
+        expect(runner.tasks.get("no-checks")?.rules).toMatchObject({
+          checks: [],
+          doneBy: "accept",
+        });
+        await waitFor(() => runner.tasks.get("no-checks")?.state === "working");
+        await waitFor(() => adapter.sessions.length === 1);
+        adapter.lastSession?.text("sunny");
+        adapter.lastSession?.end("done");
+        await waitFor(() => runner.tasks.get("no-checks")?.state === "pending");
+        expect(runner.tasks.get("no-checks")).toMatchObject({
+          state: "pending",
+          reason: "waiting for acceptance",
+          checked: -1,
+          merged: -1,
+        });
+        runner.tasks.accept("no-checks", "person");
+        expect(runner.tasks.get("no-checks")).toMatchObject({
+          state: "done",
+          result: "sunny",
+          merged: -1,
+        });
+      } finally {
+        await runner.stop();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a bot can propose a task that waits in the inbox until the person accepts it", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const bots = openBots({ store, home });
+      bots.create({ name: "helper", agent: "fake", model: "small" });
+      const adapter = new FakeAdapter("fake");
+      const runner = openRunner({
+        store,
+        home,
+        projects: [],
+        adapters: [adapter],
+        bots,
+        agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+        clock: () => 0,
+        log: () => undefined,
+      });
+      try {
         const proposed = proposeTask(runner.tasks, "helper", {
           title: "read mail",
           text: "read the mail",
+          model: "small",
         });
         expect(proposed).toMatchObject({
           state: "pending",
           proposed: true,
           reason: "waiting for acceptance",
           owner: { type: "bot", id: "helper" },
+          opener: { type: "chat", id: "bot-helper" },
+          model: "small",
+          rules: {
+            queue: "default",
+            checks: [],
+            doneBy: "accept",
+            openerAuthorised: false,
+          },
         });
+        expect(() =>
+          proposeTask(runner.tasks, "helper", { text: "x", model: "large" }),
+        ).toThrow('model "large" is not allowed');
         expect(runner.tasks.list({ owner: { type: "bot", id: "helper" }, state: "pending" })).toHaveLength(1);
         expect(adapter.sessions).toHaveLength(0);
         expect(runner.tasks.accept(proposed.id, "person").state).toBe("queued");
         await waitFor(() => runner.tasks.get(proposed.id)?.state === "working");
         expect(adapter.sessions).toHaveLength(1);
+        expect(adapter.starts[0]?.model).toBe("small");
       } finally {
         await runner.stop();
       }
     } finally {
+      store.close();
+    }
+  });
+
+  test("a task proposal refuses every field beyond title, text and an allowed model", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const bots = openBots({ store, home });
+      bots.create({ name: "helper", agent: "fake", model: "small" });
+      const adapter = new FakeAdapter("fake");
+      const runner = openRunner({
+        store,
+        home,
+        projects: [],
+        adapters: [adapter],
+        bots,
+        agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+        clock: () => 0,
+        log: () => undefined,
+      });
+      try {
+        const refused: readonly (readonly [string, unknown])[] = [
+          ["rules", {}],
+          ["opener", { type: "chat", id: "other" }],
+          ["sender", { type: "person" }],
+          ["queue", "default"],
+          ["checks", ["true"]],
+          ["doneBy", "checks"],
+          ["after", []],
+          ["start", { kind: "at", at: 1 }],
+          ["openerAuthorised", true],
+        ];
+        for (const [field, value] of refused) {
+          const input = { text: "x", [field]: value } as unknown as ProposedTaskInput;
+          let message = "";
+          try {
+            proposeTask(runner.tasks, "helper", input);
+          } catch (error) {
+            message = error instanceof Error ? error.message : String(error);
+          }
+          expect(message).toBe(`a task proposal does not take "${field}"`);
+          expect(message).not.toContain("\n");
+        }
+        expect(runner.tasks.list({ state: "pending" })).toEqual([]);
+      } finally {
+        await runner.stop();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a valid change to bots.json applies to bots started after it, and an invalid one keeps the last good settings", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const path = botsSettingsPath(home);
+    const write = (model: string): void => {
+      writeFileSync(
+        path,
+        JSON.stringify({ bots: { helper: { folder: join(root, "helper"), agent: "fake", model } } }),
+      );
+    };
+    write("first");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const clock = manualClock();
+    const bots = openBots({ store, home, clock: () => clock.now() });
+    const parsed = await readHomeBots(home);
+    if (!parsed.ok) throw new Error(parsed.message);
+    for (const bot of parsed.bots) {
+      bots.apply({
+        name: bot.name,
+        folder: bot.folder,
+        agent: bot.agent,
+        ...(bot.model === undefined ? {} : { model: bot.model }),
+        skillPaths: bot.skillPaths,
+      });
+    }
+    const logged: string[] = [];
+    const adapter = new FakeAdapter("fake");
+    const runner = openRunner({
+      store,
+      home,
+      projects: [],
+      adapters: [adapter],
+      bots,
+      agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+      clock,
+      watchOptions: { watch: () => () => undefined, pollMs: 60_000 },
+      log: (line) => logged.push(line),
+    });
+    try {
+      write("second");
+      clock.advance(60_000);
+      await waitFor(() => logged.some((line) => line.includes(path) && line.includes("settings changed")));
+      expect(bots.get("helper").model).toBe("second");
+      const task = runner.tasks.open({
+        owner: { type: "bot", id: "helper" },
+        opener: { type: "chat", id: "bot-helper" },
+        message: "use the new model",
+        rules: { checks: ["true"] },
+      });
+      expect(runner.tasks.modelOf(task)).toBe("second");
+
+      writeFileSync(path, "{ nope");
+      clock.advance(60_000);
+      await waitFor(() => logged.some((line) => line.includes(path) && line.includes("not valid JSON")));
+      expect(bots.get("helper").model).toBe("second");
+      const before = logged.filter((line) => line.includes(path) && line.includes("not valid JSON")).length;
+      clock.advance(60_000);
+      await Promise.resolve();
+      expect(logged.filter((line) => line.includes(path) && line.includes("not valid JSON"))).toHaveLength(before);
+      expect(existsSync(path)).toBe(true);
+    } finally {
+      await runner.stop();
       store.close();
     }
   });

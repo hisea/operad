@@ -13,6 +13,12 @@ import { expandMemoryPath } from "./memory.ts";
 /** The file name of the bots settings under the operad home. */
 export const BOTS_SETTINGS_FILE = "bots.json";
 
+/** The `$id` of the shipped schema. */
+export const BOTS_SETTINGS_SCHEMA = "https://operad.io/schemas/bots.schema.json";
+
+/** The schema file name beside the module. */
+export const BOTS_SCHEMA_FILE = "bots.schema.json";
+
 /** One bot as the home's settings name it. */
 export interface HomeBot {
   readonly id: string;
@@ -30,85 +36,93 @@ export type HomeBotsRead =
 
 export const botsSettingsPath = (home: string): string => join(home, BOTS_SETTINGS_FILE);
 
-function nonEmpty(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+/** A bots settings value that breaks the schema. */
+export class BotSettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BotSettingsError";
+  }
 }
 
-function textList(value: unknown): string[] | undefined {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) return undefined;
-  const found: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || item.trim().length === 0) return undefined;
-    found.push(item);
-  }
-  return found;
+function fail(field: string, detail: string): never {
+  throw new BotSettingsError(detail === "" ? field : `${field}: ${detail}`);
 }
 
-/** Reads and validates the file; a missing file is no bots, a broken one is reported. */
-export async function readHomeBots(home: string): Promise<HomeBotsRead> {
-  const path = botsSettingsPath(home);
-  const fail = (message: string): HomeBotsRead => ({
-    ok: false,
-    bots: [],
-    message: `${path} ${message}`,
-  });
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, bots: [] };
-    return fail(`cannot be read: ${messageOf(error)}`);
+function nonEmpty(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    fail(field, "must be a non-empty string");
   }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (error) {
-    return fail(`is not valid JSON: ${messageOf(error)}`);
+  return value;
+}
+
+function optionalString(
+  entry: Record<string, unknown>,
+  key: string,
+  field: string,
+): string | undefined {
+  if (!Object.hasOwn(entry, key)) return undefined;
+  return nonEmpty(entry[key], field);
+}
+
+function stringList(value: unknown, field: string): string[] {
+  if (!Array.isArray(value)) fail(field, "must be a list of non-empty strings");
+  return value.map((item, index) => nonEmpty(item, `${field}[${index}]`));
+}
+
+const BOT_FIELDS: ReadonlySet<string> = new Set([
+  "folder",
+  "path",
+  "cwd",
+  "agent",
+  "harness",
+  "model",
+  "effort",
+  "skillPaths",
+  "skills",
+]);
+
+/** Validates a bots settings value against the shipped schema, resolving folders. */
+export function validateBotsSettings(home: string, value: unknown): readonly HomeBot[] {
+  if (!isRecord(value)) fail("settings", "must be a JSON object");
+  for (const key of Object.keys(value)) {
+    if (key !== "$schema" && key !== "bots") {
+      fail(key, "is not a bot setting");
+    }
   }
-  if (!isRecord(raw)) return fail("must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "bots" && key !== "$schema") return fail(`has unknown field "${key}"`);
+  if (Object.hasOwn(value, "$schema") && typeof value["$schema"] !== "string") {
+    fail("$schema", "must be a string");
   }
-  const entries = raw["bots"];
-  if (entries === undefined) return { ok: true, bots: [] };
-  if (!isRecord(entries)) return fail("bots must be an object");
+  const entries = value["bots"];
+  if (entries === undefined) return [];
+  if (!isRecord(entries)) fail("bots", "must be an object");
   const bots: HomeBot[] = [];
   for (const [name, entry] of Object.entries(entries)) {
     if (!BOT_NAME_PATTERN.test(name)) {
-      return fail(`has a bot name "${name}" that is not lowercase letters, digits, _ or -`);
+      fail(
+        `bots.${name}`,
+        'a name is lowercase letters, digits, "_", "-" and starts with a letter or digit',
+      );
     }
-    if (!isRecord(entry)) return fail(`bot ${name} must be an object`);
+    if (!isRecord(entry)) fail(`bots.${name}`, "must be an object");
     for (const key of Object.keys(entry)) {
-      if (
-        key !== "folder" &&
-        key !== "path" &&
-        key !== "cwd" &&
-        key !== "agent" &&
-        key !== "harness" &&
-        key !== "model" &&
-        key !== "effort" &&
-        key !== "skillPaths" &&
-        key !== "skills"
-      ) {
-        return fail(`bot ${name} has unknown field "${key}"`);
-      }
+      if (!BOT_FIELDS.has(key)) fail(`bots.${name}.${key}`, "is not a bot setting");
     }
-    const writtenFolder = nonEmpty(entry["folder"] ?? entry["path"] ?? entry["cwd"]);
-    const agent = nonEmpty(entry["agent"] ?? entry["harness"]);
-    if (agent === undefined) return fail(`bot ${name} needs an agent`);
-    const model = nonEmpty(entry["model"]);
-    if (entry["model"] !== undefined && model === undefined) {
-      return fail(`bot ${name} model must be a non-empty string`);
-    }
-    const effort = nonEmpty(entry["effort"]);
-    if (entry["effort"] !== undefined && effort === undefined) {
-      return fail(`bot ${name} effort must be a non-empty string`);
-    }
-    const skillPaths = textList(entry["skillPaths"] ?? entry["skills"]);
-    if (skillPaths === undefined) {
-      return fail(`bot ${name} skillPaths must be a list of non-empty strings`);
-    }
+    const writtenFolder = [
+      optionalString(entry, "folder", `bots.${name}.folder`),
+      optionalString(entry, "path", `bots.${name}.path`),
+      optionalString(entry, "cwd", `bots.${name}.cwd`),
+    ].find((item) => item !== undefined);
+    const agent =
+      optionalString(entry, "agent", `bots.${name}.agent`) ??
+      optionalString(entry, "harness", `bots.${name}.harness`);
+    if (agent === undefined) fail(`bots.${name}.agent`, "must be a non-empty string");
+    const model = optionalString(entry, "model", `bots.${name}.model`);
+    const effort = optionalString(entry, "effort", `bots.${name}.effort`);
+    const listedSkills = entry["skillPaths"] ?? entry["skills"];
+    const skillPaths =
+      listedSkills === undefined
+        ? []
+        : stringList(listedSkills, `bots.${name}.skillPaths`);
     const folder =
       writtenFolder === undefined
         ? resolve(botFolder(home, name))
@@ -123,5 +137,33 @@ export async function readHomeBots(home: string): Promise<HomeBotsRead> {
       skillPaths,
     });
   }
-  return { ok: true, bots };
+  return bots;
+}
+
+/** Reads and validates the file; a missing file is no bots, a broken one is reported. */
+export async function readHomeBots(home: string): Promise<HomeBotsRead> {
+  const path = botsSettingsPath(home);
+  const failRead = (detail: string): HomeBotsRead => ({
+    ok: false,
+    bots: [],
+    message: `${path} ${detail}`,
+  });
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return { ok: true, bots: [] };
+    return failRead(`cannot be read: ${messageOf(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return failRead(`is not valid JSON: ${messageOf(error)}`);
+  }
+  try {
+    return { ok: true, bots: validateBotsSettings(home, raw) };
+  } catch (error) {
+    return failRead(messageOf(error));
+  }
 }

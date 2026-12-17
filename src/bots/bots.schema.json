@@ -14,7 +14,10 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["agent"],
+        "anyOf": [
+          { "required": ["agent"] },
+          { "required": ["harness"] }
+        ],
         "properties": {
           "folder": {
             "type": "string",

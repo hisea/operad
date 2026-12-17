@@ -517,10 +517,6 @@ class TaskService implements Tasks {
     const settings = this.settingsForOwner(input.owner);
     const defaultQueue = settings?.defaultQueue ?? DEFAULT_PROJECT_QUEUE;
     const rules = normalizeRules(input.rules, defaultQueue);
-    const botRules =
-      input.owner.type === "bot" && input.rules.doneBy === undefined
-        ? { ...rules, doneBy: "checks" as const }
-        : rules;
     const noQueues =
       settings !== undefined && Object.keys(settings.queues).length === 0;
     const defaultFallback =
@@ -532,7 +528,8 @@ class TaskService implements Tasks {
       !defaultFallback
     ) {
       throw new TaskRuleError(`queue "${rules.queue}" is not in the project settings`);
-    }    const model = input.model === undefined ? undefined : requireText(input.model, "model");
+    }
+    const model = input.model === undefined ? undefined : requireText(input.model, "model");
     if (model !== undefined) {
       const allowed = queueAllowedModels(this.queueConfigForOwner(input.owner, rules.queue));
       if (!allowed.includes(model)) {
@@ -573,7 +570,7 @@ class TaskService implements Tasks {
           }),
       owner: input.owner,
       opener: input.opener,
-      rules: botRules,
+      rules,
       ...(model === undefined ? {} : { model }),
       state: internal.proposed === true ? "pending" : "queued",
       messages:
@@ -1606,6 +1603,22 @@ class TaskService implements Tasks {
 
   async runChecks(id: string): Promise<Task> {
     const task = this.requireWorkingStep(id, "check");
+    // ADR 0002 D6: the server enforces only the checks. A bot task with no
+    // checks has no check that can pass on its behalf, so it never becomes
+    // done unseen by a pass that ran nothing; it waits for the person (D3).
+    if (task.owner.type === "bot" && task.rules.checks.length === 0) {
+      const now = this.clock();
+      const next = changeTask(task, now, {
+        state: "pending",
+        step: undefined,
+        reason: "waiting for acceptance",
+        agent: undefined,
+        mergingRevision: undefined,
+      });
+      const saved = saveTask(this.store, next, "tasks:awaiting-acceptance");
+      this.leaveWorking(id);
+      return saved;
+    }
     const runner = this.checks;
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
@@ -1671,8 +1684,9 @@ class TaskService implements Tasks {
         `no work has answered the latest reply to task "${id}"; reply again to have it done`,
       );
     }
-    const passed = task.head > 0 && task.checked === task.head;
-    const failed = !passed && task.head > 0 && task.failedRevision === task.head;
+    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
+    const passed = noChecks || (task.head > 0 && task.checked === task.head);
+    const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
     if (failed && by !== "person") {
       throw new TaskAuthorisationError(
         `the checks of task "${id}" failed; only a person can accept it without them`,

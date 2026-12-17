@@ -19,11 +19,15 @@ import {
   type AgentsSettings,
 } from "../agents/index.ts";
 import {
+  botsSettingsPath,
   findBot,
   listBots,
+  readHomeBots,
+  saveBot,
   sessionMemoryPrefix,
   type Bot,
   type Bots,
+  type HomeBot,
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
@@ -39,11 +43,14 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
+import { runCheckCommands } from "../projects/commands.ts";
+import { projectLogDirectory } from "../projects/log.ts";
 import { acceptProjectTask } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
 import {
+  DEFAULT_COMMAND_TIMEOUT_SECS,
   projectSettingsPath,
   readProjectSettings,
   readProjectSettingsSync,
@@ -184,6 +191,22 @@ function projectsSignature(projects: readonly { readonly id: string; readonly pa
   return JSON.stringify(projects.map((project) => [project.id, project.path]));
 }
 
+function homeBotsSignature(bots: readonly HomeBot[]): string {
+  return JSON.stringify(
+    [...bots]
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .map((bot) => ({
+        id: bot.id,
+        name: bot.name,
+        folder: bot.folder,
+        agent: bot.agent,
+        model: bot.model,
+        effort: bot.effort,
+        skillPaths: [...bot.skillPaths],
+      })),
+  );
+}
+
 function isClock(value: unknown): value is Clock {
   return (
     typeof value === "object" &&
@@ -226,7 +249,7 @@ function botQueueSettings(bot: Bot): ProjectSettings {
   return {
     defaultQueue: "default",
     queues: { default: { agents: [agent], places: 1 } },
-    doneBy: "checks",
+    doneBy: "accept",
   };
 }
 
@@ -242,7 +265,7 @@ class TaskRunner implements Runner {
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
-  private readonly botsSource: Bots | readonly Bot[] | undefined;
+  private botsSource: Bots | readonly Bot[] | undefined;
   private adapters: AgentAdapter[];
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
@@ -303,10 +326,27 @@ class TaskRunner implements Runner {
       agentsSettings: agents,
       projectSettings: settings,
       checks: {
-        run: (task, signal) =>
-          task.owner.type === "bot"
-            ? { passed: true, changed: false }
-            : projectOf(task).checkRunner.run(task, signal),
+        run: (task, signal) => {
+          if (task.owner.type !== "bot") {
+            return projectOf(task).checkRunner.run(task, signal);
+          }
+          const bot = this.botOf(task.owner.id);
+          if (bot === undefined) {
+            return { passed: false, reason: `there is no bot "${task.owner.id}"` };
+          }
+          return runCheckCommands({
+            cwd: bot.folder,
+            commands: task.rules.checks,
+            logDirectory: projectLogDirectory(this.home, `bot-${bot.id}`),
+            logName: `task-${task.id}-r${task.head}-check`,
+            timeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
+            ...(this.env === undefined ? {} : { env: this.env }),
+            ...(signal === undefined ? {} : { signal }),
+          }).then((outcome) => ({
+            passed: outcome.passed,
+            ...(outcome.passed ? {} : { reason: outcome.reason }),
+          }));
+        },
       },
       merge: {
         merge: (task, signal, commit) =>
@@ -428,6 +468,13 @@ class TaskRunner implements Runner {
         },
         this.watchOptions,
       ),
+      watchFile(
+        botsSettingsPath(home),
+        () => {
+          this.queueReload(`bots:${home}`, () => this.reloadBots(home));
+        },
+        this.watchOptions,
+      ),
     );
   }
 
@@ -533,6 +580,40 @@ class TaskRunner implements Runner {
     if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;
     served.projects.applySettings(read.settings);
     this.tasks.setProjectSettings(served.id, read.settings);
+    this.log(`settings changed: ${path}`);
+    this.schedule();
+  }
+
+  private async reloadBots(home: string): Promise<void> {
+    if (this.closed) return;
+    const path = botsSettingsPath(home);
+    const read = await readHomeBots(home);
+    if (this.closed) return;
+    if (!read.ok) {
+      this.reportInvalid(path, read.message);
+      return;
+    }
+    this.invalidLogged.delete(path);
+    if (homeBotsSignature(read.bots) === homeBotsSignature(this.botsList())) return;
+    const options = {
+      store: this.store,
+      home,
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
+    };
+    for (const given of read.bots) {
+      const saved = saveBot(options, {
+        name: given.name,
+        folder: given.folder,
+        agent: given.agent,
+        ...(given.model === undefined ? {} : { model: given.model }),
+        ...(given.effort === undefined ? {} : { effort: given.effort }),
+        skillPaths: given.skillPaths,
+      });
+      this.applyBotSettings(saved);
+    }
+    if (this.botsSource !== undefined && isBotArray(this.botsSource)) {
+      this.botsSource = undefined;
+    }
     this.log(`settings changed: ${path}`);
     this.schedule();
   }
