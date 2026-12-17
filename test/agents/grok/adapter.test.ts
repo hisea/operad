@@ -160,6 +160,19 @@ describe("the grok adapter", () => {
     ).toBe(true);
   });
 
+  test("a task's model reaches grok's session config", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start({ ...request(env, { level: "full" }), model: "task-model" }),
+    );
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("session/set_config_option")).toContainEqual({
+      sessionId: "fake-grok-session",
+      configId: "model",
+      value: "task-model",
+    });
+  });
+
   test("tool updates become start and end events with masked summaries", async () => {
     const env = await setup("tool-detail");
     const adapter = new GrokAdapter({

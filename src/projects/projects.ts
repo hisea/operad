@@ -517,6 +517,7 @@ export function openProjectTask(
     ...(input.id === undefined ? {} : { id: input.id }),
     ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.review === undefined ? {} : { review: input.review }),
+    ...(input.model === undefined ? {} : { model: input.model }),
     owner: input.owner,
     opener: input.opener,
     message: input.message,

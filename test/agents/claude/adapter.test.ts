@@ -170,6 +170,17 @@ describe("the claude adapter session", () => {
     });
   });
 
+  test("a task's model reaches claude's SDK options", async () => {
+    const h = setup({ steps: doneSteps });
+    const session = await h.adapter.start({ ...request(join(h.root, "work")), model: "task-model" });
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("done");
+    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as
+      | { args?: string[] }
+      | undefined;
+    expect(flagValue(spawned?.args ?? [], "--model")).toBe("task-model");
+  });
+
   test("reports tool start and end, with a refused call denied and the run going on", async () => {
     const h = setup({
       steps: [
