@@ -11,7 +11,7 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 
 ## Visual foundations
 
-- **One sheet.** The window is `ground`; the sidebar and the list sit directly on it. Only the open thing is on paper: one `sheet`, 8px from the window's edge, `radius-14`, a 1px `edge`, no shadow. The selected row of the list is `sheet` too. The sidebar and the list are told apart by three things: the current page is always marked in the sidebar, 20px of ground lie between the marks of the two, and the list has its title.
+- **Three tones.** A window with a list has three columns, each a step lighter: the sidebar on `ground`, the list on `panel`, the open thing on `sheet`. The list and the open thing share one frame (8px from the window's edge, `radius-14`, a 1px `edge`, no shadow) with one `edge` line between them. The selected row of the list is `sheet`, so it joins what it opened. A page without a list is the frame filled with `sheet`.
 - **Navigation recedes.** Sidebar items are `weak`; the current page is a `hov` pill with `ink` text. No color, no badge.
 - **Color means now.** `now` marks what is selected or focused, `step` the step a task is on. `err` is a failure, `warn` is usage that is nearly spent, `ok` is connected or passed. Everything else is neutral. Code is the one exception: keywords use `syn-k`.
 - **One solid button.** A view has one `pri` button. Other buttons are `fill` or have no fill.
@@ -34,13 +34,14 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 
 ## Layout
 
-- Sidebar `sidebar` (196px), then in the Inbox and a project the list, `list-column` (324px), then the sheet. Tasks, Terminal and a task opened from Tasks have no list.
+- Sidebar `sidebar` (196px), then the frame: in the Inbox and a project the list, `list-column` (316px), and the open thing. Tasks, Terminal and a task opened from Tasks have no list.
 - The sheet's header is `toolbar` (56px): on the left where you are (the project, a slash in `faint`, the task's id in mono), on the right the actions. The id shows only there. The line under the title has the steps, the state, and at its right end the model. Text is centered in a column of `text-column`, or `chat-column` when there is no list.
 - **Way back.** A task opened from a page without a list fills the sheet. Its toolbar starts with a chevron and the name of the page it came from (Tasks, Inbox), before the project and id. That button, Escape, ⌘[ and the item in the sidebar all go back, to the same filter and the same place in the list.
 - **Actions.** From right to left: the solid button (Done), Run checks again, More. A working task has only More; a task that is done or closed has no actions. Once the title has scrolled away, the toolbar shows it after the back button, 13px, weight 500, cut with an ellipsis.
 - **Scrolling.** The list, the Tasks page and the chat scroll each on their own. The toolbar and the message field stay. A chat opens at its newest message.
 - The window has no title bar of its own above the design: the traffic lights sit in the sidebar's first 52px.
-- In a narrow window the list goes away, a back button leads to it, and the sidebar is `sidebar-icon` (72px).
+- **The sidebar closes.** A button beside the traffic lights closes it to `sidebar-icon` (72px): icons only, a project as its first letter in a square, a `now` dot in place of the count. The same button, under the traffic lights, opens it. The app remembers the choice.
+- In a narrow window the list goes away, a back button leads to it, and the sidebar is closed.
 - **The Tasks page** is a table with rows of `table-row` (50px), grouped by state in the order Pending, Working, Queued, Done, Closed. It is as wide as the sheet less 40px at each side, at most 1120px, and its title and filters keep the same edges.
 - Its columns: the title takes all free width, never under 240px; steps 104, id 108, model 140, actions 84, with 16px between. When the title would go under 240px, the model goes first, then the id. The model is the part after the last slash; the queue is not shown. Actions are Done for a pending task and More; Run checks again, Move to front and Close are in More.
 - **The empty Inbox** has no list column. It is one page: the title, "Nothing here", then the working tasks as a group with its count, in the same rows as on Tasks. When something starts to wait, the list comes back. With nothing working either, only the first two lines stay.
