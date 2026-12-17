@@ -57,6 +57,8 @@ export interface ResourcesOptions {
   readonly log: (message: string) => void;
   /** The clock a stream's heartbeat runs on; a test injects its own. */
   readonly clock?: Clock | undefined;
+  /** The time last use is recorded at; defaults to `Date.now`. */
+  readonly now?: (() => number) | undefined;
   /** How often a quiet stream is written to (`stream.ts`). */
   readonly heartbeatMs?: number | undefined;
   /** How much a client may leave unread before its stream is closed (`stream.ts`). */

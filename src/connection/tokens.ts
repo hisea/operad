@@ -9,6 +9,17 @@ import type { Store } from "../store/index.ts";
 
 export const TOKEN_OBJECT_TYPE = "mcp-token";
 
+/** How often a token's last use is recorded. */
+export const TOKEN_LAST_USED_INTERVAL_MS = 60_000;
+
+/** The causes that change a token's name or take it away. */
+export const TOKEN_USED_CAUSE = "connection:token-used";
+export const TOKEN_REVOKED_CAUSE = "connection:token-revoked";
+export const TOKEN_RENAMED_CAUSE = "connection:token-renamed";
+export const CLIENT_TOKEN_USED_CAUSE = "connection:client-token-used";
+export const CLIENT_TOKEN_REVOKED_CAUSE = "connection:client-token-revoked";
+export const CLIENT_TOKEN_RENAMED_CAUSE = "connection:client-token-renamed";
+
 /** What a token may do: act as one session in the named projects. */
 export interface SessionGrant {
   readonly session: string;
@@ -86,25 +97,33 @@ export function listSessionTokens(store: Store): readonly SessionGrant[] {
   return storedGrants(store).map(publicGrant);
 }
 
-/** Records that a session's token was used, unless it is gone or already recorded at this time. */
-export function markSessionTokenUsed(store: Store, session: string, clock: () => number = Date.now): void {
-  const object = store.get(TOKEN_OBJECT_TYPE, session);
-  if (object === undefined) return;
-  const { hash, projects, createdAt, lastUsedAt } = object.data;
-  if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") return;
+/**
+ * Records that a session's token was used at most once per interval, in one
+ * transaction that rewrites only its last use.
+ */
+export function markSessionTokenUsed(
+  store: Store,
+  session: string,
+  clock: () => number = Date.now,
+  intervalMs: number = TOKEN_LAST_USED_INTERVAL_MS,
+): void {
   const now = clock();
-  if (lastUsedAt === now) return;
-  store.put(
+  store.update(
     TOKEN_OBJECT_TYPE,
     session,
-    { hash, projects: projects.filter((item): item is string => typeof item === "string"), createdAt, lastUsedAt: now },
-    "connection:token-used",
+    (data) => {
+      const { hash, projects, createdAt, lastUsedAt } = data;
+      if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") return undefined;
+      if (typeof lastUsedAt === "number" && now - lastUsedAt < intervalMs) return undefined;
+      return { ...data, lastUsedAt: now };
+    },
+    TOKEN_USED_CAUSE,
   );
 }
 
 export function revokeSessionToken(store: Store, session: string): void {
   if (store.get(TOKEN_OBJECT_TYPE, session) === undefined) return;
-  store.remove(TOKEN_OBJECT_TYPE, session, "connection:token-revoked");
+  store.remove(TOKEN_OBJECT_TYPE, session, TOKEN_REVOKED_CAUSE);
 }
 
 /** The grant a token gives now, or undefined for an unknown or revoked one. */
@@ -187,19 +206,27 @@ export function listClientTokens(store: Store): readonly ClientGrant[] {
   return storedClients(store).map(publicClient);
 }
 
-/** Records that a client's token was used, unless it is gone or already recorded at this time. */
-export function markClientTokenUsed(store: Store, client: string, clock: () => number = Date.now): void {
-  const object = store.get(CLIENT_TOKEN_OBJECT_TYPE, client);
-  if (object === undefined) return;
-  const { hash, createdAt, lastUsedAt } = object.data;
-  if (typeof hash !== "string" || typeof createdAt !== "number") return;
+/**
+ * Records that a client's token was used at most once per interval, in one
+ * transaction that rewrites only its last use.
+ */
+export function markClientTokenUsed(
+  store: Store,
+  client: string,
+  clock: () => number = Date.now,
+  intervalMs: number = TOKEN_LAST_USED_INTERVAL_MS,
+): void {
   const now = clock();
-  if (lastUsedAt === now) return;
-  store.put(
+  store.update(
     CLIENT_TOKEN_OBJECT_TYPE,
     client,
-    { hash, createdAt, lastUsedAt: now },
-    "connection:client-token-used",
+    (data) => {
+      const { hash, createdAt, lastUsedAt } = data;
+      if (typeof hash !== "string" || typeof createdAt !== "number") return undefined;
+      if (typeof lastUsedAt === "number" && now - lastUsedAt < intervalMs) return undefined;
+      return { ...data, lastUsedAt: now };
+    },
+    CLIENT_TOKEN_USED_CAUSE,
   );
 }
 
@@ -222,14 +249,14 @@ export function renameClientToken(store: Store, client: string, name: string): C
   }
   const data = { ...existing.data, createdAt };
   // Put the new name first: a live stream of the old name still finds its token if it sees the removal.
-  store.put(CLIENT_TOKEN_OBJECT_TYPE, target, data, "connection:client-token-renamed");
-  store.remove(CLIENT_TOKEN_OBJECT_TYPE, client, "connection:client-token-renamed");
+  store.put(CLIENT_TOKEN_OBJECT_TYPE, target, data, CLIENT_TOKEN_RENAMED_CAUSE);
+  store.remove(CLIENT_TOKEN_OBJECT_TYPE, client, CLIENT_TOKEN_RENAMED_CAUSE);
   return { ...old, client: target };
 }
 
 export function revokeClientToken(store: Store, client: string): void {
   if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) return;
-  store.remove(CLIENT_TOKEN_OBJECT_TYPE, client, "connection:client-token-revoked");
+  store.remove(CLIENT_TOKEN_OBJECT_TYPE, client, CLIENT_TOKEN_REVOKED_CAUSE);
 }
 
 /** The client a token names now, or undefined for an unknown or revoked one. */

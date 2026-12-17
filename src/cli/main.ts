@@ -8,14 +8,14 @@
  *   operad serve token --project <name> [--session <id>]   print a session token once
  *   operad serve token --client <name>                     print an app's token once
  *   operad doctor
- *   operad pair [--url <url>] [--show-token]   show the pairing code in a terminal
+ *   operad pair [--url <url>] [--name <name>] [--show-token]   show the pairing code in a terminal
  *   operad mcp --url <endpoint> [--token-file <path>]
  */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isatty } from "node:tty";
-import { createClientToken, createSessionToken, pairLink } from "../connection/index.ts";
+import { CLIENT_TOKEN_OBJECT_TYPE, createClientToken, createSessionToken, pairLink } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
 import {
@@ -42,7 +42,7 @@ import {
   type ServiceSpec,
 } from "./service.ts";
 
-const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | pair [--url <url>] [--show-token] | mcp --url <url>`;
+const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
 
 /** The name `operad pair` gives the client token it makes. */
 export const PAIR_CLIENT = "operad app";
@@ -53,14 +53,12 @@ export interface CliIo {
   error(text: string): void;
 }
 
-/** Options a test may pass instead of the environment. */
+/** Options a test may pass beside the environment. */
 export interface MainOptions {
   readonly home?: string | undefined;
   readonly port?: number | undefined;
   readonly io?: CliIo | undefined;
   readonly isTTY?: boolean | undefined;
-  /** Ignored; kept so a test can pass the old pairing options. */
-  readonly interfaces?: unknown;
 }
 
 class UsageError extends Error {
@@ -191,6 +189,7 @@ async function commandPair(
   terminal: boolean,
 ): Promise<number> {
   let given: string | undefined;
+  let givenName: string | undefined;
   let showToken = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
@@ -204,9 +203,18 @@ async function commandPair(
       if (given === undefined) throw new UsageError("--url needs a value");
     } else if (arg.startsWith("--url=")) {
       given = arg.slice("--url=".length);
+    } else if (arg === "--name") {
+      givenName = argv[index + 1];
+      index += 1;
+      if (givenName === undefined) throw new UsageError("--name needs a value");
+    } else if (arg.startsWith("--name=")) {
+      givenName = arg.slice("--name=".length);
     } else {
       throw new UsageError(`pair: unknown argument "${arg}"`);
     }
+  }
+  if (givenName !== undefined && givenName.trim().length === 0) {
+    throw new UsageError("--name needs a value");
   }
   if (!terminal && !showToken) {
     throw new UsageError(
@@ -220,7 +228,22 @@ async function commandPair(
   const store = openStore({ path: storePath(settings.home) });
   let token: string;
   try {
-    token = createClientToken(store, { client: PAIR_CLIENT }).token;
+    let client: string;
+    const wanted = givenName?.trim();
+    if (wanted !== undefined) {
+      if (store.get(CLIENT_TOKEN_OBJECT_TYPE, wanted) !== undefined) {
+        throw new UsageError(`a token named "${wanted}" already exists`);
+      }
+      client = wanted;
+    } else {
+      let number = 1;
+      for (;;) {
+        client = number === 1 ? PAIR_CLIENT : `${PAIR_CLIENT} ${number}`;
+        if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) break;
+        number += 1;
+      }
+    }
+    token = createClientToken(store, { client }).token;
   } finally {
     store.close();
   }
@@ -269,20 +292,11 @@ async function serveToken(args: readonly string[], settings: Settings): Promise<
   }
 }
 
-function isMainOptions(value: Env | MainOptions): value is MainOptions {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    ("home" in value || "port" in value || "io" in value || "isTTY" in value || "interfaces" in value)
-  );
-}
-
 export async function main(
   args: readonly string[],
-  envOrOptions: Env | MainOptions = process.env,
+  env: Env = process.env,
+  options: MainOptions = {},
 ): Promise<number> {
-  const options: MainOptions = isMainOptions(envOrOptions) ? envOrOptions : {};
-  const env: Env = isMainOptions(envOrOptions) ? process.env : envOrOptions;
   const io: CliIo = options.io ?? {
     write: (text) => {
       process.stdout.write(text);

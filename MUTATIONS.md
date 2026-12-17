@@ -800,3 +800,15 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-255t-M11 | src/cli/main.ts | always gave pair the default client name, so a second pair replaced the first token | operad pair > a second pair gets its own name and keeps the first token working |
+| 261217-255t-M12 | src/cli/main.ts | let pair replace an existing client named with --name | operad pair > a second pair gets its own name and keeps the first token working |
+| 261217-255t-M13 | src/connection/tokens.ts | read and wrote the whole client token row to record last use, overwriting a pair that landed between | token store writes > recording last use keeps a token paired at the same moment |
+| 261217-255t-M14 | src/connection/http.ts | recorded client last use on every request instead of once a minute | client tokens over HTTP > records last use at most once a minute on the injected clock |
+| 261217-255t-M15 | src/connection/server.ts | recorded session last use on every request instead of once a minute | session tokens over HTTP > records session last use at most once a minute on the injected clock |
+| 261217-255t-M16 | src/connection/stream.ts | reacted to last-use facts instead of only revoke and rename facts | a chat's stream > reacts to revoke and rename facts, not to last-use facts |
+| 261217-255t-M17 | src/connection/resources.ts | refused to rename another client's token | client tokens over HTTP > any client can list, rename and revoke every client and session |
+| 261217-255t-M18 | src/connection/resources.ts | reported an unknown token on rename as 409 instead of 404 | client tokens over HTTP > unknown names are 404 and renaming onto an existing name is 409 |
+| 261217-255t-M19 | src/connection/resources.ts | reported renaming onto an existing name as 400 instead of 409 | client tokens over HTTP > unknown names are 404 and renaming onto an existing name is 409 |
+| 261217-255t-M20 | src/connection/tokens.ts | left a renamed token working after revoke | client tokens over HTTP > a renamed token is refused after it is revoked under its new name |
+| 261217-255t-M21 | src/connection/http.ts | accepted a session token on the apps' resources | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |
+| 261217-255t-M22 | src/connection/server.ts | accepted a client token on MCP | client tokens over HTTP > a session token is refused on /v1/clients and a client token on /mcp |

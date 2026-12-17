@@ -81,6 +81,8 @@ export async function httpFixture() {
   const logged: string[] = [];
   const projects = [{ id: "alpha", projects: alpha }];
   const log = (line: string): void => void logged.push(line);
+  let clockNow = Date.now();
+  const now = (): number => clockNow;
   const given = {
     tasks: alpha.tasks,
     bots,
@@ -88,6 +90,7 @@ export async function httpFixture() {
     agentNames: ["fake", "pi"],
     readUsage: () => Promise.resolve(USAGE),
     clock: beats,
+    now,
   };
   const server = startMcpServer({ store, chats, projects, log, resources: given });
   /** What the server's resources run with, for a test that calls a part directly. */
@@ -119,6 +122,10 @@ export async function httpFixture() {
     api: client(),
     client,
     beats,
+    now,
+    setNow(value: number): void {
+      clockNow = value;
+    },
     resources,
     async stop(): Promise<void> {
       await Promise.all(checked);

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
-import { main, type CliIo } from "../../src/cli/main.ts";
+import { main, type CliIo, type MainOptions } from "../../src/cli/main.ts";
 import { pairLink, verifyClientToken } from "../../src/connection/index.ts";
 import { openStore } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -31,6 +31,8 @@ function capture(): Output {
 }
 
 const storeOf = (home: string) => openStore({ path: join(home, "store.sqlite") });
+
+const run = (args: readonly string[], options: MainOptions): Promise<number> => main(args, {}, options);
 
 function tokenFromText(text: string): string {
   const line = text.split("\n").find((item) => item.startsWith("token "));
@@ -63,7 +65,7 @@ describe("operad pair", () => {
     const home = await tempRoot();
     const before = capture();
     expect(
-      await main(["pair", "--url", "http://127.0.0.1:9000", "--show-token"], {
+      await run(["pair", "--url", "http://127.0.0.1:9000", "--show-token"], {
         home,
         io: before.io,
         isTTY: false,
@@ -77,14 +79,16 @@ describe("operad pair", () => {
 
     const whileRunning = capture();
     expect(
-      await main(["pair", "--url", origin, "--show-token"], {
+      await run(["pair", "--url", origin, "--show-token"], {
         home,
         io: whileRunning.io,
         isTTY: false,
       }),
     ).toBe(0);
     const second = tokenFromText(whileRunning.text());
+    expect(second).not.toBe(first);
     expect(await listProjects(origin, second)).toBe(200);
+    expect(await listProjects(origin, first)).toBe(200);
   });
 
   test("--show-token prints the token as text and the default prints only the QR code", async () => {
@@ -92,7 +96,7 @@ describe("operad pair", () => {
     const url = "http://192.168.1.20:9000";
     const shown = capture();
     expect(
-      await main(["pair", "--url", url, "--show-token"], {
+      await run(["pair", "--url", url, "--show-token"], {
         home,
         io: shown.io,
         isTTY: false,
@@ -114,7 +118,7 @@ describe("operad pair", () => {
     const homeDefault = await tempRoot();
     const plain = capture();
     expect(
-      await main(["pair", "--url", url], {
+      await run(["pair", "--url", url], {
         home: homeDefault,
         io: plain.io,
         isTTY: true,
@@ -138,7 +142,7 @@ describe("operad pair", () => {
     const home = await tempRoot();
     const output = capture();
     expect(
-      await main(["pair", "--url", "https://mac.tail1234.ts.net/"], {
+      await run(["pair", "--url", "https://mac.tail1234.ts.net/"], {
         home,
         io: output.io,
         isTTY: true,
@@ -164,7 +168,7 @@ describe("operad pair", () => {
     const home = await tempRoot();
     const refused = capture();
     expect(
-      await main(["pair", "--url", "http://127.0.0.1:9000"], {
+      await run(["pair", "--url", "http://127.0.0.1:9000"], {
         home,
         io: refused.io,
         isTTY: false,
@@ -176,7 +180,7 @@ describe("operad pair", () => {
 
     const named = capture();
     expect(
-      await main(["pair", "--port", "9000", "--show-token"], {
+      await run(["pair", "--port", "9000", "--show-token"], {
         home,
         io: named.io,
         isTTY: false,
@@ -187,7 +191,7 @@ describe("operad pair", () => {
     for (const bad of ["not a url", "ftp://host", "http://user:pw@host", "http://host?x=1"]) {
       const output = capture();
       expect(
-        await main(["pair", "--url", bad, "--show-token"], {
+        await run(["pair", "--url", bad, "--show-token"], {
           home,
           io: output.io,
           isTTY: false,
@@ -196,5 +200,54 @@ describe("operad pair", () => {
       expect(output.text()).toBe("");
       expect(output.errors()).not.toContain("operad_");
     }
+  });
+
+  test("a second pair gets its own name and keeps the first token working", async () => {
+    const home = await tempRoot();
+    const url = "http://127.0.0.1:9000";
+    const first = capture();
+    expect(await run(["pair", "--url", url, "--show-token"], { home, io: first.io, isTTY: false })).toBe(0);
+    const firstToken = tokenFromText(first.text());
+    const second = capture();
+    expect(await run(["pair", "--url", url, "--show-token"], { home, io: second.io, isTTY: false })).toBe(0);
+    const secondToken = tokenFromText(second.text());
+    const store = storeOf(home);
+    try {
+      expect(verifyClientToken(store, firstToken)?.client).toBe("operad app");
+      expect(verifyClientToken(store, secondToken)?.client).toBe("operad app 2");
+    } finally {
+      store.close();
+    }
+    const serve = await start(home);
+    const origin = new URL(serve.url).origin;
+    expect(await listProjects(origin, firstToken)).toBe(200);
+    expect(await listProjects(origin, secondToken)).toBe(200);
+
+    const named = capture();
+    expect(
+      await run(["pair", "--url", url, "--name", "phone", "--show-token"], {
+        home,
+        io: named.io,
+        isTTY: false,
+      }),
+    ).toBe(0);
+    const namedToken = tokenFromText(named.text());
+    const names = storeOf(home);
+    try {
+      expect(verifyClientToken(names, namedToken)?.client).toBe("phone");
+    } finally {
+      names.close();
+    }
+
+    const duplicate = capture();
+    expect(
+      await run(["pair", "--url", url, "--name", "phone", "--show-token"], {
+        home,
+        io: duplicate.io,
+        isTTY: false,
+      }),
+    ).toBe(2);
+    expect(duplicate.errors()).toContain("already exists");
+    expect(await listProjects(origin, namedToken)).toBe(200);
   });
 });

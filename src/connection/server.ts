@@ -11,7 +11,14 @@ import type { Store } from "../store/index.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
 import { bearer, resourceServer, type ResourceServer } from "./http.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
-import { TOKEN_OBJECT_TYPE, markSessionTokenUsed, verifySessionToken, type SessionGrant } from "./tokens.ts";
+import {
+  TOKEN_OBJECT_TYPE,
+  TOKEN_RENAMED_CAUSE,
+  TOKEN_REVOKED_CAUSE,
+  markSessionTokenUsed,
+  verifySessionToken,
+  type SessionGrant,
+} from "./tokens.ts";
 import type { ResourcesOptions } from "./resources.ts";
 import type { ServedProject } from "./tools.ts";
 
@@ -25,6 +32,8 @@ export interface McpServerOptions {
   readonly port?: number | undefined;
   readonly hostname?: string | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /** The time last use is recorded at; defaults to the resources' time or `Date.now`. */
+  readonly now?: (() => number) | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -88,7 +97,11 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           log,
         });
         stopTokenWatch = store.watch((fact) => {
-          if (fact.object?.type === TOKEN_OBJECT_TYPE && verifySessionToken(store, token) === undefined) {
+          if (
+            fact.object?.type === TOKEN_OBJECT_TYPE &&
+            (fact.cause === TOKEN_REVOKED_CAUSE || fact.cause === TOKEN_RENAMED_CAUSE) &&
+            verifySessionToken(store, token) === undefined
+          ) {
             stream?.close();
           }
         });
@@ -117,7 +130,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           headers: { "www-authenticate": "Bearer" },
         });
       }
-      markSessionTokenUsed(store, grant.session);
+      markSessionTokenUsed(store, grant.session, options.now ?? options.resources?.now ?? Date.now);
       if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
       if (request.method === "GET") {
         // A quiet stream is not an idle connection.

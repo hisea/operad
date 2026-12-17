@@ -343,6 +343,46 @@ class SqliteStore implements Store {
     return result.object;
   }
 
+  update(
+    type: string,
+    id: string,
+    change: (data: JsonObject) => JsonObject | undefined,
+    cause: FactCause,
+  ): boolean {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    assertCause(cause);
+    this.assertOpen();
+
+    const result = this.write(() => {
+      const previous = this.objectRow(type, id);
+      if (previous === null) return { changed: false, facts: [] as Fact[] };
+      const next = change(parseObjectData(previous.data));
+      if (next === undefined) return { changed: false, facts: [] as Fact[] };
+      assertJsonObject(next, "object data");
+      const time = this.clock();
+      const version = previous.version + 1;
+      this.database.run(
+        "UPDATE objects SET data = ?, version = ?, cause = ?, time = ? WHERE type = ? AND id = ?",
+        [JSON.stringify(next), version, JSON.stringify(cause), time, type, id],
+      );
+      const stored = this.insertFactsLocked(
+        [
+          {
+            kind: OBJECT_PUT_FACT,
+            payload: { data: next },
+            cause,
+            object: { type, id },
+          },
+        ],
+        time,
+      );
+      return { changed: true, facts: stored };
+    });
+    this.notify(result.facts);
+    return result.changed;
+  }
+
   get(type: string, id: string): StoredObject | undefined {
     assertName(type, "object type");
     assertName(id, "object id");

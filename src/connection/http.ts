@@ -66,7 +66,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         "www-authenticate": "Bearer",
       });
     }
-    markClientTokenUsed(options.store, grant.client);
+    markClientTokenUsed(options.store, grant.client, options.now ?? Date.now);
     const url = new URL(request.url);
     const match = matchRoute(routes, request.method, url.pathname);
     if (match.kind === "none") return refusal(404, "there is nothing at this address");

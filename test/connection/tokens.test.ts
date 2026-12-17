@@ -1,7 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
-import { cleanupTempRoots } from "../support.ts";
-import { follow, httpFixture } from "./http-support.ts";
+import {
+  createClientToken,
+  listClientTokens,
+  markClientTokenUsed,
+  openStore,
+  verifyClientToken,
+  type Store,
+} from "../../src/index.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { follow, httpFixture, raw } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -40,6 +49,23 @@ describe("client tokens over HTTP", () => {
     await f.stop();
   });
 
+  test("records last use at most once a minute on the injected clock", async () => {
+    const f = await httpFixture();
+    const start = 1_000_000;
+    f.setNow(start);
+    await f.api.listProjects();
+    const desktop = async () =>
+      (await f.api.listClientTokens()).clients.find((item) => item.name === "desktop")?.lastUsedAt;
+    expect(await desktop()).toBe(start);
+    f.setNow(start + 59_999);
+    await f.api.listProjects();
+    expect(await desktop()).toBe(start);
+    f.setNow(start + 60_000);
+    await f.api.listProjects();
+    expect(await desktop()).toBe(start + 60_000);
+    await f.stop();
+  });
+
   test("renaming keeps the token working under its new name", async () => {
     const f = await httpFixture();
     const renamed = await f.api.renameClientToken("desktop", { name: "mac" });
@@ -51,6 +77,27 @@ describe("client tokens over HTTP", () => {
     await f.stop();
   });
 
+  test("a renamed token is refused after it is revoked under its new name", async () => {
+    const f = await httpFixture();
+    await f.api.renameClientToken("desktop", { name: "mac" });
+    expect((await f.api.listProjects()).projects).toHaveLength(1);
+    expect((await f.api.revokeClientToken("mac")).name).toBe("mac");
+    expect((await refusedWith(f.api.listProjects())).status).toBe(401);
+    await f.stop();
+  });
+
+  test("unknown names are 404 and renaming onto an existing name is 409", async () => {
+    const f = await httpFixture();
+    createClientToken(f.store, { client: "phone" });
+    expect((await refusedWith(f.api.renameClientToken("missing", { name: "other" }))).status).toBe(404);
+    expect((await refusedWith(f.api.revokeClientToken("missing"))).status).toBe(404);
+    expect((await refusedWith(f.api.revokeSessionToken("missing"))).status).toBe(404);
+    expect((await refusedWith(f.api.renameClientToken("desktop", { name: "phone" }))).status).toBe(409);
+    expect((await f.api.listProjects()).projects).toHaveLength(1);
+    expect((await f.api.listClientTokens()).clients.map((item) => item.name)).toEqual(["desktop", "phone"]);
+    await f.stop();
+  });
+
   test("revoking refuses the next request and ends its open stream", async () => {
     const f = await httpFixture();
     expect((await f.api.listProjects()).projects).toHaveLength(1);
@@ -58,6 +105,28 @@ describe("client tokens over HTTP", () => {
     expect((await f.api.revokeClientToken("desktop")).name).toBe("desktop");
     expect(await stream.next()).toBeUndefined();
     expect((await refusedWith(f.api.listProjects())).status).toBe(401);
+    await f.stop();
+  });
+
+  test("any client can list, rename and revoke every client and session", async () => {
+    const f = await httpFixture();
+    const phone = createClientToken(f.store, { client: "phone" }).token;
+    const phoneApi = f.client(phone);
+    expect((await phoneApi.listClientTokens()).clients.map((item) => item.name)).toEqual(["desktop", "phone"]);
+    expect((await phoneApi.renameClientToken("desktop", { name: "mac" })).name).toBe("mac");
+    expect((await phoneApi.listSessionTokens()).sessions.map((item) => item.name)).toEqual(["lead"]);
+    await phoneApi.revokeClientToken("mac");
+    expect((await refusedWith(f.api.listProjects())).status).toBe(401);
+    await phoneApi.revokeSessionToken("lead");
+    expect((await mcpPing(f.server.url, f.session)).status).toBe(401);
+    expect((await phoneApi.listClientTokens()).clients.map((item) => item.name)).toEqual(["phone"]);
+    await f.stop();
+  });
+
+  test("a session token is refused on /v1/clients and a client token on /mcp", async () => {
+    const f = await httpFixture();
+    expect((await raw(f, "GET", "/v1/clients", f.session)).status).toBe(401);
+    expect((await mcpPing(f.server.url, f.token)).status).toBe(401);
     await f.stop();
   });
 });
@@ -77,6 +146,23 @@ describe("session tokens over HTTP", () => {
     const text = JSON.stringify(listed);
     expect(text).not.toContain(f.session);
     expect(text).not.toContain("\"hash\"");
+    await f.stop();
+  });
+
+  test("records session last use at most once a minute on the injected clock", async () => {
+    const f = await httpFixture();
+    const start = 2_000_000;
+    f.setNow(start);
+    await mcpPing(f.server.url, f.session);
+    const lead = async () =>
+      (await f.api.listSessionTokens()).sessions.find((item) => item.name === "lead")?.lastUsedAt;
+    expect(await lead()).toBe(start);
+    f.setNow(start + 59_999);
+    await mcpPing(f.server.url, f.session);
+    expect(await lead()).toBe(start);
+    f.setNow(start + 60_000);
+    await mcpPing(f.server.url, f.session);
+    expect(await lead()).toBe(start + 60_000);
     await f.stop();
   });
 
@@ -102,5 +188,50 @@ describe("session tokens over HTTP", () => {
     expect((await mcpPing(f.server.url, f.session)).status).toBe(401);
     expect((await f.api.listSessionTokens()).sessions).toEqual([]);
     await f.stop();
+  });
+});
+
+describe("token store writes", () => {
+  test("recording last use keeps a token paired at the same moment", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite"), clock: () => 100 });
+    try {
+      const first = createClientToken(store, { client: "desktop" }, () => 100);
+      let armed = true;
+      let paired = "";
+      const inject = (): void => {
+        if (!armed) return;
+        armed = false;
+        paired = createClientToken(store, { client: "desktop" }, () => 50).token;
+      };
+      // The old read-then-write style sees the old row in get, then a pair
+      // lands, then the write puts the old row back. The atomic update never
+      // rewrites the hash or creation time, so the paired token survives.
+      const racing: Store = {
+        append: (facts, options) => store.append(facts, options),
+        read: (options) => store.read(options),
+        watch: (listener, options) => store.watch(listener, options),
+        lastSeq: () => store.lastSeq(),
+        put: (type, id, data, cause) => store.put(type, id, data, cause),
+        update: (type, id, change, cause) => {
+          if (type === "client-token") inject();
+          return store.update(type, id, change, cause);
+        },
+        get: (type, id) => {
+          const found = store.get(type, id);
+          if (type === "client-token") inject();
+          return found;
+        },
+        list: (type, options) => store.list(type, options),
+        remove: (type, id, cause) => store.remove(type, id, cause),
+        close: () => store.close(),
+      };
+      markClientTokenUsed(racing, "desktop", () => 200);
+      expect(verifyClientToken(store, paired)).toMatchObject({ client: "desktop" });
+      expect(verifyClientToken(store, first.token)).toBeUndefined();
+      expect(listClientTokens(store)[0]?.lastUsedAt).toBe(200);
+    } finally {
+      store.close();
+    }
   });
 });
