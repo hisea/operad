@@ -59,6 +59,7 @@ export const WORDS = {
   passed: "passed",
   failed: "failed",
   openApp: "Open operad",
+  openLink: "Open the link",
   quit: "Quit operad",
   restartToUpdate: "Restart to update",
   reconnecting: "Reconnecting…",

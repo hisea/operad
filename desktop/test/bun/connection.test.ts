@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Connection } from "../../src/bun/connection";
+import { Connection, serverAddress } from "../../src/bun/connection";
 import type { RunResult, Runner } from "../../src/bun/run";
 import { KEYCHAIN_SERVICE, securityKeychain, type SecretStore } from "../../src/bun/secrets";
 import { fileSettings } from "../../src/bun/settings";
@@ -117,6 +117,31 @@ describe("the window's requests", () => {
     });
     expect(answer.status).toBe(200);
     expect(server.seen.at(-1)).toEqual({ url: "http://127.0.0.1:8766/v1/projects", authorization: "Bearer local-token" });
+  });
+
+  test("a path that names another host is refused, and the token goes nowhere", async () => {
+    const server = fakeServer("local-token");
+    const { connection } = setup(server);
+    await connection.start();
+    const before = server.seen.length;
+    for (const path of ["@other.host/v1/x", "//other.host/v1/x", "/v1//other.host/x", "/v1/x@other.host", "/v1\\..\\x"]) {
+      const answer = await connection.request({ id: "r", path, method: "GET", headers: {}, stream: false });
+      expect(answer.status).toBe(400);
+    }
+    expect(server.seen.length).toBe(before);
+  });
+
+  test("a path outside /v1/ is refused, also through dot segments; a query may hold anything", async () => {
+    const server = fakeServer("local-token");
+    const { connection } = setup(server);
+    await connection.start();
+    const before = server.seen.length;
+    for (const path of ["/mcp", "/v1/../mcp", "/v1/%2e%2e/mcp", "v1/projects"]) {
+      const answer = await connection.request({ id: "r", path, method: "GET", headers: {}, stream: false });
+      expect(answer.status).toBe(400);
+    }
+    expect(server.seen.length).toBe(before);
+    expect(serverAddress("http://127.0.0.1:8766", "/v1/tasks?project=a%40b//c")).toBe("http://127.0.0.1:8766/v1/tasks?project=a%40b//c");
   });
 
   test("a stream's body comes as chunk events, then its end", async () => {

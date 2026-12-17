@@ -22,6 +22,7 @@ function fakeHost(answer: (request: HostFetch) => HostAnswer): {
     updateState: unused,
     checkForUpdates: unused,
     restartForUpdate: unused,
+    openLink: unused,
     fetch: async (request) => {
       requests.push(request);
       return answer(request);

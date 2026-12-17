@@ -20,6 +20,7 @@ const INBOX: Inbox = {
       },
     },
     { kind: "question", chat: "chat-mail", question: { id: "q1", text: "Send the summary now?", askedAt: 1 } },
+    { kind: "login", prompt: "Log in to Tailscale", url: "https://login.tailscale.com/a/abc" },
   ],
 };
 
@@ -27,6 +28,7 @@ function setup(read: () => Promise<Inbox> | undefined) {
   const titles: string[] = [];
   let menu: readonly TrayEntry[] = [];
   const opened: OpenTarget[] = [];
+  const links: string[] = [];
   let quits = 0;
   const ticks: (() => void)[] = [];
   const schedule: TraySchedule = (ms, tick) => {
@@ -38,23 +40,27 @@ function setup(read: () => Promise<Inbox> | undefined) {
     port: { setTitle: (title) => titles.push(title), setMenu: (entries) => (menu = entries) },
     read,
     open: (target) => opened.push(target),
+    openLink: (url) => links.push(url),
     quit: () => (quits += 1),
     schedule,
     log: () => undefined,
   });
-  return { tray, titles, menu: () => menu, opened, quits: () => quits, ticks };
+  return { tray, titles, menu: () => menu, opened, links, quits: () => quits, ticks };
 }
 
 describe("the tray", () => {
   test("shows how many things wait in the inbox and lists each, opening its chat", async () => {
     const t = setup(() => Promise.resolve(INBOX));
     await t.tray.refresh();
-    expect(t.titles.at(-1)).toBe("2");
+    expect(t.titles.at(-1)).toBe("3");
     const labels = t.menu().map((entry) => (entry.type === "normal" ? entry.label : "—"));
-    expect(labels).toEqual(["Inbox (2)", "Review the parser · the review is clean", "Send the summary now?", "—", "Open operad", "Quit operad"]);
+    expect(labels).toEqual(["Inbox (3)", "Review the parser · the review is clean", "Send the summary now?", "Log in to Tailscale", "—", "Open operad", "Quit operad"]);
     t.tray.choose("open-chat", { chat: "chat-mail" });
     t.tray.choose("open-inbox", undefined);
+    t.tray.choose("open-link", { url: "https://login.tailscale.com/a/abc" });
+    t.tray.choose("open-link", { url: "file:///etc/passwd" });
     t.tray.choose("quit", undefined);
+    expect(t.links).toEqual(["https://login.tailscale.com/a/abc"]);
     expect(t.opened).toEqual([{ page: "chat", chat: "chat-mail" }, { page: "inbox" }]);
     expect(t.quits()).toBe(1);
   });
@@ -64,7 +70,7 @@ describe("the tray", () => {
     const t = setup(() => (inbox === undefined ? undefined : Promise.resolve(inbox)));
     t.tray.start();
     await t.tray.refresh();
-    expect(t.titles.at(-1)).toBe("2");
+    expect(t.titles.at(-1)).toBe("3");
     inbox = undefined;
     t.ticks[0]?.();
     await t.tray.refresh();

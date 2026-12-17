@@ -84,6 +84,17 @@ describe("the inbox page", () => {
     expect(screen.getByText("Go on?")).toBeDefined();
   });
 
+  test("a login link waiting in the inbox opens in the browser", async () => {
+    const opened: string[] = [];
+    const fake = fakeClient({
+      readInbox: async () => ({ items: [{ kind: "login", prompt: "Log in to Tailscale", url: "https://login.tailscale.com/a/abc" }] }),
+    });
+    render(<InboxPage client={fake.client} go={() => undefined} openLink={(url) => opened.push(url)} />);
+    expect(await text("Log in to Tailscale")).toBeDefined();
+    fireEvent.click(await button("Open the link"));
+    expect(opened).toEqual(["https://login.tailscale.com/a/abc"]);
+  });
+
   test("Done on a pending task takes it out of the inbox", async () => {
     const fake = fakeClient({
       readInbox: async () => ({ items: [{ kind: "task", task: task({ id: "t1", title: "Review the parser" }) }] }),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunResult, Runner } from "../../src/bun/run";
@@ -38,7 +38,21 @@ describe("securityKeychain", () => {
 
   test("a failed write says so", async () => {
     const { run } = recorder({ code: 1, stderr: "denied" });
-    await expect(securityKeychain(run, "svc").set("a", "b")).rejects.toThrow("denied");
+    await expect(securityKeychain(run, "svc").set("a", "b")).rejects.toThrow("the keychain could not be written (security exited with 1)");
+  });
+
+  test("an error never carries what security printed, which could hold the token", async () => {
+    const leak = 'add-generic-password -w "operad_secret": failed';
+    const { run } = recorder({ code: 1, stdout: leak, stderr: leak });
+    const keychain = securityKeychain(run, "svc");
+    for (const call of [() => keychain.get("a"), () => keychain.set("a", "operad_secret"), () => keychain.delete("a")]) {
+      const error: unknown = await call().then(
+        () => undefined,
+        (failed: unknown) => failed,
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(String(error)).not.toContain("operad_secret");
+    }
   });
 
   test("deleting what is not there is fine", async () => {
@@ -58,6 +72,15 @@ describe("fileSecrets", () => {
     expect(await fileSecrets(path).get("http://a")).toBeUndefined();
     expect(await fileSecrets(path).get("http://b")).toBe("two");
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  test("an existing file others could read is made 0600 before a token is written", async () => {
+    if (process.platform === "win32") return;
+    const path = join(mkdtempSync(join(tmpdir(), "desktop-secrets-")), "tokens.json");
+    writeFileSync(path, "{}\n", { mode: 0o644 });
+    chmodSync(path, 0o644);
+    await fileSecrets(path).set("http://a", "one");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 });
 

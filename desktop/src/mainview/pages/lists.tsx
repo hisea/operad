@@ -134,11 +134,15 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
 }
 
 function itemKey(item: InboxItem): string {
-  return item.kind === "task" ? `task:${item.task.id}` : `question:${item.chat}:${item.question.id}`;
+  if (item.kind === "task") return `task:${item.task.id}`;
+  if (item.kind === "login") return `login:${item.url}`;
+  return `question:${item.chat}:${item.question.id}`;
 }
 
 /** The inbox: pending tasks and the questions agents ask, answered here. */
-export function InboxPage(props: PageProps & { readonly onCount?: (count: number) => void }): ReactNode {
+export function InboxPage(
+  props: PageProps & { readonly onCount?: (count: number) => void; readonly openLink?: (url: string) => void },
+): ReactNode {
   const { loaded, set } = useLoad(async (signal) => {
     const inbox = await props.client.readInbox(signal);
     props.onCount?.(inbox.items.length);
@@ -160,7 +164,16 @@ export function InboxPage(props: PageProps & { readonly onCount?: (count: number
             <ul className="rows">
               {items.map((item) => (
                 <li key={itemKey(item)} className="row inbox-row">
-                  {item.kind === "task" ? (
+                  {item.kind === "login" ? (
+                    <>
+                      <p className="question-text">{item.prompt}</p>
+                      <div className="buttons">
+                        <button type="button" disabled={props.openLink === undefined} onClick={() => props.openLink?.(item.url)}>
+                          {WORDS.openLink}
+                        </button>
+                      </div>
+                    </>
+                  ) : item.kind === "task" ? (
                     <>
                       <TaskLine task={item.task} onOpen={() => props.go({ page: "chat", chat: item.task.chat })} />
                       <TaskActions

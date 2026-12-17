@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { ensureLocal, findOperad, LOCAL_CLIENT, runFileOrigin, type LocalOptions, type ServeChild } from "../../src/bun/local";
+import { homedir } from "node:os";
+import { delimiter } from "node:path";
+import {
+  cleanPath,
+  ensureLocal,
+  findOperad,
+  LOCAL_CLIENT,
+  runFileOrigin,
+  workingFolder,
+  type LocalOptions,
+  type ServeChild,
+} from "../../src/bun/local";
 import type { RunOptions, RunResult } from "../../src/bun/run";
 import type { SecretStore } from "../../src/bun/secrets";
 
@@ -22,7 +33,7 @@ interface World {
   files: Map<string, string>;
   /** The token the server takes. */
   token: string;
-  spawned: { command: readonly string[]; env: Readonly<Record<string, string | undefined>> }[];
+  spawned: { command: readonly string[]; env: Readonly<Record<string, string | undefined>>; cwd: string }[];
   ran: { command: readonly string[]; options: RunOptions | undefined }[];
   waits: number;
 }
@@ -43,9 +54,9 @@ function options(world: World, overrides: Partial<LocalOptions> = {}): LocalOpti
       const authorization = new Headers(init.headers).get("authorization");
       return authorization === `Bearer ${world.token}` ? Response.json({ projects: [] }) : Response.json({ message: "no valid token" }, { status: 401 });
     },
-    spawn: (command, log, env) => {
+    spawn: (command, log, env, cwd) => {
       expect(log).toBe(LOG);
-      world.spawned.push({ command, env });
+      world.spawned.push({ command, env, cwd });
       return { exited: new Promise<number | null>(() => undefined) };
     },
     run: async (command, runOptions): Promise<RunResult> => {
@@ -86,6 +97,7 @@ describe("this computer's server", () => {
     expect(result).toEqual({ state: "running", url: "http://127.0.0.1:8766", token: "operad_local" });
     expect(w.spawned.map((entry) => entry.command)).toEqual([["/usr/local/bin/operad", "serve"]]);
     expect(w.spawned[0]?.env["OPERAD_HOME"]).toBe(HOME);
+    expect(w.spawned[0]?.cwd).toBe(homedir());
     expect(waited).toBe(3);
   });
 
@@ -96,6 +108,7 @@ describe("this computer's server", () => {
     expect(result).toEqual({ state: "running", url: "http://127.0.0.1:8766", token: "operad_local" });
     expect(w.ran.map((entry) => entry.command)).toEqual([["/usr/local/bin/operad", "serve", "token", "--client", LOCAL_CLIENT]]);
     expect(w.ran[0]?.options?.env?.["OPERAD_HOME"]).toBe(HOME);
+    expect(w.ran[0]?.options?.cwd).toBe(homedir());
     expect(secrets.items.get("http://127.0.0.1:8766")).toBe("operad_local");
   });
 
@@ -136,5 +149,38 @@ describe("this computer's server", () => {
     expect(findOperad("/a", () => "/a/operad", "/repo/bin/operad.ts", () => true)).toEqual(["/a/operad"]);
     expect(findOperad("/a", () => null, "/repo/bin/operad.ts", () => true)).toEqual([process.execPath, "/repo/bin/operad.ts"]);
     expect(findOperad("/a", () => null, "/repo/bin/operad.ts", () => false)).toBeUndefined();
+  });
+
+  test("a relative answer of which is not taken", () => {
+    expect(findOperad("/a", () => "bin/operad", "/repo/bin/operad.ts", () => false)).toBeUndefined();
+    expect(findOperad("/a", () => "./operad", "/repo/bin/operad.ts", () => true)).toEqual([process.execPath, "/repo/bin/operad.ts"]);
+  });
+
+  test("operad runs in the home folder, or in the repository's root when run from source", async () => {
+    expect(workingFolder(["/usr/local/bin/operad"], "/home/me")).toBe("/home/me");
+    expect(workingFolder([process.execPath, "/repo/bin/operad.ts"], "/home/me")).toBe("/repo");
+    const w = world(false);
+    w.files.set(RUN_FILE, SERVE);
+    await ensureLocal(options(w, { operad: async () => [process.execPath, "/repo/bin/operad.ts"] }));
+    expect(w.ran[0]?.options?.cwd).toBe("/repo");
+    const started = world(false);
+    let looked = 0;
+    await ensureLocal(
+      options(started, {
+        secrets: memorySecrets({ "http://127.0.0.1:8766": "operad_local" }),
+        operad: async () => [process.execPath, "/repo/bin/operad.ts"],
+        wait: async () => {
+          looked += 1;
+          started.files.set(RUN_FILE, SERVE);
+        },
+      }),
+    );
+    expect(looked).toBe(1);
+    expect(started.spawned[0]?.cwd).toBe("/repo");
+  });
+
+  test("the login PATH keeps only absolute folders", () => {
+    const given = ["/usr/bin", "", ".", "node_modules/.bin", "/opt/homebrew/bin"].join(delimiter);
+    expect(cleanPath(given)).toBe(["/usr/bin", "/opt/homebrew/bin"].join(delimiter));
   });
 });

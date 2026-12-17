@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { OperadApiError, operadClient } from "../api/operad-api";
 import { messageOf } from "../shared/host";
 import { run, type Runner } from "./run";
@@ -33,15 +33,16 @@ export type ServeSpawner = (
   command: readonly string[],
   log: string,
   env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
 ) => ServeChild;
 
 /** Starts the server detached, so it outlives the app. */
-export const spawnServe: ServeSpawner = (command, log, env) => {
+export const spawnServe: ServeSpawner = (command, log, env, cwd) => {
   const [program, ...args] = command;
   if (program === undefined) throw new Error("no command to start");
   const fd = openSync(log, "a");
   try {
-    const child = spawn(program, args, { env: { ...env }, detached: true, stdio: ["ignore", fd, fd] });
+    const child = spawn(program, args, { cwd, env: { ...env }, detached: true, stdio: ["ignore", fd, fd] });
     const exited = new Promise<number | null>((done) => {
       child.once("error", () => done(null));
       child.once("exit", (code) => done(code));
@@ -133,10 +134,12 @@ export async function ensureLocal(options: LocalOptions): Promise<LocalResult> {
     const log = join(options.home, "desktop-serve.log");
     let child: ServeChild;
     try {
-      child = (options.spawn ?? spawnServe)([...command, "serve"], log, {
-        ...(await options.env()),
-        OPERAD_HOME: options.home,
-      });
+      child = (options.spawn ?? spawnServe)(
+        [...command, "serve"],
+        log,
+        { ...(await options.env()), OPERAD_HOME: options.home },
+        workingFolder(command),
+      );
     } catch (error) {
       return { state: "failed", message: `the server could not start: ${messageOf(error)}` };
     }
@@ -170,6 +173,7 @@ export async function ensureLocal(options: LocalOptions): Promise<LocalResult> {
     }
     const made = await (options.run ?? run)([...command, "serve", "token", "--client", LOCAL_CLIENT], {
       env: { ...(await options.env()), OPERAD_HOME: options.home },
+      cwd: workingFolder(command),
       timeoutMs: 30_000,
     });
     const printed = made.stdout.trim();
@@ -185,13 +189,13 @@ export async function ensureLocal(options: LocalOptions): Promise<LocalResult> {
 /** The PATH of the person's login shell, so a GUI app finds what a terminal finds. */
 export async function loginPath(runner: Runner = run, platform: NodeJS.Platform = process.platform): Promise<string> {
   const current = process.env["PATH"] ?? "";
-  if (platform === "win32") return current;
+  if (platform === "win32") return cleanPath(current);
   const shell = process.env["SHELL"] ?? "/bin/zsh";
   const mark = "__OPERAD_PATH__";
   const result = await runner([shell, "-ilc", `printf '${mark}%s${mark}' "$PATH"`], { timeoutMs: 5000 });
   const found = new RegExp(`${mark}(.*)${mark}`).exec(result.stdout)?.[1];
   const extra = [join(homedir(), ".bun", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-  return [found ?? current, ...extra].filter((entry) => entry !== "").join(delimiter);
+  return cleanPath([found ?? current, ...extra].join(delimiter));
 }
 
 /**
@@ -205,7 +209,26 @@ export function findOperad(
   exists: (path: string) => boolean = existsSync,
 ): readonly string[] | undefined {
   const installed = which("operad", path);
-  if (installed !== null) return [installed];
+  // A relative answer would depend on the folder the app runs in.
+  if (installed !== null && isAbsolute(installed)) return [installed];
   if (exists(repositoryEntry)) return [process.execPath, repositoryEntry];
   return undefined;
+}
+
+/** The PATH without empty or relative entries, which would look in whatever folder a command runs in. */
+export function cleanPath(path: string): string {
+  return path
+    .split(delimiter)
+    .filter((entry) => entry !== "" && isAbsolute(entry))
+    .join(delimiter);
+}
+
+/**
+ * The folder `operad` runs in: this repository's root when the app runs
+ * `bin/operad.ts` from source, the person's home folder otherwise.
+ */
+export function workingFolder(command: readonly string[], home: string = homedir()): string {
+  const entry = command[1];
+  if (command.length === 2 && entry !== undefined && /[\\/]bin[\\/]operad\.ts$/.test(entry)) return resolve(entry, "..", "..");
+  return home;
 }

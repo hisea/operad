@@ -2,7 +2,7 @@
 // `src/mainview/electrobun.ts` import Electrobun; everything they call is a
 // plain module tested with bun:test.
 import Electrobun, { BrowserView, BrowserWindow, Tray, Updater, Utils, type RPCSchema } from "electrobun/main";
-import type { HostEvent, ShellRequests } from "../shared/host";
+import { isWebLink, type HostEvent, type ShellRequests } from "../shared/host";
 import { Connection } from "./connection";
 import { ensureLocal, findOperad, loginPath, operadHome } from "./local";
 import { platformSecrets } from "./secrets";
@@ -87,6 +87,10 @@ const rpc = BrowserView.defineRPC<HostRPC>({
         await updates.restart();
         return {};
       },
+      openLink: ({ url }) => {
+        if (isWebLink(url)) Utils.openExternal(url);
+        return {};
+      },
     },
     messages: {},
   },
@@ -111,6 +115,9 @@ const tray = new InboxTray({
   open: (target) => {
     mainWindow.show();
     send({ kind: "open", target });
+  },
+  openLink: (url) => {
+    if (isWebLink(url)) Utils.openExternal(url);
   },
   quit: () => Utils.quit(),
 });

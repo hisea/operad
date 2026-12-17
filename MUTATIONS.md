@@ -893,3 +893,14 @@ merge.
 | 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
+| 261217-yyvz-M30 | desktop/src/bun/connection.ts | the address was not checked for the server's origin and /v1/ | the window's requests > a path outside /v1/ is refused, also through dot segments; a query may hold anything |
+| 261217-yyvz-M31 | desktop/src/bun/connection.ts | a path with // @ or a backslash before the query was sent | the window's requests > a path that names another host is refused, and the token goes nowhere |
+| 261217-yyvz-M32 | desktop/src/mainview/ui.tsx | the review refusal was matched by the word review anywhere, the task id included | confirming a refused Done > a task id with review or checks in it does not change the choice |
+| 261217-yyvz-M33 | desktop/src/bun/local.ts | the serve was started in the app's own folder | this computer's server > with no server running it starts operad serve for the home and waits until it answers |
+| 261217-yyvz-M34 | desktop/src/bun/local.ts | serve token ran in the app's own folder | this computer's server > without a token the server takes, it makes the app's token and keeps it in the keychain |
+| 261217-yyvz-M35 | desktop/src/bun/local.ts | relative PATH entries were kept | this computer's server > the login PATH keeps only absolute folders |
+| 261217-yyvz-M36 | desktop/src/bun/local.ts | a relative answer of which was taken | this computer's server > a relative answer of which is not taken |
+| 261217-yyvz-M37 | desktop/src/bun/secrets.ts | an existing token file kept its wider mode | fileSecrets > an existing file others could read is made 0600 before a token is written |
+| 261217-yyvz-M38 | desktop/src/bun/secrets.ts | a failed keychain write carried security's output | securityKeychain > an error never carries what security printed, which could hold the token |
+| 261217-yyvz-M39 | desktop/src/mainview/pages/lists.tsx | the inbox's login link opened nothing | the inbox page > a login link waiting in the inbox opens in the browser |
+| 261217-yyvz-M40 | desktop/src/bun/tray.ts | the tray opened a link that is not http or https | the tray > shows how many things wait in the inbox and lists each, opening its chat |

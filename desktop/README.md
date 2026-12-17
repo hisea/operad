@@ -25,14 +25,16 @@ import Electrobun; everything they call is a plain module with tests.
 The window builds every request with the generated client. Its `fetch` hands
 the request to the shell over Electrobun's RPC (the page is on another origin
 than the server, which sends no CORS headers); the shell sends it to the server
-in use with the token, so the token never reaches the window. A chat's stream
+in use with the token, so the token never reaches the window. The shell
+sends only paths under `/v1/` on the server's own origin, and refuses any other. A chat's stream
 comes back as `chunk` events and is read with the generated `readEvents`.
 
 ## The server and pairing
 
 - **This computer**: the shell reads `serve.json` in the server's home
   (`OPERAD_HOME`, else `~/.operad-next`) and asks that address. When none
-  answers it starts `operad serve` detached (it outlives the app), its output in
+  answers it starts `operad serve` detached (it outlives the app), in the
+  person's home folder (the repository's root when run from source), its output in
   the home's `desktop-serve.log`. `operad` is the command on the login shell's
   PATH, else this repository's `bin/operad.ts` when the app runs from source.
   The app's token is made with `operad serve token --client "operad desktop"`.
@@ -42,8 +44,10 @@ comes back as `chunk` events and is read with the generated `readEvents`.
 
 Tokens are kept where the old app kept them: the macOS login keychain, service
 `io.operad.desktop`, account the server's address. Windows has no `security`
-command; there the tokens are in `%APPDATA%\operad-next\tokens.json`, readable
-only by the person. The choice of server is in `desktop.json` in the same
+command; there the tokens are in `%APPDATA%\operad-next\tokens.json`. That
+file's privacy relies only on the ACL of the person's profile folder (the
+person, SYSTEM and the administrators): Windows ignores the file's POSIX mode
+and the app sets no ACL of its own. Elsewhere the file is 0600. The choice of server is in `desktop.json` in the same
 folder (`~/Library/Application Support/operad-next/` on macOS), not in the old
 app's `operad-desktop` folder: both apps run side by side until the switch.
 

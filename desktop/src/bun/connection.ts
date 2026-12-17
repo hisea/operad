@@ -38,6 +38,29 @@ function headersOf(response: Response): Record<string, string> {
 }
 
 /**
+ * Where a request of the window goes: `path` on the server's origin, and only
+ * under `/v1/`. A path that could name another host or leave `/v1/` (`//`,
+ * `@` or a backslash before the query) is refused, so the token never goes
+ * anywhere else.
+ */
+export function serverAddress(base: string, path: string): string | undefined {
+  const beforeQuery = path.split("?")[0] ?? "";
+  if (!beforeQuery.startsWith("/v1/") || beforeQuery.includes("//") || beforeQuery.includes("@") || beforeQuery.includes("\\")) {
+    return undefined;
+  }
+  let url: URL;
+  let origin: string;
+  try {
+    url = new URL(path, base);
+    origin = new URL(base).origin;
+  } catch {
+    return undefined;
+  }
+  if (url.origin !== origin || !url.pathname.startsWith("/v1/")) return undefined;
+  return url.href;
+}
+
+/**
  * The shell's connection to one server: the saved choice, pairing, and the
  * requests the window's generated client makes, sent with the token.
  */
@@ -125,11 +148,15 @@ export class Connection {
   async request(request: HostFetch): Promise<HostAnswer> {
     const target = this.target;
     if (target === undefined) return { status: 0, headers: {}, body: "not connected to a server" };
+    const address = serverAddress(target.url, request.path);
+    if (address === undefined) {
+      return { status: 400, headers: {}, body: JSON.stringify({ message: "the app refused a request outside the server's /v1/" }) };
+    }
     const stop = new AbortController();
     if (request.stream) this.streams.set(request.id, stop);
     let response: Response;
     try {
-      response = await this.fetchImpl(`${target.url}${request.path}`, {
+      response = await this.fetchImpl(address, {
         method: request.method,
         // The window's own authorization is replaced: only the shell has the token.
         headers: { ...request.headers, authorization: `Bearer ${target.token}` },

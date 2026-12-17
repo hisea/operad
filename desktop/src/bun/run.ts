@@ -8,6 +8,8 @@ export interface RunResult {
 
 /** What a command is run with. */
 export interface RunOptions {
+  /** The folder the command runs in. */
+  readonly cwd?: string;
   readonly env?: Record<string, string | undefined>;
   /** Written to standard input as UTF-8; absent leaves it closed. */
   readonly input?: string;
@@ -22,6 +24,7 @@ export const run: Runner = async (cmd, options = {}) => {
   try {
     child = Bun.spawn({
       cmd: [...cmd],
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       ...(options.env === undefined ? {} : { env: options.env }),
       stdin: options.input === undefined ? "ignore" : new TextEncoder().encode(options.input),
       stdout: "pipe",

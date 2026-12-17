@@ -42,6 +42,9 @@ export function electrobunHost(): Host {
     restartForUpdate: async () => {
       await shell().restartForUpdate({});
     },
+    openLink: async (url) => {
+      await shell().openLink({ url });
+    },
     listen: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

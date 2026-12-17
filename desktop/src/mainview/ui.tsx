@@ -102,9 +102,16 @@ export function TaskLine(props: { readonly task: TaskSummary; readonly onOpen?: 
 
 /** The confirmation a refusal of Done asks for, from the server's line; undefined when none helps. */
 export function confirmationFor(message: string, sent: Done): Done | undefined {
-  if (!/can confirm/.test(message)) return undefined;
-  if (/review/.test(message) && sent.pastReviewFindings !== true) return { ...sent, pastReviewFindings: true };
-  if (/checks/.test(message) && sent.pastFailedChecks !== true) return { ...sent, pastFailedChecks: true };
+  // The server's lines (src/tasks/tasks.ts, src/projects/review.ts) quote the
+  // task's id; it is left out, so an id cannot change the choice. A server
+  // error code would replace this matching (a later task).
+  const line = message.replace(/"[^"]*"/g, '""');
+  if (line.includes("has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them")) {
+    return sent.pastReviewFindings === true ? undefined : { ...sent, pastReviewFindings: true };
+  }
+  if (line.includes("has not passed its checks on the latest work; a person can confirm to merge it without them")) {
+    return sent.pastFailedChecks === true ? undefined : { ...sent, pastFailedChecks: true };
+  }
   return undefined;
 }
 
