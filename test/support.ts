@@ -126,16 +126,20 @@ export async function cleanupTempRoots(): Promise<void> {
   }
 }
 
-/** Resolves when the file exists, driven by the platform's directory watch. */
+/** Resolves when the file exists, woken by the armed directory watch. */
 export async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
     await waitForEntry(dirname(path), basename(path), () => existsSync(path));
   }
 }
 
-/** Waits for one directory change, or for the ready check to hold after the watch starts. */
-function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
-  return new Promise<void>((resolve) => {
+/**
+ * Arms the watch, then checks `ready`; every re-arm is followed by a report so
+ * the check runs again. A missing folder is watched through its nearest
+ * existing ancestor until it is created or renamed into place.
+ */
+async function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
+  await new Promise<void>((resolve) => {
     let stopped = false;
     let stop = (): void => undefined;
     const finish = (): void => {
@@ -144,9 +148,13 @@ function waitForEntry(directory: string, entry: string, ready: () => boolean): P
       stop();
       resolve();
     };
-    stop = watchDirectory(directory, (name) => {
-      if (name === null || name === entry) finish();
-    });
+    stop = watchDirectory(
+      directory,
+      (name) => {
+        if (name === null || name === entry) finish();
+      },
+      { parent: true },
+    );
     finish();
   });
 }

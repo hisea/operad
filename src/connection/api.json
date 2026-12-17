@@ -187,7 +187,7 @@
     "/v1/inbox": {
       "get": {
         "operationId": "readInbox",
-        "summary": "The inbox: pending tasks and the questions agents ask the person.",
+        "summary": "The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link when the tailnet node waits for one.",
         "responses": {
           "200": { "description": "The inbox.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Inbox" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
@@ -594,8 +594,19 @@
         "required": ["kind", "chat", "question"],
         "additionalProperties": false
       },
+      "InboxLogin": {
+        "type": "object",
+        "description": "A Tailscale login link waiting for the person.",
+        "properties": {
+          "kind": { "type": "string", "enum": ["login"] },
+          "prompt": { "type": "string" },
+          "url": { "type": "string" }
+        },
+        "required": ["kind", "prompt", "url"],
+        "additionalProperties": false
+      },
       "InboxItem": {
-        "oneOf": [{ "$ref": "#/components/schemas/InboxTask" }, { "$ref": "#/components/schemas/InboxQuestion" }],
+        "oneOf": [{ "$ref": "#/components/schemas/InboxTask" }, { "$ref": "#/components/schemas/InboxQuestion" }, { "$ref": "#/components/schemas/InboxLogin" }],
         "discriminator": { "propertyName": "kind" }
       },
       "Inbox": {

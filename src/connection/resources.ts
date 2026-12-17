@@ -19,6 +19,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
+import { tailnetLoginItem } from "./tailnet/index.ts";
 import {
   listClientTokens,
   listSessionTokens,
@@ -417,6 +418,14 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
         item: { kind: "question", chat: id, question: questionJson(question) },
       });
     }
+  }
+  const login = tailnetLoginItem(options.store);
+  if (login !== undefined) {
+    items.push({
+      time: login.checkedAt,
+      key: "\u0000login",
+      item: { kind: "login", prompt: login.prompt, url: login.url },
+    });
   }
   items.sort((left, right) => byTimeThenKey(left.time, left.key, right.time, right.key));
   return { items: items.map(({ item }) => item) };

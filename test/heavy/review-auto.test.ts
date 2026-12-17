@@ -16,7 +16,7 @@ import {
 import { operadClient } from "../../desktop/src/api/operad-api.ts";
 import type { Fixture } from "../connection/support.ts";
 import { ok, refused } from "../connection/support.ts";
-import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -90,10 +90,11 @@ async function reviewWorld(
 async function pendingTask(
   w: Awaited<ReturnType<typeof reviewWorld>>,
   title = "one",
+  file = `${title}.txt`,
 ): Promise<Task> {
   const task = w.open(title);
   const work = await w.adapter.session();
-  commitFile(work.request.cwd, `${title}.txt`);
+  commitFile(work.request.cwd, file);
   work.end("done");
   return w.reach(
     task.id,
@@ -773,6 +774,470 @@ describe("automatic review", () => {
         await w.runner.stop();
         w.store.close();
       }
+    }
+  });
+
+  test("a review with no findings block under acceptWhenClean accepts nothing", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      reviewer.text("No block here.");
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review gave no findings",
+      );
+      expect(waited.accepted).toBe(false);
+      expect(waited.merged).toBe(-1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a review the opener opened is never auto-accepted", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const task = w.open("one");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "one.txt");
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const manual = openManualReview(w, task, commit);
+      work.end("done");
+      await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "waiting for acceptance",
+      );
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      await w.reach(
+        manual.id,
+        (found) => found.state === "done" && found.reviewHandled === true,
+      );
+      const current = w.runner.tasks.get(task.id);
+      expect(current).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(current?.accepted).toBe(false);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a bot task waits for the person and is never auto-accepted", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const tasks = w.runner.tasks;
+      const botTask = tasks.open({
+        id: "bot-task",
+        owner: { type: "bot", id: "p" },
+        opener: { type: "chat", id: "bot-p" },
+        message: "read the mail",
+        rules: { queue: "default", checks: ["true"], doneBy: "accept", openerAuthorised: false },
+      });
+      tasks.start(botTask.id);
+      tasks.finishWork(botTask.id);
+      tasks.checkPassed(botTask.id);
+      const commit = git(w.folder, ["rev-parse", "main"]);
+      git(w.folder, ["branch", "work/bot-task", commit]);
+      const review = tasks.open({
+        owner: { type: "bot", id: "p" },
+        opener: botTask.opener,
+        title: "Review of bot task",
+        message: "review",
+        review: { of: botTask.id, commit },
+        reviewAutomatic: true,
+        rules: { queue: "default", checks: [], doneBy: "checks", openerAuthorised: false },
+      });
+      tasks.start(review.id);
+      tasks.finishWork(review.id, { changed: false, result: findingsText([]) });
+      tasks.checkPassed(review.id);
+      const waited = await w.reach(
+        botTask.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      expect(waited.accepted).toBe(false);
+      expect(waited.merged).toBe(-1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a relayed accept past a review's major finding is refused", async () => {
+    const w = await reviewWorld(undefined, { acceptByPerson: ["one.txt"] });
+    const { server, client } = clientFor(w);
+    try {
+      const { task } = await pendingWithFindings(w, [MAJOR]);
+      expect(await refused(client, "accept_task", { task: task.id, relayed: true })).toContain(
+        "major or critical",
+      );
+      expect(w.runner.tasks.get(task.id)?.state).toBe("pending");
+      expect(w.runner.tasks.get(task.id)?.accepted).toBe(false);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("dismiss_findings by a non-opener is refused", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([MINOR]));
+      reviewer.end("done");
+      await w.reach(task.id, (found) => found.state === "done");
+      const other = createSessionToken(w.store, { session: "other", projects: ["p"] }).token;
+      expect(await refused(client, "dismiss_findings", { task: task.id }, other)).toContain(
+        "only the opener",
+      );
+      const inbox = await ok(client, "list_inbox");
+      expect(
+        (inbox.follow_ups as Record<string, unknown>[]).some(
+          (item) => item["task"] === task.id,
+        ),
+      ).toBe(true);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a relayed accept is the person's decision and needs no opener authorisation", async () => {
+    const w = await reviewWorld(undefined, {
+      acceptByPerson: ["one.txt"],
+      openerMayAccept: false,
+    });
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      expect(task.rules.openerAuthorised).toBe(false);
+      const accepted = await ok(client, "accept_task", { task: task.id, relayed: true });
+      expect(accepted).toMatchObject({ task: task.id });
+      expect(w.runner.tasks.get(task.id)?.acceptedBy).toBe("person");
+      await w.reach(task.id, (found) => found.state === "done");
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a renamed file counts by both its old and new paths", async () => {
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2, acceptWhenClean: true },
+      { acceptByPerson: ["old.txt", "new.txt"] },
+    );
+    try {
+      commitFile(w.folder, "old.txt", "old\n");
+      const task = w.open("rename");
+      const work = await w.adapter.session();
+      git(work.request.cwd, ["mv", "old.txt", "new.txt"]);
+      git(work.request.cwd, ["commit", "-qm", "rename"]);
+      work.end("done");
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "pending" &&
+          found.reason?.startsWith("changes files only the person accepts:") === true,
+      );
+      expect(waited.reason).toBe("changes files only the person accepts: new.txt, old.txt");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a deleted file counts as a changed file", async () => {
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2, acceptWhenClean: true },
+      { acceptByPerson: ["gone.txt"] },
+    );
+    try {
+      commitFile(w.folder, "gone.txt", "gone\n");
+      const task = w.open("delete");
+      const work = await w.adapter.session();
+      git(work.request.cwd, ["rm", "gone.txt"]);
+      git(work.request.cwd, ["commit", "-qm", "delete"]);
+      work.end("done");
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "pending" &&
+          found.reason?.startsWith("changes files only the person accepts:") === true,
+      );
+      expect(waited.reason).toBe("changes files only the person accepts: gone.txt");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a file changed only on main and merged in does not count as changed", async () => {
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2, acceptWhenClean: true },
+      { acceptByPerson: ["secret.txt"] },
+    );
+    try {
+      const task = w.open("main-only");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "feature.txt", "feature\n");
+      commitFile(w.folder, "secret.txt", "main\n");
+      git(work.request.cwd, ["merge", "--no-ff", "main", "-m", "merge main"]);
+      work.end("done");
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("when the server's accept throws the task waits with a reason naming the failure", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      w.project().openTask({
+        owner: task.owner,
+        opener: task.opener,
+        title: "Older review",
+        message: "old review",
+        review: { of: task.id, commit: "0000000000000000000000000000000000000000" },
+        rules: { queue: "review", after: [task.id] },
+      });
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "pending" &&
+          found.reason?.startsWith("could not accept after review:") === true,
+      );
+      expect(waited.reason).toContain("latest review");
+      expect(waited.accepted).toBe(false);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a clean review of a task touching no listed file merges it and records the acceptance", async () => {
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2, acceptWhenClean: true },
+      { acceptByPerson: ["src/**"] },
+    );
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+      expect(done.accepted).toBe(true);
+      const chat = await w.runner.chats.get(task.id);
+      expect(
+        chat?.messages.some(
+          (message) =>
+            message.text.toLowerCase().includes("accepted after review") &&
+            message.text.includes(review.id),
+        ),
+      ).toBe(true);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a task touching a listed file waits for the person with the reason", async () => {
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2, acceptWhenClean: true },
+      { acceptByPerson: ["one.txt"] },
+    );
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "pending" &&
+          found.reason?.startsWith("changes files only the person accepts:") === true,
+      );
+      expect(waited.reason).toBe("changes files only the person accepts: one.txt");
+      expect(waited.merged).toBe(-1);
+      expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("accept_task without relayed is refused for a listed file, and the opener's relayed accept is accepted and recorded", async () => {
+    const w = await reviewWorld(undefined, { acceptByPerson: ["one.txt"] });
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      expect(await refused(client, "accept_task", { task: task.id })).toContain(
+        "only the person",
+      );
+      expect(w.runner.tasks.get(task.id)?.state).toBe("pending");
+      const other = createSessionToken(w.store, { session: "other", projects: ["p"] }).token;
+      expect(
+        await refused(client, "accept_task", { task: task.id, relayed: true }, other),
+      ).toContain("only the opener");
+      expect(w.runner.tasks.get(task.id)?.state).toBe("pending");
+      const accepted = await ok(client, "accept_task", { task: task.id, relayed: true });
+      expect(accepted).toMatchObject({ task: task.id });
+      const current = w.runner.tasks.get(task.id);
+      expect(current?.acceptedBy).toBe("person");
+      expect(current?.state).not.toBe("pending");
+      const chat = await w.runner.chats.get(task.id);
+      expect(
+        chat?.messages.some(
+          (message) =>
+            message.text.includes("Accepted by the person") &&
+            message.text.includes("lead"),
+        ),
+      ).toBe(true);
+      await w.reach(task.id, (found) => found.state === "done");
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a review of an older commit never accepts automatically", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      commitFile(w.project().worktreePath(task.id), "later.txt");
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      expect(waited.accepted).toBe(false);
+      expect(waited.merged).toBe(-1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("acceptWhenClean off changes nothing", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      expect(waited.state).toBe("pending");
+      expect(waited.accepted).toBe(false);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("opening a task that comes after an accepted task clears its follow-ups", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([MINOR]));
+      reviewer.end("done");
+      await w.reach(task.id, (found) => found.state === "done");
+      const before = await ok(client, "list_inbox");
+      expect(
+        (before.follow_ups as Record<string, unknown>[]).some(
+          (item) => item["task"] === task.id,
+        ),
+      ).toBe(true);
+      await ok(client, "open_task", {
+        project: "p",
+        title: "fix minor finding",
+        text: "fix the minor finding",
+        after: [task.id],
+      });
+      const after = await ok(client, "list_inbox");
+      expect(
+        (after.follow_ups as Record<string, unknown>[]).some(
+          (item) => item["task"] === task.id,
+        ),
+      ).toBe(false);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("minor findings of an accepted task show as follow-ups and dismiss_findings clears them", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      reviewer.text(findingsText([MINOR]));
+      reviewer.end("done");
+      await w.reach(task.id, (found) => found.state === "done");
+      const before = await ok(client, "list_inbox");
+      const followUps = before.follow_ups as Record<string, unknown>[];
+      expect(followUps.find((item) => item["task"] === task.id)).toMatchObject({
+        project: "p",
+        task: task.id,
+        review: review.id,
+        findings: [MINOR],
+      });
+      const other = createSessionToken(w.store, { session: "other", projects: ["p"] }).token;
+      expect(await refused(client, "dismiss_findings", { task: task.id }, other)).toContain(
+        "only the opener",
+      );
+      const dismissed = await ok(client, "dismiss_findings", { task: task.id });
+      expect(dismissed).toMatchObject({ task: task.id, dismissed: true });
+      const after = await ok(client, "list_inbox");
+      expect(
+        (after.follow_ups as Record<string, unknown>[]).some(
+          (item) => item["task"] === task.id,
+        ),
+      ).toBe(false);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
     }
   });
 });

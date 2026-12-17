@@ -437,10 +437,11 @@ describe("the order of what came at the same time", () => {
     f.adapter.lastSession?.ask({ id: "q1", prompt: "Which one?", freeText: true });
     await chatEvent(f, "bot-helper", "question", 1);
     // The bot's chat ("bot-helper") comes before the task ("zzzzzz-0001").
-    expect((await f.api.readInbox()).items.map((item) => (item.kind === "task" ? item.task.id : item.chat))).toEqual([
-      "bot-helper",
-      project.id,
-    ]);
+    expect(
+      (await f.api.readInbox()).items.map((item) =>
+        item.kind === "task" ? item.task.id : item.kind === "question" ? item.chat : "login",
+      ),
+    ).toEqual(["bot-helper", project.id]);
     f.adapter.lastSession?.end();
     await f.stop();
   });

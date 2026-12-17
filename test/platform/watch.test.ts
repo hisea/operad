@@ -1,5 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -66,6 +68,127 @@ test("watching a missing directory does nothing and can be stopped", () => {
     throw new Error("unexpected change");
   });
   expect(() => stop()).not.toThrow();
+});
+
+test("watchDirectory in parent mode waits for a missing directory and re-arms on its replacement", async () => {
+  const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-"));
+  directories.push(root);
+  const folder = join(root, "later");
+  const seen: (string | null)[] = [];
+  let wake: (() => void) | undefined;
+  const changed = (): Promise<void> =>
+    new Promise((resolve) => {
+      wake = resolve;
+    });
+  const waitFor = async (predicate: () => boolean): Promise<void> => {
+    while (!predicate()) await changed();
+  };
+  const stop = watchDirectory(
+    folder,
+    (name) => {
+      seen.push(name);
+      const resolve = wake;
+      wake = undefined;
+      resolve?.();
+    },
+    { parent: true },
+  );
+  try {
+    const script =
+      `const fs = require("node:fs"); ` +
+      `fs.mkdirSync(${JSON.stringify(folder)}); ` +
+      `fs.writeFileSync(${JSON.stringify(join(folder, "entry.txt"))}, "one");`;
+    const writer = spawn(process.execPath, ["-e", script], { stdio: "ignore" });
+    await waitFor(() => existsSync(folder));
+    writer.kill("SIGKILL");
+
+    const first = seen.length;
+    writeFileSync(join(folder, "entry.txt"), "one");
+    await waitFor(() =>
+      seen.slice(first).some((name) => name === "entry.txt" || name === null),
+    );
+
+    renameSync(folder, join(root, "old"));
+    await waitFor(() => !existsSync(folder));
+    const replacement = join(root, "replacement");
+    mkdirSync(replacement);
+    const backScript = `require("node:fs").renameSync(${JSON.stringify(replacement)}, ${JSON.stringify(folder)});`;
+    const restorer = spawn(process.execPath, ["-e", backScript], { stdio: "ignore" });
+    await waitFor(() => existsSync(folder));
+    restorer.kill("SIGKILL");
+
+    const second = seen.length;
+    writeFileSync(join(folder, "entry.txt"), "two");
+    await waitFor(() =>
+      seen.slice(second).some((name) => name === "entry.txt" || name === null),
+    );
+  } finally {
+    stop();
+  }
+});
+
+test("watchDirectory parent mode uses the injected clock for a missed directory event", () => {
+  const directory = mkdtempSync(join(tmpdir(), "operad-watch-parent-clock-"));
+  directories.push(directory);
+  const clock = manualClock();
+  let changes = 0;
+  const stop = watchDirectory(
+    directory,
+    () => {
+      changes += 1;
+    },
+    {
+      parent: true,
+      watch: () => () => undefined,
+      clock,
+      pollMs: 25,
+    },
+  );
+  clock.advance(25);
+  expect(changes).toBe(0);
+  writeFileSync(join(directory, "entry.txt"), "one");
+  expect(changes).toBe(0);
+  clock.advance(25);
+  expect(changes).toBe(1);
+  clock.advance(25);
+  expect(changes).toBe(1);
+  stop();
+  clock.advance(25);
+  expect(changes).toBe(1);
+});
+
+test("watchDirectory in parent mode arms the directory before reporting it appeared", async () => {
+  const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-arm-"));
+  directories.push(root);
+  const folder = join(root, "later");
+  let wrote = false;
+  let sawInside: (() => void) | undefined;
+  const inside = new Promise<void>((resolve) => {
+    sawInside = resolve;
+  });
+  const stop = watchDirectory(
+    folder,
+    () => {
+      if (!wrote && existsSync(folder)) {
+        wrote = true;
+        writeFileSync(join(folder, "inside.txt"), "one");
+        return;
+      }
+      if (wrote) sawInside?.();
+    },
+    { parent: true },
+  );
+  const writer = spawn(
+    process.execPath,
+    ["-e", `require("node:fs").mkdirSync(${JSON.stringify(folder)});`],
+    { stdio: "ignore" },
+  );
+  try {
+    await inside;
+  } finally {
+    writer.kill("SIGKILL");
+    stop();
+  }
 });
 
 test("watchFile uses the injected clock when no directory event arrives", () => {

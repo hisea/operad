@@ -235,8 +235,8 @@ export interface Chats {
   run(id: string): Promise<void>;
   /** Stops the running reply, if any, and resolves when its round has ended. */
   stop(id: string): Promise<void>;
-  /** Adds a line of the server to the chat. */
-  note(id: string, text: string): void;
+  /** Adds a line of the server to the chat, with an optional sender. */
+  note(id: string, text: string, options?: { readonly sender?: ChatMessageSender | undefined }): void;
   /** Changes the agent, folder or access of later rounds. */
   configure(id: string, input: Omit<OpenChatInput, "id">): void;
   /** Uses these adapters for sessions started after this call. */

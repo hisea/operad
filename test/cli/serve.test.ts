@@ -55,6 +55,9 @@ describe("startServe", () => {
     writeFileSync(join(root, "projects.json"), "[]");
     await expect(startServe({ home: root, port: 0, ...quiet })).rejects.toThrow("projects.json");
     writeFileSync(join(root, "projects.json"), "{}");
+    writeFileSync(join(root, "tailnet.json"), JSON.stringify({ enabled: "yes" }));
+    await expect(startServe({ home: root, port: 0, ...quiet })).rejects.toThrow("tailnet.json");
+    writeFileSync(join(root, "tailnet.json"), "{}");
     await (await startServe({ home: root, port: 0, ...quiet })).stop();
   });
 
