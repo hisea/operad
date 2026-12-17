@@ -6,7 +6,7 @@ import { readHomeProjects } from "../../src/cli/home-projects.ts";
 import { homeOf, portOf, DEFAULT_PORT } from "../../src/cli/home.ts";
 import { settingsOf } from "../../src/cli/main.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
-import { openStore } from "../../src/index.ts";
+import { NODE_ID, NODE_TYPE, openStore } from "../../src/index.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -159,6 +159,48 @@ describe("doctor", () => {
     expect(found.get("project plain")).toMatchObject({ ok: false, detail: expect.stringContaining("not a git repository") });
     expect(found.get("project bad")?.ok).toBe(false);
     expect(found.get("project good")).toMatchObject({ ok: true });
+  });
+
+  test("tailnet reports off, waiting for login, connected with the address, and Windows has none", async () => {
+    const root = await tempRoot();
+    const missing = (await lines(root, { tailnetLibrary: () => undefined })).get("tailnet");
+    expect(missing).toMatchObject({ ok: true });
+    expect(missing?.detail).toContain("off");
+    expect(missing?.detail).toContain("not built");
+    expect(missing?.detail).toContain("bash scripts/build-libtailscale.sh");
+    const present = { tailnetLibrary: () => "/lib/libtailscale.dylib" };
+    expect((await lines(root, present)).get("tailnet")).toMatchObject({ ok: true, detail: "off" });
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      store.put(
+        NODE_TYPE,
+        NODE_ID,
+        { state: "needs login", enabled: true, authUrl: "https://login.example.test/a" },
+        "test",
+      );
+      expect((await lines(root, present)).get("tailnet")).toMatchObject({ ok: true, detail: "waiting for login" });
+      store.put(
+        NODE_TYPE,
+        NODE_ID,
+        { state: "running", enabled: true, selfAddress: "100.64.0.7" },
+        "test",
+      );
+      expect((await lines(root, present)).get("tailnet")).toMatchObject({
+        ok: true,
+        detail: "connected, 100.64.0.7",
+      });
+      store.put(NODE_TYPE, NODE_ID, { state: "stopped", enabled: false }, "test");
+      expect((await lines(root, present)).get("tailnet")).toMatchObject({ ok: true, detail: "off" });
+    } finally {
+      store.close();
+    }
+    const windows = await lines(root, { platform: "win32" });
+    expect(windows.get("tailnet")?.detail).toContain("not available on Windows yet");
+    writeFileSync(join(root, "tailnet.json"), JSON.stringify({ enabled: "yes" }));
+    expect((await lines(root, present)).get("tailnet")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("tailnet.json"),
+    });
   });
 
   test("the store schema: a new store passes, a newer one fails", async () => {

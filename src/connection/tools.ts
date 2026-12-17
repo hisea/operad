@@ -18,6 +18,7 @@ import type { Store } from "../store/index.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
+import { tailnetLoginItem } from "./tailnet/index.ts";
 import type { SessionGrant } from "./tokens.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
@@ -510,6 +511,10 @@ function runChecksAgain(args: Record<string, unknown>, context: ToolContext): un
 
 async function listInbox(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const items: Record<string, string>[] = [];
+  const login = tailnetLoginItem(context.store);
+  if (login !== undefined) {
+    items.push({ kind: "login", prompt: login.prompt, url: login.url, waits_for: "person" });
+  }
   for (const project of visible(context)) {
     for (const task of tasksOf(project)) {
       if (task.state === "pending") {
@@ -709,7 +714,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "list_inbox",
     description:
-      "The inbox: everything that waits for a person or for you, with pending tasks and their reason, and questions asked by running tasks.",
+      "The inbox: everything that waits for a person or for you, with pending tasks and their reason, questions asked by running tasks, and a Tailscale login link when the tailnet node waits for one.",
     inputSchema: schema({}),
     run: listInbox,
   },

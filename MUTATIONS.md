@@ -747,3 +747,15 @@ merge.
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
 | 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-hm2q-M1 | src/connection/tailnet/settings.ts | made a missing tailnet.json mean the node is on | the home settings file is off when missing and validates its fields |
+| 261217-hm2q-M2 | src/connection/tailnet/settings.ts | accepted a non-boolean enabled in tailnet.json | the home settings file is off when missing and validates its fields |
+| 261217-hm2q-M3 | src/cli/serve.ts | started serve's tailnet node with enabled forced off | the tailnet node > serve turns the node on from tailnet.json, serves through it, and keeps it off when missing |
+| 261217-hm2q-M4 | src/connection/resources.ts | left the tailnet login link out of the HTTP inbox | the tailnet node > a login link from the fake library reaches the inbox over HTTP and MCP |
+| 261217-hm2q-M5 | src/connection/tools.ts | left the tailnet login link out of list_inbox | the tailnet node > a login link from the fake library reaches the inbox over HTTP and MCP |
+| 261217-hm2q-M6 | src/connection/tailnet/proxy.ts | let any tailnet login pass the allow check | the tailnet node > the owner reaches the HTTP interface and MCP; a non-owner and a request without a token are refused |
+| 261217-hm2q-M7 | src/connection/http.ts | skipped the client token check for a forwarded tailnet request | the tailnet node > the owner reaches the HTTP interface and MCP; a non-owner and a request without a token are refused |
+| 261217-hm2q-M8 | src/connection/tailnet/status.ts | ignored ts.net certificates and stayed on plain HTTP | HTTPS certificates make the node serve :443 and show an https URL |
+| 261217-hm2q-M9 | src/connection/tailnet/index.ts | follow-up edits of tailnet.json never synced the running node | turning the node on and off in tailnet.json starts and closes it |
+| 261217-hm2q-M10 | src/cli/doctor.ts | reported a node waiting for login as off | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M11 | src/cli/doctor.ts | left the address out of the connected doctor line | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M12 | src/cli/doctor.ts | reported Windows as an off node instead of saying it is not available there | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |

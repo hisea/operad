@@ -489,9 +489,23 @@ public struct InboxQuestion: Codable, Sendable, Equatable {
     }
 }
 
+/// A Tailscale login link waiting for the person.
+public struct InboxLogin: Codable, Sendable, Equatable {
+    public var kind: String
+    public var prompt: String
+    public var url: String
+
+    public init(kind: String = "login", prompt: String, url: String) {
+        self.kind = kind
+        self.prompt = prompt
+        self.url = url
+    }
+}
+
 public enum InboxItem: Codable, Sendable, Equatable {
     case task(InboxTask)
     case question(InboxQuestion)
+    case login(InboxLogin)
 
     private enum Tag: String, CodingKey {
         case kind = "kind"
@@ -503,6 +517,7 @@ public enum InboxItem: Codable, Sendable, Equatable {
         switch tag {
         case "task": self = .task(try InboxTask(from: decoder))
         case "question": self = .question(try InboxQuestion(from: decoder))
+        case "login": self = .login(try InboxLogin(from: decoder))
         default:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "unknown kind \(tag)")
         }
@@ -512,6 +527,7 @@ public enum InboxItem: Codable, Sendable, Equatable {
         switch self {
         case .task(let value): try value.encode(to: encoder)
         case .question(let value): try value.encode(to: encoder)
+        case .login(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -798,7 +814,8 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/chats/\(Self.segment(chat))", query: [], body: Optional<NoBody>.none)
     }
 
-    /// The inbox: pending tasks and the questions agents ask the person.
+    /// The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link
+    /// when the tailnet node waits for one.
     public func readInbox() async throws -> Inbox {
         try await send("GET", path: "/v1/inbox", query: [], body: Optional<NoBody>.none)
     }

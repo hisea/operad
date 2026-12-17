@@ -170,7 +170,7 @@ server untouched until no task is left in it.
   yet, so daily work goes through an agent session over MCP.
 - Bots and their memory: bots exist in the modules but are not wired into the
   running server.
-- Telegram and the tailnet node: use the old server for them until they land.
+- Telegram: use the old server for it until it lands. The tailnet node is built in and off by default; build its library with `bash scripts/build-libtailscale.sh` (Go and git needed) and turn it on in the home's `tailnet.json`.
 - Usage and the menu bar's share-left: usage data is not read or shown yet.
 - A command line for daily work: `operad` only has `serve`, `doctor`, `pair`
   (not yet in this build) and the `mcp` bridge; daily work is through the apps,
