@@ -228,10 +228,25 @@ describe("long results", () => {
       expect(answer.isError).toBe(true);
       expect(answer.content[0]?.text).toBe(message);
     }
-    await expect(call(f, "read_task", { task, before: "x" })).rejects.toThrow(
-      'argument "before" must be a number',
-    );
+    let nonNumber: string | undefined;
+    try {
+      await call(f, "read_task", { task, before: "x" });
+    } catch (error) {
+      nonNumber = error instanceof Error ? error.message : String(error);
+    }
+    expect(nonNumber).toBe('argument "before" must be a number');
     await f.stop();
   });
 
+  test("read_task refuses before on an empty chat with no messages", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (const before of [0, 1]) {
+      const answer = await call(f, "read_task", { task, before });
+      expect(answer.isError).toBe(true);
+      expect(answer.content[0]?.text).toBe("this chat has no messages");
+    }
+    await f.stop();
+  });
 });

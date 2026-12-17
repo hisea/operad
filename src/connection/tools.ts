@@ -68,6 +68,7 @@ function list(value: unknown): string[] | undefined {
 
 function optionalIndex(value: unknown, total: number): number | undefined {
   if (value === undefined) return undefined;
+  if (total === 0) throw new ToolRefused("this chat has no messages");
   if (
     typeof value !== "number" ||
     !Number.isInteger(value) ||
