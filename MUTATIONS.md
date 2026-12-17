@@ -476,16 +476,16 @@ merge.
 | T-0018-M2 | src/cli/adapters.ts | ignored the configured model when making an adapter | making an agent adapter > passes the configured model to each adapter and the home to pi |
 | T-0018-M3 | src/projects/project.schema.json | dropped openerMayAccept from the project schema | project settings > the shipped schema is valid JSON and names the settings file |
 | task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M1 | src/tasks/tasks.ts | saved the rename without changing the title | renaming a task > changes the title seen by list_tasks and read_task |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M2 | src/tasks/rules.ts | did not refuse an empty title | renaming a task in the tasks module > refuses an empty or too-long title and allows any state |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M3 | src/tasks/rules.ts | did not refuse an overlong title | renaming a task > an empty or too-long title is refused |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M4 | src/tasks/rules.ts | did not trim the title | renaming a task in the tasks module > trims the title, uses the injected clock and changes nothing else |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M5 | src/connection/tools.ts | allowed a session that is not the opener to rename | renaming a task > a caller who is not the opener is refused |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M6 | src/tasks/tasks.ts | refused to rename a done task | renaming a task > a done task can be renamed |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M7 | src/tasks/tasks.ts | changed the task's rules with its title | renaming a task > state, rules and chat are unchanged and the running session is not reached |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M8 | src/connection/tools.ts | dropped title from the tool schema's required arguments | renaming a task > the MCP server lists the tool with its schema |
-| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M9 | src/connection/tools.ts | returned only the task id, not the new title | renaming a task > changes the title seen by list_tasks and read_task |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M2 | src/tasks/rules.ts | did not refuse an empty title | renaming a task in the tasks module > refuses an empty title and allows any state |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M3 | src/tasks/rules.ts | did not trim the title | renaming a task in the tasks module > trims the title, uses the injected clock and changes nothing else |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M4 | src/tasks/tasks.ts | refused to rename a done task | renaming a task > a done task can be renamed |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M5 | src/tasks/tasks.ts | changed the task's rules with its title | renaming a task > state, rules and chat are unchanged and the running session is not reached |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M6 | src/connection/tools.ts | dropped title from the tool schema's required arguments | renaming a task > the MCP server lists the tool with its schema |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M7 | src/connection/tools.ts | returned only the task id, not the new title | renaming a task > changes the title seen by list_tasks and read_task |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M1 | src/tasks/tasks.ts | used `Date.now()` instead of the injected clock for the id date | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M2 | src/tasks/tasks.ts | generated the old `task-<uuid>` id instead of `YYMMDD-xxxx` | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M3 | src/tasks/tasks.ts | used an id that already exists instead of generating another | task ids > a collision with an existing id generates another id |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M4 | src/tasks/tasks.ts | returned a duplicate id when the attempts ran out instead of throwing | task ids > running out of id attempts fails with a clear error |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M5 | src/tasks/tasks.ts | stopped reading a task with an old `task-<uuid>` id | task ids > an existing task-<uuid> task still reads, replies and closes |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M8 | src/tasks/rules.ts | reintroduced a 120-character upper bound on titles | renaming a task > a title longer than 120 characters is accepted and can be renamed |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M9 | src/connection/tools.ts | rejected a rename from a session that is not the opener | renaming a task > another session in the project may rename a task |

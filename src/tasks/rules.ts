@@ -5,7 +5,6 @@ import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.t
 import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
 
 export const DEFAULT_MAX_CHECK_FAILURES = 2;
-export const TASK_TITLE_MAX = 120;
 
 export function assertName(value: unknown, label: string): asserts value is string {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -13,14 +12,11 @@ export function assertName(value: unknown, label: string): asserts value is stri
   }
 }
 
-/** A task's title: trimmed, non-empty and at most {@link TASK_TITLE_MAX} characters. */
+/** A task's title: trimmed and not empty. */
 export function normalizeTitle(value: unknown): string {
   if (typeof value !== "string") throw new TaskRuleError("title must be a non-empty string");
   const title = value.trim();
   if (title.length === 0) throw new TaskRuleError("title must be a non-empty string");
-  if (title.length > TASK_TITLE_MAX) {
-    throw new TaskRuleError(`title must be at most ${TASK_TITLE_MAX} characters`);
-  }
   return title;
 }
 

@@ -276,9 +276,6 @@ async function reply(args: Record<string, unknown>, context: ToolContext): Promi
 
 function renameTask(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
-  if (!isOpener(context, task)) {
-    throw new ToolRefused(`only the opener of task "${task.id}" or a person may rename it`);
-  }
   const renamed = project.projects.tasks.rename(task.id, text(args.title));
   return { task: renamed.id, title: renamed.title ?? "" };
 }

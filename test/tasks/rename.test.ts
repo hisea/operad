@@ -33,7 +33,7 @@ describe("renaming a task in the tasks module", () => {
     }
   });
 
-  test("refuses an empty or too-long title and allows any state", async () => {
+  test("refuses an empty title and allows any state", async () => {
     const store = openStore({ path: join(await tempRoot(), "tasks.sqlite") });
     try {
       const tasks = openTasks({ store, clock: () => 1_000 });
@@ -45,9 +45,6 @@ describe("renaming a task in the tasks module", () => {
         rules: { checks: [], doneBy: "checks" },
       });
       expect(() => tasks.rename(task.id, "   ")).toThrow("title must be a non-empty string");
-      expect(() => tasks.rename(task.id, "x".repeat(121))).toThrow(
-        "title must be at most 120 characters",
-      );
       tasks.start(task.id);
       tasks.finishWork(task.id);
       tasks.checkPassed(task.id);

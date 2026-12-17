@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createSessionToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { call, fixture, listen, ok, open, post, refused, runningChat } from "./support.ts";
+import { call, fixture, listen, ok, open, post, runningChat } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -25,27 +25,39 @@ describe("renaming a task", () => {
     await f.stop();
   });
 
-  test("an empty or too-long title is refused", async () => {
+  test("a title longer than 120 characters is accepted and can be renamed", async () => {
+    const f = await fixture();
+    const longTitle = "x".repeat(200);
+    const task = await open(f, longTitle);
+    expect((await ok(f, "read_task", { task })).title).toBe(longTitle);
+    const renamedTitle = "y".repeat(200);
+    expect(await ok(f, "rename_task", { task, title: renamedTitle })).toEqual({
+      task,
+      title: renamedTitle,
+    });
+    expect((await ok(f, "read_task", { task })).title).toBe(renamedTitle);
+    await f.stop();
+  });
+
+  test("an empty title is refused", async () => {
     const f = await fixture();
     const task = await open(f, "old title");
     await expect(call(f, "rename_task", { task, title: "" })).rejects.toThrow(
       'argument "title" must be a non-empty string',
     );
-    expect(await refused(f, "rename_task", { task, title: "x".repeat(121) })).toBe(
-      "title must be at most 120 characters",
-    );
     expect(f.alpha.tasks.get(task)?.title).toBe("old title");
     await f.stop();
   });
 
-  test("a caller who is not the opener is refused", async () => {
+  test("another session in the project may rename a task", async () => {
     const f = await fixture();
     const task = await open(f, "old title");
     const other = createSessionToken(f.store, { session: "other", projects: ["alpha"] }).token;
-    expect(await refused(f, "rename_task", { task, title: "new title" }, other)).toBe(
-      `only the opener of task "${task}" or a person may rename it`,
-    );
-    expect(f.alpha.tasks.get(task)?.title).toBe("old title");
+    expect(await ok(f, "rename_task", { task, title: "new title" }, other)).toEqual({
+      task,
+      title: "new title",
+    });
+    expect(f.alpha.tasks.get(task)?.title).toBe("new title");
     await f.stop();
   });
 

@@ -342,7 +342,11 @@ export interface Tasks {
    * took it, so a task at its work step goes on in that session.
    */
   reply(id: string, text: string, options?: { readonly delivered?: boolean | undefined }): Task;
-  /** Changes a task's title in any state, without changing anything else. */
+  /**
+   * Changes a task's title in any state, without changing anything else.
+   * Renaming a repeating task changes the title of the runs opened after it,
+   * not of runs already opened.
+   */
   rename(id: string, title: string): Task;
   /** Records a report on the task; it changes no state. */
   report(id: string, text: string, options?: { readonly silent?: boolean | undefined }): Task;
