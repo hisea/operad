@@ -6,6 +6,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createReadStream } from "node:fs";
+import { checkedPid } from "../support.ts";
 
 /** `line` starts it from a shell: `up` settles once it runs, `gone` once it ended. */
 export function leftJob(fifo: string) {
@@ -15,7 +16,7 @@ export function leftJob(fifo: string) {
   let pid = 0;
   const up = new Promise<void>((resolve) =>
     stream.once("data", (data) => {
-      pid = Number(String(data));
+      pid = checkedPid(String(data), "the left job's pid output");
       resolve();
     }),
   );

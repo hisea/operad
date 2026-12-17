@@ -1,4 +1,12 @@
-#!/bin/sh
-# A `grok usage` that answers only long after the reading's timeout: the timeout must end it.
-trap '' TERM
-sleep 5
+#!/usr/bin/env bun
+// A `grok usage` that never answers and ignores TERM: only the reading's
+// timeout may end it. It records its pid after installing its TERM handler.
+import { writeFileSync } from "node:fs";
+
+process.on("SIGTERM", () => {});
+const at = process.argv.indexOf("--ready-file");
+if (at >= 0) {
+  const path = process.argv[at + 1];
+  if (path !== undefined) writeFileSync(path, String(process.pid));
+}
+await new Promise<never>(() => undefined);

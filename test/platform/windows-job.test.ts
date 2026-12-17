@@ -42,6 +42,7 @@ import {
 import type { spawn } from "node:child_process";
 import {
   alive,
+  checkedPid,
   cleanupTempRoots,
   manualClock,
   tempRoot,
@@ -121,8 +122,9 @@ class FakeKernel implements JobKernel {
   isProcessLive(pid: number): boolean {
     if (this.live.has(pid)) return true;
     if (!this.#realProcesses) return false;
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, 0);
+      process.kill(valid, 0);
       return true;
     } catch {
       return false;
@@ -133,8 +135,9 @@ class FakeKernel implements JobKernel {
     this.taskkills.push(pid);
     const wasLive = this.live.delete(pid);
     if (!this.#realProcesses) return wasLive;
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(valid, "SIGKILL");
       return true;
     } catch {
       return wasLive;

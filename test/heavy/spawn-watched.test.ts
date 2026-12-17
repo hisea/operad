@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JobHandle, JobKernel } from "../../src/platform/index.ts";
 import { spawnWatched } from "../../src/agents/claude/worker.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -43,8 +43,9 @@ class FakeKernel implements JobKernel {
   }
 
   isProcessLive(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, 0);
+      process.kill(valid, 0);
       return true;
     } catch {
       return false;
@@ -52,8 +53,9 @@ class FakeKernel implements JobKernel {
   }
 
   taskkillTree(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(valid, "SIGKILL");
       return true;
     } catch {
       return false;
@@ -143,7 +145,7 @@ describe("spawnWatched", () => {
       await exited;
       if (child.pid !== undefined) {
         try {
-          process.kill(child.pid, "SIGKILL");
+          process.kill(checkedPid(child.pid, "the launcher child pid"), "SIGKILL");
         } catch {
           // The launcher already ended.
         }

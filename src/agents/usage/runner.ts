@@ -37,8 +37,6 @@ export const platformCommandRunner: CommandRunner = {
         stop: () => Promise.resolve(),
       };
     }
-    // Import here so the module does not load child_process until an interactive
-    // command actually starts.
     const child = startProgram({
       program,
       args: [...baseArgs, ...args],
@@ -89,8 +87,10 @@ export const platformCommandRunner: CommandRunner = {
           killProcessGroup(pid, "SIGKILL");
           return;
         }
-        const deadline = Date.now() + KILL_GRACE_MS;
-        while (Date.now() < deadline && killProcessGroup(pid, 0)) await options.clock.sleep(10);
+        const steps = Math.ceil(KILL_GRACE_MS / 10);
+        for (let step = 0; step < steps && killProcessGroup(pid, 0); step += 1) {
+          await options.clock.sleep(10);
+        }
         if (killProcessGroup(pid, 0)) {
           if (!killProcessGroup(pid, "SIGKILL")) child.kill("SIGKILL");
         }

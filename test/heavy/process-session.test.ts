@@ -6,7 +6,7 @@ import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
 import { ClaudeAdapter } from "../../src/agents/claude/index.ts";
 import { PiAdapter } from "../../src/agents/pi/index.ts";
 import { createWorkerProcessSession, type WorkerProcessProgram } from "../../src/agents/worker/process-session.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -386,21 +386,22 @@ describe("the child process worker session", () => {
       stdio: ["ignore", "ignore", "ignore"],
     });
     let workerPid: number | undefined;
+    const parentPid = checkedPid(parent.pid, "the parent process");
     try {
       workerPid = await waitForPid(marker);
-      process.kill(parent.pid, "SIGKILL");
+      process.kill(parentPid, "SIGKILL");
       await parent.exited;
       await waitForGone(workerPid, 5_000);
     } finally {
       if (workerPid !== undefined) {
         try {
-          process.kill(workerPid, "SIGKILL");
+          process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
         } catch {
           // Already gone.
         }
       }
       try {
-        process.kill(parent.pid, "SIGKILL");
+        process.kill(parentPid, "SIGKILL");
       } catch {
         // Already gone.
       }

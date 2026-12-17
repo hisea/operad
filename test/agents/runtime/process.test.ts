@@ -7,7 +7,7 @@ import { AcpUpdateTracker } from "../../../src/agents/acp/session.ts";
 import { SessionRuntime } from "../../../src/agents/runtime/session.ts";
 import type { AgentEvent } from "../../../src/agents/index.ts";
 import type { JobHandle, JobKernel } from "../../../src/platform/index.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -42,8 +42,9 @@ class FakeKernel implements JobKernel {
   }
 
   isProcessLive(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, 0);
+      process.kill(valid, 0);
       return true;
     } catch {
       return false;
@@ -52,8 +53,9 @@ class FakeKernel implements JobKernel {
 
   taskkillTree(pid: number): boolean {
     this.taskkills.push(pid);
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(valid, "SIGKILL");
       return true;
     } catch {
       return false;

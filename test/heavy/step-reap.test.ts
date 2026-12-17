@@ -19,6 +19,7 @@ import {
 } from "../../src/platform/index.ts";
 import {
   alive,
+  checkedPid,
   cleanupTempRoots,
   tempRoot,
   waitForFile,
@@ -74,7 +75,12 @@ async function stepWith(line: string, runId: string, root: string, home: string)
   } finally {
     if (leave()) await reapStep(step, logger);
   }
-  return { result: "ok", data: { pid: Number(outcome.tail[0] ?? "0"), tail: [...outcome.tail] } };
+  return { result: "ok", data: { tail: [...outcome.tail] } };
+}
+
+/** The pid the step command printed first, read through the checked parser. */
+function stepPid(outcome: { readonly data: { readonly tail: readonly string[] } }): number {
+  return checkedPid(outcome.data.tail[0], "the step command output");
 }
 
 function zombieChildren(ppid: number): number[] {
@@ -84,8 +90,10 @@ function zombieChildren(ppid: number): number[] {
   const found: number[] = [];
   for (const line of ps.stdout.toString().split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s/.exec(line);
-    if (match === null || Number(match[2]) !== ppid) continue;
-    if ((match[3] ?? "").startsWith("Z")) found.push(Number(match[1]));
+    if (match === null || match[2] !== String(ppid)) continue;
+    if ((match[3] ?? "").startsWith("Z")) {
+      found.push(checkedPid(match[1], "the ps zombie pid"));
+    }
   }
   return found;
 }
@@ -111,8 +119,7 @@ describe("what a step leaves behind", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const outcome = await stepWith(DETACH, "run-1", root, home);
-    const pid = Number(outcome.data?.pid);
-    expect(pid).toBeGreaterThan(0);
+    const pid = stepPid(outcome);
     await waitForGone(pid);
     const log = readFileSync(
       join(root, "store", "logs", "leaver", "runs", "run-1", "run.log"),
@@ -128,11 +135,11 @@ describe("what a step leaves behind", () => {
     const other = bystander(markerEnv(marker("run-other", home)));
     const plain = bystander({});
     const outcome = await stepWith(DETACH, "run-2", root, home);
-    await waitForGone(Number(outcome.data?.pid));
+    await waitForGone(stepPid(outcome));
     expect(other.exitCode).toBeNull();
     expect(plain.exitCode).toBeNull();
-    expect(alive(other.pid ?? 0)).toBe(true);
-    expect(alive(plain.pid ?? 0)).toBe(true);
+    expect(alive(checkedPid(other.pid, "the other-run bystander"))).toBe(true);
+    expect(alive(checkedPid(plain.pid, "the plain bystander"))).toBe(true);
   });
 
   test("a process of the same run and step in another home is not touched", async () => {
@@ -140,14 +147,15 @@ describe("what a step leaves behind", () => {
     const home = join(root, "home");
     const elsewhere = bystander(markerEnv(marker("run-3", join(root, "other-home"))));
     const outcome = await stepWith(DETACH, "run-3", root, home);
-    await waitForGone(Number(outcome.data?.pid));
-    expect(alive(elsewhere.pid ?? 0)).toBe(true);
+    await waitForGone(stepPid(outcome));
+    expect(alive(checkedPid(elsewhere.pid, "the other-home bystander"))).toBe(true);
   });
 
   test("a step that leaves nothing writes nothing to its log", async () => {
     const root = await tempRoot();
     const outcome = await stepWith("echo hi", "run-4", root, join(root, "home"));
     expect(outcome.result).toBe("ok");
+    expect(() => stepPid(outcome)).toThrow("the step command output");
     expect(
       await Bun.file(join(root, "store", "logs", "leaver", "runs", "run-4", "run.log")).exists(),
     ).toBe(false);
@@ -158,11 +166,12 @@ describe("what a step leaves behind", () => {
     // that never reaps it: the ended child is a zombie while the keeper lives.
     const keeper = spawn("/bin/sh", ["-c", "sleep 0.2 & exec sleep 20"], { stdio: "ignore" });
     started.push(keeper);
-    const dead = await waitForZombie(keeper.pid ?? 0);
+    const keeperPid = checkedPid(keeper.pid, "the keeper process");
+    const dead = await waitForZombie(keeperPid);
     const rows = await readProcessTable();
     // The keeper is live and in the table, so the read worked; its child, which
     // runs nothing and cannot be stopped, is not there to be swept.
-    expect(rows.some((row) => row.pid === keeper.pid)).toBe(true);
+    expect(rows.some((row) => row.pid === keeperPid)).toBe(true);
     expect(rows.some((row) => row.pid === dead)).toBe(false);
   });
 
@@ -192,7 +201,10 @@ describe("what a step leaves behind", () => {
       `require("child_process").spawn("/bin/sh", [${JSON.stringify(join(root, "tool.sh"))}], { detached: true, stdio: "ignore" });\n`,
     );
     await stepWith(`"${process.execPath}" "${join(root, "agent.js")}"`, "run-6", root, home);
-    const loops = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+    const loops = readFileSync(pids, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => checkedPid(line, `the pid file ${pids}`));
     expect(loops).toHaveLength(3);
     for (const pid of loops) await waitForGone(pid);
   });
@@ -233,7 +245,7 @@ describe("what a step leaves behind", () => {
     );
     started.push(loop);
     await waitForFile(pidFile);
-    const shell = loop.pid ?? 0;
+    const shell = checkedPid(loop.pid, "the shell loop process");
     // The loop must have started its first child before the sweep looks.
     while (!Bun.spawnSync(["pgrep", "-P", String(shell)]).stdout.toString().trim()) {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -255,13 +267,16 @@ describe("what a step leaves behind", () => {
       activeRunIds: ["run-live"],
       log: (message) => messages.push(message),
     });
-    expect(found.map((one) => one.pid)).toEqual([stale.pid ?? 0]);
-    await waitForGone(stale.pid ?? 0);
-    expect(alive(live.pid ?? 0)).toBe(true);
-    expect(alive(foreign.pid ?? 0)).toBe(true);
+    const stalePid = checkedPid(stale.pid, "the stale bystander");
+    const livePid = checkedPid(live.pid, "the live bystander");
+    const foreignPid = checkedPid(foreign.pid, "the foreign bystander");
+    expect(found.map((one) => one.pid)).toEqual([stalePid]);
+    await waitForGone(stalePid);
+    expect(alive(livePid)).toBe(true);
+    expect(alive(foreignPid)).toBe(true);
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("no longer active");
-    expect(messages[0]).toContain(`${stale.pid}: `);
+    expect(messages[0]).toContain(`${stalePid}: `);
   });
 });
 

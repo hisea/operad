@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
 import { WINDOWS_NO_JOB_NOTICE, type JobHandle, type JobKernel } from "../../src/platform/index.ts";
 import { createWorkerProcessSession, type WorkerProcessProgram } from "../../src/agents/worker/process-session.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitForPid } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -152,7 +152,7 @@ describe("the Windows worker process path", () => {
       expect(job?.closed).toBe(true);
     } finally {
       try {
-        process.kill(workerPid, "SIGKILL");
+        process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
       } catch {
         // Already gone.
       }

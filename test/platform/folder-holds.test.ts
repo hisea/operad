@@ -14,6 +14,7 @@ import {
   type JobKernel,
   type Pty,
 } from "../../src/platform/index.ts";
+import { checkedPid } from "../support.ts";
 import { leftJob } from "./left-job.ts";
 
 const started: Pty[] = [];
@@ -132,7 +133,7 @@ describe("after the shell exited", () => {
       expect(job.ended()).toBe(false);
       expect(await pty.alive()).toBe(false);
     } finally {
-      process.kill(job.pid(), "SIGKILL");
+      process.kill(checkedPid(job.pid(), "the left job's pid"), "SIGKILL");
     }
     await job.gone;
   });

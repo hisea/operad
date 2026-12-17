@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, systemClock, waitForChange } from "../src/platform/index.ts";
+import { listEnvCarriers, systemClock, watchDirectory } from "../src/platform/index.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -126,21 +126,29 @@ export async function cleanupTempRoots(): Promise<void> {
   }
 }
 
-/**
- * Resolves when the file exists. A directory watch is the fast path; a look
- * every 100 ms besides covers an event a watch missed while it was starting.
- * With a deadline, throws once the time is past instead of waiting forever.
- */
-export async function waitForFile(
-  path: string,
-  deadline?: number,
-): Promise<void> {
+/** Resolves when the file exists, driven by the platform's directory watch. */
+export async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
-    if (deadline !== undefined && Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${path}`);
-    }
-    await waitForChange(dirname(path), basename(path), 100);
+    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
   }
+}
+
+/** Waits for one directory change, or for the ready check to hold after the watch starts. */
+function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let stopped = false;
+    let stop = (): void => undefined;
+    const finish = (): void => {
+      if (stopped || !ready()) return;
+      stopped = true;
+      stop();
+      resolve();
+    };
+    stop = watchDirectory(directory, (name) => {
+      if (name === null || name === entry) finish();
+    });
+    finish();
+  });
 }
 
 /** True for a pid a test may signal: a finite integer above 1 (never 0, 1 or a group). */
@@ -148,10 +156,33 @@ export function signalable(pid: number | undefined): pid is number {
   return pid !== undefined && Number.isInteger(pid) && pid > 1;
 }
 
+/** The one checked pid parser, naming where the value came from when it is refused. */
+export function checkedPid(value: unknown, source: string): number {
+  const text = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+  const pid = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!signalable(pid)) {
+    const shown = typeof value === "string" ? JSON.stringify(value) : String(value);
+    throw new Error(`${source} gave ${shown}, which is not an integer above 1`);
+  }
+  return pid;
+}
+
 /** The pid a file holds, when it holds one a test may signal. */
-export function pidValue(text: string): number | undefined {
-  const pid = Number(text.trim());
-  return signalable(pid) ? pid : undefined;
+export function pidValue(text: string, source = "the pid text"): number | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return undefined;
+  return checkedPid(trimmed, source);
+}
+
+/** Reads a pid from the file, refusing content that is not an integer above 1. */
+function readPidFile(path: string): number | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  return pidValue(text, `the pid file ${path}`);
 }
 
 /**
@@ -160,20 +191,23 @@ export function pidValue(text: string): number | undefined {
  */
 export async function waitForPid(path: string): Promise<number> {
   for (;;) {
-    try {
-      const pid = pidValue(readFileSync(path, "utf8"));
-      if (pid !== undefined) return pid;
-    } catch {
-      // Not there yet.
-    }
-    await waitForChange(dirname(path), basename(path), 100);
+    const pid = readPidFile(path);
+    if (pid !== undefined) return pid;
+    await waitForEntry(dirname(path), basename(path), () => {
+      try {
+        return readPidFile(path) !== undefined;
+      } catch {
+        return true;
+      }
+    });
   }
 }
 
 /** True while `kill -0` finds the pid: a zombie its parent has not reaped still counts. */
 export function alive(pid: number): boolean {
+  const valid = checkedPid(pid, "alive");
   try {
-    process.kill(pid, 0);
+    process.kill(valid, 0);
     return true;
   } catch {
     return false;
@@ -214,8 +248,9 @@ export async function endEnvCarriers(name: string, value: string, timeoutMs = 40
       throw new Error(`processes with ${name}=${value} still run after ${timeoutMs} ms: ${pids.join(", ")}`);
     }
     for (const pid of pids) {
+      const valid = checkedPid(pid, "the marked process");
       try {
-        process.kill(pid, "SIGKILL");
+        process.kill(valid, "SIGKILL");
       } catch {
         // It ended after the listing.
       }
