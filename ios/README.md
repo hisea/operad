@@ -65,5 +65,14 @@ AuthenticationServices).
 On the computer that runs the server, `operad pair --url <address the phone
 reaches>` (for example the tailnet's `https://<mac>.<tailnet>.ts.net`, or
 `http://<LAN address>:<port>`) shows the QR code; scan it on the pairing
-screen, or type the address and token below the camera. A plain-HTTP address
-on the tailnet is refused by iOS; use https there.
+screen, or type the address and token below the camera. The app keeps
+nothing until a request with that address and token answers.
+
+Plain `http://` is taken only for an address on this network, where the token
+does not leave it: loopback, a private or link-local IP address (10/8,
+172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), a `.local` name or a
+name without a dot. Every other address needs `https://`, a public IP address
+and a tailnet address (`*.ts.net`, 100.64/10) included.
+
+Agents' messages show links as text with their address; nothing in a chat
+opens a URL when tapped.

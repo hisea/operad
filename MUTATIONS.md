@@ -995,3 +995,4 @@ merge.
 | 261217-ujhf-M23 | ios/Operad/Pages/TaskModel.swift | the failed-checks refusal confirmed with pastReviewFindings | TaskPageTests.testDoneRefusedForFailedChecksAsksThenMergesPastThem |
 | 261217-ujhf-M24 | ios/Operad/Pages/TaskModel.swift | any other 409 of Done offered Done anyway | TaskPageTests.testAnUnknownRefusalOfDoneShowsItsLineOnly |
 | 261217-ujhf-M25 | ios/Operad/Pages/TaskModel.swift | the review-findings line no longer matched the server's | TaskPageTests.testDoneRefusedForReviewFindingsAcceptsPastThemAndKeepsWhatWasConfirmed |
+| 261217-ujhf-M26 | ios/Operad/Pairing/PairingCode.swift | plain HTTP was taken for any IPv4 address, public ones included | PairingAddressTests.testAPublicIPAddressInPlainHTTPIsRefused |

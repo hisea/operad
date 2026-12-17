@@ -164,3 +164,37 @@ private final class Reports: @unchecked Sendable {
         return reported
     }
 }
+
+/// Plain HTTP only on this network; https everywhere else.
+final class PairingAddressTests: XCTestCase {
+    private func needsHTTPS(_ address: String) -> Bool {
+        PairingAddress.needsHTTPS(URL(string: address)!)
+    }
+
+    func testPlainHTTPIsForThisNetworkOnly() {
+        for address in [
+            "http://127.0.0.1:4242", "http://localhost:4242", "http://[::1]:4242",
+            "http://10.1.2.3", "http://172.16.0.1", "http://172.31.255.1", "http://192.168.1.5:4242",
+            "http://169.254.10.1", "http://[fd12::1]", "http://[fe80::1]",
+            "http://mac.local:4242", "http://mac:4242",
+        ] {
+            XCTAssertFalse(needsHTTPS(address), address)
+        }
+    }
+
+    func testEveryOtherAddressNeedsHTTPS() {
+        for address in [
+            "http://8.8.8.8:4242", "http://172.32.0.1", "http://100.101.102.103", "http://[2001:db8::1]",
+            "http://mac.tail1.ts.net", "http://example.com",
+        ] {
+            XCTAssertTrue(needsHTTPS(address), address)
+        }
+        XCTAssertFalse(needsHTTPS("https://8.8.8.8:4242"))
+    }
+
+    func testAPublicIPAddressInPlainHTTPIsRefused() {
+        let parsed = PairingCode.parse("operad://pair?url=http%3A%2F%2F203.0.113.7%3A4242&token=t")
+        XCTAssertEqual(parsed, .failure(.plainHTTPNeedsHTTPS))
+        XCTAssertEqual(PairingCodeError.plainHTTPNeedsHTTPS.localizedDescription, Words.plainHTTPNeedsHTTPS)
+    }
+}

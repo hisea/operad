@@ -63,7 +63,7 @@ enum Words {
     static let wrongHost = "this link does not point at pairing"
     static let missingURL = "the address is missing"
     static let invalidURL = "the address must be http or https with a host"
-    static let plainHTTPNeedsHTTPS = "Plain HTTP works only for local addresses. Use https for this address."
+    static let plainHTTPNeedsHTTPS = "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address."
     static let missingToken = "the token is missing"
     static let invalidToken = "the token is empty"
     static let tokenRefused = "the server refused the token: pair again"

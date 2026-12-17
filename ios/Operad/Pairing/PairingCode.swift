@@ -15,29 +15,36 @@ enum PairingAddress {
         return components.url ?? url
     }
 
-    /// Whether iOS's App Transport Security refuses plain HTTP to `url`.
-    ///
-    /// With `NSAllowsLocalNetworking` it allows unqualified names, `.local`
-    /// names, loopback and IP literals. It refuses a dotted name elsewhere
-    /// (a Tailscale MagicDNS name such as `host.tailnet.ts.net`) and the
-    /// Tailscale addresses, which it does not count as local: IPv4
-    /// `100.64.0.0/10` and IPv6 `fd7a:115c:a1e0::/48`.
-    static func isBlockedByATS(_ url: URL) -> Bool {
-        guard
-            url.scheme?.lowercased() == "http",
-            let host = url.host,
-            !host.isEmpty
-        else {
-            return false
-        }
-        var name = host.lowercased()
+    /// Whether the app refuses plain HTTP to `url`: the token would cross
+    /// networks unencrypted. Plain HTTP is only for an address on this
+    /// network: loopback, a private or link-local IP address (10/8,
+    /// 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), a `.local`
+    /// name or a name without a dot. Everything else needs https, a public IP
+    /// address and a tailnet address (`*.ts.net`, 100.64/10) included.
+    static func needsHTTPS(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http" else { return false }
+        guard let host = url.host, !host.isEmpty else { return true }
+        var name = withoutBrackets(host)
         while name.hasSuffix(".") { name.removeLast() }
-        guard !name.isEmpty, !isLoopback(name) else { return false }
-        if isTailscale(name) { return true }
-        if isIPLiteral(name) { return false }
-        // An unqualified name reaches this network only.
-        guard name.contains(".") else { return false }
-        return !name.hasSuffix(".local")
+        guard !name.isEmpty else { return true }
+        if isLoopback(name) { return false }
+        if name.contains(":") {
+            var address = in6_addr()
+            guard name.withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return true }
+            let bytes = withUnsafeBytes(of: address) { Array($0) }
+            let uniqueLocal = bytes[0] & 0xfe == 0xfc
+            let linkLocal = bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80
+            return !(uniqueLocal || linkLocal)
+        }
+        if let address = ipv4(name) {
+            let privateOrLinkLocal =
+                address & 0xff00_0000 == 0x0a00_0000 // 10/8
+                || address & 0xfff0_0000 == 0xac10_0000 // 172.16/12
+                || address & 0xffff_0000 == 0xc0a8_0000 // 192.168/16
+                || address & 0xffff_0000 == 0xa9fe_0000 // 169.254/16
+            return !privateOrLinkLocal
+        }
+        return name.contains(".") && !name.hasSuffix(".local")
     }
 
     /// Whether `url` names the server on the tailnet: a MagicDNS name under
@@ -68,17 +75,6 @@ enum PairingAddress {
         guard let address = ipv4(name) else { return false }
         // The high 10 bits of 100.64.0.0/10, as a network-order number.
         return address & 0xffc0_0000 == 0x6440_0000
-    }
-
-    /// An IPv4 address in any form `inet_aton` reads, or an IPv6 address.
-    static func isIPLiteral(_ host: String) -> Bool {
-        var name = withoutBrackets(host)
-        while name.hasSuffix(".") { name.removeLast() }
-        if name.contains(":") {
-            var address = in6_addr()
-            return name.withCString { inet_pton(AF_INET6, $0, &address) == 1 }
-        }
-        return ipv4(name) != nil
     }
 
     /// `localhost` (and names under `.localhost`), `::1`, the IPv4-mapped
@@ -166,8 +162,8 @@ struct PairingCode: Equatable {
             return .failure(.invalidURL)
         }
         let normalized = PairingAddress.normalized(url)
-        // A plain-HTTP address ATS refuses is not worth a request.
-        guard !PairingAddress.isBlockedByATS(normalized) else {
+        // The token is not sent in the clear beyond this network.
+        guard !PairingAddress.needsHTTPS(normalized) else {
             return .failure(.plainHTTPNeedsHTTPS)
         }
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
