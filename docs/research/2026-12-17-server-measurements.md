@@ -114,9 +114,9 @@ Command: `bun scripts/measure/size.ts`.
 |---|---:|---|
 | Bun 1.4.3 executable (`process.execPath` after resolving symlinks) | 70,469,776 bytes = 67.2 MiB | `bun.binaryBytes`, `bun.binaryMiB` |
 | `bun build --compile bin/operad.ts` output | 73,075,058 bytes = 69.7 MiB | `compiled.bytes`, `compiled.mib` |
-| `src/` | 1,671,304 bytes = 1.59 MiB, 172 files | `src.bytes`, `src.mib`, `src.files` |
+| `src/` | 1,672,961 bytes = 1.60 MiB, 172 files | `src.bytes`, `src.mib`, `src.files` |
 
-`bun build --compile` succeeded (`compiled.ok` true) in 203.6 ms
+`bun build --compile` succeeded (`compiled.ok` true) in 158.6 ms
 (`compiled.timeMs`) and reported `bundle 143 modules` in `compiled.stdout`. The
 compile was written to a temporary folder and removed.
 
@@ -128,10 +128,10 @@ entries available as files next to the binary. Shipping a single executable
 would need those workers bundled or shipped separately, or the launch path
 changed.
 
-`src/` detail: 164 TypeScript files, 1,643,280 TypeScript bytes, 45,465
+`src/` detail: 164 TypeScript files, 1,644,937 TypeScript bytes, 45,511
 TypeScript lines (fields `src.tsFiles`, `src.tsBytes`, `src.tsLines`). The
-`src/agents/` module is 71 files, 770,284 bytes (752 KiB), 68 TypeScript files,
-762,564 TypeScript bytes and 20,518 TypeScript lines (fields `agents.files`,
+`src/agents/` module is 71 files, 770,201 bytes (752 KiB), 68 TypeScript files,
+762,481 TypeScript bytes and 20,518 TypeScript lines (fields `agents.files`,
 `agents.bytes`, `agents.kib`, `agents.tsFiles`, `agents.tsBytes`,
 `agents.tsLines`).
 
@@ -152,7 +152,7 @@ From reading `src/agents/` and the package manifests, plus the byte counts from
 
 | Part of `src/agents/` | TypeScript lines | Bytes |
 |---|---:|---:|
-| `pi/` | 2,369 | 88,746 |
+| `pi/` | 2,369 | 88,663 |
 | `claude/` | 2,416 | 93,049 |
 | `worker/` (shared child protocol, local/process sessions) | 3,105 | 110,310 |
 | `access/` | 2,791 | 113,700 |
@@ -238,7 +238,7 @@ Rust server or bridge was built or timed.
   cold and 70-72 ms warm (medians of 10), is about 69 MiB RSS idle and about
   75 MiB peak through two fake tasks, and used 0.09 CPU seconds over 60 s idle
   and 0.13 CPU seconds through the two-task flow.
-- The measured source is 1.59 MiB (`src/`), the Bun executable is 67.2 MiB, and
+- The measured source is 1.60 MiB (`src/`), the Bun executable is 67.2 MiB, and
   the compiled main entry is 69.7 MiB. The agents module is 20,518 TypeScript
   lines (752 KiB).
 - The measurements cover the current TypeScript server process, the three

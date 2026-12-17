@@ -116,7 +116,7 @@ export function seedHome(home: string, seed: HomeSeed): SeededHome {
       token = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
     }
     if (seed.tasks > 0) {
-      const project = openProjects({ store, projectPath: repo });
+      const project = openProjects({ store, projectPath: repo, home });
       for (let index = 0; index < seed.tasks; index += 1) {
         const task = project.openTask({
           owner: { type: "project", id: "p" },
