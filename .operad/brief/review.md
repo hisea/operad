@@ -2,6 +2,7 @@
 
 ## Default rules
 
+- Review the task's whole change, not only its latest commit: `git diff main...HEAD` and `git log main..HEAD` in your worktree. A later commit that only adds tests or mutation rows does not stand for the work before it.
 - Change no file.
 - Read-only shell commands are fine.
 - The checks already passed, so do not run the test suite.
