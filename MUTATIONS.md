@@ -431,3 +431,25 @@ merge.
 | T-0020-M5 | src/agents/claude/index.ts | started the session without servers when the request named one operad | the MCP servers of a request > are refused when one is named operad, and claude is not started |
 | T-0020-M6 | src/agents/pi/index.ts | ignored the request's MCP servers, as before the fix | the MCP servers of a request to pi > are refused with the reason, before the model is asked |
 | T-0020-M7 | src/agents/worker/environment.ts | left the names in a server's envVars out of the child's environment, as before the fix | the child process worker session > ClaudeAdapter gives the worker child the variables a server names in envVars |
+| T-0015-M1 | src/projects/projects.ts | let a task with no checks be done without acceptance | project settings > a project with no checks opens code tasks that wait to be accepted |
+| T-0015-M2 | src/projects/merge.ts | merged an accepted-past-its-checks task like any other | a started task > waits for a person after the repeat limit, who alone can go past the check |
+| T-0015-M3 | src/tasks/tasks.ts | let an opener go on to the failed-check path | a task whose checks failed > no agent accepts it, an authorised opener included |
+| T-0015-M4 | src/tasks/tasks.ts | accepted a failed check without the confirmation | a task whose checks failed > a person goes past it only by confirming |
+| T-0015-M5 | src/tasks/tasks.ts | did not mark a reply the session took | a started task > gives a reply to the running session, which goes on |
+| T-0015-M6 | src/tasks/tasks.ts | did not record which revision failed its checks | a task whose checks failed > a person goes past it only by confirming |
+| T-0015-M7 | src/tasks/runner.ts | gave a review the writing access profile | a review > reads the reviewed task's worktree read-only, and a stale one blocks accepting |
+| T-0015-M8 | src/tasks/runner.ts | started a review in a folder of its own | a review > reads the reviewed task's worktree read-only, and a stale one blocks accepting |
+| T-0015-M9 | src/tasks/runner.ts | did not record the commit a review read | a review > reads the reviewed task's worktree read-only, and a stale one blocks accepting |
+| T-0015-M10 | src/tasks/runner.ts | did not send a failed check to the resumed session | a started task > gets a failed check back in the same session and passes on the second round |
+| T-0015-M11 | src/tasks/runner.ts | did not pick up working tasks after a restart | after the server is killed > a first round starts again with what was recorded |
+| T-0015-M12 | src/tasks/runner.ts | did not start again when a resume failed | after the server is killed > a session that cannot be resumed is started again from the record |
+| T-0015-M13 | src/tasks/runner.ts | dropped the line that a merge skipped the checks | a started task > waits for a person after the repeat limit, who alone can go past the check |
+| T-0015-M14 | src/tasks/runner.ts | did not stop an out of date reply | a started task > stops a later round too for a reply the session does not take |
+| T-0015-M15 | src/tasks/runner.ts | opened a tasks module and agent limit for each project | a started task > shares one agent limit with the tasks of every project |
+| T-0015-M16 | src/tasks/runner.ts | did not hand a failed agent to a person | a started task > waits for a person when its agent fails |
+| T-0015-M17 | src/chats/chats.ts | waited for a session with a round queued for an agent | a task's chat > a message for a round that waits for a free agent is not waited with |
+| T-0015-M18 | src/chats/chats.ts | resumed the session for a message that asks for a new one | a task's chat > a note is never answered, and a new session is not resumed |
+| T-0015-M19 | src/chats/persistence.ts | let an agent answer a note | a task's chat > a note is never answered, and a new session is not resumed |
+| T-0015-M20 | src/chats/chats.ts | took a second agent place for a task that holds one | a started task > shares one agent limit with the tasks of every project |
+| T-0015-M21 | src/projects/projects.ts | let a review that changed files pass | MCP over a git project > a review that changed a file still fails its check |
+| T-0015-M22 | src/tasks/runner.ts | made a first worktree from the main that was not fetched | a started task > starts from the remote's latest main in a project with no prepare step |

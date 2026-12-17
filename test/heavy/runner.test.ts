@@ -104,6 +104,27 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
+  test("starts from the remote's latest main in a project with no prepare step", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const remote = join(root, "origin.git");
+    makeProject(folder, { remote: "origin", checks: ["true"] });
+    git(root, ["clone", "-q", "--bare", folder, remote]);
+    git(folder, ["remote", "add", "origin", remote]);
+    git(folder, ["fetch", "-q", "origin"]);
+    const other = join(root, "other");
+    git(root, ["clone", "-q", remote, other]);
+    git(other, ["config", "user.name", "test"]);
+    git(other, ["config", "user.email", "test@example.com"]);
+    commitFile(other, "newer.txt");
+    git(other, ["push", "-q", "origin", "main"]);
+    const w = openWorld({ root });
+    w.open("one");
+    const session = await w.adapter.session();
+    expect(existsSync(join(session.request.cwd, "newer.txt"))).toBe(true);
+    await w.runner.stop();
+  });
+
   test("ends without an agent when preparing finds nothing to do", async () => {
     const w = await world({ checks: ["true"], prepare: ["echo NOTHING_TO_DO"] });
     const task = w.open("one");
@@ -201,6 +222,9 @@ describe("a started task", () => {
     const first = await w.adapter.session();
     const waiting = await w.reach(two.id, (task) => task.reason?.includes("fake") === true);
     expect(waiting.state).toBe("queued");
+    // Starting through a project, as the MCP tools do, meets the same limit.
+    w.project("q").tasks.startQueued(undefined, { owner: { type: "project", id: "q" } });
+    expect(w.runner.tasks.get(two.id)?.state).toBe("queued");
     expect(w.adapter.sessions).toHaveLength(1);
     first.end("done");
     const second = await w.adapter.session();
