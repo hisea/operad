@@ -38,3 +38,16 @@ with its deny rules converted to `--deny`. Agy keeps its temporary Gemini
 settings directory and path rules. Radian keeps its core-tool startup,
 `--max-model-calls` fuse, steering when advertised, ask-user forms, usage/cost
 and too-old detection.
+
+## Subscription usage
+
+How much of each subscription is left lives in `src/agents/usage/`, with one
+source per provider: Claude (the Agent SDK usage control request, no credential
+read), Codex (`codex app-server` `account/rateLimits/read`), OpenCode Go
+(`GET /zen/go/v1/usage` with the key pi keeps), Antigravity (`agy usage`) and
+Grok (`grok usage --json`, never a Grok credential file). `readAgentUsage` (or a
+`createUsageReader`) returns one row per provider in use: each window as share
+left, its reset time, when it was last read, whether it is stale, and the
+tightest window. A source that cannot answer keeps its row with the last known
+numbers marked stale and one line saying why. Commands and HTTP fetch are
+injected in tests; no runtime dependency is added.
