@@ -74,6 +74,28 @@ import type {
   WorkResult,
 } from "./types.ts";
 
+const TASK_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+const TASK_ID_RANDOM_LENGTH = 4;
+const MAX_TASK_ID_ATTEMPTS = 100;
+
+function localTaskDate(time: number): string {
+  const date = new Date(time);
+  const year = String(date.getFullYear() % 100).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}${month}${day}`;
+}
+
+function randomTaskIdSuffix(): string {
+  const bytes = new Uint8Array(TASK_ID_RANDOM_LENGTH);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (const byte of bytes) {
+    suffix += TASK_ID_ALPHABET.charAt(byte % TASK_ID_ALPHABET.length);
+  }
+  return suffix;
+}
+
 interface NormalizedRules {
   readonly after: readonly string[];
   readonly start?: TaskStart | undefined;
@@ -271,7 +293,7 @@ class TaskService implements Tasks {
     this.clock = options.clock ?? Date.now;
     this.generateId =
       options.newId ??
-      (() => `task-${crypto.randomUUID()}`);
+      (() => `${localTaskDate(this.clock())}-${randomTaskIdSuffix()}`);
     this.maxCheckFailures = options.maxCheckFailures ?? DEFAULT_MAX_CHECK_FAILURES;
     if (
       !Number.isInteger(this.maxCheckFailures) ||
@@ -297,6 +319,16 @@ class TaskService implements Tasks {
     this.limiter =
       providedLimiter ?? new AgentLimiter({ settings: this.homeAgents });
     this.reconcileWorkingAgents();
+  }
+
+  private generateUniqueId(map: ReadonlyMap<string, Task>): string {
+    for (let attempt = 0; attempt < MAX_TASK_ID_ATTEMPTS; attempt += 1) {
+      const id = this.generateId();
+      if (!map.has(id)) return id;
+    }
+    throw new TaskRuleError(
+      `could not generate a unique task id after ${MAX_TASK_ID_ATTEMPTS} attempts`,
+    );
   }
 
   private reconcileWorkingAgents(): void {
@@ -425,12 +457,7 @@ class TaskService implements Tasks {
       }
       id = input.id;
     } else {
-      id = this.generateId();
-      if (map.has(id)) {
-        do {
-          id = this.generateId();
-        } while (map.has(id));
-      }
+      id = this.generateUniqueId(map);
     }
     assertAfterExists(rules.after, (dep) => map.has(dep));
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
