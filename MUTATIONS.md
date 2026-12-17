@@ -1004,3 +1004,4 @@ merge.
 | 261217-ujhf-M32 | ios/Operad/Tailscale/TailnetDialer.swift | a tailnet address with the node off dialled the system network | PairingTests.testATailnetAddressWithTheNodeOffSaysSoAndSendsNothing |
 | 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |
 | 261217-ujhf-M34 | ios/Operad/Tailscale/TailnetNode.swift | the state directory itself was left unprotected when the node started | TailnetNodeTests.testTheStateDirectoryIsProtectedBeforeTheNodeStarts |
+| 261217-ujhf-M35 | ios/Operad/Pages/ListModels.swift | the inbox login prompt was read as Markdown, so it carried links | InboxTests.testALoginPromptShowsNoLinkOfItsOwn |

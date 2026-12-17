@@ -76,4 +76,7 @@ name without a dot. Every other address needs `https://`, a public IP address
 and a tailnet address (`*.ts.net`, 100.64/10) included.
 
 Agents' messages show links as text with their address; nothing in a chat
-opens a URL when tapped.
+opens a URL when tapped. The app's one intended link is the Tailscale login
+link the server puts in its inbox when its node waits for a login: it opens
+only when it is https, and the prompt beside it is plain text with no link of
+its own.

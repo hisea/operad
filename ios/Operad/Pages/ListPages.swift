@@ -160,10 +160,10 @@ struct InboxPage: View {
                 case let .login(login):
                     if let link = login.link {
                         Link(destination: link) {
-                            Text(verbatim: login.prompt).foregroundStyle(Color.accText)
+                            Text(login.shownPrompt).foregroundStyle(Color.accText)
                         }
                     } else {
-                        Text(verbatim: login.prompt).foregroundStyle(Color.ink)
+                        Text(login.shownPrompt).foregroundStyle(Color.ink)
                     }
                 }
             }

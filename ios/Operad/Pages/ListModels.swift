@@ -124,8 +124,15 @@ final class InboxModel {
 }
 
 extension InboxLogin {
-    /// The link to open: only the server's https login link, never another
-    /// scheme a response could carry.
+    /// The prompt as plain text: no Markdown is read in it, so it carries no
+    /// link of its own. The item's one link is `link` below.
+    var shownPrompt: AttributedString {
+        AttributedString(prompt)
+    }
+
+    /// The app's one intended link: the server's Tailscale login link from
+    /// its inbox, opened only when it is https, never another scheme a
+    /// response could carry.
     var link: URL? {
         guard let url = URL(string: url), url.scheme?.lowercased() == "https", url.host != nil else { return nil }
         return url

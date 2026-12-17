@@ -68,6 +68,13 @@ final class InboxTests: XCTestCase {
         XCTAssertNil(InboxLogin(prompt: "x", url: "http://login.tailscale.com/a/1").link)
     }
 
+    func testALoginPromptShowsNoLinkOfItsOwn() {
+        let login = InboxLogin(prompt: "Log in at [this page](https://evil.example/x) or <https://evil.example/y>", url: "https://login.tailscale.com/a/1")
+
+        XCTAssertTrue(login.shownPrompt.runs.allSatisfy { $0.link == nil })
+        XCTAssertEqual(String(login.shownPrompt.characters), login.prompt)
+    }
+
     func testAQuestionWithOneChoiceIsAnsweredByTappingIt() {
         let draft = QuestionDraft(question: Sample.question("q", choices: ["Allow", "Deny"]))
         XCTAssertEqual(draft.answer(tapping: "Deny"), Answer(choice: "Deny"))
