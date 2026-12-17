@@ -580,3 +580,4 @@ merge.
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M5 | src/tasks/runner.ts | dropped the default denies from taskAccess's review profile | claude background runs > a review runs read-only grep, git show and git log without a question |
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M6 | src/agents/claude/worker.ts | did not register the PreToolUse hook, so the recorded reply was missing | claude background runs > a review runs read-only grep, git show and git log without a question |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-wtx5-M1 | test/heavy/file-lock.test.ts | a bad start line rejected the waiting test with a generic error instead of the pid message | the lock holder start reader > a bad start line rejects the waiting test with the pid message |
