@@ -15,7 +15,6 @@ import { ago, groupByState } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, type TaskAction } from "../src/logic/tasks";
 import { NEW_WORDS, STATE_WORDS, WORDS } from "../src/logic/words";
 import { Button as UiButton, Column, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak, type ButtonKind } from "./ui";
-import back from "./icons/back.svg";
 
 export type Route =
   | { readonly page: "inbox" }
@@ -102,7 +101,7 @@ function ListAndSheet(props: { readonly list: () => JSX.Element; readonly sheet:
         if (!props.open()) return props.list();
         return props.sheet(
           <View role="button" testID="back" accessibilityLabel={NEW_WORDS.back} onPress={props.onBack} class="size-(--size-control) items-center justify-center rounded-(--radius-8) hover:bg-hov">
-            <Icon source={back} color={token("weak")} />
+            <Icon name="left" color={token("weak")} />
           </View>,
         );
       }}

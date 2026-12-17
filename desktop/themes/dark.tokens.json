@@ -130,19 +130,17 @@
     "sans": {
       "$value": [
         "Geist",
-        "-apple-system",
         "PingFang SC",
-        "system-ui",
+        "Noto Sans SC",
         "sans-serif"
       ],
-      "$description": "The interface: sidebar, lists, tables, buttons."
+      "$description": "The interface: sidebar, lists, tables, buttons. Geist with PingFang SC for Chinese (Noto Sans SC where it is missing)."
     },
     "read": {
       "$value": [
         "Geist",
-        "-apple-system",
         "PingFang SC",
-        "system-ui",
+        "Noto Sans SC",
         "sans-serif"
       ],
       "$description": "Titles, questions and chat text."
@@ -150,9 +148,8 @@
     "mono": {
       "$value": [
         "JetBrains Mono",
-        "ui-monospace",
-        "Menlo",
         "PingFang SC",
+        "Noto Sans SC",
         "monospace"
       ],
       "$description": "Ids, commands, code and the terminal."

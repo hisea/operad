@@ -2,11 +2,11 @@
 // only the theme's tokens (../src/logic/theme.ts), never a color of its own.
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
-import { Image, Text, View } from "nsh";
-import type { ImageAsset } from "nsh/types";
+import { Image, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { TaskSummary } from "../src/api/operad-api";
+import { iconSource, type IconName } from "../src/logic/icons";
 import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS } from "../src/logic/words";
 
@@ -61,9 +61,9 @@ export function Steps(props: { readonly task: TaskSummary }) {
   );
 }
 
-/** An inline icon on the 24-point grid, stroked in the text's color, shown at 16. */
-export function Icon(props: { readonly source: ImageAsset; readonly color: string }) {
-  return <Image src={props.source} style={{ tintColor: props.color }} class="size-4" />;
+/** An icon of the design's set on the 24-point grid, stroke 2.5, shown at 16, its colors filled in from the theme. */
+export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string }) {
+  return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class="size-4" />;
 }
 
 /** A row of the list: title and time, a line of two at most, and a foot (the step bars). The selected one is on the sheet. */
@@ -113,13 +113,12 @@ export function GroupLabel(props: { readonly text: string; readonly count?: numb
 /** A page of the sidebar: weak, or a hov pill with ink text when it is the current page. No color, no badge; a count of what waits. */
 export function SidebarItem(props: {
   readonly label: string;
-  readonly icon: ImageAsset;
+  readonly icon: IconName;
   readonly on: boolean;
   readonly onPress: () => void;
   readonly testID: string;
   readonly count?: number;
   readonly narrow?: boolean;
-  readonly color: (on: boolean) => string;
 }) {
   return (
     <View
@@ -130,7 +129,7 @@ export function SidebarItem(props: {
       onPress={props.onPress}
       class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 ${props.narrow === true ? "justify-center" : ""} ${props.on ? "bg-hov" : "hover:bg-hov"}`}
     >
-      <Icon source={props.icon} color={props.color(props.on)} />
+      <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
       {props.narrow === true ? null : (
         <Text class={`line-clamp-1 flex-1 text-[13px] ${props.on ? "font-medium text-ink" : "text-weak"}`}>
           {props.label}

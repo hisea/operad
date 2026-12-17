@@ -130,28 +130,26 @@
     "sans": {
       "$value": [
         "Geist",
-        "-apple-system",
         "PingFang SC",
-        "system-ui",
+        "Noto Sans SC",
         "sans-serif"
       ],
-      "$description": "The interface: sidebar, lists, tables, buttons."
+      "$description": "The interface: sidebar, lists, tables, buttons. Geist with PingFang SC for Chinese (Noto Sans SC where it is missing)."
     },
     "read": {
       "$value": [
         "Newsreader",
         "Songti SC",
-        "Georgia",
+        "Noto Serif SC",
         "serif"
       ],
-      "$description": "Titles, questions and chat text. Newsreader with Songti SC for Chinese in the paper themes."
+      "$description": "Titles, questions and chat text. Newsreader with Songti SC for Chinese (Noto Serif SC where it is missing) in the paper themes."
     },
     "mono": {
       "$value": [
         "JetBrains Mono",
-        "ui-monospace",
-        "Menlo",
         "PingFang SC",
+        "Noto Sans SC",
         "monospace"
       ],
       "$description": "Ids, commands, code and the terminal."
@@ -182,7 +180,7 @@
     },
     "reading-line": {
       "$value": {
-        "value": 26,
+        "value": 28,
         "unit": "px"
       },
       "$description": "The line height of reading."

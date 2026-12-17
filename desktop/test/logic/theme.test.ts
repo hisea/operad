@@ -66,7 +66,8 @@ describe("built-in themes", () => {
     const { themes } = only({});
     const paper = themes.get("paper");
     const light = themes.get("light");
-    expect(paper?.font.read).toBe("Newsreader, 'Songti SC', Georgia, serif");
+    expect(paper?.font.read).toBe("Newsreader, 'Songti SC', 'Noto Serif SC', serif");
+    expect(paper?.size["reading-line"]).toBe(28);
     expect(light?.font.read.startsWith("Geist")).toBe(true);
     expect([paper?.size.title, paper?.size.question, paper?.size.reading]).toEqual([27, 18, 17]);
     expect([light?.size.title, light?.size.question, light?.size.reading]).toEqual([24, 16, 15]);

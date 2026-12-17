@@ -13,11 +13,6 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
 import { Terminals } from "../src/logic/terminals";
 import { NEW_WORDS, WORDS } from "../src/logic/words";
-import botIcon from "./icons/bot.svg";
-import inboxIcon from "./icons/inbox.svg";
-import projectIcon from "./icons/project.svg";
-import tasksIcon from "./icons/tasks.svg";
-import terminalIcon from "./icons/terminal.svg";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type Route } from "./pages";
@@ -111,8 +106,6 @@ function ServerPage() {
   );
 }
 
-const iconColor = (on: boolean): string => token(on ? "ink" : "weak");
-
 /** The sidebar on the ground: the pages, the projects, the bots, and the server in use. Icons only in a narrow window. */
 function Sidebar() {
   const at = (page: Route["page"], id?: string): boolean => {
@@ -125,16 +118,16 @@ function Sidebar() {
   return (
     <View testID="sidebar" class={`shrink-0 gap-px pr-1.5 pb-3 pl-3 ${narrow ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"}`}>
       <View class="h-[52px]" />
-      <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon={inboxIcon} color={iconColor} narrow={narrow} on={at("inbox")} count={waiting()} onPress={() => route.set({ page: "inbox" })} />
-      <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon={tasksIcon} color={iconColor} narrow={narrow} on={at("tasks")} onPress={() => route.set({ page: "tasks" })} />
-      <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon={terminalIcon} color={iconColor} narrow={narrow} on={at("terminal")} onPress={() => route.set({ page: "terminal" })} />
+      <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon="inbox" narrow={narrow} on={at("inbox")} count={waiting()} onPress={() => route.set({ page: "inbox" })} />
+      <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon="tasks" narrow={narrow} on={at("tasks")} onPress={() => route.set({ page: "tasks" })} />
+      <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon="term" narrow={narrow} on={at("terminal")} onPress={() => route.set({ page: "terminal" })} />
       {narrow ? <View class="h-4" /> : <GroupLabel text={WORDS.projects} />}
       {projects().map((project) => (
         <SidebarItem
           label={project.name ?? project.id}
           testID={`nav:project:${project.id}`}
-          icon={projectIcon}
-          color={iconColor}
+          icon="folder"
+         
           narrow={narrow}
           on={at("project", project.id)}
           onPress={() => route.set({ page: "project", project: project.id, name: project.name ?? project.id, chat: project.chat })}
@@ -145,8 +138,8 @@ function Sidebar() {
         <SidebarItem
           label={bot.name}
           testID={`nav:bot:${bot.id}`}
-          icon={botIcon}
-          color={iconColor}
+          icon="bot"
+         
           narrow={narrow}
           on={at("bot", bot.id)}
           onPress={() => route.set({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat })}
