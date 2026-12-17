@@ -348,7 +348,7 @@ describe("after the server is killed", () => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    await waitForFile(join(root, "working"), Date.now() + 30_000);
+    await waitForFile(join(root, "working"));
     child.kill("SIGKILL");
     await child.exited;
     const cwd = readFileSync(join(root, "working"), "utf8");

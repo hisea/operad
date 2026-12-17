@@ -126,18 +126,9 @@ export async function cleanupTempRoots(): Promise<void> {
   }
 }
 
-/**
- * Resolves when the file exists, driven by the platform's directory watch.
- * With a deadline, throws once the time is past instead of waiting forever.
- */
-export async function waitForFile(
-  path: string,
-  deadline?: number,
-): Promise<void> {
+/** Resolves when the file exists, driven by the platform's directory watch. */
+export async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
-    if (deadline !== undefined && Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${path}`);
-    }
     await waitForEntry(dirname(path), basename(path), () => existsSync(path));
   }
 }
@@ -167,19 +158,34 @@ export async function waitForFileEvent(path: string): Promise<void> {
   }
 }
 
+/** Reads a pid from the file, refusing content that is not a positive integer pid. */
+function readPidFile(path: string): number | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    return pidValue(text);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${path}: ${detail}`);
+  }
+}
+
 /** Resolves with a valid pid from the file, driven by the platform's directory watch only. */
 export async function waitForPidEvent(path: string): Promise<number> {
-  const read = (): number | undefined => {
-    try {
-      return pidValue(readFileSync(path, "utf8"));
-    } catch {
-      return undefined;
-    }
-  };
   for (;;) {
-    const pid = read();
+    const pid = readPidFile(path);
     if (pid !== undefined) return pid;
-    await waitForEntry(dirname(path), basename(path), () => read() !== undefined);
+    await waitForEntry(dirname(path), basename(path), () => {
+      try {
+        return readPidFile(path) !== undefined;
+      } catch {
+        return true;
+      }
+    });
   }
 }
 
@@ -190,8 +196,13 @@ export function signalable(pid: number | undefined): pid is number {
 
 /** The pid a file holds, when it holds one a test may signal. */
 export function pidValue(text: string): number | undefined {
-  const pid = Number(text.trim());
-  return signalable(pid) ? pid : undefined;
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return undefined;
+  const pid = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!signalable(pid)) {
+    throw new Error(`pid ${JSON.stringify(trimmed)} is not a positive integer above 1`);
+  }
+  return pid;
 }
 
 /**
@@ -204,6 +215,7 @@ export async function waitForPid(path: string): Promise<number> {
 
 /** True while `kill -0` finds the pid: a zombie its parent has not reaped still counts. */
 export function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;

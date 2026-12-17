@@ -6,7 +6,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   SOURCES,
@@ -100,8 +100,7 @@ describe("the platform command runner", () => {
     const reading = sourceOf("grok").read(
       realEnv({ grokCommand: stuck, timeoutMs: 300, clock }),
     );
-    await waitForFileEvent(ready);
-    const pid = Number(readFileSync(ready, "utf8"));
+    const pid = await waitForPidEvent(ready);
     try {
       await clock.when(() => clock.pending > 0);
       clock.fireTimeouts();

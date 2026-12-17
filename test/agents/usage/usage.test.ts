@@ -73,7 +73,18 @@ const HOME_AGENTS: AgentsSettings = {
 describe("the providers the home's agents use have sources", () => {
   test("every provider of every home agent has a usage source", () => {
     const agents = [...defaultAgentNames(), ...defaultAgentNames(HOME_AGENTS)];
-    const providers = agents.map((agent) => providerOfAgent(agent, HOME_AGENTS.agents[agent]?.model));
+    const providers: string[] = [];
+    for (const agent of agents) {
+      const provider = providerOfAgent(agent, HOME_AGENTS.agents[agent]?.model);
+      providers.push(provider);
+      if (sourceForProvider(provider) === undefined) {
+        throw new Error(`the agent ${agent} uses provider ${provider}, which has no usage source`);
+      }
+      expect(
+        SOURCES.some((source) => source.id === provider),
+        `the agent ${agent} uses provider ${provider}, which is not in SOURCES`,
+      ).toBe(true);
+    }
     expect(providers).toEqual([
       "claude",
       "opencode-go",
@@ -85,10 +96,6 @@ describe("the providers the home's agents use have sources", () => {
       "agy",
       "opencode-go",
     ]);
-    for (const provider of new Set(providers)) {
-      expect(sourceForProvider(provider)).toBeDefined();
-      expect(SOURCES.some((source) => source.id === provider)).toBe(true);
-    }
     expect(USAGE_PROVIDERS.every((provider) => sourceForProvider(provider) !== undefined)).toBe(true);
   });
 
@@ -96,7 +103,9 @@ describe("the providers the home's agents use have sources", () => {
     for (const agent of [...defaultAgentNames(), ...defaultAgentNames(HOME_AGENTS)]) {
       const model = HOME_AGENTS.agents[agent]?.model;
       const provider = providerOfAgent(agent, model);
-      expect(sourceForProvider(provider, SOURCES)).toBeDefined();
+      if (sourceForProvider(provider, SOURCES) === undefined) {
+        throw new Error(`the agent ${agent} uses provider ${provider}, which has no usage source`);
+      }
     }
   });
 

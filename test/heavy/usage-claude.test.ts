@@ -6,7 +6,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -162,8 +162,7 @@ describe("the claude usage session", () => {
       },
     };
     try {
-      await waitForFileEvent(ready);
-      expect(readFileSync(ready, "utf8")).toBe(String(pid));
+      expect(await waitForPidEvent(ready)).toBe(pid);
       await stopClaudeSession(marker, clock);
       expect(sleeps).toBe(1);
       await child.exited;
