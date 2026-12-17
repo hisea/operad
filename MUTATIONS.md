@@ -603,3 +603,11 @@ merge.
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-azuv-M1 | src/tasks/tasks.ts | modelForAgent returned no model for a queue entry with models | a task's model > a queue entry with models starts its task on the first model, over the agents' fallback |
+| 261217-azuv-M2 | src/tasks/tasks.ts | modelOf returned the queue's first model instead of the task's named model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M3 | src/tasks/tasks.ts | open skipped checking the named model against the queue's allowed models | a task's model > a task naming a model no agent of its queue allows is refused with the allowed models |
+| 261217-azuv-M4 | src/tasks/tasks.ts | modelForAgent dropped the agents settings' model fallback for a plain agent name | a task's model > a plain agent name still uses the agents settings' model |
+| 261217-azuv-M5 | src/connection/tools.ts | open_review dropped the named model | a task's model > a review opened with a model uses it |
+| 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
+| 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |

@@ -161,11 +161,38 @@
             "type": "array",
             "uniqueItems": true,
             "items": {
-              "type": "string",
-              "minLength": 1
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "agent": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "models": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "required": [
+                    "agent",
+                    "models"
+                  ]
+                }
+              ]
             },
             "default": [],
-            "description": "The agents that work on this queue, in the order they are tried."
+            "description": "The agents that work on this queue, in the order they are tried. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name."
           },
           "places": {
             "type": "integer",

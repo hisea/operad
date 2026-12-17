@@ -103,6 +103,7 @@ export interface WorldOptions {
   readonly root: string;
   readonly projects?: readonly string[] | undefined;
   readonly agents?: AgentsSettings | undefined;
+  readonly clock?: (() => number) | undefined;
 }
 
 export function openWorld(options: WorldOptions) {
@@ -115,6 +116,7 @@ export function openWorld(options: WorldOptions) {
     adapters: [adapter],
     agents: options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } },
     projects: names.map((id) => ({ id, path: join(options.root, id) })),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
     log: (line) => logged.push(line),
   });
   const project = (id = names[0] ?? "p") => {

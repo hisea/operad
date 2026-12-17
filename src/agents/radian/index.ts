@@ -279,8 +279,9 @@ export class RadianAdapter implements AgentAdapter {
     if (this.options.provider !== undefined && flagValue(extra, "--provider") === undefined) {
       extra.push("--provider", this.options.provider);
     }
-    if (this.options.model !== undefined && flagValue(extra, "--model") === undefined) {
-      extra.push("--model", this.options.model);
+    const model = request.model ?? this.options.model;
+    if (model !== undefined && flagValue(extra, "--model") === undefined) {
+      extra.push("--model", model);
     }
     const argv = [
       "acp",

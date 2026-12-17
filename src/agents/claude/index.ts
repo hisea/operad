@@ -91,6 +91,7 @@ export class ClaudeAdapter implements AgentAdapter {
     } catch (error) {
       return createRefusedSession(messageOf(error), resumeSession ?? null);
     }
+    const model = request.model ?? options.model;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
@@ -98,7 +99,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
       ...(options.command === undefined ? {} : { command: options.command }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
-      ...(options.model === undefined ? {} : { model: options.model }),
+      ...(model === undefined ? {} : { model }),
       ...(options.effort === undefined ? {} : { effort: options.effort }),
       ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
       ...(options.budgetUsd === undefined ? {} : { budgetUsd: options.budgetUsd }),

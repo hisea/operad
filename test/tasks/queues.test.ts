@@ -200,8 +200,53 @@ describe("a project's queue settings", () => {
     expect(schema.properties?.queues?.minProperties).toBe(1);
     const queue = schema.properties?.queues?.additionalProperties?.properties;
     expect(queue?.["agents"]).toBeDefined();
+    expect(
+      (queue?.["agents"] as { items?: { oneOf?: unknown[] } }).items?.oneOf,
+    ).toHaveLength(2);
     expect(queue?.["places"]).toMatchObject({ minimum: 1, default: 1 });
     expect(schema.required).toContain("queues");
+  });
+
+  test("reads a queue agent entry with its allowed models and refuses malformed entries", async () => {
+    const dir = await tempRoot();
+    await mkdir(join(dir, ".operad"), { recursive: true });
+    await writeFile(
+      projectSettingsPath(dir),
+      JSON.stringify({
+        defaultQueue: "code",
+        queues: {
+          code: {
+            agents: [{ agent: "claude", models: ["opus", "sonnet"] }, "pi"],
+            places: 2,
+          },
+        },
+      }),
+    );
+    const read = await readProjectSettings(dir);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.settings.queues["code"]).toEqual({
+      agents: [{ agent: "claude", models: ["opus", "sonnet"] }, "pi"],
+      places: 2,
+    });
+
+    const bad: readonly [string, unknown][] = [
+      ["empty models", { agent: "claude", models: [] }],
+      ["missing agent", { models: ["sonnet"] }],
+      ["unknown key", { agent: "claude", models: ["sonnet"], extra: 1 }],
+      ["duplicate model", { agent: "claude", models: ["sonnet", "sonnet"] }],
+      ["duplicate agent", ["claude", { agent: "claude", models: ["sonnet"] }]],
+    ];
+    for (const [title, agents] of bad) {
+      const root = await tempRoot();
+      await mkdir(join(root, ".operad"), { recursive: true });
+      await writeFile(
+        projectSettingsPath(root),
+        JSON.stringify({ queues: { default: { agents: Array.isArray(agents) ? agents : [agents], places: 1 } } }),
+      );
+      const result = await readProjectSettings(root);
+      expect(result.ok, title).toBe(false);
+    }
   });
 
   test("a task without a queue uses the project's default queue, and an unknown queue is refused", async () => {
