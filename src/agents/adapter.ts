@@ -21,8 +21,6 @@ export interface AgentQuestion {
   readonly choices?: readonly AgentQuestionChoice[] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;
-  /** Internal: keep this question in the inbox and out of outside channels. */
-  readonly localOnly?: true | undefined;
 }
 
 /** A person's answer to one question. */

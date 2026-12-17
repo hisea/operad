@@ -56,6 +56,7 @@ import {
 import type {
   AcceptOptions,
   OpenTaskInput,
+  OpenTaskOptions,
   ProjectSettingsSource,
   ReplyOptions,
   RepeatSkip,
@@ -497,18 +498,23 @@ class TaskService implements Tasks {
     return this.modelForAgent(task, first.agent, entries);
   }
 
-  open(input: OpenTaskInput): Task {
+  open(input: OpenTaskInput, options: OpenTaskOptions = {}): Task {
     if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
       throw new TaskRuleError("open does not accept seriesId or waived");
     }
-    return this.openAt(input, undefined);
+    return this.openAt(input, undefined, undefined, {
+      ...(options.localOnly === true ? { localOnly: true } : {}),
+    });
   }
 
-  propose(input: OpenTaskInput): Task {
+  propose(input: OpenTaskInput, options: OpenTaskOptions = {}): Task {
     if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
       throw new TaskRuleError("propose does not accept seriesId or waived");
     }
-    return this.openAt(input, undefined, undefined, { proposed: true });
+    return this.openAt(input, undefined, undefined, {
+      proposed: true,
+      ...(options.localOnly === true ? { localOnly: true } : {}),
+    });
   }
 
   private openAt(
@@ -519,6 +525,7 @@ class TaskService implements Tasks {
       readonly seriesId?: string | undefined;
       readonly waived?: readonly string[] | undefined;
       readonly proposed?: boolean | undefined;
+      readonly localOnly?: true | undefined;
     } = {},
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
@@ -606,7 +613,7 @@ class TaskService implements Tasks {
       updatedAt: now,
       ...(repeating ? { confirmed: false } : {}),
       ...(internal.proposed === true ? { proposed: true } : {}),
-      ...(input.localOnly === true ? { localOnly: true } : {}),
+      ...(internal.localOnly === true ? { localOnly: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
     };
     const initial =

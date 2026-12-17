@@ -10,6 +10,7 @@ import {
   type PendingState,
   type SentItem,
 } from "../../../src/connection/telegram/index.ts";
+import { questionFactPayload } from "../../../src/chats/persistence.ts";
 import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramTestWorld } from "./support.ts";
 
 afterAll(cleanupTempRoots);
@@ -21,7 +22,6 @@ async function setupQuestion(question: {
   readonly prompt: string;
   readonly choices?: readonly { readonly label: string; readonly description?: string }[];
   readonly freeText?: boolean;
-  readonly localOnly?: true;
 }) {
   const w = await createTelegramWorld({ users: [42], bot: "default" });
   const api = new FakeApi();
@@ -210,14 +210,16 @@ describe("inbox messages in Telegram", () => {
   test("an inbox item marked localOnly stays local and is never sent to Telegram", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    w.tasks.propose({
-      owner: { type: "bot", id: "default" },
-      opener: { type: "chat", id: "bot-default" },
-      title: "local task",
-      message: "stay here",
-      localOnly: true,
-      rules: {},
-    });
+    w.tasks.propose(
+      {
+        owner: { type: "bot", id: "default" },
+        opener: { type: "chat", id: "bot-default" },
+        title: "local task",
+        message: "stay here",
+        rules: {},
+      },
+      { localOnly: true },
+    );
     const inbox = makeInbox(w, api);
     await inbox.sync();
     expect(api.sent).toEqual([]);
@@ -226,17 +228,24 @@ describe("inbox messages in Telegram", () => {
   });
 
   test("a question marked localOnly stays local and is never sent to Telegram", async () => {
-    const { w, api, session } = await setupQuestion({
-      id: "q-local",
-      prompt: "Local question?",
-      freeText: true,
-      localOnly: true,
-    });
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    w.chats.open({ id: "bot-default", agent: "fake", folder: w.root });
+    w.store.append([
+      {
+        kind: "chat.question",
+        payload: questionFactPayload(
+          { id: "q-local", prompt: "Local question?", freeText: true },
+          { localOnly: true },
+        ),
+        cause: "test",
+        object: { type: "chat", id: "bot-default" },
+      },
+    ]);
     const inbox = makeInbox(w, api);
     await inbox.sync();
     expect(api.sent).toEqual([]);
     expect(readPending(w.home)).toEqual({});
-    session.end("done");
     w.close();
   });
 

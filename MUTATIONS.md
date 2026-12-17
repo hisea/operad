@@ -883,3 +883,8 @@ merge.
 | 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
+| 261217-t4sx-M20 | src/tasks/persistence.ts | did not read a stored task's localOnly mark back | the localOnly mark on stored inbox items > a localOnly task saves and reloads marked, and a task without the flag reloads unmarked |
+| 261217-t4sx-M21 | src/chats/persistence.ts | did not read a stored question's localOnly mark back | the localOnly mark on stored inbox items > a localOnly question saves and reloads marked, and a question without the flag reloads unmarked |
+| 261217-t4sx-M22 | src/tasks/tasks.ts | read localOnly from the caller's task input instead of only the server option | localOnly stays off caller-facing inputs > an open carries localOnly only through the server-only option, never through the task input |
+| 261217-t4sx-M23 | src/chats/persistence.ts | read localOnly from the agent's question instead of only the server option | localOnly stays off caller-facing inputs > an agent question carrying localOnly true is stored and read as unmarked |
+| 261217-t4sx-M24 | src/connection/telegram/source.ts | stored a file attachment even when the file was too large | a file in a private message > a too-large file leaves no file in the chat's attachment folder |

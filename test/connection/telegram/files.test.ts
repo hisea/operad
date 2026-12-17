@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanupTempRoots, waitUntil } from "../../support.ts";
 import {
   ALBUM_QUIET_MS,
@@ -281,6 +282,27 @@ describe("a file in a private message", () => {
     expect(api.sent.map((sent) => sent.text)).toEqual([
       "huge.zip is larger than the 20 MB limit; it was not downloaded.",
     ]);
+    w.close();
+  });
+
+  test("a too-large file leaves no file in the chat's attachment folder", async () => {
+    const w = await createTelegramWorld({ users: [42] });
+    const api = new FakeApi();
+    api.updates = [
+      messageUpdate(100, {
+        caption: "too big",
+        document: document("big", "huge.bin", FILE_LIMIT_BYTES + 1),
+      }),
+    ];
+    await source(w, api).poll();
+    const chat = await onlyChat(w);
+    expect(chat.messages).toHaveLength(1);
+    expect(chat.messages[0]).toMatchObject({ text: "too big", attachments: [] });
+    const folder = join(w.home, "attachments");
+    expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
+    expect(api.sent.map((sent) => sent.text)).toContain(
+      "huge.bin is larger than the 20 MB limit; it was not downloaded.",
+    );
     w.close();
   });
 

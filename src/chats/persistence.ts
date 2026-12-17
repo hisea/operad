@@ -22,6 +22,7 @@ import {
   type ChatMessageRole,
   type ChatMessageSender,
   type PendingQuestion,
+  type QuestionOptions,
 } from "./types.ts";
 
 /** The metadata a chat object row holds. */
@@ -214,7 +215,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
 }
 
 /** Encodes the payload of a `chat.question` fact. */
-export function questionFactPayload(question: AgentQuestion): JsonObject {
+export function questionFactPayload(question: AgentQuestion, options: QuestionOptions = {}): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: question.id,
     prompt: question.prompt,
@@ -227,7 +228,7 @@ export function questionFactPayload(question: AgentQuestion): JsonObject {
   }
   if (question.multiple !== undefined) data.multiple = question.multiple;
   if (question.freeText !== undefined) data.freeText = question.freeText;
-  if (question.localOnly === true) data.localOnly = true;
+  if (options.localOnly === true) data.localOnly = true;
   return data;
 }
 

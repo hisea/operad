@@ -14,6 +14,7 @@ import { composeBrief } from "./brief.ts";
 import type {
   CheckRunResult,
   OpenTaskInput,
+  OpenTaskOptions,
   Task,
   TaskCheckRunner,
   TaskMerger,
@@ -492,6 +493,7 @@ export function openProjectTask(
   tasks: Tasks,
   input: ProjectTaskInput,
   settings: ProjectSettings,
+  options: OpenTaskOptions = {},
 ): Task {
   const full = resolveProjectSettings(settings);
   const given = input.rules ?? {};
@@ -513,21 +515,24 @@ export function openProjectTask(
     ...(given.start === undefined ? {} : { start: given.start }),
     openerAuthorised: given.openerAuthorised ?? full.openerMayAccept === true,
   };
-  return tasks.open({
-    ...(input.id === undefined ? {} : { id: input.id }),
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.brief === undefined ? {} : { brief: input.brief }),
-    ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
-    ...(input.review === undefined ? {} : { review: input.review }),
-    ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
-    ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
-    ...(input.model === undefined ? {} : { model: input.model }),
-    owner: input.owner,
-    opener: input.opener,
-    message: input.message,
-    ...(input.sender === undefined ? {} : { sender: input.sender }),
-    rules,
-  });
+  return tasks.open(
+    {
+      ...(input.id === undefined ? {} : { id: input.id }),
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.brief === undefined ? {} : { brief: input.brief }),
+      ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
+      ...(input.review === undefined ? {} : { review: input.review }),
+      ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+      ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
+      ...(input.model === undefined ? {} : { model: input.model }),
+      owner: input.owner,
+      opener: input.opener,
+      message: input.message,
+      ...(input.sender === undefined ? {} : { sender: input.sender }),
+      rules,
+    },
+    options,
+  );
 }
 
 export interface ProjectsOptions {
@@ -564,7 +569,7 @@ export interface Projects {
   /** Uses already validated settings for opens, prepares, checks and merges after this call. */
   applySettings(settings: ResolvedProjectSettings): void;
   reloadSettings(): Promise<ResolvedProjectSettings>;
-  openTask(input: ProjectTaskInput): Task;
+  openTask(input: ProjectTaskInput, options?: OpenTaskOptions): Task;
   ensureWorktree(taskId: string, options?: Partial<EnsureWorktreeOptions>): WorktreeResult;
   worktreePath(taskId: string): string;
   prepare(taskId: string, signal?: AbortSignal): Promise<Task>;
@@ -672,7 +677,7 @@ export function openProjects(options: ProjectsOptions): Projects {
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
       return settings;
     },
-    openTask(input) {
+    openTask(input, openOptions) {
       const kind = input.review === undefined ? "work" : "review";
       const brief = composeBrief(projectPath, kind, input.message);
       return openProjectTask(
@@ -684,6 +689,7 @@ export function openProjects(options: ProjectsOptions): Projects {
           openerText: input.message,
         },
         settings,
+        openOptions,
       );
     },
     ensureWorktree(taskId, overrides = {}) {
