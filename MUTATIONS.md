@@ -1016,3 +1016,14 @@ merge.
 | 261217-brm9-M4 | src/projects/merge.ts | did not pass the stop signal to the merge gate's check command | after the server is stopped > a merge cut off by the stop is redone once after a restart |
 | 261217-brm9-M5 | src/projects/merge.ts | did not treat a merged work commit that is an ancestor of main as already in main | after the server is stopped > a merge whose main was already written finishes on restart without applying it again |
 | 261217-brm9-M6 | src/cli/main.ts | added the old command timeout back to the serve stop bound | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-xpwm-M1 | desktop/native/src/keychain.rs | changed the keychain service away from the earlier app's io.operad.desktop | keeps_the_token_under_the_earlier_apps_service_and_the_servers_address (cargo test, tests/keychain.rs) |
+| 261217-xpwm-M2 | desktop/native/src/keychain.rs | made a missing token a read error instead of none | gives_none_for_a_server_with_no_token (cargo test, tests/keychain.rs) |
+| 261217-xpwm-M3 | desktop/native/src/keychain.rs | made removing a missing token an error | delete_removes_the_token_and_a_missing_one_is_not_an_error (cargo test, tests/keychain.rs) |
+| 261217-xpwm-M4 | desktop/native/src/keychain.rs | mapped every keyring error to not found | keychain::tests::only_a_missing_item_is_not_found (cargo test, src/keychain.rs) |
+| 261217-xpwm-M5 | desktop/native/src/keychain.rs | let set write a token under an empty server address | an_empty_server_address_is_refused (cargo test, tests/keychain.rs) |
+| 261217-xpwm-M6 | desktop/native/src/mermaid.rs | dropped the source length bound | source_past_the_bound_is_refused_before_drawing (cargo test, tests/mermaid.rs) |
+| 261217-xpwm-M7 | desktop/native/src/mermaid.rs | gave the general text instead of the time bound's when a drawing took too long | a_drawing_past_the_time_bound_gives_the_short_text (cargo test, tests/mermaid.rs) |
+| 261217-xpwm-M8 | desktop/native/src/mermaid.rs | dropped the SVG size bound | a_picture_past_the_size_bound_gives_the_short_text (cargo test, tests/mermaid.rs) |
+| 261217-xpwm-M9 | desktop/native/src/mermaid.rs | drew with merman's default pipeline instead of resvg_safe | every_research_diagram_draws_as_svg_resvg_draws (cargo test, tests/mermaid.rs) |
+| 261217-xpwm-M10 | desktop/native/src/mermaid.rs | drew on the calling thread instead of a thread of its own | a_panic_while_drawing_gives_the_short_text (cargo test, tests/mermaid.rs) |
+| 261217-xpwm-M11 | desktop/native/src/lib.rs | made Mermaid.render reject every drawing | App.test.tsx › draws a mermaid diagram as an image (nsh test, desktop/native/check) |
