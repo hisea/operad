@@ -28,6 +28,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - A task's five states: **Queued**, **Working**, **Pending**, **Done** and **Closed**. A task in the state Pending is the same thing as an item in the pending list.
 - A task's four actions: **Done**, **Close**, **Move to front** and **Run checks again**.
 - **Report** (汇报): a message a task sends to its opener about its progress; a silent report is recorded in the task but notifies nobody (owner, 2026-12-16).
+- **Auto mode** (自动模式): Claude Code's own permission mode in which claude's classifier approves or refuses each call without asking a person. A task runs claude in it; a person sees the word only when claude did not start in it and the task fails for that reason (owner, 2026-12-17).
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
