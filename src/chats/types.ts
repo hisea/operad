@@ -82,7 +82,15 @@ export interface PendingQuestion {
   readonly seq: number;
 }
 
-/** A chat with its agent, folder, messages and pending questions. */
+/** A question that a person answered during the chat. */
+export interface AnsweredQuestion extends PendingQuestion {
+  readonly answer: AgentAnswer;
+  /** The opener session that relayed the answer, when one did. */
+  readonly relayedBy?: string | undefined;
+  readonly answeredAt: number;
+}
+
+/** A chat with its agent, folder, messages and questions. */
 export interface Chat {
   readonly id: string;
   readonly agent: string;
@@ -91,6 +99,7 @@ export interface Chat {
   readonly sessionId?: string | undefined;
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
+  readonly answered: readonly AnsweredQuestion[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }

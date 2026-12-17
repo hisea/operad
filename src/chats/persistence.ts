@@ -15,6 +15,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  type AnsweredQuestion,
   type Chat,
   type ChatEvent,
   type ChatMessage,
@@ -268,12 +269,15 @@ function decodeAnswer(value: unknown): AgentAnswer | undefined {
 export interface ChatFactRead {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
+  readonly answered: readonly AnsweredQuestion[];
 }
 
-/** Reads messages and open questions out of one chat's facts, oldest first. */
+/** Reads messages and questions out of one chat's facts, oldest first. */
 export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
   const messages: ChatMessage[] = [];
+  const questionFacts = new Map<string, PendingQuestion>();
   const openQuestions = new Map<string, PendingQuestion>();
+  const answered: AnsweredQuestion[] = [];
   for (const fact of facts) {
     if (fact.kind === MESSAGE_FACT) {
       const message = decodeMessage(fact);
@@ -283,16 +287,33 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
     if (fact.kind === QUESTION_FACT) {
       const question = decodeQuestion(fact);
       if (question === undefined) continue;
+      questionFacts.set(question.id, question);
       openQuestions.delete(question.id);
       openQuestions.set(question.id, question);
       continue;
     }
     if (fact.kind === QUESTION_END_FACT && isRecord(fact.payload)) {
       const id = fact.payload.id;
-      if (typeof id === "string") openQuestions.delete(id);
+      if (typeof id !== "string") continue;
+      openQuestions.delete(id);
+      const question = questionFacts.get(id);
+      questionFacts.delete(id);
+      if (fact.payload.reason !== "answered" || question === undefined) continue;
+      const answer = decodeAnswer(fact.payload.answer);
+      if (answer === undefined) continue;
+      const relayedBy =
+        typeof fact.payload.relayedBy === "string" && fact.payload.relayedBy.length > 0
+          ? fact.payload.relayedBy
+          : undefined;
+      answered.push({
+        ...question,
+        answer,
+        answeredAt: fact.time,
+        ...(relayedBy === undefined ? {} : { relayedBy }),
+      });
     }
   }
-  return { messages, pending: [...openQuestions.values()] };
+  return { messages, pending: [...openQuestions.values()], answered };
 }
 
 /** The person messages no agent reply answers yet, oldest first. */
@@ -317,6 +338,7 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
     messages: read.messages,
     pending: read.pending,
+    answered: read.answered,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };

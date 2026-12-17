@@ -98,6 +98,61 @@ describe("waiting questions", () => {
     await round;
     await f.stop();
   });
+
+  test("a session that is not the opener gets no event for the question", async () => {
+    const f = await fixture();
+    const other = createSessionToken(f.store, { session: "other", projects: ["alpha"] }).token;
+    const lead = await listen(f);
+    const otherStream = await listen(f, other);
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.ask({
+      id: "q1",
+      prompt: "Run this command? echo hi",
+      choices: [{ label: "allow_once" }, { label: "reject_once" }],
+      freeText: true,
+    });
+    expect((await lead.next())?.meta).toEqual({
+      id: task,
+      project: "alpha",
+      state: "working",
+      reason: "waiting",
+    });
+    const otherTask = await open(f, "two", other);
+    await ok(f, "close_task", { task: otherTask }, other);
+    expect(await otherStream.next()).toMatchObject({
+      meta: { id: otherTask, project: "alpha", state: "closed", reason: "ended" },
+    });
+    session.end("done");
+    await round;
+    lead.close();
+    otherStream.close();
+    await f.stop();
+  });
+
+  test("an open question is not sent again after the opener reconnects", async () => {
+    const f = await fixture();
+    const first = await listen(f);
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.ask({
+      id: "q1",
+      prompt: "Run this command? echo hi",
+      choices: [{ label: "allow_once" }, { label: "reject_once" }],
+      freeText: true,
+    });
+    expect((await first.next())?.meta).toMatchObject({ id: task, reason: "waiting" });
+    first.close();
+    const second = await listen(f);
+    await ok(f, "close_task", { task });
+    expect(await second.next()).toMatchObject({
+      meta: { id: task, project: "alpha", state: "closed", reason: "ended" },
+    });
+    session.end("done");
+    await round;
+    second.close();
+    await f.stop();
+  });
 });
 
 describe("answer_question", () => {
@@ -182,6 +237,154 @@ describe("answer_question", () => {
       { id: "q1", reason: "answered", relayedBy: "lead", answer: { choices: ["feature"], text: "because" } },
       { id: "q2", reason: "answered", relayedBy: "lead", answer: { text: "Cindy" } },
     ]);
+    stream.close();
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("wrong answer kinds are refused before the session sees them", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    const stream = f.chats.stream(task);
+    session.ask({
+      id: "q1",
+      prompt: "Run this command? echo hi",
+      choices: [{ label: "allow_once" }, { label: "reject_once" }],
+      freeText: true,
+    });
+    await nextQuestion(stream);
+    expect(
+      await refused(f, "answer_question", { task, question: "q1", choice: "banana" }),
+    ).toContain('does not offer the choice "banana"');
+    expect(
+      await refused(f, "answer_question", {
+        task,
+        question: "q1",
+        allow: true,
+        choice: "allow_once",
+      }),
+    ).toContain("either allow or a choice");
+    session.ask({
+      id: "q2",
+      prompt: "Which branch?",
+      choices: [{ label: "main" }, { label: "feature" }],
+      freeText: false,
+    });
+    await nextQuestion(stream);
+    expect(await refused(f, "answer_question", { task, question: "q2", allow: true })).toContain(
+      "not a yes/no permission question",
+    );
+    expect(
+      await refused(f, "answer_question", { task, question: "q2", choice: "banana" }),
+    ).toContain('does not offer the choice "banana"');
+    expect(
+      await refused(f, "answer_question", { task, question: "q2", text: "because" }),
+    ).toContain("takes no free text");
+    session.ask({ id: "q3", prompt: "What name?", freeText: true });
+    await nextQuestion(stream);
+    expect(
+      await refused(f, "answer_question", { task, question: "q3", choice: "main" }),
+    ).toContain("takes no choices");
+    expect(await refused(f, "answer_question", { task, question: "q3", allow: true })).toContain(
+      "not a yes/no permission question",
+    );
+    session.ask({
+      id: "q4",
+      prompt: "Proceed?",
+      choices: [{ label: "yes" }, { label: "no" }],
+      freeText: false,
+    });
+    await nextQuestion(stream);
+    expect(await ok(f, "answer_question", { task, question: "q4", allow: true })).toMatchObject({
+      question: "q4",
+      answered: true,
+    });
+    session.ask({
+      id: "q5",
+      prompt: "Allow?",
+      choices: [{ label: "allow_once" }],
+      freeText: false,
+    });
+    await nextQuestion(stream);
+    expect(await refused(f, "answer_question", { task, question: "q5", allow: true })).toContain(
+      "not a yes/no permission question",
+    );
+    expect(session.answers).toEqual([{ questionId: "q4", answer: { choices: ["yes"] } }]);
+    stream.close();
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("a question of another task and a session rejection are refused with their messages", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const otherTask = await open(f, "two");
+    const { session, round } = await runningChat(f, task);
+    const stream = f.chats.stream(task);
+    session.ask({ id: "q1", prompt: "What name?", freeText: true });
+    await nextQuestion(stream);
+    expect(
+      await refused(f, "answer_question", { task: otherTask, question: "q1", text: "x" }),
+    ).toContain('there is no open question "q1"');
+    session.answerQuestion = () =>
+      Promise.reject(new Error("the answer is not allowed\nmore detail"));
+    expect(
+      await refused(f, "answer_question", { task, question: "q1", text: "x" }),
+    ).toBe("the answer is not allowed");
+    stream.close();
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("the chat read back keeps the answer and who relayed it, and the live event names them", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    const stream = f.chats.stream(task);
+    session.ask({
+      id: "q1",
+      prompt: "Which branch?",
+      choices: [{ label: "main" }, { label: "feature" }],
+      freeText: true,
+    });
+    expect((await nextQuestion(stream)).id).toBe("q1");
+    const ended = nextEvent(stream);
+    await ok(f, "answer_question", {
+      task,
+      question: "q1",
+      choice: "feature",
+      text: "because",
+    });
+    expect(await ended).toMatchObject({
+      type: "question-end",
+      questionId: "q1",
+      reason: "answered",
+      answer: { choices: ["feature"], text: "because" },
+      relayedBy: "lead",
+    });
+    const chat = await f.chats.get(task);
+    expect(chat?.answered).toMatchObject([
+      {
+        id: "q1",
+        prompt: "Which branch?",
+        answer: { choices: ["feature"], text: "because" },
+        relayedBy: "lead",
+      },
+    ]);
+    const read = await ok(f, "read_task", { task });
+    expect(read.answered_questions).toMatchObject([
+      {
+        id: "q1",
+        text: "Which branch?",
+        answer: { choices: ["feature"], text: "because" },
+        relayed_by: "lead",
+      },
+    ]);
+    expect(read.questions).toEqual([]);
     stream.close();
     session.end("done");
     await round;

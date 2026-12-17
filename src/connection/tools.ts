@@ -195,6 +195,12 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       id: question.id,
       text: question.prompt,
     })),
+    answered_questions: (chat?.answered ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+      answer: question.answer,
+      ...(question.relayedBy === undefined ? {} : { relayed_by: question.relayedBy }),
+    })),
     reports: (task.reports ?? []).map((report) => ({ text: clip(report.text), silent: report.silent })),
     ...(task.result === undefined ? {} : { result: clip(task.result) }),
     ...(check === undefined
@@ -287,17 +293,74 @@ const ALLOW_CHOICES = new Set([
   "yes",
 ]);
 
-function permissionChoice(question: PendingQuestion, allow: boolean): string {
+const DENY_CHOICES = new Set([
+  "reject",
+  "reject_once",
+  "reject_always",
+  "deny",
+  "deny_once",
+  "deny_always",
+  "no",
+  "decline",
+]);
+
+function choiceLabel(label: string): string {
+  return label.trim().toLowerCase();
+}
+
+function permissionChoices(question: PendingQuestion): { allow: string; deny: string } | undefined {
   const labels = question.choices?.map((choice) => choice.label) ?? [];
-  if (allow) {
-    return labels.find((label) => ALLOW_CHOICES.has(label.trim().toLowerCase())) ?? "allow_once";
+  const allow = labels.find((label) => ALLOW_CHOICES.has(choiceLabel(label)));
+  const deny = labels.find((label) => DENY_CHOICES.has(choiceLabel(label)));
+  if (allow === undefined || deny === undefined) return undefined;
+  return { allow, deny };
+}
+
+function answerFor(question: PendingQuestion, args: Record<string, unknown>): AgentAnswer {
+  const allow = typeof args.allow === "boolean" ? args.allow : undefined;
+  const choice = optionalText(args.choice);
+  const chosen = list(args.choices) ?? [];
+  const freeText = optionalText(args.text);
+  const hasChoice = choice !== undefined || chosen.length > 0;
+  if (allow !== undefined && hasChoice) {
+    throw new ToolRefused("an answer gives either allow or a choice, not both");
   }
-  return (
-    labels.find((label) => {
-      const lower = label.trim().toLowerCase();
-      return lower === "reject" || lower === "reject_once" || lower === "deny" || lower === "no";
-    }) ?? "reject_once"
-  );
+  if (choice !== undefined && chosen.length > 0) {
+    throw new ToolRefused("an answer gives either choice or choices, not both");
+  }
+  if (allow === undefined && !hasChoice && freeText === undefined) {
+    throw new ToolRefused("an answer must give allow, a choice or text");
+  }
+  let choices: readonly string[] | undefined;
+  if (allow !== undefined) {
+    const offered = permissionChoices(question);
+    if (offered === undefined) {
+      throw new ToolRefused("this question is not a yes/no permission question");
+    }
+    choices = [allow ? offered.allow : offered.deny];
+  } else if (hasChoice) {
+    const offered = question.choices?.map((item) => item.label) ?? [];
+    if (offered.length === 0) {
+      throw new ToolRefused("this question takes no choices");
+    }
+    const picked = choice !== undefined ? [choice] : chosen;
+    for (const label of picked) {
+      if (!offered.includes(label)) {
+        throw new ToolRefused(`this question does not offer the choice "${label}"`);
+      }
+    }
+    if (picked.length > 1 && question.multiple !== true) {
+      throw new ToolRefused("this question takes one choice");
+    }
+    choices = picked;
+  }
+  if (freeText !== undefined && question.freeText !== true) {
+    throw new ToolRefused("this question takes no free text");
+  }
+  return {
+    ...(choices === undefined ? {} : { choices }),
+    ...(freeText === undefined ? {} : { text: freeText }),
+  };
 }
 
 async function answerQuestion(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
@@ -311,28 +374,17 @@ async function answerQuestion(args: Record<string, unknown>, context: ToolContex
   if (question === undefined) {
     throw new ToolRefused(`there is no open question "${questionId}" on task "${task.id}"`);
   }
-  const allow = typeof args.allow === "boolean" ? args.allow : undefined;
-  const choice = optionalText(args.choice);
-  const chosen = list(args.choices);
-  const freeText = optionalText(args.text);
-  let choices: readonly string[] | undefined;
-  if (allow !== undefined) {
-    choices = [permissionChoice(question, allow)];
-  } else if (choice !== undefined) {
-    choices = [choice];
-  } else if (chosen !== undefined && chosen.length > 0) {
-    choices = chosen;
+  const answer = answerFor(question, args);
+  let accepted: boolean;
+  try {
+    accepted = await context.chats.answerQuestion(task.id, questionId, answer, {
+      relayedBy: context.grant.session,
+    });
+  } catch (error) {
+    if (isRefusal(error)) throw error;
+    const line = messageOf(error).split(/\r?\n/, 1)[0]?.trim() ?? "";
+    throw new ToolRefused(line.length === 0 ? "the answer was refused" : line);
   }
-  if (choices === undefined && freeText === undefined) {
-    throw new ToolRefused("an answer must give allow, a choice or text");
-  }
-  const answer: AgentAnswer = {
-    ...(choices === undefined ? {} : { choices }),
-    ...(freeText === undefined ? {} : { text: freeText }),
-  };
-  const accepted = await context.chats.answerQuestion(task.id, questionId, answer, {
-    relayedBy: context.grant.session,
-  });
   if (!accepted) {
     throw new ToolRefused(`the question "${questionId}" on task "${task.id}" is no longer open`);
   }
