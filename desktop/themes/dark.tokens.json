@@ -1,0 +1,401 @@
+{
+  "$schema": "../theme.schema.json",
+  "$description": "The built-in Dark theme of the operad desktop app, from the design system (desktop/design/system/tokens.json).",
+  "$extensions": {
+    "io.operad.desktop": {
+      "name": "Dark"
+    }
+  },
+  "color": {
+    "$type": "color",
+    "ground": {
+      "$value": "#0E0E11",
+      "$description": "The window: sidebar and lists sit directly on it. Hosts ink, mid, weak and now text."
+    },
+    "sheet": {
+      "$value": "#1C1C21",
+      "$description": "The one open thing (the paper), the selected list row, menus and dialogs. Hosts ink, mid, weak, now, err, ok and warn text."
+    },
+    "fill": {
+      "$value": "#282830",
+      "$description": "Inputs, secondary buttons, code blocks, the person's own messages, id chips. Hosts ink, mid, weak, err and ok text."
+    },
+    "hov": {
+      "$value": "#222228",
+      "$description": "Hover on ground, the current page in the sidebar, the quiet send button. Hosts ink, mid and weak text."
+    },
+    "edge": {
+      "$value": "#2B2B32",
+      "$description": "The 1px edge of the sheet and the row lines of a table. About 1.2:1: a divider only, never the only outline of a control."
+    },
+    "faint": {
+      "$value": "#42424C",
+      "$description": "The steps a task has not reached, and the track of a usage bar. Not a text color."
+    },
+    "ink": {
+      "$value": "#EDEDF0",
+      "$description": "Titles, body text, finished steps. Reads on ground, sheet, fill, hov, tint and errbg."
+    },
+    "mid": {
+      "$value": "#BEBEC7",
+      "$description": "Secondary sentences and quiet button labels. Reads on ground, sheet, fill, hov and tint."
+    },
+    "weak": {
+      "$value": "#92929D",
+      "$description": "Times, ids, labels, placeholders. Reads on ground, sheet, fill and hov."
+    },
+    "pri": {
+      "$value": "#EDEDF0",
+      "$description": "Fill of the one primary button in a view. Near-black in light, near-white in dark, russet in both paper themes. Pair with onpri."
+    },
+    "onpri": {
+      "$value": "#141417",
+      "$description": "Text and icons on pri."
+    },
+    "now": {
+      "$value": "#8FAEF0",
+      "$description": "What is selected or focused: the chosen option, the focus ring, links, code keywords. Reads on ground, sheet, fill and tint."
+    },
+    "step": {
+      "$value": "#8FAEF0",
+      "$description": "The step a task is on now. A bar color, 3:1 or better on ground and sheet, not a text color. In both paper themes it is ochre, because the russet now is too close to err."
+    },
+    "tint": {
+      "$value": "#202A45",
+      "$description": "Fill of the chosen option and of a notice that something was done. Hosts ink, mid and now text."
+    },
+    "err": {
+      "$value": "#F58086",
+      "$description": "A failed step, a failure in words, the destructive fill. Reads on ground, sheet and fill; pair a fill with onerr."
+    },
+    "onerr": {
+      "$value": "#141417",
+      "$description": "Text on an err fill."
+    },
+    "errbg": {
+      "$value": "#3A2023",
+      "$description": "An invalid field and the confirmation of a risky action. Hosts ink text."
+    },
+    "warn": {
+      "$value": "#EDB04F",
+      "$description": "Usage that is nearly spent. Reads as text on ground and sheet."
+    },
+    "ok": {
+      "$value": "#62C795",
+      "$description": "Connected, a passed check mark, strings in code. Reads as text on sheet and fill."
+    },
+    "scrim": {
+      "$value": "#0A0A0E47",
+      "$description": "Behind a dialog."
+    },
+    "addbg": {
+      "$value": "#62C7951F",
+      "$description": "Background of added diff lines. ink reads on it."
+    },
+    "delbg": {
+      "$value": "#F580861F",
+      "$description": "Background of removed diff lines. ink reads on it."
+    },
+    "syn-k": {
+      "$value": "{color.now}",
+      "$description": "Syntax: keywords, on fill."
+    },
+    "syn-s": {
+      "$value": "{color.ok}",
+      "$description": "Syntax: strings, on fill."
+    },
+    "syn-c": {
+      "$value": "{color.weak}",
+      "$description": "Syntax: comments, on fill."
+    },
+    "syn-n": {
+      "$value": "{color.ink}",
+      "$description": "Syntax: everything else, on fill."
+    },
+    "tl-close": {
+      "$value": "#FF5F57",
+      "$description": "macOS window control (close) in window mocks only; not an app color."
+    },
+    "tl-min": {
+      "$value": "#FEBC2E",
+      "$description": "macOS window control (minimize) in window mocks only; not an app color."
+    },
+    "tl-max": {
+      "$value": "#28C840",
+      "$description": "macOS window control (zoom) in window mocks only; not an app color."
+    }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "sans": {
+      "$value": [
+        "Geist",
+        "-apple-system",
+        "PingFang SC",
+        "system-ui",
+        "sans-serif"
+      ],
+      "$description": "The interface: sidebar, lists, tables, buttons."
+    },
+    "read": {
+      "$value": [
+        "Geist",
+        "-apple-system",
+        "PingFang SC",
+        "system-ui",
+        "sans-serif"
+      ],
+      "$description": "Titles, questions and chat text."
+    },
+    "mono": {
+      "$value": [
+        "JetBrains Mono",
+        "ui-monospace",
+        "Menlo",
+        "PingFang SC",
+        "monospace"
+      ],
+      "$description": "Ids, commands, code and the terminal."
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "title": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "The title of the open thing. One per view. Line height 1.3."
+    },
+    "question": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "A question a task asks the person. Line height 1.45."
+    },
+    "reading": {
+      "$value": {
+        "value": 15,
+        "unit": "px"
+      },
+      "$description": "Messages in a chat."
+    },
+    "reading-line": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "The line height of reading."
+    },
+    "control": {
+      "$value": {
+        "value": 30,
+        "unit": "px"
+      },
+      "$description": "Buttons, icon buttons and sidebar items."
+    },
+    "control-sm": {
+      "$value": {
+        "value": 26,
+        "unit": "px"
+      },
+      "$description": "Buttons inside a table row."
+    },
+    "control-input": {
+      "$value": {
+        "value": 38,
+        "unit": "px"
+      },
+      "$description": "Form fields."
+    },
+    "toolbar": {
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      },
+      "$description": "The header inside the sheet."
+    },
+    "sidebar": {
+      "$value": {
+        "value": 196,
+        "unit": "px"
+      },
+      "$description": "Sidebar width."
+    },
+    "sidebar-icon": {
+      "$value": {
+        "value": 72,
+        "unit": "px"
+      },
+      "$description": "Sidebar width in a narrow window."
+    },
+    "list-column": {
+      "$value": {
+        "value": 316,
+        "unit": "px"
+      },
+      "$description": "List column width."
+    },
+    "text-column": {
+      "$value": {
+        "value": 600,
+        "unit": "px"
+      },
+      "$description": "Text width in the sheet beside a list."
+    },
+    "chat-column": {
+      "$value": {
+        "value": 680,
+        "unit": "px"
+      },
+      "$description": "Text width when the sheet has no list beside it."
+    },
+    "table-row": {
+      "$value": {
+        "value": 50,
+        "unit": "px"
+      },
+      "$description": "Row height in the Tasks table."
+    },
+    "step-w": {
+      "$value": {
+        "value": 22,
+        "unit": "px"
+      },
+      "$description": "Width of one step bar."
+    },
+    "step-h": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Height of one step bar."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "2": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Step bars and usage bars."
+    },
+    "6": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Id chips."
+    },
+    "8": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Buttons, sidebar items, menu items."
+    },
+    "10": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "List rows, options, form fields."
+    },
+    "12": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Menus, notices, code blocks."
+    },
+    "14": {
+      "$value": {
+        "value": 14,
+        "unit": "px"
+      },
+      "$description": "The sheet, the message field, the person's messages."
+    },
+    "16": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Dialogs."
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "2": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Between rows in a list and between options."
+    },
+    "4": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Between buttons in a header."
+    },
+    "6": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Between quiet controls."
+    },
+    "8": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "The sheet's distance from the window edge; between a label and its field."
+    },
+    "10": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "Between paragraphs of one message; icon to label in the sidebar."
+    },
+    "14": {
+      "$value": {
+        "value": 14,
+        "unit": "px"
+      },
+      "$description": "Inside a list row, left and right."
+    },
+    "16": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Inside fields, options and code blocks, left and right."
+    },
+    "26": {
+      "$value": {
+        "value": 26,
+        "unit": "px"
+      },
+      "$description": "Between the blocks of a chat: message, question, facts."
+    },
+    "32": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "From the sheet's edge to its text column, at least."
+    }
+  },
+  "opacity": {
+    "$type": "number",
+    "disabled": {
+      "$value": 0.45,
+      "$description": "Disabled buttons. Say near the button why it is off."
+    }
+  }
+}

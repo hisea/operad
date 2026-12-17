@@ -1,0 +1,248 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { builtInThemes } from "../../src/logic/builtin-themes";
+import {
+  BUILT_IN_IDS,
+  COLOR_PATTERN,
+  COLOR_TOKENS,
+  CONTRAST_PAIRS,
+  GROUPS,
+  contrastRatio,
+  hexOf,
+  loadThemes,
+  nshTokens,
+  pairRatio,
+  parseColor,
+  parseThemeFile,
+  terminalPalette,
+  themeChoiceOf,
+  themeFor,
+  type Group,
+} from "../../src/logic/theme";
+
+const DESKTOP = join(import.meta.dir, "..", "..");
+const read = (path: string): unknown => JSON.parse(readFileSync(join(DESKTOP, path), "utf8"));
+const builtIns = builtInThemes();
+const only = (files: Record<string, string>) => loadThemes(builtIns, new Map(Object.entries(files)));
+const file = (body: Record<string, unknown>): string => JSON.stringify(body);
+
+interface DesignTokens {
+  readonly color: { readonly tokens: readonly { readonly name: string; readonly value: Record<string, string>; readonly usage: string }[] };
+}
+
+describe("built-in themes", () => {
+  test("hold the design system's colors and usages, in the DTCG format", () => {
+    const design = read("design/system/tokens.json") as DesignTokens;
+    expect(design.color.tokens.map((token) => token.name)).toEqual([...COLOR_TOKENS]);
+    for (const id of BUILT_IN_IDS) {
+      const theme = read(`themes/${id}.tokens.json`) as { color: Record<string, { $value: string; $description: string }> };
+      for (const token of design.color.tokens) {
+        const designed = token.value[id] ?? "";
+        const ours = theme.color[token.name];
+        expect(ours?.$description).toBe(token.usage);
+        if (designed.startsWith("{")) expect(ours?.$value).toBe(`{color.${designed.slice(1)}`);
+        else if (designed.startsWith("rgba")) {
+          const [r, g, b, a] = (designed.match(/[\d.]+/g) ?? []).map(Number);
+          expect(hexOf(ours?.$value ?? "")).toBe(hexOf(`#${[r, g, b, Math.round((a ?? 0) * 255)].map((n) => (n ?? 0).toString(16).padStart(2, "0")).join("")}`));
+        } else expect(ours?.$value).toBe(designed);
+      }
+    }
+  });
+
+  test("load, and every contrast pair passes in all four", () => {
+    const set = only({});
+    expect(set.refused).toEqual([]);
+    expect([...set.themes.keys()]).toEqual([...BUILT_IN_IDS]);
+    for (const theme of set.themes.values()) {
+      for (const pair of CONTRAST_PAIRS) {
+        const ratio = pairRatio(theme, pair);
+        if (ratio < pair.min) throw new Error(`${theme.id}: ${pair.text} on ${pair.on} is ${ratio.toFixed(2)}, below ${pair.min}`);
+      }
+    }
+  });
+
+  test("paper themes set titles, questions and chat text in Newsreader with Songti SC, one size larger", () => {
+    const { themes } = only({});
+    const paper = themes.get("paper");
+    const light = themes.get("light");
+    expect(paper?.font.read).toBe("Newsreader, 'Songti SC', Georgia, serif");
+    expect(light?.font.read.startsWith("Geist")).toBe(true);
+    expect([paper?.size.title, paper?.size.question, paper?.size.reading]).toEqual([27, 18, 17]);
+    expect([light?.size.title, light?.size.question, light?.size.reading]).toEqual([24, 16, 15]);
+    expect(themes.get("paper-dark")?.name).toBe("Paper dark");
+  });
+});
+
+describe("the schema", () => {
+  const schema = read("theme.schema.json") as {
+    $defs: { color: { pattern: string } };
+    properties: Record<string, { properties?: Record<string, unknown> }>;
+  };
+  test("checks colors with the same pattern as the app", () => {
+    expect(schema.$defs.color.pattern).toBe(COLOR_PATTERN);
+  });
+  test("names exactly the contract's tokens", () => {
+    for (const group of Object.keys(GROUPS) as Group[]) {
+      const names = Object.keys(schema.properties[group]?.properties ?? {}).filter((name) => !name.startsWith("$"));
+      expect(names).toEqual([...GROUPS[group].names]);
+    }
+  });
+});
+
+describe("the contrast table", () => {
+  test("holds every pair the design's usages name", () => {
+    const design = read("design/system/tokens.json") as DesignTokens;
+    const has = (text: string, on: string): boolean => CONTRAST_PAIRS.some((pair) => pair.text === text && pair.on === on);
+    const list = (words: string): string[] => words.split(/,\s*|\s+and\s+/).map((word) => word.trim());
+    for (const token of design.color.tokens) {
+      const hosts = /Hosts ([a-z, ]+) text/.exec(token.usage)?.[1];
+      for (const text of hosts === undefined ? [] : list(hosts)) expect(`${text} on ${token.name}: ${has(text, token.name)}`).toBe(`${text} on ${token.name}: true`);
+      const reads = /Reads (?:as text )?on ([a-z, ]+)/.exec(token.usage)?.[1];
+      for (const on of reads === undefined ? [] : list(reads)) expect(`${token.name} on ${on}: ${has(token.name, on)}`).toBe(`${token.name} on ${on}: true`);
+    }
+    expect(CONTRAST_PAIRS.filter((pair) => pair.min === 3)).toEqual([
+      { text: "step", on: "ground", min: 3 },
+      { text: "step", on: "sheet", min: 3 },
+    ]);
+  });
+
+  test("computes the WCAG 2.x ratio", () => {
+    const white = parseColor("#fff");
+    const black = parseColor("#000000");
+    if (white === undefined || black === undefined) throw new Error("unread");
+    expect(contrastRatio(white, black)).toBeCloseTo(21, 5);
+    const grey = parseColor("#777777");
+    if (grey === undefined) throw new Error("unread");
+    expect(contrastRatio(white, grey)).toBeCloseTo(4.48, 2);
+  });
+
+  test("reads oklch() colors", () => {
+    expect(hexOf("oklch(1 0 0)")).toBe("#ffffffff");
+    expect(hexOf("oklch(0% 0 0)")).toBe("#000000ff");
+    expect(hexOf("oklch(62.8% 0.2577 29.23deg / 50%)")).toBe("#ff000080");
+  });
+});
+
+describe("a person's theme", () => {
+  test("extends a built-in theme and overrides some tokens; an alias follows the override", () => {
+    const set = only({
+      "dusk.tokens": file({
+        $extensions: { "io.operad.desktop": { name: "Dusk", extends: "dark" } },
+        color: { now: { $value: "oklch(80% 0.1 250)" } },
+      }),
+    });
+    expect(set.refused).toEqual([]);
+    const dusk = set.themes.get("dusk");
+    expect(dusk?.name).toBe("Dusk");
+    expect(dusk?.color.ground).toBe("#0E0E11");
+    expect(dusk?.color.now).toBe("oklch(80% 0.1 250)");
+    expect(dusk?.color["syn-k"]).toBe("oklch(80% 0.1 250)");
+  });
+
+  test("with a built-in theme's name overrides that theme", () => {
+    const set = only({ "light.tokens": file({ color: { ink: { $value: "#000000" } } }) });
+    expect(set.themes.get("light")?.color.ink).toBe("#000000");
+    expect(set.themes.get("light")?.color.sheet).toBe("#FFFFFF");
+  });
+
+  test("files not named <id>.tokens are not read: the old app's themes stay apart", () => {
+    const set = only({ "theme.schema.json": "{}", "old.json": file({ id: "old", title: "Old" }) });
+    expect(set.refused).toEqual([]);
+    expect(set.themes.size).toBe(4);
+  });
+
+  const refusals: [string, string, string][] = [
+    ["not JSON", "{", "bad.tokens: it is not JSON"],
+    ["a bad color", file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { ink: { $value: "#12" } } }), 'bad.tokens: color.ink: "#12" is not a color'],
+    ["rgb()", file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { ink: { $value: "rgb(0,0,0)" } } }), 'bad.tokens: color.ink: "rgb(0,0,0)" is not a color'],
+    ["an unknown token", file({ color: { brand: { $value: "#000" } } }), "bad.tokens: color.brand is not a token of the theme"],
+    ["an unknown group", file({ colour: {} }), "bad.tokens: colour is not a group of the theme"],
+    ["a wrong $type", file({ color: { $type: "dimension" } }), "bad.tokens: color.$type is not color"],
+    ["no $value", file({ color: { ink: { value: "#000" } } }), "bad.tokens: color.ink has no $value"],
+    ["a bad size", file({ size: { title: { $value: "2em" } } }), 'bad.tokens: size.title: "2em" is not a dimension'],
+    ["an unknown base", file({ $extensions: { "io.operad.desktop": { extends: "solar" } } }), 'bad.tokens: extends "solar" is not light, dark, paper, paper-dark'],
+    ["missing tokens without a base", file({ color: { ink: { $value: "#000" } } }), "bad.tokens: color.ground is missing"],
+    [
+      "an alias loop",
+      file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { now: { $value: "{color.syn-k}" } } }),
+      "bad.tokens: color.now → color.syn-k → color.now is a loop",
+    ],
+    [
+      "an alias to nothing",
+      file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { ink: { $value: "{color.brand}" } } }),
+      "bad.tokens: color.ink: {color.brand} names no token",
+    ],
+    [
+      "a failing contrast pair",
+      file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }),
+      "bad.tokens: weak on ground is 2.32:1, below 4.5:1",
+    ],
+    [
+      "a faint step",
+      file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { step: { $value: "#C0C8E0" } } }),
+      "bad.tokens: step on ground is 1.49:1, below 3:1",
+    ],
+  ];
+  for (const [what, text, line] of refusals) {
+    test(`is refused with one line for ${what}`, () => {
+      const set = only({ "bad.tokens": text });
+      expect(set.refused).toEqual([line]);
+      expect(set.themes.has("bad")).toBe(false);
+    });
+  }
+
+  test("refused under a built-in name leaves the built-in theme", () => {
+    const set = only({ "dark.tokens": file({ color: { ink: { $value: "#1C1C21" } } }) });
+    expect(set.refused).toEqual(["dark.tokens: ink on ground is 1.13:1, below 4.5:1"]);
+    expect(set.themes.get("dark")?.color.ink).toBe("#EDEDF0");
+  });
+});
+
+describe("the light and dark choice", () => {
+  test("defaults to light and dark, and reads desktop.json's theme", () => {
+    expect(themeChoiceOf(undefined)).toEqual({ light: "light", dark: "dark" });
+    expect(themeChoiceOf("not json")).toEqual({ light: "light", dark: "dark" });
+    expect(themeChoiceOf(JSON.stringify({ address: "x", theme: { light: "paper" } }))).toEqual({ light: "paper", dark: "dark" });
+    expect(themeChoiceOf(JSON.stringify({ theme: { light: "paper", dark: "paper-dark" } }))).toEqual({ light: "paper", dark: "paper-dark" });
+  });
+
+  test("follows the system's appearance", () => {
+    const set = only({});
+    const choice = { light: "paper", dark: "paper-dark" };
+    expect(themeFor("light", choice, set).theme.id).toBe("paper");
+    expect(themeFor("dark", choice, set).theme.id).toBe("paper-dark");
+  });
+
+  test("keeps the built-in theme, with the reason, when the chosen one is refused or missing", () => {
+    const set = only({ "dusk.tokens": "{" });
+    const choice = { light: "nope", dark: "dusk" };
+    expect(themeFor("dark", choice, set)).toEqual({ theme: set.themes.get("dark") as never, problem: "dusk.tokens: it is not JSON" });
+    expect(themeFor("light", choice, set)).toEqual({ theme: set.themes.get("light") as never, problem: "nope.tokens: there is no such theme" });
+  });
+});
+
+describe("nsh's tokens", () => {
+  test("name every color, font and size, and shadcn's tokens", () => {
+    const light = only({}).themes.get("light");
+    if (light === undefined) throw new Error("no light");
+    const tokens = nshTokens(light);
+    expect(tokens.ground).toBe("#f2f2f4ff");
+    expect(tokens.background).toBe("#f2f2f4ff");
+    expect(tokens["primary-foreground"]).toBe("#ffffffff");
+    expect(tokens["font-read"]).toBe(light.font.sans);
+    expect(tokens["size-sidebar"]).toBe("196px");
+    expect(tokens["radius-14"]).toBe("14px");
+    expect(terminalPalette(light)).toEqual({ foreground: "#1a1a1eff", background: "#ffffffff" });
+  });
+
+  test("the app's nsh.json theme is the built-in light and dark themes", () => {
+    const set = only({});
+    const nsh = read("app/nsh.json") as { theme: { cssVars: { light: unknown; dark: unknown } } };
+    const light = set.themes.get("light");
+    const dark = set.themes.get("dark");
+    if (light === undefined || dark === undefined) throw new Error("missing");
+    expect(nsh.theme.cssVars.light).toEqual(nshTokens(light));
+    expect(nsh.theme.cssVars.dark).toEqual(nshTokens(dark));
+  });
+});
