@@ -90,6 +90,9 @@ The first tasks on the new server (subscription usage, short task ids, `rename_t
 - `.operad/logs/` is left untracked in the main checkout: ignore it in `.gitignore`, or write logs outside the repository.
 - A task's title could not follow its brief when the brief changed: `rename_task` added (in review).
 - Task ids were `task-<uuid>`: the owner chose `YYMMDD-xxxx`, for example `261216-k3m9` (in review).
+- A merge waits for a place in the task's agent queue ("queue \"default\" is full") although it starts no agent: merges should not take an agent's place.
+- A long task result is cut ("[1554 characters were cut]") in the channel event and in `read_task` too, so the lead cannot read a review's last findings anywhere: keep the whole result readable in `read_task`.
+- Read-only reviews used Bash once before reading their brief's "no shell" line, and one had no Grep tool: which tools a read-only review has is not consistent.
 - Channel events from the new server reach a Claude Code session only when it starts with `--dangerously-load-development-channels server:operad-next` (checked: a pending event arrived).
 
 ## Open questions for the owner
