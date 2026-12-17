@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -377,5 +377,35 @@ describe("agy's per-run settings", () => {
     } finally {
       await removeAgySettingsDir(dir, join(root, "absent"));
     }
+  });
+
+  test("a read-only run's mirrored config keeps what the agent makes there and drops the step's own agent", async () => {
+    const root = await tempRoot();
+    const gemini = join(root, "gemini");
+    mkdirSync(join(gemini, "config", "agents"), { recursive: true });
+    writeFileSync(join(gemini, "config", "agents", "mine.md"), "mine");
+    writeFileSync(join(gemini, "config", "config.json"), "{}\n");
+    const dir = await createAgySettingsDir(
+      { readOnly: true },
+      { geminiDir: gemini, cwd: root, readOnlyAgent: "operad-read-only-0123456789abcdef" },
+    );
+    expect(readFileSync(join(dir, "config", "agents", "mine.md"), "utf8")).toBe("mine");
+    expect(readFileSync(join(dir, "config", "config.json"), "utf8")).toBe("{}\n");
+    expect(readFileSync(join(dir, "config", "agents", "operad-read-only-0123456789abcdef.md"), "utf8")).toContain(
+      "tools: [read_file, run_command, search_web]",
+    );
+    writeFileSync(join(dir, "config", "rules.json"), "[]\n");
+    await removeAgySettingsDir(dir, gemini);
+    expect(readFileSync(join(gemini, "config", "rules.json"), "utf8")).toBe("[]\n");
+    expect(readdirSync(join(gemini, "config", "agents"))).toEqual(["mine.md"]);
+    expect(readdirSync(gemini).sort()).toEqual(["config"]);
+  });
+
+  test("a read-only profile denies every write, and a writable one does not", async () => {
+    const root = await tempRoot();
+    const readOnly = await agyPermissionRules({ readOnly: true }, root);
+    expect(readOnly.deny).toEqual(expect.arrayContaining(["write_file(/)", "edit_file(/)"]));
+    const writable = await agyPermissionRules({ level: "full" }, root);
+    expect(writable.deny).not.toContain("write_file(/)");
   });
 });

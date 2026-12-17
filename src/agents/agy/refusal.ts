@@ -48,6 +48,45 @@ function commandInput(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
+ * How each tool of Antigravity 1.6.0's default agent is held, as read from the
+ * real `agy`:
+ * - `asks`: the call asks the ACP client, so the profile judges it;
+ * - `settings`: the call does not ask, but the settings' deny rules stop it;
+ * - `unheld`: nothing operad controls stops it. `invoke_subagent` with a
+ *   `share` or `branch` workspace and `swarm` with a `share` workspace run
+ *   `git worktree add` in the project's repository and never ask;
+ * - `inert`: it neither runs a command nor changes a file.
+ */
+export type AgyToolHold = "asks" | "settings" | "unheld" | "inert";
+
+/** Every tool Antigravity 1.6.0 offers its default agent, and how it is held. */
+export const AGY_TOOLS: Readonly<Record<string, AgyToolHold>> = {
+  read_file: "settings",
+  write_file: "asks",
+  edit_file: "asks",
+  run_command: "asks",
+  run_workflow: "asks",
+  invoke_subagent: "unheld",
+  swarm: "unheld",
+  define_subagent: "unheld",
+  manage_task: "unheld",
+  schedule: "unheld",
+  search_web: "inert",
+  send_message: "inert",
+  update_steps: "inert",
+  ask_question: "inert",
+  manage_subagents: "inert",
+  read_board: "inert",
+};
+
+/**
+ * The tools a read-only run's agent is given: each one reads, asks before it
+ * runs, or is inert. Every `unheld` tool is left out, and so are the writing
+ * tools, which the settings deny as well.
+ */
+export const AGY_READ_ONLY_TOOLS = ["read_file", "run_command", "search_web"] as const;
+
+/**
  * The tools that neither run a command nor name a file, so no deny rule can
  * apply to them: a subagent is judged by the calls it makes itself, and the
  * agent's own web tools name no path (a web fetch it chose was observed to run
@@ -137,6 +176,12 @@ export function agyVerdict(
   const mapped = mapAgyCall(toolName, record);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
   if (operadMcp(toolName, record)) return { call, verdict: { allow: true } };
+  if (profile.readOnly === true && AGY_TOOLS[lower] === "unheld") {
+    return {
+      call,
+      verdict: DENIED(`is refused: Antigravity's tool "${toolName}" is not given to a read-only run`, "readOnly"),
+    };
+  }
   if (INERT_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (
     mapped.mapped !== "bash" &&
