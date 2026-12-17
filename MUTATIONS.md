@@ -1009,3 +1009,4 @@ merge.
 | 261217-wnkn-M2 | desktop/src/bun/settings.ts | the settings folder was the new app's `operad-next` on macOS again | settings > the app's folder is the old app's, per system |
 | 261217-wnkn-M3 | desktop/src/bun/settings.ts | the new app used the old app's `settings.json` instead of `desktop.json` | settings > old app files in the folder are left alone and the app starts |
 | 261217-wnkn-M4 | desktop/src/bun/settings.ts | a settings write also overwrote the old app's `settings.json` | settings > old app files in the folder are left alone and the app starts |
+| 261217-n7ux-M1 | src/tasks/runner.ts | did not log a good read after a failed read, so the recovery line was silent | live settings changes > a good read after a failed read logs once, and an ordinary good read does not |

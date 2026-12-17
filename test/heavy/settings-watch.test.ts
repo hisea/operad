@@ -1,7 +1,7 @@
 /** Settings files are watched and their valid changes apply without a server restart. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentsSettingsPath,
@@ -722,6 +722,86 @@ describe("live settings changes", () => {
       expect(readFileSync(join(root, "r", ".operad", "brief", "review.md"), "utf8")).toBe(
         defaultBrief("review"),
       );
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a good read after a failed read logs once, and an ordinary good read does not", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      queues: { default: { agents: ["fake"], places: 1 } },
+    });
+    const path = projectSettingsPath(folder);
+    const directory = join(folder, ".operad");
+    const clock = manualClock();
+    const fires = new Map<string, (filename: string | null) => void>();
+    const w = openSettingsWorld({
+      root,
+      home,
+      clock,
+      watchOptions: {
+        watch: (watched, onChange) => {
+          fires.set(watched, onChange);
+          return () => fires.delete(watched);
+        },
+        pollMs: 25,
+      },
+    });
+    const valid = (places: number): string =>
+      JSON.stringify({
+        remote: null,
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places } },
+      });
+    const places = (): number | undefined =>
+      w.project().settings().queues["default"]?.places;
+    try {
+      writeFileSync(path, valid(2));
+      fires.get(directory)?.("project.json");
+      await w.nextLog((line) => line.includes(path) && line.includes("settings changed"));
+      expect(places()).toBe(2);
+      expect(w.logged.some((line) => line.includes("read again"))).toBe(false);
+
+      writeFileSync(path, valid(2).slice(0, -1));
+      fires.get(directory)?.("project.json");
+      await w.nextLog((line) => line.includes(path) && line.includes("not valid JSON"));
+      expect(places()).toBe(2);
+      w.logged.splice(0);
+
+      appendFileSync(path, "}");
+      clock.advance(25);
+      const appendLine = await w.nextLog(
+        (line) => line.includes(path) && line.includes("read again"),
+      );
+      expect(appendLine).toContain(path);
+      expect(places()).toBe(2);
+      expect(w.logged.filter((line) => line.includes("read again"))).toHaveLength(1);
+      expect(w.logged.filter((line) => line.includes("settings changed"))).toHaveLength(0);
+      w.logged.splice(0);
+
+      writeFileSync(path, valid(3).slice(0, -1));
+      fires.get(directory)?.("project.json");
+      await w.nextLog((line) => line.includes(path) && line.includes("not valid JSON"));
+      expect(places()).toBe(2);
+      w.logged.splice(0);
+
+      const replacement = join(directory, "project.json.next");
+      writeFileSync(replacement, valid(3));
+      renameSync(replacement, path);
+      fires.get(directory)?.("project.json");
+      await w.nextLog((line) => line.includes(path) && line.includes("settings changed"));
+      expect(places()).toBe(3);
+      expect(w.logged.filter((line) => line.includes("read again"))).toHaveLength(1);
+      clock.advance(25);
+      expect(w.logged.filter((line) => line.includes("read again"))).toHaveLength(1);
     } finally {
       await w.runner.stop();
       w.store.close();
