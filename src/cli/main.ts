@@ -6,13 +6,14 @@
  *   operad serve stop | restart                       through the service when one is installed
  *   operad serve install | uninstall                  the per-user service
  *   operad serve token --project <name> [--session <id>]   print a session token once
+ *   operad serve token --client <name>                     print an app's token once
  *   operad doctor
  *   operad mcp --url <endpoint> [--token-file <path>]
  */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createSessionToken } from "../connection/index.ts";
+import { createClientToken, createSessionToken } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
 import {
@@ -38,7 +39,7 @@ import {
   type ServiceSpec,
 } from "./service.ts";
 
-const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>] | doctor | mcp --url <url>`;
+const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | mcp --url <url>`;
 
 function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -135,8 +136,19 @@ async function serveStop(settings: Settings, spec: ServiceSpec, host: ServiceHos
 }
 
 async function serveToken(args: readonly string[], settings: Settings): Promise<void> {
+  const client = option(args, "--client");
+  if (client !== undefined) {
+    const store = openStore({ path: storePath(settings.home) });
+    try {
+      // The only output, for an app's settings. It is not shown again.
+      say(createClientToken(store, { client }).token);
+    } finally {
+      store.close();
+    }
+    return;
+  }
   const project = option(args, "--project");
-  if (project === undefined) throw new Error("give the project with --project <name>");
+  if (project === undefined) throw new Error("give the project with --project <name>, or an app with --client <name>");
   const projects = await readHomeProjects(settings.home);
   if (!projects.ok) throw new Error(projects.message);
   if (!projects.projects.some((item) => item.id === project)) {
