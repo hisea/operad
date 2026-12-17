@@ -955,6 +955,25 @@ merge.
 | 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
 | 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
+| 261217-ujhf-M1 | ios/Operad/Pages/ListModels.swift | the projects page dropped the server's projects | PagesTests.testTheProjectsPageShowsTheServersProjects |
+| 261217-ujhf-M2 | ios/Operad/Pages/ListModels.swift | the bots page dropped the server's bots | PagesTests.testTheBotsPageShowsTheServersBots |
+| 261217-ujhf-M3 | ios/Operad/Pages/ListModels.swift | the tasks page kept the server's oldest-first order | PagesTests.testTheTasksPageShowsEveryTaskNewestFirst |
+| 261217-ujhf-M4 | ios/Operad/Pages/TaskModel.swift | Done sent Close | TaskPageTests.testDoneSendsDoneAndReadsTheTaskAgain |
+| 261217-ujhf-M5 | ios/Operad/Pages/TaskModel.swift | Move to front sent Run checks again | TaskPageTests.testMoveToFrontSendsMoveToFront |
+| 261217-ujhf-M6 | ios/Operad/Pages/TaskModel.swift | Done on failed checks did not ask first | TaskPageTests.testDoneOnFailedChecksAsksFirstThenMergesPastThem |
+| 261217-ujhf-M7 | ios/Operad/Pages/TaskModel.swift | Done anyway after a refusal left out pastReviewFindings | TaskPageTests.testARefusedDoneShowsTheServersLineAndDoneAnywayAcceptsPastFindings |
+| 261217-ujhf-M8 | ios/Operad/Pages/ListModels.swift | the inbox answered with the chat id as the question id | InboxTests.testTheInboxAnswersAQuestion |
+| 261217-ujhf-M9 | ios/Operad/Pages/ChatModel.swift | the chat did not keep the last event id, so a reconnect started from the read | ChatTests.testTheChatAppliesItsEventsInOrderAndAfterAReconnect |
+| 261217-ujhf-M10 | ios/Operad/Pages/ChatModel.swift | the agent's stored message did not clear the reply so far | ChatTests.testTheChatAppliesItsEventsInOrderAndAfterAReconnect |
+| 261217-ujhf-M11 | ios/Operad/Pages/ChatModel.swift | an output event cut the reply by characters instead of UTF-16 units | ChatTests.testAnOutputEventCutsTheReplyAtTheServersCharacterCount |
+| 261217-ujhf-M12 | ios/Operad/Pages/ChatModel.swift | a sent reply was added again after the stream brought it | ChatTests.testSendingAReplyPostsItAndShowsItOnce |
+| 261217-ujhf-M13 | ios/Operad/App/AppModel.swift | a scanned pairing did not write the token to the Keychain | PairingTests.testAScannedPairingStoresTheTokenInTheKeychain |
+| 261217-ujhf-M14 | ios/Operad/Server/RoutedServer.swift | a 401 was not reported as a refused token | PairingTests.testTheServerRefusingTheTokenReportsIt |
+| 261217-ujhf-M15 | ios/Operad/Server/OperadServer.swift | the stream dropped each frame's event id | StreamTests.testTheStreamSendsTheGeneratedRequestFromTheLastEventAndReadsItsEvents |
+| 261217-ujhf-M16 | ios/Operad/Pages/QuestionForm.swift | a question with several choices sent only the first as choice | InboxTests.testAQuestionWithSeveralChoicesSendsTheChosenOnes |
+| 261217-ujhf-M17 | ios/Operad/App/AppModel.swift | a refused token did not unpair | PairingTests.testARefusedTokenUnpairsAndSaysWhy |
+| 261217-ujhf-M18 | ios/Operad/Tailscale/TailnetNode.swift | going to the background did not stop the node | TailnetNodeTests.testBackgroundStopsTheNodeUnlessAStreamWasOpen |
+| 261217-ujhf-M19 | ios/Operad/Pages/ListModels.swift | an inbox login link opened any scheme, not only https | InboxTests.testALoginLinkOpensOnlyAnHTTPSAddress |
 | 261217-h9we-M3 | src/platform/watch.ts | plain watchDirectory ignored the injected watch and used the platform watch | a change in the directory is reported with its entry name |
 | 261217-h9we-M4 | src/platform/watch.ts | watchFile's fallback did not re-arm when the directory identity changed from missing | watchFile fallback re-arms when a missing directory is created without an event |
 | 261217-84y6-M9 | src/connection/terminals.ts | a terminal's stream stayed open after its client's token was revoked | the terminals over HTTP > a terminal's stream closes when its token is revoked |
@@ -970,3 +989,19 @@ merge.
 | 261217-84y6-M19 | src/connection/terminals.ts | stopping the terminals hung up none of them | terminals > stop hangs up every terminal |
 | 261217-84y6-M20 | src/connection/terminals.ts | the shell was given the server's whole environment | a real terminal > a variable of the server's environment outside the list does not reach the shell |
 | 261217-84y6-M21 | desktop/src/mainview/pages/terminal.tsx | an ended terminal the server dropped vanished from the page with its screen | the Terminal page > follows the box's size; an ended terminal stays until it is closed, though the server dropped it |
+| 261217-ujhf-M20 | ios/Operad/App/AppModel.swift | pairing stored the pair without a request answering first | PairingTests.testAnAddressThatDoesNotAnswerKeepsTheOldPair |
+| 261217-ujhf-M21 | ios/Config/Info.plist | registered the operad:// URL scheme again | PairingTests.testTheAppTakesNoPairingLinkFromOutside |
+| 261217-ujhf-M22 | ios/Operad/Pages/ChatPage.swift | an agent's message kept its links | ChatTests.testALinkInAnAgentsMessageIsNotALink |
+| 261217-ujhf-M23 | ios/Operad/Pages/TaskModel.swift | the failed-checks refusal confirmed with pastReviewFindings | TaskPageTests.testDoneRefusedForFailedChecksAsksThenMergesPastThem |
+| 261217-ujhf-M24 | ios/Operad/Pages/TaskModel.swift | any other 409 of Done offered Done anyway | TaskPageTests.testAnUnknownRefusalOfDoneShowsItsLineOnly |
+| 261217-ujhf-M25 | ios/Operad/Pages/TaskModel.swift | the review-findings line no longer matched the server's | TaskPageTests.testDoneRefusedForReviewFindingsAcceptsPastThemAndKeepsWhatWasConfirmed |
+| 261217-ujhf-M26 | ios/Operad/Pairing/PairingCode.swift | plain HTTP was taken for any IPv4 address, public ones included | PairingAddressTests.testAPublicIPAddressInPlainHTTPIsRefused |
+| 261217-ujhf-M27 | ios/Operad/Tailscale/TailnetNode.swift | the node's existing state files were left without file protection | TailnetNodeTests.testTheStateAndItsFilesAreProtectedUntilTheFirstUnlock |
+| 261217-ujhf-M28 | ios/Operad/Server/RefuseRedirects.swift | the session followed a redirect to another origin | StreamTests.testARedirectToAnotherOriginIsNotFollowed |
+| 261217-ujhf-M29 | ios/Operad/Server/OperadServer.swift | the chat stream followed a redirect | StreamTests.testTheStreamFollowsNoRedirect |
+| 261217-ujhf-M30 | ios/Operad/App/AppModel.swift | a second scan while one pairing waited sent its own request | PairingTests.testASecondScanWhileOnePairingWaitsSendsNoSecondRequest |
+| 261217-ujhf-M31 | ios/Operad/Pairing/PairingCode.swift | an IPv4-mapped IPv6 address was not read as the IPv4 address it carries | PairingAddressTests.testPlainHTTPIsForThisNetworkOnly |
+| 261217-ujhf-M32 | ios/Operad/Tailscale/TailnetDialer.swift | a tailnet address with the node off dialled the system network | PairingTests.testATailnetAddressWithTheNodeOffSaysSoAndSendsNothing |
+| 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |
+| 261217-ujhf-M34 | ios/Operad/Tailscale/TailnetNode.swift | the state directory itself was left unprotected when the node started | TailnetNodeTests.testTheStateDirectoryIsProtectedBeforeTheNodeStarts |
+| 261217-ujhf-M35 | ios/Operad/Pages/ListModels.swift | the inbox login prompt was read as Markdown, so it carried links | InboxTests.testALoginPromptShowsNoLinkOfItsOwn |

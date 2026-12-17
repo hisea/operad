@@ -1,0 +1,18 @@
+{
+  "commit": "6e39932dde8ba75d13a79281cb0792d78e74e79f",
+  "go": "go1.26.1",
+  "source": "https://github.com/tailscale/libtailscale.git",
+  "xcframework": "TailscaleKit.xcframework",
+  "deploymentTarget": "17.0",
+  "device": {
+    "slice": "ios-arm64",
+    "archs": "arm64",
+    "bytes": 22891504
+  },
+  "simulator": {
+    "slice": "ios-arm64_x86_64-simulator",
+    "archs": "x86_64 arm64",
+    "bytes": 47630096
+  },
+  "xcframeworkBytes": 74170368
+}
