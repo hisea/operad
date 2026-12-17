@@ -1,0 +1,14 @@
+{
+  "name": "operad-chat-check",
+  "id": "io.operad.desktop.chat-check",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "operad-desktop-native": { "path": "../native" }
+  },
+  "capabilities": {
+    "host": ["call", "post", "event", "go"],
+    "windows": { "kinds": ["normal"] },
+    "openUrl": { "schemes": ["https"] }
+  }
+}

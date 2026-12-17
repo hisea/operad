@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "operad-desktop-native",
+      "version": "0.1.0",
+      "path": "../native",
+      "module": "operad-desktop-native"
+    }
+  ]
+}

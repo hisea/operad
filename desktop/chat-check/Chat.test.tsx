@@ -1,0 +1,239 @@
+// `nsh test`: the chat page on a fake of the generated client (./App.tsx).
+// The test plays the server: it answers each request and sends each chat
+// stream's events. The app's clock is manual: only `app.wait` moves it.
+import { expect, open, test } from "nsh/test";
+
+interface Call {
+  readonly name: string;
+  readonly args: readonly unknown[];
+}
+
+type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string } };
+
+const message = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, from: "agent", text, attachments: [], time: 1, ...extra });
+
+const task = (state: string, extra: Record<string, unknown> = {}) => ({
+  id: "t9",
+  title: "Fix the login page",
+  owner: { type: "project", id: "p1" },
+  state,
+  queue: "default",
+  chat: "chat-task-aaaa",
+  createdAt: 1,
+  updatedAt: 1,
+  ...extra,
+});
+
+const chat = (extra: Record<string, unknown> = {}) => ({
+  id: "chat-task-aaaa",
+  kind: "bot",
+  owner: "scout",
+  agent: "claude",
+  messages: [message("m1", "Fix the login page", { from: "person" })],
+  questions: [],
+  answered: [],
+  lastEventId: "5",
+  ...extra,
+});
+
+interface World {
+  read: unknown;
+  readonly calls: Call[];
+  readonly routes: unknown[];
+  /** Answers by request name; a request with none gets `{}`. */
+  readonly answers: Record<string, (args: readonly unknown[]) => Answer>;
+}
+
+function world(read: unknown = chat()): World {
+  return { read, calls: [], routes: [], answers: {} };
+}
+
+async function openChat(w: World) {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    clock: {},
+    host: {
+      handlers: {
+        call: (data: unknown) => {
+          const call = data as Call;
+          w.calls.push(call);
+          if (call.name === "readChat") return { value: w.read };
+          return w.answers[call.name]?.(call.args) ?? { value: {} };
+        },
+        go: (route: unknown) => void w.routes.push(route),
+      },
+    },
+  });
+  const named = (name: string): Call[] => w.calls.filter((call) => call.name === name);
+  /** Sends one event on the n-th stream (from 1). */
+  const push = (connect: number, data: unknown, id?: string): Promise<void> =>
+    app.host.send("event", { connect, text: `${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n` });
+  const end = (connect: number): Promise<void> => app.host.send("event", { connect, end: true });
+  return { app, named, push, end };
+}
+
+test("reads the chat, follows from its last event id and applies the events in order", async () => {
+  const w = world(chat({ kind: "task", owner: "261217-aaaa", task: task("working", { step: "work" }) }));
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  expect(named("chatEvents")[0]?.args).toEqual(["chat-task-aaaa", "5"]);
+
+  await push(1, { type: "output", from: 0, text: "Reading the" });
+  await app.waitFor("text:Reading the");
+  await push(1, { type: "output", from: 8, text: "login form" });
+  await app.waitFor("text:Reading login form");
+  await push(1, { type: "message", message: message("m2", "The form posts twice.") }, "6");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:output", { state: "gone" });
+  // The same message again (the read and the stream overlap) is shown once.
+  await push(1, { type: "message", message: message("m2", "The form posts twice.") }, "7");
+  await push(1, { type: "task", task: task("pending", { reason: "waits to be accepted" }) }, "8");
+  await app.waitFor("text:waits to be accepted");
+  expect(app.count("id:message:m2")).toBe(1);
+  await push(1, { type: "question", question: { id: "q1", text: "Keep the old form?", askedAt: 1 } }, "9");
+  await app.waitFor("text:Keep the old form?");
+  await push(1, { type: "question-end", question: "q1", reason: "closed" }, "10");
+  await app.waitFor("text:No longer open");
+  expect(app.shows("id:yes:q1")).toBe(false);
+});
+
+test("after the stream ends it reconnects with the last id it saw and applies what came after", async () => {
+  const w = world();
+  const { app, named, push, end } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "message", message: message("m2", "First part.") }, "6");
+  await push(1, { type: "output", from: 0, text: "Second pa" });
+  await app.waitFor("text:Second pa");
+  await end(1);
+  await app.waitFor("text:Reconnecting…");
+  await app.wait(500);
+  await app.waitUntil(() => named("chatEvents").length === 2);
+  expect(named("chatEvents")[1]?.args).toEqual(["chat-task-aaaa", "6"]);
+  // The reply so far is sent again from its start on each connect.
+  await push(2, { type: "output", from: 0, text: "Second part" });
+  await app.waitFor("text:Second part");
+  await push(2, { type: "message", message: message("m3", "Second part, done.") }, "7");
+  await app.waitFor("id:message:m3");
+  await app.waitFor("text:Reconnecting…", { state: "gone" });
+  expect(app.count("id:message:m2")).toBe(1);
+  expect(app.shows("id:output")).toBe(false);
+});
+
+test("the list rests at the bottom: the newest message is lowest", async () => {
+  const w = world();
+  const { app, named, push } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "message", message: message("m2", "Second.") }, "6");
+  await app.waitFor("id:message:m2");
+  const first = app.layout("id:message:m1");
+  const second = app.layout("id:message:m2");
+  const list = app.layout("id:messages");
+  expect(first !== null && second !== null && list !== null).toBe(true);
+  if (first === null || second === null || list === null) return;
+  expect(second.y).toBeGreaterThan(first.y);
+  // Few messages rest against the list's bottom, not its top.
+  expect(Math.round(list.y + list.height - (second.y + second.height))).toBeLessThan(40);
+});
+
+test("a question is answered in place and stays, read only, with its answer", async () => {
+  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }] }] }));
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("text:9000");
+  await app.press("text:9000");
+  await app.waitFor("text:Answered: 9000");
+  expect(named("answerQuestion")[0]?.args).toEqual(["chat-task-aaaa", "q1", { choice: "9000" }]);
+  await push(1, { type: "question-end", question: "q1", reason: "answered" }, "6");
+  expect(app.shows("text:8766")).toBe(false);
+  expect(app.count("text:Answered: 9000")).toBe(1);
+});
+
+test("a reply is sent once and shown once; a reply that opened a new task opens its chat", async () => {
+  const w = world();
+  w.answers["sendMessage"] = (args) => {
+    const body = args[1] as { text: string };
+    return { value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", body.text, { from: "person" }) } };
+  };
+  const { app, named, push } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await app.type("id:draft", "Use the new form");
+  await app.press("id:send");
+  await app.waitFor("id:message:m-sent");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "Use the new form" }]]);
+  expect(app.value("id:draft")).toBe("");
+  await push(1, { type: "message", message: message("m-sent", "Use the new form", { from: "person" }) }, "6");
+  expect(app.count("id:message:m-sent")).toBe(1);
+
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-new", delivered: true } });
+  await app.type("id:draft", "One more thing");
+  await app.press("id:send");
+  await app.waitUntil(() => w.routes.length === 1);
+  expect(w.routes).toEqual([{ page: "chat", chat: "chat-new" }]);
+});
+
+test("a refused reply shows the server's line and keeps the draft", async () => {
+  const w = world();
+  w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: "the chat is stopped" } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Go on");
+  await app.press("id:send");
+  await app.waitFor("text:the chat is stopped");
+  expect(app.value("id:draft")).toBe("Go on");
+});
+
+test("Chinese typed through an input method is sent once it is committed, never while it composes", async () => {
+  const w = world();
+  w.answers["sendMessage"] = (args) => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-zh", (args[1] as { text: string }).text, { from: "person" }) } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.compose("id:draft", "nihao");
+  await app.submit("id:draft");
+  await app.press("id:send");
+  expect(named("sendMessage")).toEqual([]);
+  await app.compose("id:draft", "");
+  await app.type("id:draft", "你好");
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-zh");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "你好" }]]);
+});
+
+test("a task's chat shows the task's state and its actions", async () => {
+  const w = world(chat({ kind: "task", owner: "261217-aaaa", task: task("pending", { reason: "waits to be accepted" }) }));
+  w.answers["doneTask"] = () => ({ value: task("done") });
+  const { app, named } = await openChat(w);
+  await app.waitFor("text:Fix the login page");
+  expect(app.shows("text:Pending")).toBe(true);
+  expect(app.shows("id:runChecksAgain:t9")).toBe(true);
+  expect(app.shows("id:close:t9")).toBe(true);
+  await app.press("id:done:t9");
+  await app.waitFor("text:Done");
+  expect(named("doneTask")[0]?.args).toEqual(["t9", {}]);
+  expect(app.shows("id:done:t9")).toBe(false);
+  expect(app.shows("id:close:t9")).toBe(false);
+});
+
+test("an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named", async () => {
+  const text = [
+    "See [the guide](https://example.com/guide).",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[开始] --> B[完成]",
+    "```",
+    "",
+    "```ts",
+    "const port = 8766;",
+    "```",
+  ].join("\n");
+  const w = world(chat({ messages: [message("m1", text, { attachments: [{ name: "plan.pdf", type: "application/pdf", size: 10 }] })] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  await app.waitFor("id:diagram");
+  expect(app.count("id:diagram")).toBe(1);
+  expect(app.shows("text:plan.pdf")).toBe(true);
+  expect(app.texts().some((line) => line.includes("const port = 8766;"))).toBe(true);
+  await app.press("text:the guide");
+  expect(app.openedUrls()).toEqual([]);
+});
