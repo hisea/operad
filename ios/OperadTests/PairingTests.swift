@@ -141,6 +141,35 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(model.credentials?.url, URL(string: "http://192.168.1.5:4242"))
     }
 
+    func testATailnetAddressWithTheNodeOffSaysSoAndSendsNothing() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let node = TailnetNodeManager(
+            defaults: defaults,
+            hostname: "operad-test",
+            stateBase: base,
+            backend: FakeTailnetNode(),
+            presentLogin: { _ in },
+            dismissLogin: {}
+        )
+        let session = StubURLProtocol.session { _ in .init(status: 200, body: Data(#"{"projects":[]}"#.utf8)) }
+        let model = AppModel(store: PairingStore(defaults: defaults, tokens: tokens), tailnet: node, systemSession: session)
+        XCTAssertFalse(node.isEnabled)
+
+        let paired = await model.pair(scanned: "operad://pair?url=https%3A%2F%2Fmac.tail1.ts.net&token=t")
+
+        XCTAssertFalse(paired)
+        XCTAssertEqual(model.pairingMessage, TailnetNodeError.nodeOff("mac.tail1.ts.net").localizedDescription)
+        XCTAssertEqual(StubURLProtocol.requests, [])
+        XCTAssertNil(tokens.get())
+    }
+
+    func testEverySessionTheAppMakesRefusesRedirects() {
+        XCTAssertTrue(RefuseRedirects.system.delegate === RefuseRedirects.shared)
+        XCTAssertTrue(RefuseRedirects.session(.ephemeral).delegate === RefuseRedirects.shared)
+        XCTAssertTrue(AppModel(store: PairingStore(defaults: defaults, tokens: tokens)).systemSession === RefuseRedirects.system)
+    }
+
     func testTheAppTakesNoPairingLinkFromOutside() {
         // Pairing comes only from the scanner or the typed fields: the app
         // registers no URL scheme, so no link opened elsewhere reaches it.

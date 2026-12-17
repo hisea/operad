@@ -24,17 +24,22 @@ final class AppModel {
     /// The tailnet node of Settings; `nil` in a test that does not need one.
     let tailnet: TailnetNodeManager?
 
+    /// The system network's session of every request to the server.
+    let systemSession: URLSession
+
     init(
         store: PairingStore = PairingStore(),
         tailnet: TailnetNodeManager? = nil,
+        systemSession: URLSession = RefuseRedirects.system,
         makeServer: ((Credentials, AppModel) -> any OperadServer)? = nil
     ) {
         self.store = store
         self.tailnet = tailnet
+        self.systemSession = systemSession
         self.makeServer = makeServer ?? { credentials, model in
             RoutedServer(
                 credentials: credentials,
-                dialer: TailnetDialer(systemSession: RefuseRedirects.system, node: tailnet),
+                dialer: TailnetDialer(systemSession: systemSession, node: tailnet),
                 onRefusedToken: { [weak model] in
                     _Concurrency.Task { @MainActor in model?.tokenRefused(credentials) }
                 }

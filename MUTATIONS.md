@@ -1001,3 +1001,5 @@ merge.
 | 261217-ujhf-M29 | ios/Operad/Server/OperadServer.swift | the chat stream followed a redirect | StreamTests.testTheStreamFollowsNoRedirect |
 | 261217-ujhf-M30 | ios/Operad/App/AppModel.swift | a second scan while one pairing waited sent its own request | PairingTests.testASecondScanWhileOnePairingWaitsSendsNoSecondRequest |
 | 261217-ujhf-M31 | ios/Operad/Pairing/PairingCode.swift | an IPv4-mapped IPv6 address was not read as the IPv4 address it carries | PairingAddressTests.testPlainHTTPIsForThisNetworkOnly |
+| 261217-ujhf-M32 | ios/Operad/Tailscale/TailnetDialer.swift | a tailnet address with the node off dialled the system network | PairingTests.testATailnetAddressWithTheNodeOffSaysSoAndSendsNothing |
+| 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |

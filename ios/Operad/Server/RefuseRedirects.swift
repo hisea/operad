@@ -16,7 +16,9 @@ final class RefuseRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendab
         completionHandler(nil)
     }
 
-    /// A session of `configuration` that follows no redirect.
+    /// A session of `configuration` that follows no redirect: the one way
+    /// the app makes a session, for the system network (`system`) and for the
+    /// tailnet node (`TailscaleKitNode.session`).
     static func session(_ configuration: URLSessionConfiguration) -> URLSession {
         URLSession(configuration: configuration, delegate: shared, delegateQueue: nil)
     }
