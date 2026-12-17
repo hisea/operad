@@ -601,3 +601,5 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |

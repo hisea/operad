@@ -40,8 +40,30 @@ describe("long results", () => {
     expect(event?.content).toContain("characters were cut");
     expect(event?.content).not.toContain(LONG);
     const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole message");
     expect(lastLine).toContain("read_task");
     expect(lastLine).toContain(task);
+    stream.close();
+    await f.stop();
+  });
+
+  test("read_task returns a long report and instruction whole, and its cut event names read_task", async () => {
+    const f = await fixture();
+    const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: LONG });
+    const task = String(opened.task);
+    expect((await ok(f, "read_task", { task })).instructions).toEqual([LONG]);
+    const stream = await listen(f);
+    await ok(f, "report_on_task", { task, text: LONG });
+    const event = await stream.next();
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "working", reason: "report" });
+    expect(event?.content).toContain("characters were cut");
+    expect(event?.content).not.toContain(LONG);
+    const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole report");
+    expect(lastLine).toContain("read_task");
+    expect(lastLine).toContain(task);
+    const read = await ok(f, "read_task", { task });
+    expect((read.reports as { text: string }[])[0]?.text).toBe(LONG);
     stream.close();
     await f.stop();
   });

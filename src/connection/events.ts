@@ -143,12 +143,12 @@ export function openFeed(options: FeedOptions): Feed {
     const out: ChannelNotification[] = [];
     for (const report of reports.slice(before?.reports ?? 0)) {
       if (report.silent) continue;
-      out.push(notification(task, "report", `${named(task)} reports:\n\n${clipEvent(report.text, task.id)}`));
+      out.push(notification(task, "report", `${named(task)} reports:\n\n${clipEvent(report.text, task.id, "report")}`));
     }
     if (key !== "" && key !== before?.key) {
       const last = await lastMessage(options.chats, task);
       const why = task.state === "pending" && task.reason !== undefined ? `: ${task.reason}` : "";
-      const said = last === undefined ? "" : `\n\n${clipEvent(last, task.id)}`;
+      const said = last === undefined ? "" : `\n\n${clipEvent(last, task.id, "message")}`;
       out.push(
         notification(
           task,
@@ -158,7 +158,7 @@ export function openFeed(options: FeedOptions): Feed {
       );
     }
     for (const question of newQuestions) {
-      out.push(notification(task, "waiting", clipEvent(question.prompt, task.id)));
+      out.push(notification(task, "waiting", clipEvent(question.prompt, task.id, "question")));
     }
     if (closed) return;
     for (const item of out) options.send(item);
