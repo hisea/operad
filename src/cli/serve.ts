@@ -1,10 +1,11 @@
 /**
  * The server process: opens the store, starts the agents, the tasks runner and
- * the MCP endpoint, and holds the home's lock so only one serve runs per home.
+ * the HTTP resources and MCP endpoint, and holds the home's lock so only one serve runs per home.
  */
 
 import { mkdirSync, rmSync } from "node:fs";
-import { defaultAgentNames, readAgentsSettings } from "../agents/index.ts";
+import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
+import { openBots } from "../bots/index.ts";
 import { startMcpServer } from "../connection/index.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
@@ -132,6 +133,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       projects: runner.served,
       port: options.port,
       log,
+      resources: {
+        tasks: runner.tasks,
+        bots: openBots({ store, home }),
+        agents: agents.settings,
+        agentNames: defaultAgentNames(agents.settings),
+        readUsage: () => readAgentUsage({ settings: agents.settings, home }),
+      },
     });
     undo.push(() => mcp.stop());
     const port = Number(new URL(mcp.url).port);

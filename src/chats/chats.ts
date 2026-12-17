@@ -52,6 +52,7 @@ import {
   type ChatEvent,
   type ChatEventStream,
   type ChatMessage,
+  type ChatOutput,
   type ChatMessageSender,
   type ChatStreamOptions,
   type Chats,
@@ -179,6 +180,9 @@ class ChatService implements Chats {
   private readonly ready: Promise<void>;
   private readonly stopping = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
+  /** The running reply's text so far, by chat; it is not stored until the reply ends. */
+  private readonly outputs = new Map<string, string>();
+  private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
 
   constructor(options: ChatsOptions) {
     if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
@@ -506,6 +510,31 @@ class ChatService implements Chats {
     }
   }
 
+  watchOutput(id: string, listener: (output: ChatOutput) => void): () => void {
+    const chatId = requireText(id, "chat id");
+    let listeners = this.outputListeners.get(chatId);
+    if (listeners === undefined) {
+      listeners = new Set();
+      this.outputListeners.set(chatId, listeners);
+    }
+    listeners.add(listener);
+    const sofar = this.outputs.get(chatId);
+    if (sofar !== undefined && sofar.length > 0) listener({ from: 0, text: sofar });
+    return () => {
+      const current = this.outputListeners.get(chatId);
+      current?.delete(listener);
+      if (current?.size === 0) this.outputListeners.delete(chatId);
+    };
+  }
+
+  private addOutput(chatId: string, text: string): void {
+    const before = this.outputs.get(chatId) ?? "";
+    this.outputs.set(chatId, before + text);
+    for (const listener of [...(this.outputListeners.get(chatId) ?? [])]) {
+      listener({ from: before.length, text });
+    }
+  }
+
   stream(id: string, options: ChatStreamOptions = {}): ChatEventStream {
     if (this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id")) === undefined) {
       throw new ChatNotFoundError(id);
@@ -809,6 +838,7 @@ class ChatService implements Chats {
       for await (const event of session?.events ?? []) {
         if (event.type === "text") {
           replyText += event.text;
+          this.addOutput(chatId, event.text);
         } else if (event.type === "question") {
           await this.recordQuestion(chatId, active, event.question);
         } else if (event.type === "question-end") {
@@ -848,6 +878,8 @@ class ChatService implements Chats {
             }
           : {}),
       });
+      // The stored reply replaces what streamed.
+      this.outputs.delete(chatId);
       const appended = this.store.append([
         {
           kind: MESSAGE_FACT,
@@ -912,6 +944,7 @@ class ChatService implements Chats {
     } finally {
       active.ended = true;
       active.resolveSession(undefined);
+      this.outputs.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }
   }

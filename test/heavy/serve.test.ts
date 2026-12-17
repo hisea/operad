@@ -3,6 +3,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { operadClient } from "../../desktop/src/api/operad-api.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -107,6 +108,18 @@ describe("operad serve", () => {
     expect(ended?.meta).toMatchObject({ id: task, reason: "ended" });
     expect(await ok(client, "read_task", { task })).toMatchObject({ state: "done" });
     events.close();
+
+    // An app's token reads the resources; the session's does not.
+    const app = await output(operad(home, ["serve", "token", "--client", "desktop"], port));
+    expect(app.code).toBe(0);
+    const appToken = app.out.trim();
+    expect(appToken).toMatch(/^operad_/);
+    const api = operadClient({ baseUrl: `http://127.0.0.1:${port}`, token: appToken });
+    expect((await api.listProjects()).projects.map((project) => project.id)).toEqual(["p"]);
+    expect(await api.readTask(task)).toMatchObject({ id: task, state: "done" });
+    expect((await api.readAgentSettings()).agents.map((agent) => agent.name)).toEqual(["fake"]);
+    const refused = await fetch(`http://127.0.0.1:${port}/v1/projects`, { headers: { authorization: `Bearer ${token}` } });
+    expect(refused.status).toBe(401);
 
     const stopped = await output(operad(home, ["serve", "stop"], port));
     expect(stopped.out).toContain("stopped");

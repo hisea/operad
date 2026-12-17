@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
@@ -12,6 +13,7 @@ import { messageOf } from "../platform/support.ts";
 import { SCHEMA_VERSION } from "../store/index.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
 import { checkProjectBriefs } from "../projects/brief.ts";
+import { projectLogDirectory } from "../projects/log.ts";
 import { AGENT_PROGRAMS } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { runFilePath, storePath } from "./home.ts";
@@ -134,6 +136,15 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
     );
     const briefs = checkProjectBriefs(project.path);
     add(briefs.ok, `project ${project.id} brief`, briefs.detail);
+    const logs = projectLogDirectory(home, project.id);
+    const oldLogs = join(project.path, ".operad", "logs");
+    add(
+      true,
+      `project ${project.id} logs`,
+      existsSync(oldLogs)
+        ? `${logs}; old ${oldLogs} can be removed by hand`
+        : logs,
+    );
   }
 
   let mine: { readonly url: string; readonly pid: number } | undefined;

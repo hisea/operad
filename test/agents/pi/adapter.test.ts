@@ -131,6 +131,16 @@ function contexts(h: Harness): string[] {
 }
 
 describe("the pi adapter session", () => {
+  test("uses the home from its options for the agent and session folders", async () => {
+    const h = setup([{ text: "ok" }], {
+      adapter: { agentDir: undefined, sessionDir: undefined },
+    });
+    const session = await h.adapter.start(request(h));
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("done");
+    expect(existsSync(join(h.dir, "home", "harness", "pi", "sessions"))).toBe(true);
+  });
+
   test("starts a session, streams text, reports a tool call, usage, cost and end", async () => {
     const h = setup([
       {

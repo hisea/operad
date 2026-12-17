@@ -85,10 +85,22 @@ function stateKey(task: Task): string {
   return `${task.state}|${task.reason ?? ""}|${task.head}|${task.messages.length}`;
 }
 
-async function lastMessage(chats: Chats, task: Task): Promise<string | undefined> {
+interface LastText {
+  readonly text: string;
+  readonly kind: "message" | "result";
+  readonly index?: number;
+}
+
+async function lastMessage(chats: Chats, task: Task): Promise<LastText | undefined> {
   const chat = await chats.get(task.id);
-  const spoken = chat?.messages.findLast((item) => item.role === "agent" && item.text.length > 0);
-  return spoken?.text ?? task.result;
+  const messages = chat?.messages ?? [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const item = messages[index];
+    if (item !== undefined && item.role === "agent" && item.text.length > 0) {
+      return { text: item.text, kind: "message", index };
+    }
+  }
+  return task.result === undefined ? undefined : { text: task.result, kind: "result" };
 }
 
 function named(task: Task): string {
@@ -148,7 +160,7 @@ export function openFeed(options: FeedOptions): Feed {
     if (key !== "" && key !== before?.key) {
       const last = await lastMessage(options.chats, task);
       const why = task.state === "pending" && task.reason !== undefined ? `: ${task.reason}` : "";
-      const said = last === undefined ? "" : `\n\n${clipEvent(last, task.id, "message")}`;
+      const said = last === undefined ? "" : `\n\n${clipEvent(last.text, task.id, last.kind, last.index)}`;
       out.push(
         notification(
           task,

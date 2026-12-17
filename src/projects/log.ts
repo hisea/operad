@@ -15,8 +15,31 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+
+export interface ProjectLogLocation {
+  readonly projectPath: string;
+  readonly projectId?: string | undefined;
+  readonly logDirectory?: string | undefined;
+  readonly home: string;
+}
+
+/** Where a project's prepare, check and merge logs go, under the server home. */
+export function projectLogDirectory(home: string, project: string): string {
+  const root = resolve(home, "logs");
+  const directory = resolve(root, safeLogName(project));
+  if (dirname(directory) !== root) {
+    throw new Error(`project log folder "${project}" is not a folder inside ${root}`);
+  }
+  return directory;
+}
+
+/** A project's log folder from a caller's options, defaulting under the server home. */
+export function projectLogDirectoryFor(options: ProjectLogLocation): string {
+  if (options.logDirectory !== undefined) return options.logDirectory;
+  return projectLogDirectory(options.home, options.projectId ?? basename(options.projectPath));
+}
 
 /** The bytes kept from the start of a log. */
 export const LOG_HEAD_BYTES = 2 * 1024 * 1024;
@@ -131,14 +154,16 @@ export interface ProjectLogger {
   readFrom?(offset: number): Promise<string>;
 }
 
-/** A name safe for a log file, bounded so a long task id cannot break the filesystem. */
+/** A name safe for a log file or folder, bounded so a long task id cannot break the filesystem. */
 export function safeLogName(name: string): string {
-  const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
-  if (safe.length <= 100) return safe.length === 0 ? "_" : safe;
-  const hash = createHash("sha256").update(safe).digest("hex").slice(0, 8);
+  if (name.length > 0 && name.length <= 100 && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) {
+    return name;
+  }
+  const cleaned = name.replace(/[^A-Za-z0-9._-]/g, "_");
+  const safe = cleaned.replace(/^\.+/, (dots) => "_".repeat(dots.length)) || "_";
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 8);
   return `${safe.slice(0, 90)}-${hash}`;
 }
-
 /**
  * Creates a log file under `directory` and returns a writer that appends to it
  * and caps it when it grows past the head and tail limits.

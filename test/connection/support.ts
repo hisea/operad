@@ -40,8 +40,18 @@ export async function fixture(options: FixtureOptions = {}) {
   const store = openStore({ path: join(root, "store.sqlite") });
   const adapter = new FakeAdapter("fake");
   const chats = openChats({ store, adapters: [adapter] });
-  const alpha = openProjects({ store, projectPath: alphaPath });
-  const beta = openProjects({ store, projectPath: betaPath });
+  const alpha = openProjects({
+    store,
+    projectPath: alphaPath,
+    projectId: "alpha",
+    home: join(root, "home"),
+  });
+  const beta = openProjects({
+    store,
+    projectPath: betaPath,
+    projectId: "beta",
+    home: join(root, "home"),
+  });
   const served = [
     { id: "alpha", projects: alpha },
     { id: "beta", projects: beta },

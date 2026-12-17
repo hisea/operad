@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
@@ -14,6 +14,7 @@ import {
   openProjects,
   openStore,
   openTasks,
+  projectLogDirectory,
   readProjectSettings,
   validateProjectSettings,
 } from "../../src/index.ts";
@@ -192,7 +193,7 @@ describe("project settings", () => {
     );
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
-      const projects = openProjects({ store, projectPath: root });
+      const projects = openProjects({ store, projectPath: root, home: join(root, "home") });
       expect(projects.settings().checks).toEqual(["true"]);
       const task = projects.openTask({
         owner: { type: "project", id: root },
@@ -278,5 +279,44 @@ describe("check log capping", () => {
     await logger.cap();
     expect(statSync(logger.path).size).toBeLessThanOrEqual(300 + 200);
     expect(readFileSync(logger.path, "utf8")).toContain("bytes were cut from this log");
+  });
+});
+
+describe("project log folders", () => {
+  test("every project name stays one folder inside the home logs", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const logs = join(home, "logs");
+    const names = ["..", ".", ".x", "a/b", "a\\b", "/tmp/escape", "C:\\escape"];
+    for (const name of names) {
+      const directory = projectLogDirectory(home, name);
+      expect(dirname(directory)).toBe(logs);
+      const folder = basename(directory);
+      expect(folder.length).toBeGreaterThan(0);
+      expect(folder.startsWith(".")).toBe(false);
+      expect(folder).not.toMatch(/^\.+$/);
+      expect(folder).not.toContain("/");
+      expect(folder).not.toContain("\\");
+    }
+  });
+
+  test("distinct project ids give distinct folders and safe names stay as they are", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const long = "x".repeat(120);
+    const ids = [
+      "a/b",
+      "a\\b",
+      "a_b",
+      ".x",
+      "_x",
+      `${long}-one`,
+      `${long}-two`,
+      "",
+    ];
+    const folders = ids.map((id) => basename(projectLogDirectory(home, id)));
+    expect(new Set(folders).size).toBe(ids.length);
+    expect(projectLogDirectory(home, "a_b")).toBe(join(home, "logs", "a_b"));
+    expect(projectLogDirectory(home, "_x")).toBe(join(home, "logs", "_x"));
   });
 });

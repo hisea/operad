@@ -656,6 +656,32 @@ merge.
 | 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
 | 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
 | 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-s76j-M1 | src/connection/http.ts | let any token through to the resources | client tokens > no resource is served without a client token, with a wrong one, or with a session's |
+| 261217-s76j-M2 | src/connection/http.ts | kept a stream open after its client token was revoked | client tokens > a revoked client token is refused, and its open stream ends |
+| 261217-s76j-M3 | src/connection/stream.ts | ignored Last-Event-ID and replayed the chat from its start | the stream > delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect |
+| 261217-s76j-M4 | src/chats/chats.ts | did not give a new output listener the reply so far | the stream > a reconnect during a reply gets the reply so far again |
+| 261217-s76j-M5 | src/chats/chats.ts | did not pass the agent's output on as it came | the stream > delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect |
+| 261217-s76j-M6 | src/connection/stream.ts | sent no task state or step changes on a task's chat stream | the stream > a task's chat streams its state and step changes |
+| 261217-s76j-M7 | src/connection/resources.ts | recorded a person's answer as relayed | the inbox > shows a pending task and a question, and a person's answer reaches the waiting session |
+| 261217-s76j-M8 | src/connection/resources.ts | listed a working task's question in the inbox as the task | the inbox > shows a pending task and a question, and a person's answer reaches the waiting session |
+| 261217-s76j-M9 | src/connection/resources.ts | Done merged past failed checks without the person confirming | tasks > Done merges a task waiting to be accepted, and asks to confirm past failed checks |
+| 261217-s76j-M10 | src/connection/resources.ts | Move to front did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M11 | src/connection/resources.ts | Run checks again did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M12 | src/connection/resources.ts | Close did nothing | tasks > Close, Move to front and Run checks again |
+| 261217-s76j-M13 | src/connection/resources.ts | recorded a session, not the project's chat, as the opener of a task a person opened | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M14 | src/connection/http.ts | skipped checking a body against its schema | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M15 | src/connection/resources.ts | did not give a reply to a working task to its running session | chats > a reply to a working task reaches its running session, and one to a queued task waits |
+| 261217-s76j-M16 | src/connection/resources.ts | ran a project's chat outside the project's folder | chats > a reply in a project's chat opens it and its agent answers in the project's folder |
+| 261217-s76j-M17 | src/connection/resources.ts | dropped the bot's model from its chat | chats > a reply in a bot's chat runs the bot's agent and model in its folder |
+| 261217-s76j-M18 | src/connection/resources.ts | named the agent, not its subscription, as its usage row | the agents' settings > shows each agent's settings and the usage of its subscription |
+| 261217-s76j-M19 | src/connection/resources.ts | dropped a usage row's stale mark and reason | the agents' settings > shows each agent's settings and the usage of its subscription |
+| 261217-s76j-M20 | src/connection/resources.ts | ignored the state filter of the task list | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M21 | src/connection/resources.ts | dropped the text the server added to a message | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M22 | src/connection/resources.ts | served a chat that does not exist | chats > a reply in a bot's chat runs the bot's agent and model in its folder |
+| 261217-s76j-M23 | scripts/generate-api.ts | never found a generated file out of date | the generated files > a file that differs from the description is out of date |
+| 261217-s76j-M24 | scripts/generate-api.ts | did not check that a property's $ref resolves | the description > the check finds an inline object, a lost reference and a path parameter with no definition |
+| 261217-s76j-M25 | src/connection/api.ts | served a route for any method | the routes > a path the description does not name is not served, and a wrong method is refused |
+| 261217-s76j-M26 | src/cli/main.ts | printed no token for serve token --client | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |
 | 261217-wzxp-M7 | src/chats/chats.ts | read sender and appended text from the caller's message input | who sent a task's chat messages > an app-style input cannot set a sender or appended text |
 | 261217-wzxp-M8 | src/connection/tools.ts | omitted the server's added text from a chat message in read_task | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M9 | src/tasks/runner.ts | split a new-session re-run's same-sender messages instead of joining them | after the server is killed > a re-run in a new session posts several messages as one joined message |
@@ -665,9 +691,25 @@ merge.
 | 261217-wzxp-M13 | src/chats/persistence.ts | read a malformed stored sender as the server instead of leaving it a person | who sent a task's chat messages > a malformed stored sender reads as a person message |
 | 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
 | 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |
+| 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
 | 261217-wzxp-M14 | src/connection/tools.ts | dropped added from each read_task instruction entry | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M15 | src/tasks/runner.ts | did not record the server-added text on the task's message | who sent a task's chat messages > instructions keep server-added failure text out of the chat slice |
 | 261217-wzxp-M16 | src/connection/tools.ts | showed the brief in an instruction's text instead of the opener text and brief name | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-s76j-M27 | src/connection/stream.ts | let a stream grow without limit while its client did not read | a chat's stream > a client that never reads is closed once it falls behind the limit, and resumes from its last id |
+| 261217-s76j-M28 | src/connection/stream.ts | sent one heartbeat and no more | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M29 | src/connection/stream.ts | armed the heartbeat but wrote nothing on it | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M30 | src/connection/stream.ts | kept beating after the stream ended | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M31 | src/connection/resources.ts | ordered tasks of the same time as gathered, not by id | the order of what came at the same time > tasks and the inbox are ordered by id when their times are equal |
+| 261217-s76j-M32 | src/connection/resources.ts | ordered inbox items of the same time as gathered, not by id | the order of what came at the same time > tasks and the inbox are ordered by id when their times are equal |
+| 261217-s76j-M33 | src/connection/resources.ts | dropped a stored message's added text | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M34 | src/connection/resources.ts | dropped a stored message's sender | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M35 | src/connection/resources.ts | opened a person's task with the project's chat as opener without opening that chat | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M36 | src/connection/server.ts | served MCP to a client token | client tokens > a client token is refused on MCP, for a call and for the event stream |
+| 261217-s76j-M37 | src/connection/resources.ts | showed a task's first instruction with the brief added to it | tasks > opens a task from a project and lists and reads it |
+| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
+| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
+| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
+| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
 | 261217-p6rj-M1 | src/tasks/runner.ts | project settings reload updated the projects view but not the tasks queue settings | live settings changes > raising a queue's places lets a queued task start without a restart |
 | 261217-p6rj-M2 | src/tasks/runner.ts | project settings reload updated the tasks queue settings but not the project settings view | live settings changes > lowering a queue's places stops no running task |
 | 261217-p6rj-M3 | src/tasks/runner.ts | agents settings reload cleared the adapters' models instead of applying the new one | live settings changes > a changed model is used by the next session started |
@@ -688,6 +730,8 @@ merge.
 | 261217-p6rj-M18 | src/platform/watch.ts | watchFile's fallback reported on every tick instead of only when the file stat changed | watchFile reports nothing on a quiet fallback tick |
 | 261217-p6rj-M19 | src/tasks/runner.ts | did not pass an injected clock with timers to the watches | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
+| 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
+| 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
 | 261217-rfpr-M1 | src/tasks/runner.ts | opened the automatic review in the default queue instead of the review queue | automatic review > a pending task gets a review opened in the set queue |
@@ -697,3 +741,16 @@ merge.
 | 261217-rfpr-M5 | src/tasks/runner.ts | gave a different reason when the review had no parsable findings block | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
 | 261217-rfpr-M6 | src/tasks/runner.ts | opened a review when the project had no review setting | automatic review > no review setting means no review is opened |
 | 261217-rfpr-M7 | src/tasks/tasks.ts | did not stop the automatic review when the opener replied | automatic review > an opener's reply stops the automatic round in progress |
+| 261217-s76j-M38 | src/connection/stream.ts | left the store watcher registered when the stream closed during its replay | a chat's stream > a resume whose backlog is over the limit closes during the replay and releases both watchers |
+| 261217-s76j-M39 | src/connection/stream.ts | closed a stream as soon as one event took it past the limit, though its client reads | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
+| 261217-s76j-M40 | src/connection/stream.ts | sent the agent's output as one event whatever its size | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
+| 261217-s76j-M41 | src/connection/stream.ts | closed a stream after a number of writes, read or not | a chat's stream > a client that reads drains a few hundred heartbeats and stays open |
+| 261217-s76j-M42 | src/connection/resources.ts | opened the task before the project's chat, so a failed chat left a task | tasks > a project whose chat cannot be opened opens no task |
+| 261217-s76j-M43 | src/connection/resources.ts | left the brief out of the task resource | tasks > opens a task from a project and lists and reads it |
+| 261217-8hpq-M1 | src/connection/tools.ts | ignored before and always returned the last 30 chat messages | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M2 | src/connection/tools.ts | dropped chat_total from read_task | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M3 | src/connection/tools.ts | dropped the message index and before value from a cut message channel event note | long results > a long chat message is cut in the event with its index and returned whole by before |
+| 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
+| 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
+| 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
+| 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |

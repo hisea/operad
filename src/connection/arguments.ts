@@ -3,7 +3,7 @@
 import { isRecord } from "../platform/support.ts";
 
 export interface PropertySchema {
-  readonly type: "string" | "boolean" | "array";
+  readonly type: "string" | "boolean" | "number" | "array";
   readonly description: string;
   readonly enum?: readonly string[] | undefined;
   readonly items?: { readonly type: "string" } | undefined;
@@ -34,6 +34,12 @@ function checkOne(name: string, property: PropertySchema, value: unknown): void 
   if (property.type === "boolean") {
     if (typeof value !== "boolean") {
       throw new InvalidToolArguments(`argument "${name}" must be a boolean`);
+    }
+    return;
+  }
+  if (property.type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new InvalidToolArguments(`argument "${name}" must be a number`);
     }
     return;
   }
