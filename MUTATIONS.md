@@ -753,3 +753,4 @@ merge.
 | 261217-zxrq-M5 | src/tasks/tasks.ts | left a bot's task waiting for acceptance instead of becoming done when its checks pass | a bot's chat memory and tasks > a bot's task runs in the bot's folder and ends without a merge |
 | 261217-zxrq-M6 | src/tasks/tasks.ts | opened a proposed task queued instead of waiting in the inbox for the person | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
 | 261217-zxrq-M7 | src/cli/doctor.ts | accepted a missing bot folder and only reported its missing memory | doctor > doctor names a bot with a missing folder |
+| 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
