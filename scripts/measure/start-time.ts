@@ -3,11 +3,11 @@
  * (401 from /mcp without a token), median of 10, cold and warm, on an empty
  * home and on a home with one project and 50 stored tasks.
  *
- * Cold is a fresh operad home AND a fresh user HOME per run, so Bun's
- * transpiler cache under $HOME/Library/Caches/bun is empty too. Warm uses the
- * same operad home already served once and a user HOME primed by one earlier
- * serve, so both the home and Bun's cache are warm. Both run a new Bun process;
- * OS page cache is left as the machine has it.
+ * Cold is a fresh operad home, a fresh user HOME and a fresh
+ * BUN_RUNTIME_TRANSPILER_CACHE_PATH folder per run, so Bun's runtime
+ * transpiler cache is empty too. Warm uses the same operad home already served
+ * once and a user HOME and cache folder both primed by one earlier serve. Both
+ * run a new Bun process; OS page cache is left as the machine has it.
  *
  * Run: bun scripts/measure/start-time.ts
  */
@@ -21,6 +21,7 @@ import {
   median,
   removePath,
   round,
+  runMeasurement,
   seedHome,
   spawnServe,
   stopServe,
@@ -29,10 +30,12 @@ import {
 
 const RUNS = 10;
 
-async function measureOne(home: string, userHome: string): Promise<number> {
+async function measureOne(home: string, userHome: string, cachePath: string): Promise<number> {
   const port = await freePort();
   const started = performance.now();
-  const child = spawnServe(home, port, userHome);
+  const child = spawnServe(home, port, userHome, {
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: cachePath,
+  });
   try {
     await waitForServe(child, port);
     return performance.now() - started;
@@ -82,13 +85,16 @@ async function main(): Promise<void> {
     for (let index = 0; index < RUNS; index += 1) {
       const home = join(root, `cold-empty-${index}`);
       const coldUserHome = join(root, `cold-empty-user-${index}`);
+      const coldCache = join(root, `cold-empty-cache-${index}`);
       mkdirSync(home, { recursive: true });
       mkdirSync(coldUserHome, { recursive: true });
+      mkdirSync(coldCache, { recursive: true });
       try {
-        coldEmpty.push(await measureOne(home, coldUserHome));
+        coldEmpty.push(await measureOne(home, coldUserHome, coldCache));
       } finally {
         removePath(home);
         removePath(coldUserHome);
+        removePath(coldCache);
       }
     }
     results.push(summarize("empty home", "cold", coldEmpty));
@@ -97,10 +103,12 @@ async function main(): Promise<void> {
     mkdirSync(warmEmpty, { recursive: true });
     const warmEmptyUser = join(root, "warm-empty-user");
     mkdirSync(warmEmptyUser, { recursive: true });
-    await measureOne(warmEmpty, warmEmptyUser);
+    const warmEmptyCache = join(root, "warm-empty-cache");
+    mkdirSync(warmEmptyCache, { recursive: true });
+    await measureOne(warmEmpty, warmEmptyUser, warmEmptyCache);
     const warmEmptyRuns: number[] = [];
     for (let index = 0; index < RUNS; index += 1) {
-      warmEmptyRuns.push(await measureOne(warmEmpty, warmEmptyUser));
+      warmEmptyRuns.push(await measureOne(warmEmpty, warmEmptyUser, warmEmptyCache));
     }
     results.push(summarize("empty home", "warm", warmEmptyRuns));
 
@@ -108,13 +116,16 @@ async function main(): Promise<void> {
     for (let index = 0; index < RUNS; index += 1) {
       const home = join(root, `cold-populated-${index}`);
       const coldUserHome = join(root, `cold-populated-user-${index}`);
+      const coldCache = join(root, `cold-populated-cache-${index}`);
       copyHome(populatedTemplate, home);
       mkdirSync(coldUserHome, { recursive: true });
+      mkdirSync(coldCache, { recursive: true });
       try {
-        coldPopulated.push(await measureOne(home, coldUserHome));
+        coldPopulated.push(await measureOne(home, coldUserHome, coldCache));
       } finally {
         removePath(home);
         removePath(coldUserHome);
+        removePath(coldCache);
       }
     }
     results.push(summarize("1 project + 50 stored tasks", "cold", coldPopulated));
@@ -123,10 +134,12 @@ async function main(): Promise<void> {
     copyHome(populatedTemplate, warmPopulated);
     const warmPopulatedUser = join(root, "warm-populated-user");
     mkdirSync(warmPopulatedUser, { recursive: true });
-    await measureOne(warmPopulated, warmPopulatedUser);
+    const warmPopulatedCache = join(root, "warm-populated-cache");
+    mkdirSync(warmPopulatedCache, { recursive: true });
+    await measureOne(warmPopulated, warmPopulatedUser, warmPopulatedCache);
     const warmPopulatedRuns: number[] = [];
     for (let index = 0; index < RUNS; index += 1) {
-      warmPopulatedRuns.push(await measureOne(warmPopulated, warmPopulatedUser));
+      warmPopulatedRuns.push(await measureOne(warmPopulated, warmPopulatedUser, warmPopulatedCache));
     }
     results.push(summarize("1 project + 50 stored tasks", "warm", warmPopulatedRuns));
 
@@ -143,4 +156,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+await runMeasurement("start-time", main);

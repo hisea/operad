@@ -3,8 +3,9 @@
  *  - idle for 60 s on a home with one project and 50 stored tasks;
  *  - while two fake-agent tasks run through prepare, work, check and merge.
  * The task project's prepare and check commands each sleep 2 s so the pipeline
- * has a measured window. One untracked serve primes Bun's transpiler cache and
- * then both measurements use the warm cache. Only the main serve pid is
+ * has a measured window. One untracked serve primes Bun's runtime transpiler
+ * cache under the temporary user HOME and then both measurements use the warm
+ * cache. Only the main serve pid is
  * sampled; agent workers and command children are not.
  *
  * Run: bun scripts/measure/load.ts
@@ -19,6 +20,7 @@ import {
   median,
   removePath,
   round,
+  runMeasurement,
   sampleProcess,
   seedHome,
   sleep,
@@ -282,4 +284,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+await runMeasurement("load", main);

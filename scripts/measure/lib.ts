@@ -1,21 +1,42 @@
 /** Shared helpers for the measurement scripts: temporary homes, a serve process, ps samples and MCP calls. */
 
+import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createSessionToken, openProjects, openStore } from "../../src/index.ts";
+import {
+  killProcessGroup,
+  listEnvCarriers,
+  processTree,
+  readProcessTable,
+  type ProcessRow,
+} from "../../src/platform/index.ts";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../..");
 export const BIN = join(REPO_ROOT, "bin/operad.ts");
 export const BUN = process.execPath;
 
+/** The environment variable that marks every process started for one serve measurement. */
+export const MEASURE_CHILD_ENV = "OPERAD_MEASURE_CHILD";
+
+const tempRoots = new Set<string>();
+const activeServes = new Set<ServeChild>();
+let handlersInstalled = false;
+let stoppingProcess = false;
+let cleaning: Promise<void> | undefined;
+let nextServerId = 1;
+
 export function makeTempRoot(prefix = "operad-measure-"): string {
-  return mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  tempRoots.add(root);
+  return root;
 }
 
 export function removePath(path: string): void {
   rmSync(path, { recursive: true, force: true });
+  tempRoots.delete(path);
 }
 
 export function sleep(ms: number): Promise<void> {
@@ -117,7 +138,10 @@ export function copyHome(source: string, destination: string): void {
 }
 
 /** A child environment that keeps every home path inside the temporary measurement root. */
-export function childEnv(userHome: string): Record<string, string> {
+export function childEnv(
+  userHome: string,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined) env[name] = value;
@@ -125,19 +149,191 @@ export function childEnv(userHome: string): Record<string, string> {
   env["HOME"] = userHome;
   delete env["OPERAD_HOME"];
   delete env["OPERAD_PORT"];
+  delete env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"];
+  for (const [name, value] of Object.entries(extra)) env[name] = value;
   return env;
 }
 
-export type ServeChild = Bun.Subprocess<"ignore", "ignore", "pipe">;
+function rowIdentity(row: Pick<ProcessRow, "pid" | "startSec">): string {
+  return `${row.pid}@${row.startSec}`;
+}
 
-export function spawnServe(home: string, port: number, userHome: string): ServeChild {
-  return Bun.spawn({
-    cmd: [BUN, BIN, "serve", "--home", home, "--port", String(port)],
-    env: childEnv(userHome),
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "pipe",
+/** Every live process of one serve: its tree, the marker carriers and any earlier tracked row. */
+async function relatedRows(
+  serve: ServeChild,
+  rows: readonly ProcessRow[],
+  tracked: ReadonlyMap<string, ProcessRow> = new Map(),
+): Promise<readonly ProcessRow[]> {
+  const found = new Map<string, ProcessRow>();
+  const addTree = (root: number): void => {
+    const rootRow = rows.find((row) => row.pid === root);
+    if (rootRow !== undefined) found.set(rowIdentity(rootRow), rootRow);
+    for (const row of processTree(rows, root)) found.set(rowIdentity(row), row);
+  };
+  if (rows.some((row) => row.pid === serve.pid)) addTree(serve.pid);
+  let carriers: readonly number[] = [];
+  try {
+    carriers = await listEnvCarriers(MEASURE_CHILD_ENV, serve.marker);
+  } catch {
+    carriers = [];
+  }
+  for (const pid of carriers) {
+    if (rows.some((row) => row.pid === pid)) addTree(pid);
+  }
+  for (const [key, saved] of tracked) {
+    const live = rows.find((row) => rowIdentity(row) === key && row.startSec === saved.startSec);
+    if (live !== undefined) found.set(key, live);
+  }
+  return [...found.values()].filter((row) => row.pid !== process.pid);
+}
+
+export class ServeChild {
+  readonly pid: number;
+  readonly marker: string;
+  readonly exited: Promise<number | null>;
+  private readonly child: ChildProcess;
+  private stderrBuffer = "";
+  private code: number | null = null;
+  private finishedFlag = false;
+  private stopping: Promise<void> | undefined;
+
+  constructor(child: ChildProcess, marker: string) {
+    if (child.pid === undefined) throw new Error("the serve process has no pid");
+    this.child = child;
+    this.pid = child.pid;
+    this.marker = marker;
+    if (child.stderr !== null) {
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => {
+        this.stderrBuffer += chunk;
+      });
+    }
+    this.exited = new Promise((resolveExited) => {
+      let settled = false;
+      const finish = (code: number | null): void => {
+        if (settled) return;
+        settled = true;
+        this.code = code ?? this.code;
+        this.finishedFlag = true;
+        resolveExited(this.code);
+      };
+      child.once("error", (error) => {
+        this.stderrBuffer += `\n${error.message}`;
+        finish(this.code);
+      });
+      child.once("exit", (code) => {
+        this.code = code;
+        this.finishedFlag = true;
+      });
+      child.once("close", (code) => finish(code ?? this.code));
+    });
+  }
+
+  get finished(): boolean {
+    return this.finishedFlag;
+  }
+
+  get exitCode(): number | null {
+    return this.code;
+  }
+
+  stderrText(): string {
+    return this.stderrBuffer;
+  }
+
+  /** Stops the serve group and every process it started, then checks that none is left. */
+  stop(graceMs = 2000): Promise<void> {
+    this.stopping ??= this.stopNow(graceMs);
+    return this.stopping;
+  }
+
+  private async stopNow(graceMs: number): Promise<void> {
+    try {
+      const selfRows = await readProcessTable().catch(() => []);
+      const selfPgids = new Set(
+        selfRows.filter((row) => row.pid === process.pid).map((row) => row.pgid),
+      );
+      const initialRows = await relatedRows(this, selfRows);
+      const tracked = new Map(initialRows.map((row) => [rowIdentity(row), row]));
+      const groups = new Set<number>();
+      if (!this.finished && !selfPgids.has(this.pid)) groups.add(this.pid);
+      for (const row of initialRows) {
+        if (row.pgid > 1 && !selfPgids.has(row.pgid)) groups.add(row.pgid);
+      }
+      const signalGroups = (signal: NodeJS.Signals): void => {
+        for (const pgid of groups) killProcessGroup(pgid, signal);
+      };
+      const liveRelated = async (): Promise<readonly ProcessRow[]> => {
+        const rows = await readProcessTable().catch(() => selfRows);
+        return relatedRows(this, rows, tracked);
+      };
+
+      if (!this.finished || initialRows.length > 0) signalGroups("SIGTERM");
+      if (!this.finished) {
+        const exited = await Promise.race([
+          this.exited.then(() => true),
+          sleep(graceMs).then(() => false),
+        ]);
+        if (!exited) {
+          signalGroups("SIGKILL");
+          await Promise.race([this.exited, sleep(graceMs)]);
+        }
+      }
+
+      let live = await liveRelated();
+      if (live.length > 0) {
+        for (const row of live) {
+          if (row.pgid > 1 && row.pgid !== this.pid && !selfPgids.has(row.pgid)) {
+            groups.add(row.pgid);
+          }
+        }
+        signalGroups("SIGKILL");
+        const deadline = performance.now() + 2000;
+        while (performance.now() < deadline) {
+          await sleep(50);
+          const rows = await readProcessTable().catch(() => []);
+          live = await relatedRows(this, rows, tracked);
+          if (live.length === 0) break;
+          for (const row of live) {
+            if (row.pgid > 1 && !selfPgids.has(row.pgid)) {
+              killProcessGroup(row.pgid, "SIGKILL");
+            }
+          }
+        }
+      }
+      if (live.length > 0) {
+        const names = live.map((row) => `${row.pid}: ${row.command}`).join("; ");
+        throw new Error(`cleanup left processes: ${names}`);
+      }
+    } finally {
+      activeServes.delete(this);
+    }
+  }
+}
+
+export function spawnServe(
+  home: string,
+  port: number,
+  userHome: string,
+  extraEnv: Readonly<Record<string, string>> = {},
+): ServeChild {
+  installHandlers();
+  const marker = `${process.pid}-${nextServerId}`;
+  nextServerId += 1;
+  const env = childEnv(userHome, extraEnv);
+  env[MEASURE_CHILD_ENV] = marker;
+  const child = spawn(BUN, [BIN, "serve", "--home", home, "--port", String(port)], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+    detached: true,
   });
+  const serve = new ServeChild(child, marker);
+  activeServes.add(serve);
+  void serve.exited.then(
+    () => undefined,
+    () => undefined,
+  );
+  return serve;
 }
 
 /** Waits until the server answers an HTTP request on its port, returning elapsed milliseconds. */
@@ -149,9 +345,8 @@ export async function waitForServe(
   const url = `http://127.0.0.1:${port}/mcp`;
   const started = performance.now();
   while (performance.now() - started < timeoutMs) {
-    if (child.exitCode !== null) {
-      const stderr = await new Response(child.stderr).text();
-      throw new Error(`serve exited (${child.exitCode}): ${stderr}`);
+    if (child.finished) {
+      throw new Error(`serve exited (${child.exitCode}): ${child.stderrText()}`);
     }
     try {
       const response = await fetch(url, {
@@ -169,16 +364,7 @@ export async function waitForServe(
 }
 
 export async function stopServe(child: ServeChild): Promise<void> {
-  if (child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  const exited = await Promise.race([
-    child.exited.then(() => true),
-    sleep(5000).then(() => false),
-  ]);
-  if (!exited) {
-    child.kill("SIGKILL");
-    await child.exited;
-  }
+  await child.stop();
 }
 
 export async function startServe(
@@ -197,6 +383,79 @@ export async function startServe(
   }
 }
 
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.stack ?? error.message;
+  return String(error);
+}
+
+function cleanupAll(): Promise<void> {
+  if (cleaning !== undefined) return cleaning;
+  cleaning = (async () => {
+    const errors: string[] = [];
+    for (const serve of [...activeServes]) {
+      try {
+        await serve.stop(1500);
+      } catch (error) {
+        errors.push(errorText(error));
+      }
+    }
+    for (const root of [...tempRoots]) {
+      try {
+        removePath(root);
+      } catch (error) {
+        errors.push(errorText(error));
+      }
+    }
+    if (errors.length > 0) throw new Error(errors.join("; "));
+  })().finally(() => {
+    cleaning = undefined;
+  });
+  return cleaning;
+}
+
+function installHandlers(): void {
+  if (handlersInstalled) return;
+  handlersInstalled = true;
+  const stopWith = (code: number, detail: unknown): void => {
+    if (stoppingProcess) return;
+    stoppingProcess = true;
+    void (async () => {
+      try {
+        await cleanupAll();
+      } catch (error) {
+        process.stderr.write(`measurement cleanup failed: ${errorText(error)}\n`);
+      }
+      if (detail !== undefined) process.stderr.write(`${errorText(detail)}\n`);
+      process.exit(code);
+    })();
+  };
+  process.once("SIGINT", () => stopWith(130, undefined));
+  process.once("SIGTERM", () => stopWith(143, undefined));
+  process.on("uncaughtException", (error) => stopWith(1, error));
+  process.on("unhandledRejection", (reason) => stopWith(1, reason));
+}
+
+/** Runs one measurement, cleaning every server/process and temporary root on success, error or signal. */
+export async function runMeasurement(name: string, run: () => Promise<void>): Promise<void> {
+  installHandlers();
+  let failed: unknown;
+  try {
+    await run();
+  } catch (error) {
+    failed = error;
+  }
+  try {
+    await cleanupAll();
+  } catch (error) {
+    if (failed === undefined) failed = error;
+    else process.stderr.write(`${name}: cleanup failed: ${errorText(error)}\n`);
+  }
+  if (failed !== undefined) {
+    process.stderr.write(`${name}: ${errorText(failed)}\n`);
+    process.exitCode = 1;
+  }
+}
+
 function parseCpuTime(text: string): number {
   const trimmed = text.trim();
   const withHours = /^(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(trimmed);
@@ -209,6 +468,8 @@ function parseCpuTime(text: string): number {
   }
   return Number(trimmed);
 }
+
+export { parseCpuTime };
 
 export interface ProcessSample {
   readonly rssBytes: number;

@@ -14,6 +14,7 @@ import {
   makeTempRoot,
   removePath,
   round,
+  runMeasurement,
 } from "./lib.ts";
 
 const MIB = 1024 * 1024;
@@ -202,4 +203,6 @@ function main(): void {
   process.stdout.write(`${JSON.stringify(report, undefined, 2)}\n`);
 }
 
-main();
+await runMeasurement("size", async () => {
+  main();
+});
