@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { waitForChange } from "../../../src/platform/index.ts";
-import { tempRoot as sharedTempRoot, tempRoots } from "../../support.ts";
+import { checkedPid, tempRoot as sharedTempRoot, tempRoots } from "../../support.ts";
 
 export { tempRoots };
 
@@ -31,10 +31,13 @@ function liveProcesses(): readonly LiveProcess[] {
   for (const line of result.stdout.toString().split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (match === null) continue;
-    const pid = Number(match[1]);
-    const pgid = Number(match[2]);
+    const pidText = match[1] ?? "";
+    const pgidText = match[2] ?? "";
+    if (pidText === "0" || pidText === "1" || pgidText === "0" || pgidText === "1") continue;
+    const pid = checkedPid(pidText, "the process table pid");
+    const pgid = checkedPid(pgidText, "the process table group id");
     const command = match[3] ?? "";
-    if (pid > 0 && command.length > 0) found.push({ pid, pgid, command });
+    if (command.length > 0) found.push({ pid, pgid, command });
   }
   return found;
 }
@@ -51,15 +54,17 @@ export function processesUnder(paths: readonly string[]): readonly number[] {
 }
 
 function signalProcessGroup(process: LiveProcess): void {
+  const pid = checkedPid(process.pid, "the live process pid");
+  const pgid = checkedPid(process.pgid, "the live process group id");
   try {
     // Only the sentinel is its own group leader. A process in the test's own
     // group (a directly spawned child) must be signalled by pid, never by
     // `-pgid`: that group is the test runner.
-    if (process.pid === process.pgid) globalThis.process.kill(-process.pgid, "SIGKILL");
-    else globalThis.process.kill(process.pid, "SIGKILL");
+    if (pid === pgid) globalThis.process.kill(-pgid, "SIGKILL");
+    else globalThis.process.kill(pid, "SIGKILL");
   } catch {
     try {
-      globalThis.process.kill(process.pid, "SIGKILL");
+      globalThis.process.kill(pid, "SIGKILL");
     } catch {
       // The process ended between the scan and the signal.
     }

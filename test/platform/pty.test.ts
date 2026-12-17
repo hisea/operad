@@ -16,7 +16,7 @@ import {
   type Pty,
   type PtyOptions,
 } from "../../src/platform/index.ts";
-import { waitForGone } from "../support.ts";
+import { checkedPid, waitForGone } from "../support.ts";
 
 const started: Pty[] = [];
 const directories: string[] = [];
@@ -174,10 +174,11 @@ describe("spawnPty", () => {
       }
       reader.releaseLock();
       const made = JSON.parse(line) as { pid: number; directory: string };
+      const madePid = checkedPid(made.pid, "the pty gate output");
       expect(existsSync(made.directory)).toBe(true);
       child.kill("SIGKILL");
       await child.exited;
-      await waitForGone(made.pid, 5_000);
+      await waitForGone(madePid, 5_000);
       expect(existsSync(made.directory)).toBe(false);
     } finally {
       child.kill("SIGKILL");
@@ -252,7 +253,9 @@ describe("spawnPty", () => {
   test("the child leads a process group of its own", async () => {
     const run = start(sh("ps -o pgid= -p $$"));
     await run.pty.exited;
-    expect(Number(run.output().trim())).toBe(run.pty.pid);
+    expect(checkedPid(run.output().trim(), "the pty process group output")).toBe(
+      checkedPid(run.pty.pid, "the pty pid"),
+    );
   });
 
   test("there are three stdio entries and the child gets no fourth descriptor", async () => {

@@ -26,11 +26,12 @@ import {
 } from "../../src/platform/index.ts";
 import {
   alive,
+  checkedPid,
   cleanupTempRoots,
   manualClock,
   tempRoot,
-  waitForFileEvent,
-  waitForPidEvent,
+  waitForFile,
+  waitForPid,
 } from "../support.ts";
 
 const root = await tempRoot("operad-usage-claude-heavy-");
@@ -123,10 +124,12 @@ describe("the claude usage session", () => {
     expect(loaded.calls.slice(1)).toEqual([{ skipBehaviors: true }, { closed: true }]);
     expect(start?.marker).toBeString();
     try {
-      await waitForFileEvent(exitFile);
+      await waitForFile(exitFile);
       expect(await listEnvCarriers(CLAUDE_SESSION_MARKER, start?.marker ?? "")).toEqual([]);
     } finally {
-      if (start?.child !== undefined && alive(start.child)) process.kill(start.child, "SIGKILL");
+      if (start?.child !== undefined && alive(start.child)) {
+        process.kill(checkedPid(start.child, "the fake claude child"), "SIGKILL");
+      }
     }
   });
 
@@ -162,7 +165,7 @@ describe("the claude usage session", () => {
       },
     };
     try {
-      expect(await waitForPidEvent(ready)).toBe(pid);
+      expect(await waitForPid(ready)).toBe(pid);
       await stopClaudeSession(marker, clock);
       expect(sleeps).toBe(1);
       await child.exited;
@@ -206,8 +209,9 @@ class FakeKernel implements JobKernel {
   }
 
   isProcessLive(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
     try {
-      process.kill(pid, 0);
+      process.kill(valid, 0);
       return true;
     } catch {
       return false;
@@ -266,7 +270,7 @@ test("on Windows the reading starts claude in a job and its close ends that job"
     { platform: "win32", jobKernel: kernel, launcherPath: FAKE_LAUNCHER, warn: () => undefined },
     manualClock(),
   );
-  const pid = await waitForPidEvent(pidFile);
+  const pid = await waitForPid(pidFile);
   expect(parseClaudeUsage(await session.askUsage())).toEqual({
     plan: "max",
     windows: [{ label: "5h", usedPercent: 5 }],
@@ -278,8 +282,8 @@ test("on Windows the reading starts claude in a job and its close ends that job"
       { terminated: true, closed: true },
     ]);
   } finally {
-    if (alive(pid)) process.kill(pid, "SIGTERM");
-    await waitForFileEvent(doneFile);
+    if (alive(pid)) process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
+    await waitForFile(doneFile);
   }
   expect(alive(pid)).toBe(false);
 }, 20_000);

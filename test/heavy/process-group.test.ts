@@ -12,6 +12,7 @@ import {
 } from "../../src/platform/index.ts";
 import {
   alive,
+  checkedPid,
   cleanupTempRoots,
   manualClock,
   signalable,
@@ -95,16 +96,17 @@ describe("process groups", () => {
       // At the moment of the stop's SIGKILL, the sentinel is still the leader,
       // so the numeric group id cannot have been reused by another command.
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         if (signal === "SIGKILL") {
           try {
-            process.kill(-pgid, 0);
+            process.kill(-group, 0);
             groupsSeen = true;
           } catch {
             groupsSeen = false;
           }
         }
         try {
-          process.kill(-pgid, signal);
+          process.kill(-group, signal);
           return true;
         } catch {
           return false;
@@ -130,9 +132,10 @@ describe("process groups", () => {
       // Record the signals and forward them, so the real sentinel this run
       // started does not outlive the test.
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         signals.push(signal);
         try {
-          process.kill(-pgid, signal);
+          process.kill(-group, signal);
           return true;
         } catch {
           return false;
@@ -170,9 +173,10 @@ describe("process groups", () => {
         "wait",
       ].join("\n"),
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         kills += 1;
         try {
-          process.kill(kills === 1 ? pgid : -pgid, signal);
+          process.kill(kills === 1 ? group : -group, signal);
           return true;
         } catch {
           return false;
@@ -197,11 +201,12 @@ describe("process groups", () => {
       signal: controller.signal,
       clock,
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         signals.push(signal);
         // The grace starts when TERM has gone out; ending it sends KILL.
         if (signal === "SIGTERM") clock.release();
         try {
-          process.kill(-pgid, signal);
+          process.kill(-group, signal);
           return true;
         } catch {
           return false;
@@ -265,9 +270,10 @@ describe("process groups", () => {
       signal: controller.signal,
       clock,
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         signals.push(signal);
         try {
-          process.kill(-pgid, signal);
+          process.kill(-group, signal);
           return true;
         } catch {
           return false;
@@ -295,8 +301,9 @@ describe("process groups", () => {
       releaseGrace?.();
       await running.catch(() => undefined);
       if (signalable(sentinelPid) && alive(sentinelPid)) {
+        const pid = checkedPid(sentinelPid, "the sentinel pid");
         try {
-          process.kill(-sentinelPid, "SIGKILL");
+          process.kill(-pid, "SIGKILL");
         } catch {
           // The group ended after all.
         }
@@ -334,10 +341,11 @@ describe("process groups", () => {
       sentinelScript,
       clock,
       killGroup: (pgid, signal) => {
+        const group = checkedPid(pgid, "the line's process group");
         signals.push({ signal, ready: existsSync(readyFile) });
         if (signal === "SIGTERM") clock.release();
         try {
-          process.kill(-pgid, signal);
+          process.kill(-group, signal);
           return true;
         } catch {
           return false;
@@ -609,20 +617,21 @@ describe("the sentinel's host", () => {
       linePid = await waitForPid(`${pidFile}.line`);
       sentinelPid = await waitForPid(pidFile);
       // We started this host, so its death is ours to cause.
-      process.kill(child.pid, "SIGKILL");
+      process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
       await child.exited;
       await waitUntil(() => !alive(sentinelPid) && !alive(linePid), 10_000);
       expect(alive(sentinelPid)).toBe(false);
       expect(alive(linePid)).toBe(false);
     } finally {
       try {
-        process.kill(child.pid, "SIGKILL");
+        process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
       } catch {
         // The host is gone.
       }
       if (signalable(sentinelPid) && alive(sentinelPid)) {
+        const pid = checkedPid(sentinelPid, "the sentinel pid");
         try {
-          process.kill(-sentinelPid, "SIGKILL");
+          process.kill(-pid, "SIGKILL");
         } catch {
           // The group ended after all.
         }
@@ -646,7 +655,7 @@ describe("the sentinel's host", () => {
     try {
       sentinelPid = await waitForPid(pidFile);
       // We started this host, so its death is ours to cause.
-      process.kill(child.pid, "SIGKILL");
+      process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
       await child.exited;
       // The line can now finish; the sentinel must not outlive its host.
       writeFileSync(release, "go");
@@ -659,13 +668,14 @@ describe("the sentinel's host", () => {
         // The path may already be gone.
       }
       try {
-        process.kill(child.pid, "SIGKILL");
+        process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
       } catch {
         // The host is gone.
       }
       if (signalable(sentinelPid) && alive(sentinelPid)) {
+        const pid = checkedPid(sentinelPid, "the sentinel pid");
         try {
-          process.kill(-sentinelPid, "SIGKILL");
+          process.kill(-pid, "SIGKILL");
         } catch {
           // The group ended after all.
         }

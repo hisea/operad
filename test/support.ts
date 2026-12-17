@@ -151,14 +151,30 @@ function waitForEntry(directory: string, entry: string, ready: () => boolean): P
   });
 }
 
-/** Resolves when the file exists, driven by the platform's directory watch only. */
-export async function waitForFileEvent(path: string): Promise<void> {
-  while (!existsSync(path)) {
-    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
-  }
+/** True for a pid a test may signal: a finite integer above 1 (never 0, 1 or a group). */
+export function signalable(pid: number | undefined): pid is number {
+  return pid !== undefined && Number.isInteger(pid) && pid > 1;
 }
 
-/** Reads a pid from the file, refusing content that is not a positive integer pid. */
+/** The one checked pid parser, naming where the value came from when it is refused. */
+export function checkedPid(value: unknown, source: string): number {
+  const text = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+  const pid = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!signalable(pid)) {
+    const shown = typeof value === "string" ? JSON.stringify(value) : String(value);
+    throw new Error(`${source} gave ${shown}, which is not an integer above 1`);
+  }
+  return pid;
+}
+
+/** The pid a file holds, when it holds one a test may signal. */
+export function pidValue(text: string, source = "the pid text"): number | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return undefined;
+  return checkedPid(trimmed, source);
+}
+
+/** Reads a pid from the file, refusing content that is not an integer above 1. */
 function readPidFile(path: string): number | undefined {
   let text: string;
   try {
@@ -166,16 +182,14 @@ function readPidFile(path: string): number | undefined {
   } catch {
     return undefined;
   }
-  try {
-    return pidValue(text);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`${path}: ${detail}`);
-  }
+  return pidValue(text, `the pid file ${path}`);
 }
 
-/** Resolves with a valid pid from the file, driven by the platform's directory watch only. */
-export async function waitForPidEvent(path: string): Promise<number> {
+/**
+ * Resolves with the pid a process wrote to `path`, once the file holds one.
+ * The file may exist empty before its write, so existence is not enough.
+ */
+export async function waitForPid(path: string): Promise<number> {
   for (;;) {
     const pid = readPidFile(path);
     if (pid !== undefined) return pid;
@@ -189,35 +203,11 @@ export async function waitForPidEvent(path: string): Promise<number> {
   }
 }
 
-/** True for a pid a test may signal: a finite integer above 1 (never 0, 1 or a group). */
-export function signalable(pid: number | undefined): pid is number {
-  return pid !== undefined && Number.isInteger(pid) && pid > 1;
-}
-
-/** The pid a file holds, when it holds one a test may signal. */
-export function pidValue(text: string): number | undefined {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) return undefined;
-  const pid = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
-  if (!signalable(pid)) {
-    throw new Error(`pid ${JSON.stringify(trimmed)} is not a positive integer above 1`);
-  }
-  return pid;
-}
-
-/**
- * Resolves with the pid a process wrote to `path`, once the file holds one.
- * The file may exist empty before its write, so existence is not enough.
- */
-export async function waitForPid(path: string): Promise<number> {
-  return await waitForPidEvent(path);
-}
-
 /** True while `kill -0` finds the pid: a zombie its parent has not reaped still counts. */
 export function alive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  const valid = checkedPid(pid, "alive");
   try {
-    process.kill(pid, 0);
+    process.kill(valid, 0);
     return true;
   } catch {
     return false;
@@ -258,8 +248,9 @@ export async function endEnvCarriers(name: string, value: string, timeoutMs = 40
       throw new Error(`processes with ${name}=${value} still run after ${timeoutMs} ms: ${pids.join(", ")}`);
     }
     for (const pid of pids) {
+      const valid = checkedPid(pid, "the marked process");
       try {
-        process.kill(pid, "SIGKILL");
+        process.kill(valid, "SIGKILL");
       } catch {
         // It ended after the listing.
       }

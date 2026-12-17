@@ -7,6 +7,7 @@ import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
 
 export {
   alive,
+  checkedPid,
   cleanupTempRoots,
   manualClock,
   tempRoot,

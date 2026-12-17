@@ -18,11 +18,12 @@ import {
 import { KILL_GRACE_MS, startProgram, type Clock } from "../../src/platform/index.ts";
 import {
   alive,
+  checkedPid,
   cleanupTempRoots,
   manualClock,
   tempRoot,
-  waitForFileEvent,
-  waitForPidEvent,
+  waitForFile,
+  waitForPid,
 } from "../support.ts";
 
 const fakes = join(import.meta.dir, "..", "agents", "usage", "fakes");
@@ -100,7 +101,7 @@ describe("the platform command runner", () => {
     const reading = sourceOf("grok").read(
       realEnv({ grokCommand: stuck, timeoutMs: 300, clock }),
     );
-    const pid = await waitForPidEvent(ready);
+    const pid = await waitForPid(ready);
     try {
       await clock.when(() => clock.pending > 0);
       clock.fireTimeouts();
@@ -108,7 +109,7 @@ describe("the platform command runner", () => {
       expect(clock.sleeps).toBeGreaterThan(0);
       expect(alive(pid)).toBe(false);
     } finally {
-      if (alive(pid)) process.kill(pid, "SIGKILL");
+      if (alive(pid)) process.kill(checkedPid(pid, "the grok child pid"), "SIGKILL");
     }
   });
 
@@ -179,7 +180,7 @@ describe("the real codex app-server process", () => {
       },
       onClose: () => markClosed(),
     });
-    const pid = await waitForPidEvent(pidFile);
+    const pid = await waitForPid(pidFile);
     try {
       started.writeLine(JSON.stringify({ id: 1, method: "initialize", params: {} }));
       started.writeLine(JSON.stringify({ id: 2, method: "account/rateLimits/read" }));
@@ -189,7 +190,7 @@ describe("the real codex app-server process", () => {
       expect(clock.sleeps).toBe(Math.ceil(KILL_GRACE_MS / 10));
       expect(alive(pid)).toBe(false);
     } finally {
-      if (alive(pid)) process.kill(pid, "SIGKILL");
+      if (alive(pid)) process.kill(checkedPid(pid, "the codex child pid"), "SIGKILL");
     }
   }, 20_000);
 
@@ -204,7 +205,7 @@ describe("the real codex app-server process", () => {
       realEnv({ codexCommand: wrapper, timeoutMs: 30_000, clock: gated.clock }),
     );
     try {
-      await waitForFileEvent(eof);
+      await waitForFile(eof);
     } finally {
       gated.release();
     }
