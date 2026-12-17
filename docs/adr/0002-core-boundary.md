@@ -32,6 +32,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - **Model** (模型): the model an agent runs, named in the agents' settings and a queue's settings, and by a task that needs a model its queue allows (owner, 2026-12-17).
 - **Brief** (任务说明): the standing part of every task's first message, in a project's `.operad/brief/` folder; owner, 2026-12-17.
 - **acceptByPerson** (需人验收): the project setting listing the files whose changes only the person accepts; owner, 2026-12-17.
+- The apps' own words, as listed on 2026-12-17 in `desktop/src/shared/words.ts`, `ios/Operad/App/Words.swift` and `ios/Operad/Tailscale/TailnetWords.swift` (pairing, the chat and inbox controls, the menu bar's usage rows, the Terminal page, the tailnet node and the step names prepare, work, check and merge); owner, 2026-12-17. A word added to those lists later still needs the owner's agreement.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
