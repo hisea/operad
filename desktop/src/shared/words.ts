@@ -66,4 +66,22 @@ export const WORDS = {
   empty: "Nothing here",
   allTasks: "All",
   you: "You",
+
+  // The menu bar's usage rows (not in D2: for the owner to approve).
+  left: "left",
+  resetsIn: "resets in",
+  lastRead: "read",
+  ago: "ago",
+  notCurrent: "Not current",
+  noNumbers: "no numbers yet",
+
+  // The Terminal page (the page's name is the owner's, 2026-12-16; the rest is for the owner to approve).
+  terminal: "Terminal",
+  newTerminal: "New terminal",
+  command: "Command",
+  shell: "Login shell",
+  home: "Home folder",
+  closeTerminal: "Close terminal",
+  ended: "ended",
+  exitCode: "exit code",
 } as const;

@@ -64,7 +64,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
   { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
 ];
 
-export async function httpFixture() {
+export async function httpFixture(extra: Partial<Pick<ResourcesOptions, "terminals">> = {}) {
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
@@ -89,6 +89,7 @@ export async function httpFixture() {
     agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
     agentNames: ["fake", "pi"],
     readUsage: () => Promise.resolve(USAGE),
+    ...extra,
     clock: beats,
     now,
   };

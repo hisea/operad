@@ -115,13 +115,13 @@ export function chat(overrides: Partial<Chat> = {}): Chat {
 }
 
 /** A chat stream the test writes into, as the server would. */
-export interface FakeStream {
+export interface FakeStream<T = ChatEvent> {
   readonly response: Response;
-  push(event: ChatEvent, id?: string): void;
+  push(event: T, id?: string): void;
   end(): void;
 }
 
-export function fakeStream(): FakeStream {
+export function fakeStream<T = ChatEvent>(): FakeStream<T> {
   const encoder = new TextEncoder();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   const body = new ReadableStream<Uint8Array>({

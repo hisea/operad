@@ -932,3 +932,11 @@ merge.
 | 261217-yyvz-M42 | desktop/src/bun/links.ts | an item name other than the login item still opened the server's link | opening an inbox item's link > opens nothing the server did not give: no login item, another item, no server, a failed read |
 | 261217-yyvz-M43 | desktop/src/bun/tray.ts | the tray opened the URL in the menu entry instead of the server's link | the tray > shows how many things wait in the inbox and lists each, opening its chat |
 | 261217-yyvz-M44 | desktop/src/mainview/pages/lists.tsx | the inbox page sent the login's URL to the shell | the inbox page > a login link waiting in the inbox names the item to the shell, never its URL |
+| 261217-84y6-M1 | desktop/src/bun/tray.ts | the bar took the window with the most share left instead of the least | the menu bar > shows the tightest window of all agents in the bar, and one row per agent with its tightest window |
+| 261217-84y6-M2 | desktop/src/bun/tray.ts | a stale or failed agent's row was left out of the menu | the menu bar > a stale or failed source keeps its row and says why |
+| 261217-84y6-M3 | desktop/src/bun/tray.ts | the menu bar's reads ran on the global setTimeout instead of the injected clock | the menu bar > reads again on its clock's timers and when the menu opens |
+| 261217-84y6-M4 | desktop/src/mainview/pages/terminal.tsx | the Terminal page did not write the stream's output to the screen | the Terminal page > shows the terminal's output from the server and sends what is typed |
+| 261217-84y6-M5 | desktop/src/mainview/pages/terminal.tsx | the Terminal page did not send what is typed to the server | the Terminal page > shows the terminal's output from the server and sends what is typed |
+| 261217-84y6-M6 | src/connection/resources.ts | a terminal request a proxy forwarded was served | the terminals over HTTP > a request a proxy forwarded is refused, and nothing it sends reaches a terminal |
+| 261217-84y6-M7 | src/connection/terminals.ts | a client that connected was not sent the kept output | terminals > a follower gets the kept output, then what is typed and printed, then the exit |
+| 261217-84y6-M8 | src/connection/terminals.ts | input did not reach the terminal's process | terminals > a follower gets the kept output, then what is typed and printed, then the exit |

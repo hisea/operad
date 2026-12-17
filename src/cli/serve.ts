@@ -12,6 +12,7 @@ import {
   startMcpServer,
   startTailnet,
   startTelegram,
+  Terminals,
   type BotApi,
   type RetryPolicy,
   type RunningTelegram,
@@ -227,6 +228,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
     undo.push(() => runner.stop());
     undo.push(tickTimer(options.clock, () => runner.tick()));
+    const terminals = new Terminals({
+      projectFolder: (id) => runner.served.find((project) => project.id === id)?.projects.projectPath,
+      log,
+    });
+    undo.push(() => terminals.stop());
     const mcp = startMcpServer({
       store,
       chats: runner.chats,
@@ -239,6 +245,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         agents: agents.settings,
         agentNames: defaultAgentNames(agents.settings),
         readUsage: () => readAgentUsage({ settings: agents.settings, home }),
+        terminals,
       },
     });
     undo.push(() => mcp.stop());

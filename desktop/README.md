@@ -69,8 +69,27 @@ prepare` writes its SDK to `.hutch/devkit`, which `tsconfig.shell.json` and
 `src/api/operad-api.ts` is also compiled by the root `tsconfig.json`, because
 the server's tests use the generated client.
 
-## Left for later
+## The menu bar
 
-The usage menu bar panel (it replaces the tray's menu in `src/bun/tray.ts`) and
-the Terminal page (a route in `src/mainview/ui.tsx` and an entry of `NAV` in
-`App.tsx`) are a separate task.
+`src/bun/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
+many things wait in the inbox and the share left in the tightest usage window
+of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
+use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share
+left and when it resets, with a submenu of all its windows and when they were
+last read. A stale or failed row stays, with a line saying why. No cost,
+tokens, charts or past windows. It reads the inbox every 30 seconds and the
+usage every 5 minutes on an injected clock, and both again when the icon is
+clicked or the app is reopened. It is the native tray menu, not a window of its
+own.
+
+## The Terminal page
+
+`src/mainview/pages/terminal.tsx`, on the server's `/v1/terminals` resources
+(`src/connection/terminals.ts`): a terminal in a project's folder or the home
+folder, running a command or the login shell, kept by the server while the app
+is closed. The server serves terminals only to a request straight from its own
+computer, so the page works only against this computer's server. The screen is
+xterm.js (`src/mainview/xtermscreen.ts`, loaded when the page opens a
+terminal); the page's tests pass a fake screen. Narrower than the old app's: no
+groups, split panes, themes or WebGL, and the server keeps the last 256 KiB of
+output instead of a headless screen.

@@ -3,7 +3,7 @@
   "info": {
     "title": "operad",
     "version": "1.0.0",
-    "description": "The fixed HTTP resources of operad (ADR 0002 D10): bots, projects, chats, tasks, the inbox, and the agents' settings with their usage. Every request carries a client token as `Authorization: Bearer <token>`. Errors are an Error body. Types and requests for the desktop and iOS apps are generated from this file by scripts/generate-api.ts."
+    "description": "The fixed HTTP resources of operad (ADR 0002 D10): bots, projects, chats, tasks, the inbox, the agents' settings with their usage, and the terminals of the Terminal page. Every request carries a client token as `Authorization: Bearer <token>`. Errors are an Error body. Types and requests for the desktop and iOS apps are generated from this file by scripts/generate-api.ts."
   },
   "security": [{ "client": [] }],
   "paths": {
@@ -267,6 +267,71 @@
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
+    },
+    "/v1/terminals": {
+      "get": {
+        "operationId": "listTerminals",
+        "summary": "The terminals the server keeps for the Terminal page. Every terminal request is refused (403) unless it comes straight from the computer the server runs on.",
+        "responses": {
+          "200": { "description": "The terminals.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "post": {
+        "operationId": "startTerminal",
+        "summary": "Start a command, or the person's login shell when the command is empty or absent, on a new terminal in a project's folder, or in the person's home without a project.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartTerminal" } } } },
+        "responses": {
+          "201": { "description": "The terminal started.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/terminals/{terminal}/input": {
+      "post": {
+        "operationId": "terminalInput",
+        "summary": "Type into a running terminal: what the person types or pastes, as text.",
+        "parameters": [{ "$ref": "#/components/parameters/terminal" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalInput" } } } },
+        "responses": {
+          "200": { "description": "The terminal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/terminals/{terminal}/resize": {
+      "post": {
+        "operationId": "resizeTerminal",
+        "summary": "Change a terminal's size, 1 to 1000 columns and rows.",
+        "parameters": [{ "$ref": "#/components/parameters/terminal" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalSize" } } } },
+        "responses": {
+          "200": { "description": "The terminal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/terminals/{terminal}/close": {
+      "post": {
+        "operationId": "closeTerminal",
+        "summary": "Stop a terminal's command and everything it started, and take it off the list.",
+        "parameters": [{ "$ref": "#/components/parameters/terminal" }],
+        "responses": {
+          "200": { "description": "The terminal as it was closed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/terminals/{terminal}/events": {
+      "get": {
+        "operationId": "terminalEvents",
+        "summary": "A terminal's output as server-sent events. Each event's data is one TerminalEvent: first the last output the server kept, then each piece as it comes, and exit when the command ends, after which the stream ends. Events have no id: a client that connects again clears its screen and gets the kept output anew.",
+        "parameters": [{ "$ref": "#/components/parameters/terminal" }],
+        "responses": {
+          "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/TerminalEvent" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
     }
   },
   "components": {
@@ -279,7 +344,8 @@
       "task": { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } },
       "chat": { "name": "chat", "in": "path", "required": true, "schema": { "type": "string" } },
       "client": { "name": "client", "in": "path", "required": true, "schema": { "type": "string" } },
-      "session": { "name": "session", "in": "path", "required": true, "schema": { "type": "string" } }
+      "session": { "name": "session", "in": "path", "required": true, "schema": { "type": "string" } },
+      "terminal": { "name": "terminal", "in": "path", "required": true, "schema": { "type": "string" } }
     },
     "responses": {
       "Refusal": {
@@ -721,6 +787,81 @@
         "properties": { "usage": { "type": "array", "items": { "$ref": "#/components/schemas/Usage" } } },
         "required": ["usage"],
         "additionalProperties": false
+      },
+      "TerminalState": { "type": "string", "enum": ["running", "ended"] },
+      "Terminal": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "project": { "type": "string", "description": "The project whose folder it started in; absent for the person's home." },
+          "folder": { "type": "string" },
+          "command": { "type": "string", "description": "The command line; empty for the login shell itself." },
+          "cols": { "type": "integer" },
+          "rows": { "type": "integer" },
+          "state": { "$ref": "#/components/schemas/TerminalState" },
+          "exitCode": { "type": "integer", "description": "How an ended terminal's command exited; 128 plus the number for a signal." },
+          "startedAt": { "type": "integer" },
+          "endedAt": { "type": "integer" }
+        },
+        "required": ["id", "folder", "command", "cols", "rows", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "TerminalList": {
+        "type": "object",
+        "properties": { "terminals": { "type": "array", "items": { "$ref": "#/components/schemas/Terminal" } } },
+        "required": ["terminals"],
+        "additionalProperties": false
+      },
+      "StartTerminal": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "command": { "type": "string" },
+          "cols": { "type": "integer" },
+          "rows": { "type": "integer" }
+        },
+        "required": ["cols", "rows"],
+        "additionalProperties": false
+      },
+      "TerminalInput": {
+        "type": "object",
+        "properties": { "data": { "type": "string" } },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "TerminalSize": {
+        "type": "object",
+        "properties": { "cols": { "type": "integer" }, "rows": { "type": "integer" } },
+        "required": ["cols", "rows"],
+        "additionalProperties": false
+      },
+      "TerminalOutputEvent": {
+        "type": "object",
+        "description": "Output of the terminal, to write to the screen as it comes.",
+        "properties": {
+          "type": { "type": "string", "enum": ["output"] },
+          "data": { "type": "string" }
+        },
+        "required": ["type", "data"],
+        "additionalProperties": false
+      },
+      "TerminalExitEvent": {
+        "type": "object",
+        "description": "The command ended; the stream ends after it.",
+        "properties": {
+          "type": { "type": "string", "enum": ["exit"] },
+          "exitCode": { "type": "integer" }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+      },
+      "TerminalEvent": {
+        "description": "One event of a terminal's stream, by type: output and exit.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/TerminalOutputEvent" },
+          { "$ref": "#/components/schemas/TerminalExitEvent" }
+        ],
+        "discriminator": { "propertyName": "type" }
       },
       "ClientToken": {
         "type": "object",

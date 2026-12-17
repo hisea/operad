@@ -10,3 +10,15 @@ export { API, API_PATH, type ApiDescription } from "./api.ts";
 export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId, type ResourcesOptions } from "./resources.ts";
 export * from "./tailnet/index.ts";
 export * from "./telegram/index.ts";
+export {
+  KEPT_CHARACTERS,
+  REMOTE_REFUSAL,
+  Terminals,
+  isLocalRequest,
+  loginShell,
+  type StartProcess,
+  type TerminalEvent,
+  type TerminalInfo,
+  type TerminalProcess,
+  type TerminalsOptions,
+} from "./terminals.ts";

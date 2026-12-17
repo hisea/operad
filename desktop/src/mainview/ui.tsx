@@ -10,13 +10,14 @@ import {
 import { messageOf } from "../shared/host";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../shared/words";
 
-/** The pages of the app. The Terminal page and the usage panel are a later task. */
+/** The pages of the app. The agents' usage is in the menu bar (`src/bun/tray.ts`). */
 export type Route =
   | { readonly page: "inbox" }
   | { readonly page: "projects" }
   | { readonly page: "bots" }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string }
+  | { readonly page: "terminal" }
   | { readonly page: "server" };
 
 /** What every page gets: the generated client and the way to another page. */

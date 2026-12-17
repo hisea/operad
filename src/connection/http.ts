@@ -19,12 +19,16 @@ import {
   type ApiDescription,
   type Route,
 } from "./api.ts";
-import { HANDLERS, HttpRefusal, type ResourcesOptions } from "./resources.ts";
+import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
 import { chatEventStream, type OpenStream } from "./stream.ts";
+import { terminalEventStream } from "./terminals.ts";
 import { markClientTokenUsed, verifyClientToken } from "./tokens.ts";
 
 /** The operation served as a stream rather than by a handler. */
 export const STREAM_OPERATION = "chatEvents";
+
+/** A terminal's output, also served as a stream (`terminals.ts`). */
+export const TERMINAL_STREAM_OPERATION = "terminalEvents";
 
 export function bearer(request: Request): string | undefined {
   const header = request.headers.get("authorization");
@@ -49,7 +53,8 @@ function statusOf(error: unknown): number | undefined {
 
 export interface ResourceServer {
   /** Answers one request that is not for MCP. */
-  answer(request: Request, keepOpen: () => void): Promise<Response>;
+  /** `local`: the request came straight from this machine (`isLocalRequest`). */
+  answer(request: Request, keepOpen: () => void, local?: boolean): Promise<Response>;
   /** Ends every open stream. */
   closeStreams(): void;
 }
@@ -58,7 +63,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
   const routes: readonly Route[] = routesOf(api);
   const streams = new Set<OpenStream>();
 
-  const answer = async (request: Request, keepOpen: () => void): Promise<Response> => {
+  const answer = async (request: Request, keepOpen: () => void, local = false): Promise<Response> => {
     const token = bearer(request);
     const grant = token === undefined ? undefined : verifyClientToken(options.store, token);
     if (token === undefined || grant === undefined) {
@@ -115,11 +120,27 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
           },
         });
       }
+      if (operation.operationId === TERMINAL_STREAM_OPERATION) {
+        const terminals = terminalsFor({ local }, options);
+        // A quiet terminal is not an idle connection.
+        keepOpen();
+        return terminalEventStream({
+          terminals,
+          id: params.terminal ?? "",
+          clock: options.clock,
+          heartbeatMs: options.heartbeatMs,
+          limitBytes: options.streamLimitBytes,
+          track: (stream) => {
+            streams.add(stream);
+            return () => streams.delete(stream);
+          },
+        });
+      }
       const handler = HANDLERS[operation.operationId];
       if (handler === undefined) throw new Error(`no handler for ${operation.operationId}`);
       // An action may wait for an agent to take a message.
       keepOpen();
-      const result = await handler({ params, query: url.searchParams, body, request }, options);
+      const result = await handler({ params, query: url.searchParams, body, request, local }, options);
       return Response.json(result, {
         status: successOf(api, operation).status,
         headers: { "cache-control": "no-store" },

@@ -723,6 +723,130 @@ public struct UsageList: Codable, Sendable, Equatable {
     }
 }
 
+public enum TerminalState: String, Codable, Sendable, Equatable, CaseIterable {
+    case running
+    case ended
+}
+
+public struct Terminal: Codable, Sendable, Equatable {
+    public var id: String
+    /// The project whose folder it started in; absent for the person's home.
+    public var project: String?
+    public var folder: String
+    /// The command line; empty for the login shell itself.
+    public var command: String
+    public var cols: Int
+    public var rows: Int
+    public var state: TerminalState
+    /// How an ended terminal's command exited; 128 plus the number for a signal.
+    public var exitCode: Int?
+    public var startedAt: Int
+    public var endedAt: Int?
+
+    public init(id: String, project: String? = nil, folder: String, command: String, cols: Int, rows: Int, state: TerminalState, exitCode: Int? = nil, startedAt: Int, endedAt: Int? = nil) {
+        self.id = id
+        self.project = project
+        self.folder = folder
+        self.command = command
+        self.cols = cols
+        self.rows = rows
+        self.state = state
+        self.exitCode = exitCode
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+}
+
+public struct TerminalList: Codable, Sendable, Equatable {
+    public var terminals: [Terminal]
+
+    public init(terminals: [Terminal]) {
+        self.terminals = terminals
+    }
+}
+
+public struct StartTerminal: Codable, Sendable, Equatable {
+    public var project: String?
+    public var command: String?
+    public var cols: Int
+    public var rows: Int
+
+    public init(project: String? = nil, command: String? = nil, cols: Int, rows: Int) {
+        self.project = project
+        self.command = command
+        self.cols = cols
+        self.rows = rows
+    }
+}
+
+public struct TerminalInput: Codable, Sendable, Equatable {
+    public var data: String
+
+    public init(data: String) {
+        self.data = data
+    }
+}
+
+public struct TerminalSize: Codable, Sendable, Equatable {
+    public var cols: Int
+    public var rows: Int
+
+    public init(cols: Int, rows: Int) {
+        self.cols = cols
+        self.rows = rows
+    }
+}
+
+/// Output of the terminal, to write to the screen as it comes.
+public struct TerminalOutputEvent: Codable, Sendable, Equatable {
+    public var type: String
+    public var data: String
+
+    public init(type: String = "output", data: String) {
+        self.type = type
+        self.data = data
+    }
+}
+
+/// The command ended; the stream ends after it.
+public struct TerminalExitEvent: Codable, Sendable, Equatable {
+    public var type: String
+    public var exitCode: Int?
+
+    public init(type: String = "exit", exitCode: Int? = nil) {
+        self.type = type
+        self.exitCode = exitCode
+    }
+}
+
+/// One event of a terminal's stream, by type: output and exit.
+public enum TerminalEvent: Codable, Sendable, Equatable {
+    case output(TerminalOutputEvent)
+    case exit(TerminalExitEvent)
+
+    private enum Tag: String, CodingKey {
+        case type = "type"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Tag.self)
+        let tag = try container.decode(String.self, forKey: .type)
+        switch tag {
+        case "output": self = .output(try TerminalOutputEvent(from: decoder))
+        case "exit": self = .exit(try TerminalExitEvent(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown type \(tag)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .output(let value): try value.encode(to: encoder)
+        case .exit(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
 public struct ClientToken: Codable, Sendable, Equatable {
     public var name: String
     public var createdAt: Int
@@ -814,6 +938,11 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/close", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Stop a terminal's command and everything it started, and take it off the list.
+    public func closeTerminal(terminal: String) async throws -> Terminal {
+        try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/close", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Done: accept the task, which merges what it changed. A task whose checks failed is merged
     /// only with pastFailedChecks, and a task whose latest review has a major or critical finding
     /// is accepted only with pastReviewFindings.
@@ -845,6 +974,12 @@ public struct OperadAPI: Sendable {
     /// Tasks, oldest first, of every project and bot or of one.
     public func listTasks(project: String? = nil, bot: String? = nil, state: TaskState? = nil) async throws -> TaskList {
         try await send("GET", path: "/v1/tasks", query: Self.query([("project", project), ("bot", bot), ("state", state?.rawValue)]), body: Optional<NoBody>.none)
+    }
+
+    /// The terminals the server keeps for the Terminal page. Every terminal request is refused
+    /// (403) unless it comes straight from the computer the server runs on.
+    public func listTerminals() async throws -> TerminalList {
+        try await send("GET", path: "/v1/terminals", query: [], body: Optional<NoBody>.none)
     }
 
     /// Move to front: put the task before the other queued tasks of its queue.
@@ -900,6 +1035,11 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/clients/\(Self.segment(client))/rename", query: [], body: body)
     }
 
+    /// Change a terminal's size, 1 to 1000 columns and rows.
+    public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
+        try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/resize", query: [], body: body)
+    }
+
     /// Revoke an app's token; it stops working at once, open streams included.
     public func revokeClientToken(client: String) async throws -> ClientToken {
         try await send("POST", path: "/v1/clients/\(Self.segment(client))/revoke", query: [], body: Optional<NoBody>.none)
@@ -919,6 +1059,28 @@ public struct OperadAPI: Sendable {
     /// new task that follows it.
     public func sendMessage(chat: String, body: NewMessage) async throws -> MessageReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/messages", query: [], body: body)
+    }
+
+    /// Start a command, or the person's login shell when the command is empty or absent, on a new
+    /// terminal in a project's folder, or in the person's home without a project.
+    public func startTerminal(body: StartTerminal) async throws -> Terminal {
+        try await send("POST", path: "/v1/terminals", query: [], body: body)
+    }
+
+    /// A terminal's output as server-sent events. Each event's data is one TerminalEvent: first
+    /// the last output the server kept, then each piece as it comes, and exit when the command
+    /// ends, after which the stream ends. Events have no id: a client that connects again clears
+    /// its screen and gets the kept output anew.
+    public func terminalEventsRequest(terminal: String) -> URLRequest {
+        var request = makeRequest("GET", path: "/v1/terminals/\(Self.segment(terminal))/events", query: [])
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = .infinity
+        return request
+    }
+
+    /// Type into a running terminal: what the person types or pastes, as text.
+    public func terminalInput(terminal: String, body: TerminalInput) async throws -> Terminal {
+        try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/input", query: [], body: body)
     }
 
     private struct NoBody: Encodable {}

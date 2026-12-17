@@ -1,7 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import type { Inbox } from "../../src/api/operad-api";
-import { InboxTray, TRAY_READ_MS, type TrayEntry, type TraySchedule } from "../../src/bun/tray";
+import type { Inbox, Usage, UsageList } from "../../src/api/operad-api";
+import {
+  INBOX_READ_MS,
+  MenuBar,
+  USAGE_READ_MS,
+  menuConfig,
+  span,
+  trayClick,
+  type MenuClock,
+  type TrayEntry,
+} from "../../src/bun/tray";
 import type { OpenTarget } from "../../src/shared/host";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** The clock's time when a test starts. */
+const T0 = 1_000 * HOUR;
 
 const INBOX: Inbox = {
   items: [
@@ -24,7 +38,68 @@ const INBOX: Inbox = {
   ],
 };
 
-function setup(read: () => Promise<Inbox> | undefined) {
+const CLAUDE: Usage = {
+  id: "claude",
+  title: "Claude Max",
+  plan: "Max",
+  windows: [
+    { label: "5h", leftPercent: 60, resetsAt: T0 + 2 * HOUR + 5 * MINUTE },
+    { label: "7d", leftPercent: 45, resetsAt: T0 + 3 * 24 * HOUR },
+    { label: "7d", group: "opus", leftPercent: 20, resetsAt: T0 + 4 * 24 * HOUR },
+  ],
+  tightest: { label: "7d", group: "opus", leftPercent: 20, resetsAt: T0 + 4 * 24 * HOUR },
+  checkedAt: T0 - 3 * MINUTE,
+  stale: false,
+};
+
+const CODEX_FRESH: Usage = {
+  id: "codex",
+  title: "Codex Plus",
+  windows: [{ label: "5h", leftPercent: 12, resetsAt: T0 + 40 * MINUTE }],
+  checkedAt: T0 - 20 * MINUTE,
+  stale: false,
+};
+
+const CODEX: Usage = { ...CODEX_FRESH, stale: true, error: "codex app-server did not answer" };
+
+const GROK: Usage = { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" };
+
+/** A clock whose timers fire only when the test moves it on. */
+function manualClock(start = T0): MenuClock & { advance(ms: number): void; pending(): number[] } {
+  let now = start;
+  let next = 1;
+  const timers = new Map<number, { at: number; tick: () => void }>();
+  return {
+    now: () => now,
+    setTimeout: (tick, ms) => {
+      const id = next++;
+      timers.set(id, { at: now + ms, tick });
+      return id;
+    },
+    clearTimeout: (handle) => {
+      if (typeof handle === "number") timers.delete(handle);
+    },
+    advance(ms) {
+      now += ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, timer]) => timer.at <= now).sort((a, b) => a[1].at - b[1].at)[0];
+        if (due === undefined) return;
+        timers.delete(due[0]);
+        due[1].tick();
+      }
+    },
+    pending: () => [...timers.values()].map((timer) => timer.at - now).sort((a, b) => a - b),
+  };
+}
+
+function labels(entries: readonly TrayEntry[]): string[] {
+  return entries.map((entry) => (entry.type === "normal" ? entry.label : "—"));
+}
+
+function setup(options: {
+  readonly inbox?: () => Promise<Inbox> | undefined;
+  readonly usage?: () => Promise<UsageList> | undefined;
+}) {
   const titles: string[] = [];
   let menu: readonly TrayEntry[] = [];
   const opened: OpenTarget[] = [];
@@ -32,56 +107,154 @@ function setup(read: () => Promise<Inbox> | undefined) {
   let linked: (url: string) => void = () => undefined;
   const firstLink = new Promise<string>((resolve) => (linked = resolve));
   let quits = 0;
-  const ticks: (() => void)[] = [];
-  const schedule: TraySchedule = (ms, tick) => {
-    expect(ms).toBe(TRAY_READ_MS);
-    ticks.push(tick);
-    return () => undefined;
-  };
-  const tray = new InboxTray({
+  let inboxReads = 0;
+  let usageReads = 0;
+  const clock = manualClock();
+  const bar = new MenuBar({
     port: { setTitle: (title) => titles.push(title), setMenu: (entries) => (menu = entries) },
-    read,
+    readInbox: () => {
+      inboxReads += 1;
+      return (options.inbox ?? (() => Promise.resolve({ items: [] })))();
+    },
+    readUsage: () => {
+      usageReads += 1;
+      return (options.usage ?? (() => Promise.resolve({ usage: [] })))();
+    },
     open: (target) => opened.push(target),
     openLink: (url) => {
       links.push(url);
       linked(url);
     },
     quit: () => (quits += 1),
-    schedule,
+    clock,
     log: () => undefined,
   });
-  return { tray, titles, menu: () => menu, opened, links, firstLink, quits: () => quits, ticks };
+  return {
+    bar,
+    clock,
+    titles,
+    menu: () => menu,
+    opened,
+    links,
+    firstLink,
+    quits: () => quits,
+    reads: () => ({ inbox: inboxReads, usage: usageReads }),
+  };
 }
 
-describe("the tray", () => {
-  test("shows how many things wait in the inbox and lists each, opening its chat", async () => {
-    const t = setup(() => Promise.resolve(INBOX));
-    await t.tray.refresh();
-    expect(t.titles.at(-1)).toBe("3");
-    const labels = t.menu().map((entry) => (entry.type === "normal" ? entry.label : "—"));
-    expect(labels).toEqual(["Inbox (3)", "Review the parser · the review is clean", "Send the summary now?", "Log in to Tailscale", "—", "Open operad", "Quit operad"]);
-    t.tray.choose("open-chat", { chat: "chat-mail" });
-    t.tray.choose("open-inbox", undefined);
-    t.tray.choose("open-login", { url: "file:///etc/passwd" });
-    t.tray.choose("quit", undefined);
+describe("the menu bar", () => {
+  test("shows the tightest window of all agents in the bar, and one row per agent with its tightest window", async () => {
+    const t = setup({ usage: () => Promise.resolve({ usage: [CLAUDE, CODEX_FRESH] }) });
+    await t.bar.refresh();
+    // Codex's 5h window has the least left of every agent's windows.
+    expect(t.titles.at(-1)).toBe("12%");
+    const rows = t.menu().filter((entry) => entry.type === "normal" && entry.submenu !== undefined);
+    expect(labels(rows)).toEqual([
+      "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d opus 20% left · resets in 4d",
+      "Codex Plus ▰▱▱▱▱▱▱▱▱▱ 5h 12% left · resets in 40m",
+    ]);
+    // Its other windows and when they were read are in the row's submenu.
+    const claude = rows[0];
+    expect(claude?.type === "normal" ? labels(claude.submenu ?? []) : []).toEqual([
+      "5h 60% left · resets in 2h 5m",
+      "7d 45% left · resets in 3d",
+      "7d opus 20% left · resets in 4d",
+      "read 3m ago",
+    ]);
+  });
+
+  test("the bar also says how many things wait, and the inbox opens each", async () => {
+    const t = setup({ inbox: () => Promise.resolve(INBOX), usage: () => Promise.resolve({ usage: [CLAUDE] }) });
+    await t.bar.refresh();
+    expect(t.titles.at(-1)).toBe("3 · 20%");
+    expect(labels(t.menu()).slice(0, 4)).toEqual(["Inbox (3)", "Review the parser · the review is clean", "Send the summary now?", "Log in to Tailscale"]);
+    expect(labels(t.menu()).slice(-3)).toEqual(["—", "Open operad", "Quit operad"]);
+    t.bar.choose("open-chat", { chat: "chat-mail" });
+    t.bar.choose("open-inbox", undefined);
+    t.bar.choose("open-login", { url: "file:///etc/passwd" });
+    t.bar.choose("quit", undefined);
     expect(await t.firstLink).toBe("https://login.tailscale.com/a/abc");
     expect(t.links).toEqual(["https://login.tailscale.com/a/abc"]);
     expect(t.opened).toEqual([{ page: "chat", chat: "chat-mail" }, { page: "inbox" }]);
     expect(t.quits()).toBe(1);
   });
 
-  test("reads again on its schedule; with no server or a failed read nothing waits", async () => {
-    let inbox: Inbox | undefined = INBOX;
-    const t = setup(() => (inbox === undefined ? undefined : Promise.resolve(inbox)));
-    t.tray.start();
-    await t.tray.refresh();
-    expect(t.titles.at(-1)).toBe("3");
-    inbox = undefined;
-    t.ticks[0]?.();
-    await t.tray.refresh();
+  test("a stale or failed source keeps its row and says why", async () => {
+    const t = setup({ usage: () => Promise.resolve({ usage: [CLAUDE, CODEX, GROK] }) });
+    await t.bar.refresh();
+    expect(labels(t.menu()).filter((label) => /Codex|Grok|Not current/.test(label))).toEqual([
+      "Codex Plus ▰▱▱▱▱▱▱▱▱▱ 5h 12% left · resets in 40m",
+      "  Not current: codex app-server did not answer",
+      "Grok · no numbers yet",
+      "  Not current: grok is not logged in",
+    ]);
+    // The stale row's last known numbers still count in the bar.
+    expect(t.titles.at(-1)).toBe("12%");
+  });
+
+  test("when the usage cannot be read, the rows read before stay, each saying why", async () => {
+    let fail = false;
+    const t = setup({
+      usage: () => (fail ? Promise.reject(new Error("the server does not answer")) : Promise.resolve({ usage: [CLAUDE] })),
+    });
+    await t.bar.refresh();
+    fail = true;
+    await t.bar.refresh();
+    expect(labels(t.menu()).filter((label) => /Claude|Not current/.test(label))).toEqual([
+      "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d opus 20% left · resets in 4d",
+      "  Not current: the server does not answer",
+    ]);
+    // With nothing read before, the failure itself is said.
+    const first = setup({ usage: () => Promise.reject(new Error("the server does not answer")) });
+    await first.bar.refresh();
+    expect(labels(first.menu())).toContain("Not current: the server does not answer");
+  });
+
+  test("reads again on its clock's timers and when the menu opens", async () => {
+    const t = setup({ usage: () => Promise.resolve({ usage: [CLAUDE] }) });
+    t.bar.start();
+    expect(t.reads()).toEqual({ inbox: 1, usage: 1 });
+    expect(t.clock.pending()).toEqual([INBOX_READ_MS, USAGE_READ_MS]);
+    t.clock.advance(INBOX_READ_MS);
+    expect(t.reads()).toEqual({ inbox: 2, usage: 1 });
+    t.clock.advance(USAGE_READ_MS - INBOX_READ_MS);
+    expect(t.reads().usage).toBe(2);
+    // Times in the menu are from the clock: five minutes on, the reset is five minutes nearer.
+    await t.bar.opened();
+    expect(t.reads().usage).toBe(3);
+    const claude = t.menu().find((entry) => entry.type === "normal" && entry.label.startsWith("Claude"));
+    expect(claude?.type === "normal" ? claude.label : "").toEndWith("resets in 3d 23h");
+    t.bar.dispose();
+    expect(t.clock.pending()).toEqual([]);
+  });
+
+  test("with no server nothing waits and no agent is shown", async () => {
+    const t = setup({ inbox: () => undefined, usage: () => undefined });
+    await t.bar.refresh();
     expect(t.titles.at(-1)).toBe("");
-    const failing = setup(() => Promise.reject(new Error("no answer")));
-    await failing.tray.refresh();
-    expect(failing.titles.at(-1)).toBe("");
+    expect(labels(t.menu())).toEqual(["Inbox", "—", "Open operad", "Quit operad"]);
+  });
+});
+
+describe("the menu's parts", () => {
+  test("a span reads as minutes, hours or days", () => {
+    expect([span(0), span(45 * MINUTE), span(2 * HOUR), span(26 * HOUR + 10 * MINUTE), span(-5)]).toEqual(["0m", "45m", "2h", "1d 2h", "0m"]);
+  });
+
+  test("a click names its entry's action and data; a click on the icon names none", () => {
+    expect(trayClick({ data: { action: "open-chat", data: { chat: "c" } } })).toEqual({ action: "open-chat", data: { chat: "c" } });
+    expect(trayClick({ data: { action: "" } })).toBeUndefined();
+    expect(trayClick({})).toBeUndefined();
+  });
+
+  test("the menu goes to Electrobun as plain data, submenus included", () => {
+    const entries: TrayEntry[] = [
+      { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
+      { type: "divider" },
+    ];
+    expect(menuConfig(entries)).toEqual([
+      { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
+      { type: "divider" },
+    ]);
   });
 });
