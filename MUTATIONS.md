@@ -580,3 +580,6 @@ merge.
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M5 | src/tasks/runner.ts | dropped the default denies from taskAccess's review profile | claude background runs > a review runs read-only grep, git show and git log without a question |
 | task-da7fddd2-afe1-40db-854b-e8d1b077899b-M6 | src/agents/claude/worker.ts | did not register the PreToolUse hook, so the recorded reply was missing | claude background runs > a review runs read-only grep, git show and git log without a question |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-x5wp-M1 | src/connection/tools.ts | clipped the task result in read_task again | long results > read_task returns a 20 000-character result and last chat message whole |
+| 261217-x5wp-M2 | src/connection/tools.ts | dropped the read_task note from a cut channel event | long results > the channel event for a long result is cut and names read_task |
+| 261217-x5wp-M3 | src/connection/tools.ts | removed the short-text early return from clipEvent, so a short event grew a cut note | long results > a short result is unchanged in read_task and the channel event |

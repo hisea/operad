@@ -10,7 +10,7 @@ import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Task } from "../tasks/types.ts";
 import type { SessionGrant } from "./tokens.ts";
-import { clip, type ServedProject } from "./tools.ts";
+import { clipEvent, type ServedProject } from "./tools.ts";
 
 /** The experimental capability Claude Code reads a channel declaration from. */
 export const CHANNEL_CAPABILITY = "claude/channel";
@@ -143,12 +143,12 @@ export function openFeed(options: FeedOptions): Feed {
     const out: ChannelNotification[] = [];
     for (const report of reports.slice(before?.reports ?? 0)) {
       if (report.silent) continue;
-      out.push(notification(task, "report", `${named(task)} reports:\n\n${clip(report.text)}`));
+      out.push(notification(task, "report", `${named(task)} reports:\n\n${clipEvent(report.text, task.id)}`));
     }
     if (key !== "" && key !== before?.key) {
       const last = await lastMessage(options.chats, task);
       const why = task.state === "pending" && task.reason !== undefined ? `: ${task.reason}` : "";
-      const said = last === undefined ? "" : `\n\n${clip(last)}`;
+      const said = last === undefined ? "" : `\n\n${clipEvent(last, task.id)}`;
       out.push(
         notification(
           task,
@@ -158,7 +158,7 @@ export function openFeed(options: FeedOptions): Feed {
       );
     }
     for (const question of newQuestions) {
-      out.push(notification(task, "waiting", clip(question.prompt)));
+      out.push(notification(task, "waiting", clipEvent(question.prompt, task.id)));
     }
     if (closed) return;
     for (const item of out) options.send(item);

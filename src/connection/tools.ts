@@ -42,7 +42,7 @@ export class ToolRefused extends Error {
   }
 }
 
-/** How much of one message a read returns, and how many of a chat's messages. */
+/** How much of an instruction, report or channel event is returned, and how many of a chat's messages. */
 const MESSAGE_CHARS = 4000;
 const CHAT_MESSAGES = 30;
 
@@ -69,6 +69,12 @@ function list(value: unknown): string[] | undefined {
 export function clip(value: string): string {
   if (value.length <= MESSAGE_CHARS) return value;
   return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut]`;
+}
+
+/** A channel event stays short, and when it cuts says where the whole result is. */
+export function clipEvent(value: string, taskId: string): string {
+  if (value.length <= MESSAGE_CHARS) return value;
+  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut; the whole result is in read_task for task ${taskId}]`;
 }
 
 function visible(context: ToolContext): readonly ServedProject[] {
@@ -189,7 +195,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
     instructions: task.messages.map((message) => clip(message.text)),
     chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
       from: message.role,
-      text: clip(message.text),
+      text: message.text,
     })),
     questions: (chat?.pending ?? []).map((question) => ({
       id: question.id,
@@ -202,7 +208,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(question.relayedBy === undefined ? {} : { relayed_by: question.relayedBy }),
     })),
     reports: (task.reports ?? []).map((report) => ({ text: clip(report.text), silent: report.silent })),
-    ...(task.result === undefined ? {} : { result: clip(task.result) }),
+    ...(task.result === undefined ? {} : { result: task.result }),
     ...(check === undefined
       ? {}
       : {
