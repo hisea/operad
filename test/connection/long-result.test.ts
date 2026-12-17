@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { cleanupTempRoots } from "../support.ts";
-import { fixture, listen, ok, open, runningChat, type Fixture } from "./support.ts";
+import { call, fixture, listen, ok, open, runningChat, type Fixture } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -173,4 +173,65 @@ describe("long results", () => {
     stream.close();
     await f.stop();
   });
+
+
+  test("a walk over more than two pages joins every message with no gap or overlap", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    const all = Array.from({ length: 75 }, (_, index) => `message ${index}`);
+    for (const text of all) await f.chats.post(task, { text });
+    const pages: string[][] = [];
+    let before: number | undefined;
+    for (;;) {
+      const read = await ok(f, "read_task", before === undefined ? { task } : { task, before });
+      const total = read.chat_total as number;
+      const page = (read.chat as { text: string }[]).map((item) => item.text);
+      if (page.length === 0) break;
+      pages.push(page);
+      const end = before ?? total;
+      const start = end - page.length;
+      if (start === 0) break;
+      before = start;
+    }
+    expect(pages.length).toBeGreaterThan(2);
+    expect(pages.reverse().flat()).toEqual(all);
+    await f.stop();
+  });
+
+  test("a message posted between two calls leaves the earlier page unchanged", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 40; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const earlier = await ok(f, "read_task", { task, before: 40 });
+    expect(earlier.chat_total).toBe(40);
+    await f.chats.post(task, { text: "message 40" });
+    const again = await ok(f, "read_task", { task, before: 40 });
+    expect(again.chat_total).toBe(41);
+    expect(again.chat).toEqual(earlier.chat);
+    await f.stop();
+  });
+
+  test("read_task refuses before outside a message index from 1 to the total", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 4; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const message = "before must be a message index from 1 to 4";
+    for (const before of [-1, 1.5, 0, 5]) {
+      const answer = await call(f, "read_task", { task, before });
+      expect(answer.isError).toBe(true);
+      expect(answer.content[0]?.text).toBe(message);
+    }
+    await expect(call(f, "read_task", { task, before: "x" })).rejects.toThrow(
+      'argument "before" must be a number',
+    );
+    await f.stop();
+  });
+
 });

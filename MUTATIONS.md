@@ -701,3 +701,4 @@ merge.
 | 261217-8hpq-M2 | src/connection/tools.ts | dropped chat_total from read_task | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
 | 261217-8hpq-M3 | src/connection/tools.ts | dropped the message index and before value from a cut message channel event note | long results > a long chat message is cut in the event with its index and returned whole by before |
 | 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
+| 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |

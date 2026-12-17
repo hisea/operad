@@ -66,10 +66,15 @@ function list(value: unknown): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
 }
 
-function optionalIndex(value: unknown): number | undefined {
+function optionalIndex(value: unknown, total: number): number | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new ToolRefused("before must be a message index");
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > total
+  ) {
+    throw new ToolRefused(`before must be a message index from 1 to ${total}`);
   }
   return value;
 }
@@ -213,8 +218,8 @@ function listTasks(args: Record<string, unknown>, context: ToolContext): unknown
 async function readTask(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const { task, project } = taskNamed(context, text(args.task));
   const chat = await context.chats.get(task.id);
-  const before = optionalIndex(args.before);
   const messages = chat?.messages ?? [];
+  const before = optionalIndex(args.before, messages.length);
   const shown =
     before === undefined
       ? messages.slice(-CHAT_MESSAGES)
@@ -569,9 +574,14 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "read_task",
     description:
-      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff.",
+      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff. chat holds the last 30 messages, chat_total is the count, and before=<index> reads the 30 messages before that index.",
     inputSchema: schema(
-      { ...TASK, before: number("Read only the chat messages before this message index.") },
+      {
+        ...TASK,
+        before: number(
+          "before=<index> reads the 30 messages before that index; chat holds the last 30 messages and chat_total is the count.",
+        ),
+      },
       ["task"],
     ),
     run: readTask,
