@@ -29,6 +29,7 @@ import {
   type ClientGrant,
   type SessionGrant,
 } from "./tokens.ts";
+import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
 import { answerFor, startWaiting, type ServedProject } from "./tools.ts";
 
 /** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
@@ -64,6 +65,8 @@ export interface ResourcesOptions {
   readonly heartbeatMs?: number | undefined;
   /** How much a client may leave unread before its stream is closed (`stream.ts`). */
   readonly streamLimitBytes?: number | undefined;
+  /** The Terminal page's terminals (`terminals.ts`); without them every terminal request is refused. */
+  readonly terminals?: Terminals | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -82,6 +85,10 @@ export interface HandlerInput {
   readonly query: URLSearchParams;
   readonly body: unknown;
   readonly request: Request;
+  /** True when the request came straight from this machine (`isLocalRequest`). */
+  readonly local: boolean;
+  /** The app whose token made the request. */
+  readonly starter: TerminalStarter;
 }
 
 /** A handler's answer: a JSON value sent with the operation's success status, or a whole response. */
@@ -556,7 +563,19 @@ async function readAgentUsage(_input: HandlerInput, options: ResourcesOptions): 
   };
 }
 
-/** The handlers by operationId; the stream (`chatEvents`) is served by `stream.ts`. */
+/** The terminals, for a request from this machine only. */
+export function terminalsFor(input: { readonly local: boolean }, options: ResourcesOptions): Terminals {
+  if (!input.local) throw new HttpRefusal(403, REMOTE_REFUSAL);
+  if (options.terminals === undefined) throw new HttpRefusal(404, "this server keeps no terminals");
+  return options.terminals;
+}
+
+function terminalSize(input: HandlerInput): { cols: number; rows: number } {
+  const given = body(input);
+  return { cols: Number(given.cols), rows: Number(given.rows) };
+}
+
+/** The handlers by operationId; the streams (`chatEvents`, `terminalEvents`) are served by `stream.ts` and `terminals.ts`. */
 export const HANDLERS: Readonly<Record<string, Handler>> = {
   listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map(botJson) }),
   readBot: (input, options) => botJson(botNamed(options, param(input, "bot"))),
@@ -600,6 +619,26 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readInbox,
   readAgentSettings,
   readAgentUsage,
+  listTerminals: (input, options) => ({ terminals: terminalsFor(input, options).list() }),
+  startTerminal: (input, options) => {
+    const terminals = terminalsFor(input, options);
+    const given = body(input);
+    return terminals.start(
+      {
+        ...terminalSize(input),
+        ...(typeof given.project === "string" ? { project: given.project } : {}),
+        ...(typeof given.command === "string" ? { command: given.command } : {}),
+      },
+      input.starter,
+    );
+  },
+  terminalInput: (input, options) =>
+    terminalsFor(input, options).input(param(input, "terminal"), String(body(input).data)),
+  resizeTerminal: (input, options) => {
+    const { cols, rows } = terminalSize(input);
+    return terminalsFor(input, options).resize(param(input, "terminal"), cols, rows);
+  },
+  closeTerminal: (input, options) => terminalsFor(input, options).close(param(input, "terminal")),
   listClientTokens: (_input, options) => ({
     clients: listClientTokens(options.store).map(clientTokenJson),
   }),

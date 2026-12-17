@@ -20,6 +20,7 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import type { ResourcesOptions } from "./resources.ts";
+import { isLocalRequest } from "./terminals.ts";
 import type { ServedProject } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
@@ -120,7 +121,11 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     port: options.port ?? 0,
     async fetch(request, self) {
       if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
-        return resources.answer(request, () => self.timeout(request, 0));
+        return resources.answer(
+          request,
+          () => self.timeout(request, 0),
+          isLocalRequest(self.requestIP(request)?.address, request),
+        );
       }
       const token = bearer(request);
       const grant = token === undefined ? undefined : verifySessionToken(store, token);

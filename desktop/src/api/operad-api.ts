@@ -359,6 +359,60 @@ export interface UsageList {
   readonly usage: readonly Usage[];
 }
 
+export type TerminalState = "running" | "ended";
+
+export interface Terminal {
+  readonly id: string;
+  /** The project whose folder it started in; absent for the person's home. */
+  readonly project?: string;
+  readonly folder: string;
+  /** The command line; empty for the login shell itself. */
+  readonly command: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly state: TerminalState;
+  /** How an ended terminal's command exited; 128 plus the number for a signal. */
+  readonly exitCode?: number;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+}
+
+export interface TerminalList {
+  readonly terminals: readonly Terminal[];
+}
+
+export interface StartTerminal {
+  readonly project?: string;
+  readonly command?: string;
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface TerminalInput {
+  /** What is typed, at most 65536 characters; a longer input is refused with 400. */
+  readonly data: string;
+}
+
+export interface TerminalSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+/** Output of the terminal, to write to the screen as it comes. */
+export interface TerminalOutputEvent {
+  readonly type: "output";
+  readonly data: string;
+}
+
+/** The command ended; the stream ends after it. */
+export interface TerminalExitEvent {
+  readonly type: "exit";
+  readonly exitCode?: number;
+}
+
+/** One event of a terminal's stream, by type: output and exit. */
+export type TerminalEvent = TerminalOutputEvent | TerminalExitEvent;
+
 export interface ClientToken {
   readonly name: string;
   readonly createdAt: number;
@@ -449,6 +503,12 @@ export interface OperadClient {
   /** Close: stop the task without finishing it. */
   closeTask(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
+   * Stop a terminal's command and everything it started, and take it off the list. Revoking
+   * the token of the app that started a terminal closes it too. Local only: refused with 403
+   * unless the request comes straight from the computer the server runs on.
+   */
+  closeTerminal(terminal: string, signal?: AbortSignal): Promise<Terminal>;
+  /**
    * Done: accept the task, which merges what it changed. A task whose checks failed is merged
    * only with pastFailedChecks, and a task whose latest review has a major or critical finding
    * is accepted only with pastReviewFindings.
@@ -467,6 +527,11 @@ export interface OperadClient {
   listSessionTokens(signal?: AbortSignal): Promise<SessionTokenList>;
   /** Tasks, oldest first, of every project and bot or of one. */
   listTasks(query?: { readonly project?: string; readonly bot?: string; readonly state?: TaskState }, signal?: AbortSignal): Promise<TaskList>;
+  /**
+   * The terminals the server keeps for the Terminal page. Local only: refused with 403 unless
+   * the request comes straight from the computer the server runs on.
+   */
+  listTerminals(signal?: AbortSignal): Promise<TerminalList>;
   /** Move to front: put the task before the other queued tasks of its queue. */
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a task in a project. The project's chat is recorded as its opener. */
@@ -496,6 +561,11 @@ export interface OperadClient {
   readTask(task: string, signal?: AbortSignal): Promise<TaskDetail>;
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
+  /**
+   * Change a terminal's size, 1 to 1000 columns and rows. Local only: refused with 403 unless
+   * the request comes straight from the computer the server runs on.
+   */
+  resizeTerminal(terminal: string, body: TerminalSize, signal?: AbortSignal): Promise<Terminal>;
   /** Revoke an app's token; it stops working at once, open streams included. */
   revokeClientToken(client: string, signal?: AbortSignal): Promise<ClientToken>;
   /** Revoke an agent session's token; it stops working at once, open streams included. */
@@ -507,6 +577,29 @@ export interface OperadClient {
    * new task that follows it.
    */
   sendMessage(chat: string, body: NewMessage, signal?: AbortSignal): Promise<MessageReceipt>;
+  /**
+   * Start a command, or the person's login shell when the command is empty or absent, on a new
+   * terminal in a project's folder, or in the person's home without a project. At most 8
+   * terminals are kept at once, ended ones included; past that the start is refused with 409.
+   * An ended terminal leaves the list once a stream has sent its end, or an hour after it
+   * ended. Local only: refused with 403 unless the request comes straight from the computer
+   * the server runs on.
+   */
+  startTerminal(body: StartTerminal, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * A terminal's output as server-sent events. Each event's data is one TerminalEvent: first
+   * the last output the server kept, then each piece as it comes, and exit when the command
+   * ends, after which the stream ends. Events have no id: a client that connects again clears
+   * its screen and gets the kept output anew. The stream closes when the client's token is
+   * revoked. Local only: refused with 403 unless the request comes straight from the computer
+   * the server runs on.
+   */
+  terminalEvents(terminal: string, signal?: AbortSignal): Promise<Response>;
+  /**
+   * Type into a running terminal: what the person types or pastes, as text. Local only:
+   * refused with 403 unless the request comes straight from the computer the server runs on.
+   */
+  terminalInput(terminal: string, body: TerminalInput, signal?: AbortSignal): Promise<Terminal>;
 }
 
 export function operadClient(options: OperadClientOptions): OperadClient {
@@ -552,6 +645,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       send("GET", `/v1/chats/${segment(chat)}/events`, undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     closeTask: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/close`, undefined, {}, signal)),
+    closeTerminal: (terminal, signal) =>
+      json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/close`, undefined, {}, signal)),
     doneTask: (task, body, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/done`, body ?? {}, {}, signal)),
     listBots: (signal) =>
@@ -564,6 +659,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<SessionTokenList>(send("GET", "/v1/sessions", undefined, {}, signal)),
     listTasks: (query, signal) =>
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
+    listTerminals: (signal) =>
+      json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
     moveTaskToFront: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/move-to-front`, undefined, {}, signal)),
     openTask: (project, body, signal) =>
@@ -584,6 +681,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
+    resizeTerminal: (terminal, body, signal) =>
+      json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/resize`, body, {}, signal)),
     revokeClientToken: (client, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/revoke`, undefined, {}, signal)),
     revokeSessionToken: (session, signal) =>
@@ -592,5 +691,11 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
+    startTerminal: (body, signal) =>
+      json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
+    terminalEvents: (terminal, signal) =>
+      send("GET", `/v1/terminals/${segment(terminal)}/events`, undefined, { accept: "text/event-stream",  }, signal),
+    terminalInput: (terminal, body, signal) =>
+      json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
   };
 }
