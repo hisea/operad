@@ -992,3 +992,6 @@ merge.
 | 261217-ujhf-M20 | ios/Operad/App/AppModel.swift | pairing stored the pair without a request answering first | PairingTests.testAnAddressThatDoesNotAnswerKeepsTheOldPair |
 | 261217-ujhf-M21 | ios/Config/Info.plist | registered the operad:// URL scheme again | PairingTests.testTheAppTakesNoPairingLinkFromOutside |
 | 261217-ujhf-M22 | ios/Operad/Pages/ChatPage.swift | an agent's message kept its links | ChatTests.testALinkInAnAgentsMessageIsNotALink |
+| 261217-ujhf-M23 | ios/Operad/Pages/TaskModel.swift | the failed-checks refusal confirmed with pastReviewFindings | TaskPageTests.testDoneRefusedForFailedChecksAsksThenMergesPastThem |
+| 261217-ujhf-M24 | ios/Operad/Pages/TaskModel.swift | any other 409 of Done offered Done anyway | TaskPageTests.testAnUnknownRefusalOfDoneShowsItsLineOnly |
+| 261217-ujhf-M25 | ios/Operad/Pages/TaskModel.swift | the review-findings line no longer matched the server's | TaskPageTests.testDoneRefusedForReviewFindingsAcceptsPastThemAndKeepsWhatWasConfirmed |

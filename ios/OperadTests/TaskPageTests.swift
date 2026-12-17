@@ -77,35 +77,70 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(server.calls[1], .runChecksAgain("t1"))
     }
 
-    func testDoneOnFailedChecksAsksFirstThenMergesPastThem() async {
+    /// The server's lines, as src/tasks/tasks.ts and src/projects/review.ts write them.
+    private let failedChecks = #"task "t1" has not passed its checks on the latest work; a person can confirm to merge it without them"#
+    private let reviewFindings = #"the latest review of task "t1" has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them"#
+
+    func testDoneRefusedForFailedChecksAsksThenMergesPastThem() async {
         let server = FakeServer()
-        let model = await loadedModel(server, check: CheckResult(passed: false, current: true))
-        server.answer("doneTask", with: Sample.summary("t1", state: .done))
+        let model = await loadedModel(server)
+        server.refuse("doneTask", with: OperadAPIError(status: 409, message: failedChecks))
 
         await model.perform(.done)
 
-        XCTAssertEqual(model.confirmation, .failedChecks)
-        XCTAssertEqual(server.calls, [.readTask("t1")])
+        XCTAssertEqual(model.confirmation, TaskModel.Confirmation(message: failedChecks, next: Done(pastFailedChecks: true)))
+        XCTAssertNil(model.error)
+        server.answer("doneTask", with: Sample.summary("t1", state: .done))
 
         await model.confirmDone()
 
         XCTAssertNil(model.confirmation)
-        XCTAssertEqual(server.calls[1], .doneTask("t1", Done(pastFailedChecks: true)))
+        XCTAssertEqual(server.calls[1], .doneTask("t1", nil))
+        XCTAssertEqual(server.calls[2], .doneTask("t1", Done(pastFailedChecks: true)))
     }
 
-    func testARefusedDoneShowsTheServersLineAndDoneAnywayAcceptsPastFindings() async {
+    func testDoneRefusedForReviewFindingsAcceptsPastThemAndKeepsWhatWasConfirmed() async {
         let server = FakeServer()
         let model = await loadedModel(server)
-        server.refuse("doneTask", with: OperadAPIError(status: 409, message: "the latest review has a major finding"))
-
+        server.refuse("doneTask", with: OperadAPIError(status: 409, message: failedChecks))
         await model.perform(.done)
+        server.refuse("doneTask", with: OperadAPIError(status: 409, message: reviewFindings))
 
-        XCTAssertEqual(model.confirmation, .refused("the latest review has a major finding"))
+        await model.confirmDone()
+
+        XCTAssertEqual(model.confirmation?.next, Done(pastFailedChecks: true, pastReviewFindings: true))
         server.answer("doneTask", with: Sample.summary("t1", state: .done))
 
         await model.confirmDone()
 
-        XCTAssertEqual(server.calls[2], .doneTask("t1", Done(pastReviewFindings: true)))
+        XCTAssertEqual(server.calls[3], .doneTask("t1", Done(pastFailedChecks: true, pastReviewFindings: true)))
+    }
+
+    func testAnUnknownRefusalOfDoneShowsItsLineOnly() async {
+        let server = FakeServer()
+        let model = await loadedModel(server)
+        let stale = #"the latest review of task "t1" read commit abc, but the commit to be merged is def; open a new review or reply to the task"#
+        server.refuse("doneTask", with: OperadAPIError(status: 409, message: stale))
+
+        await model.perform(.done)
+
+        XCTAssertNil(model.confirmation)
+        XCTAssertEqual(model.error, stale)
+        XCTAssertEqual(server.calls, [.readTask("t1"), .doneTask("t1", nil)])
+    }
+
+    func testTheMatchedLinesAreTheServersOwn() throws {
+        // The repository's sources, read from this test file's place: the
+        // simulator reads the Mac's files.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let tasks = try String(contentsOf: root.appendingPathComponent("src/tasks/tasks.ts"), encoding: .utf8)
+        let review = try String(contentsOf: root.appendingPathComponent("src/projects/review.ts"), encoding: .utf8)
+        // The task id stands between the quotes in the server's template.
+        let failedChecksTemplate = #"has not passed its checks on the latest work${"#
+        XCTAssertTrue(tasks.contains(failedChecksTemplate))
+        XCTAssertTrue(TaskModel.failedChecksLine.hasPrefix("has not passed its checks on the latest work; "))
+        XCTAssertTrue(tasks.contains(#"failed ? "; a person can confirm to merge it without them" : """#))
+        XCTAssertTrue(review.contains(TaskModel.reviewFindingsLine))
     }
 
     func testARefusedActionShowsTheServersLine() async {

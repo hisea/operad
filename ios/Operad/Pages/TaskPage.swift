@@ -74,10 +74,6 @@ struct TaskPage: View {
     }
 
     private var confirmationText: String {
-        switch model.confirmation {
-        case .failedChecks: return Words.checksFailed
-        case let .refused(message): return message
-        case nil: return ""
-        }
+        model.confirmation?.message ?? ""
     }
 }

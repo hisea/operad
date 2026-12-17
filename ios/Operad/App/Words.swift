@@ -80,8 +80,6 @@ enum Words {
     // Done past a failed check or a review's findings (ADR 0002 D5, D6).
     static let doneAnyway = "Done anyway"
     static let cancel = "Cancel"
-    static let checksFailed = "Its checks failed. Merge anyway?"
-    static let reviewFindings = "Its review found major problems. Accept anyway?"
 
     // Settings.
     static let settings = "Settings"

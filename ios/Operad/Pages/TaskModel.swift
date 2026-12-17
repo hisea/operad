@@ -33,13 +33,37 @@ enum TaskAction: CaseIterable, Equatable {
 @MainActor
 @Observable
 final class TaskModel {
-    /// What Done waits for the person to confirm.
-    enum Confirmation: Equatable {
-        /// The task's checks failed: Done merges past them (ADR 0002 D5).
-        case failedChecks
-        /// The server refused Done with this line (for example a review's
-        /// major findings, ADR 0002 D6); Done anyway accepts past findings.
-        case refused(String)
+    /// A refused Done the person may confirm: the server's line, and the
+    /// request Done anyway sends.
+    struct Confirmation: Equatable {
+        let message: String
+        let next: Done
+    }
+
+    /// The server's two refusals of Done that a person may go past
+    /// (`src/tasks/tasks.ts`, `src/projects/review.ts`), as the desktop app
+    /// matches them (`confirmationFor` in desktop/src/mainview/ui.tsx). The
+    /// quoted task id is left out, so an id cannot change the choice.
+    static let failedChecksLine = "has not passed its checks on the latest work; a person can confirm to merge it without them"
+    static let reviewFindingsLine = "has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them"
+
+    /// What Done anyway sends after `message` refused `sent`, or `nil` when
+    /// confirming would not help.
+    static func confirmation(for message: String, sent: Done) -> Done? {
+        let line = message.replacingOccurrences(of: #""[^"]*""#, with: "\"\"", options: .regularExpression)
+        if line.contains(reviewFindingsLine) {
+            guard sent.pastReviewFindings != true else { return nil }
+            var next = sent
+            next.pastReviewFindings = true
+            return next
+        }
+        if line.contains(failedChecksLine) {
+            guard sent.pastFailedChecks != true else { return nil }
+            var next = sent
+            next.pastFailedChecks = true
+            return next
+        }
+        return nil
     }
 
     let server: any OperadServer
@@ -70,18 +94,7 @@ final class TaskModel {
     func perform(_ action: TaskAction) async {
         switch action {
         case .done:
-            if task?.check?.passed == false {
-                confirmation = .failedChecks
-                return
-            }
-            await send { server in
-                do {
-                    return try await server.doneTask(task: self.id, body: nil)
-                } catch let refusal as OperadAPIError where refusal.status == 409 {
-                    self.confirmation = .refused(refusal.message)
-                    throw refusal
-                }
-            }
+            await done(nil)
         case .close:
             await send { try await $0.closeTask(task: self.id) }
         case .moveToFront:
@@ -91,21 +104,26 @@ final class TaskModel {
         }
     }
 
+    /// Sends Done; a refusal a person may go past asks to confirm, any
+    /// other refusal shows its line.
+    private func done(_ body: Done?) async {
+        await send { server in
+            do {
+                return try await server.doneTask(task: self.id, body: body)
+            } catch let refusal as OperadAPIError where refusal.status == 409 {
+                if let next = Self.confirmation(for: refusal.message, sent: body ?? Done()) {
+                    self.confirmation = Confirmation(message: refusal.message, next: next)
+                }
+                throw refusal
+            }
+        }
+    }
+
     /// The person confirmed Done past what `confirmation` says.
     func confirmDone() async {
         guard let confirmation else { return }
         self.confirmation = nil
-        let body: Done
-        switch confirmation {
-        case .failedChecks:
-            body = Done(pastFailedChecks: true)
-        case .refused:
-            body = Done(
-                pastFailedChecks: task?.check?.passed == false ? true : nil,
-                pastReviewFindings: true
-            )
-        }
-        await send { try await $0.doneTask(task: self.id, body: body) }
+        await done(confirmation.next)
     }
 
     func cancelConfirmation() {
