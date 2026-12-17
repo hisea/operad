@@ -14,6 +14,7 @@ export interface SessionGrant {
   readonly session: string;
   readonly projects: readonly string[];
   readonly createdAt: number;
+  readonly lastUsedAt?: number;
 }
 
 interface StoredGrant extends SessionGrant {
@@ -33,7 +34,7 @@ function storedGrants(store: Store): StoredGrant[] {
       limit: 1000,
     });
     for (const object of page.objects) {
-      const { hash, projects, createdAt } = object.data;
+      const { hash, projects, createdAt, lastUsedAt } = object.data;
       if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") {
         continue;
       }
@@ -42,6 +43,7 @@ function storedGrants(store: Store): StoredGrant[] {
         hash,
         createdAt,
         projects: projects.filter((item): item is string => typeof item === "string"),
+        ...(typeof lastUsedAt === "number" ? { lastUsedAt } : {}),
       });
     }
     if (page.next === undefined) return grants;
@@ -50,7 +52,12 @@ function storedGrants(store: Store): StoredGrant[] {
 }
 
 function publicGrant(grant: StoredGrant): SessionGrant {
-  return { session: grant.session, projects: grant.projects, createdAt: grant.createdAt };
+  return {
+    session: grant.session,
+    projects: grant.projects,
+    createdAt: grant.createdAt,
+    ...(grant.lastUsedAt === undefined ? {} : { lastUsedAt: grant.lastUsedAt }),
+  };
 }
 
 /** Makes a session's token. A session has one: an earlier token stops working. */
@@ -77,6 +84,22 @@ export function createSessionToken(
 /** The sessions that have a token. */
 export function listSessionTokens(store: Store): readonly SessionGrant[] {
   return storedGrants(store).map(publicGrant);
+}
+
+/** Records that a session's token was used, unless it is gone or already recorded at this time. */
+export function markSessionTokenUsed(store: Store, session: string, clock: () => number = Date.now): void {
+  const object = store.get(TOKEN_OBJECT_TYPE, session);
+  if (object === undefined) return;
+  const { hash, projects, createdAt, lastUsedAt } = object.data;
+  if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") return;
+  const now = clock();
+  if (lastUsedAt === now) return;
+  store.put(
+    TOKEN_OBJECT_TYPE,
+    session,
+    { hash, projects: projects.filter((item): item is string => typeof item === "string"), createdAt, lastUsedAt: now },
+    "connection:token-used",
+  );
 }
 
 export function revokeSessionToken(store: Store, session: string): void {
@@ -107,6 +130,7 @@ export const CLIENT_TOKEN_OBJECT_TYPE = "client-token";
 export interface ClientGrant {
   readonly client: string;
   readonly createdAt: number;
+  readonly lastUsedAt?: number;
 }
 
 function storedClients(store: Store): (ClientGrant & { readonly hash: string })[] {
@@ -118,13 +142,26 @@ function storedClients(store: Store): (ClientGrant & { readonly hash: string })[
       limit: 1000,
     });
     for (const object of page.objects) {
-      const { hash, createdAt } = object.data;
+      const { hash, createdAt, lastUsedAt } = object.data;
       if (typeof hash !== "string" || typeof createdAt !== "number") continue;
-      grants.push({ client: object.id, hash, createdAt });
+      grants.push({
+        client: object.id,
+        hash,
+        createdAt,
+        ...(typeof lastUsedAt === "number" ? { lastUsedAt } : {}),
+      });
     }
     if (page.next === undefined) return grants;
     cursor = page.next;
   }
+}
+
+function publicClient(grant: ClientGrant): ClientGrant {
+  return {
+    client: grant.client,
+    createdAt: grant.createdAt,
+    ...(grant.lastUsedAt === undefined ? {} : { lastUsedAt: grant.lastUsedAt }),
+  };
 }
 
 /** Makes a client's token. A client has one: an earlier token stops working. */
@@ -147,7 +184,47 @@ export function createClientToken(
 
 /** The clients that have a token. */
 export function listClientTokens(store: Store): readonly ClientGrant[] {
-  return storedClients(store).map(({ client, createdAt }) => ({ client, createdAt }));
+  return storedClients(store).map(publicClient);
+}
+
+/** Records that a client's token was used, unless it is gone or already recorded at this time. */
+export function markClientTokenUsed(store: Store, client: string, clock: () => number = Date.now): void {
+  const object = store.get(CLIENT_TOKEN_OBJECT_TYPE, client);
+  if (object === undefined) return;
+  const { hash, createdAt, lastUsedAt } = object.data;
+  if (typeof hash !== "string" || typeof createdAt !== "number") return;
+  const now = clock();
+  if (lastUsedAt === now) return;
+  store.put(
+    CLIENT_TOKEN_OBJECT_TYPE,
+    client,
+    { hash, createdAt, lastUsedAt: now },
+    "connection:client-token-used",
+  );
+}
+
+/** Changes a client token's name; the token keeps working. */
+export function renameClientToken(store: Store, client: string, name: string): ClientGrant | undefined {
+  const target = name.trim();
+  if (target.length === 0) throw new Error("a client token needs a name");
+  const existing = store.get(CLIENT_TOKEN_OBJECT_TYPE, client);
+  if (existing === undefined) return undefined;
+  const { hash, createdAt, lastUsedAt } = existing.data;
+  if (typeof hash !== "string" || typeof createdAt !== "number") return undefined;
+  const old: ClientGrant = {
+    client,
+    createdAt,
+    ...(typeof lastUsedAt === "number" ? { lastUsedAt } : {}),
+  };
+  if (client === target) return old;
+  if (store.get(CLIENT_TOKEN_OBJECT_TYPE, target) !== undefined) {
+    throw new Error(`a token named "${target}" already exists`);
+  }
+  const data = { ...existing.data, createdAt };
+  // Put the new name first: a live stream of the old name still finds its token if it sees the removal.
+  store.put(CLIENT_TOKEN_OBJECT_TYPE, target, data, "connection:client-token-renamed");
+  store.remove(CLIENT_TOKEN_OBJECT_TYPE, client, "connection:client-token-renamed");
+  return { ...old, client: target };
 }
 
 export function revokeClientToken(store: Store, client: string): void {
@@ -162,7 +239,7 @@ export function verifyClientToken(store: Store, token: string): ClientGrant | un
   for (const grant of storedClients(store)) {
     const stored = Buffer.from(grant.hash, "hex");
     if (stored.length === given.length && timingSafeEqual(stored, given)) {
-      found = { client: grant.client, createdAt: grant.createdAt };
+      found = publicClient(grant);
     }
   }
   return found;

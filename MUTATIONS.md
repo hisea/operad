@@ -746,3 +746,13 @@ merge.
 | 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
+| 261217-255t-M1 | src/cli/main.ts | replaced the client token pair wrote with a fixed token that was not stored | operad pair > writes a token the HTTP interface accepts whether the server runs or not |
+| 261217-255t-M2 | src/cli/main.ts | printed the token line in the default QR mode | operad pair > --show-token prints the token as text and the default prints only the QR code |
+| 261217-255t-M3 | src/connection/link.ts | used connect instead of pair as the link host | operad pair > the QR payload decodes to the paired address and token |
+| 261217-255t-M4 | src/connection/resources.ts | returned no client tokens from the list | client tokens over HTTP > lists name, created and last used, never a secret |
+| 261217-255t-M5 | src/connection/http.ts | did not record last use when a client token was accepted | client tokens over HTTP > lists name, created and last used, never a secret |
+| 261217-255t-M6 | src/connection/tokens.ts | left a renamed client token under its old name | client tokens over HTTP > renaming keeps the token working under its new name |
+| 261217-255t-M7 | src/connection/tokens.ts | put the client token back after revoking it | client tokens over HTTP > revoking refuses the next request and ends its open stream |
+| 261217-255t-M8 | src/connection/resources.ts | returned no session tokens from the list | session tokens over HTTP > lists name, projects, created and last used, never a secret |
+| 261217-255t-M9 | src/connection/server.ts | did not record last use when a session token was accepted | session tokens over HTTP > lists name, projects, created and last used, never a secret |
+| 261217-255t-M10 | src/connection/tokens.ts | put the session token back after revoking it | session tokens over HTTP > revoking refuses the next request and ends its open stream |

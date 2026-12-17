@@ -350,6 +350,31 @@ export interface UsageList {
   readonly usage: readonly Usage[];
 }
 
+export interface ClientToken {
+  readonly name: string;
+  readonly createdAt: number;
+  readonly lastUsedAt?: number;
+}
+
+export interface ClientTokenList {
+  readonly clients: readonly ClientToken[];
+}
+
+export interface SessionToken {
+  readonly name: string;
+  readonly projects: readonly string[];
+  readonly createdAt: number;
+  readonly lastUsedAt?: number;
+}
+
+export interface SessionTokenList {
+  readonly sessions: readonly SessionToken[];
+}
+
+export interface RenameToken {
+  readonly name: string;
+}
+
 export interface OperadClientOptions {
   /** The server's origin, such as http://127.0.0.1:7777. */
   readonly baseUrl: string;
@@ -421,8 +446,15 @@ export interface OperadClient {
   doneTask(task: string, body?: Done, signal?: AbortSignal): Promise<TaskSummary>;
   /** The bots. */
   listBots(signal?: AbortSignal): Promise<BotList>;
+  /** The apps' tokens, with their name, creation time and last use; never their secret. */
+  listClientTokens(signal?: AbortSignal): Promise<ClientTokenList>;
   /** The projects. */
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
+  /**
+   * The agent sessions' tokens, with their name, projects, creation time and last use; never
+   * their secret.
+   */
+  listSessionTokens(signal?: AbortSignal): Promise<SessionTokenList>;
   /** Tasks, oldest first, of every project and bot or of one. */
   listTasks(query?: { readonly project?: string; readonly bot?: string; readonly state?: TaskState }, signal?: AbortSignal): Promise<TaskList>;
   /** Move to front: put the task before the other queued tasks of its queue. */
@@ -449,6 +481,12 @@ export interface OperadClient {
   readProject(project: string, signal?: AbortSignal): Promise<Project>;
   /** One task with its rules, reports, check and result. */
   readTask(task: string, signal?: AbortSignal): Promise<TaskDetail>;
+  /** Rename an app's token; the token keeps working. */
+  renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
+  /** Revoke an app's token; it stops working at once, open streams included. */
+  revokeClientToken(client: string, signal?: AbortSignal): Promise<ClientToken>;
+  /** Revoke an agent session's token; it stops working at once, open streams included. */
+  revokeSessionToken(session: string, signal?: AbortSignal): Promise<SessionToken>;
   /** Run checks again on the task's latest work. */
   runChecksAgain(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
@@ -505,8 +543,12 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/done`, body ?? {}, {}, signal)),
     listBots: (signal) =>
       json<BotList>(send("GET", "/v1/bots", undefined, {}, signal)),
+    listClientTokens: (signal) =>
+      json<ClientTokenList>(send("GET", "/v1/clients", undefined, {}, signal)),
     listProjects: (signal) =>
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
+    listSessionTokens: (signal) =>
+      json<SessionTokenList>(send("GET", "/v1/sessions", undefined, {}, signal)),
     listTasks: (query, signal) =>
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
     moveTaskToFront: (task, signal) =>
@@ -527,6 +569,12 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Project>(send("GET", `/v1/projects/${segment(project)}`, undefined, {}, signal)),
     readTask: (task, signal) =>
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
+    renameClientToken: (client, body, signal) =>
+      json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
+    revokeClientToken: (client, signal) =>
+      json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/revoke`, undefined, {}, signal)),
+    revokeSessionToken: (session, signal) =>
+      json<SessionToken>(send("POST", `/v1/sessions/${segment(session)}/revoke`, undefined, {}, signal)),
     runChecksAgain: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>

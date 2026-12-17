@@ -1,6 +1,6 @@
 /**
- * The `operad` command (ADR 0002 D11): `serve`, `doctor` and `mcp`. Nothing
- * else; daily work is in the apps and through MCP.
+ * The `operad` command (ADR 0002 D11): `serve`, `doctor`, `pair` and `mcp`.
+ * Nothing else; daily work is in the apps and through MCP.
  *
  *   operad serve [--home <folder>] [--port <n>]       run the server in the foreground
  *   operad serve stop | restart                       through the service when one is installed
@@ -8,12 +8,14 @@
  *   operad serve token --project <name> [--session <id>]   print a session token once
  *   operad serve token --client <name>                     print an app's token once
  *   operad doctor
+ *   operad pair [--url <url>] [--show-token]   show the pairing code in a terminal
  *   operad mcp --url <endpoint> [--token-file <path>]
  */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createClientToken, createSessionToken } from "../connection/index.ts";
+import { isatty } from "node:tty";
+import { createClientToken, createSessionToken, pairLink } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
 import {
@@ -22,6 +24,7 @@ import {
   writeServeStopRequest,
 } from "../platform/serve-presence.ts";
 import { openStore } from "../store/index.ts";
+import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
@@ -39,7 +42,33 @@ import {
   type ServiceSpec,
 } from "./service.ts";
 
-const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | mcp --url <url>`;
+const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | pair [--url <url>] [--show-token] | mcp --url <url>`;
+
+/** The name `operad pair` gives the client token it makes. */
+export const PAIR_CLIENT = "operad app";
+
+/** Where a command writes; tests pass a collector instead of the process. */
+export interface CliIo {
+  write(text: string): void;
+  error(text: string): void;
+}
+
+/** Options a test may pass instead of the environment. */
+export interface MainOptions {
+  readonly home?: string | undefined;
+  readonly port?: number | undefined;
+  readonly io?: CliIo | undefined;
+  readonly isTTY?: boolean | undefined;
+  /** Ignored; kept so a test can pass the old pairing options. */
+  readonly interfaces?: unknown;
+}
+
+class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
 
 function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -135,6 +164,82 @@ async function serveStop(settings: Settings, spec: ServiceSpec, host: ServiceHos
   say("stopped");
 }
 
+/** The `--url` a person named, as the base URL it spells. */
+function givenBaseUrl(given: string): string {
+  let url: URL;
+  try {
+    url = new URL(given);
+  } catch {
+    throw new UsageError("--url must be an http or https URL");
+  }
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new UsageError("--url must be an http or https URL without credentials or a query");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+async function commandPair(
+  settings: Settings,
+  io: CliIo,
+  argv: readonly string[],
+  terminal: boolean,
+): Promise<number> {
+  let given: string | undefined;
+  let showToken = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index] ?? "";
+    if (arg === "--show-token") {
+      showToken = true;
+    } else if (arg === "--home" || arg === "--port") {
+      index += 1;
+    } else if (arg === "--url") {
+      given = argv[index + 1];
+      index += 1;
+      if (given === undefined) throw new UsageError("--url needs a value");
+    } else if (arg.startsWith("--url=")) {
+      given = arg.slice("--url=".length);
+    } else {
+      throw new UsageError(`pair: unknown argument "${arg}"`);
+    }
+  }
+  if (!terminal && !showToken) {
+    throw new UsageError(
+      "pair prints the token and needs a terminal; pass --show-token to print it anyway",
+    );
+  }
+  if (given === undefined && settings.port === 0) {
+    throw new UsageError("--port is 0; give the address with --url");
+  }
+  const url = given === undefined ? `http://127.0.0.1:${settings.port}` : givenBaseUrl(given);
+  const store = openStore({ path: storePath(settings.home) });
+  let token: string;
+  try {
+    token = createClientToken(store, { client: PAIR_CLIENT }).token;
+  } finally {
+    store.close();
+  }
+  const link = pairLink(url, token);
+  io.write(`url ${url}\n`);
+  if (showToken) {
+    io.write(`token ${token}\n`);
+    io.write(`link ${link}\n`);
+    return 0;
+  }
+  try {
+    io.write(`\nScan this in the operad app:\n\n${renderQr(encodeQr(link))}`);
+  } catch (error) {
+    if (!(error instanceof QrTooLongError)) throw error;
+    throw new UsageError("The link is too long for a QR code; pass --show-token to print it");
+  }
+  return 0;
+}
+
 async function serveToken(args: readonly string[], settings: Settings): Promise<void> {
   const client = option(args, "--client");
   if (client !== undefined) {
@@ -164,7 +269,28 @@ async function serveToken(args: readonly string[], settings: Settings): Promise<
   }
 }
 
-export async function main(args: readonly string[], env: Env = process.env): Promise<number> {
+function isMainOptions(value: Env | MainOptions): value is MainOptions {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    ("home" in value || "port" in value || "io" in value || "isTTY" in value || "interfaces" in value)
+  );
+}
+
+export async function main(
+  args: readonly string[],
+  envOrOptions: Env | MainOptions = process.env,
+): Promise<number> {
+  const options: MainOptions = isMainOptions(envOrOptions) ? envOrOptions : {};
+  const env: Env = isMainOptions(envOrOptions) ? process.env : envOrOptions;
+  const io: CliIo = options.io ?? {
+    write: (text) => {
+      process.stdout.write(text);
+    },
+    error: (text) => {
+      process.stderr.write(text);
+    },
+  };
   const host = realServiceHost();
   try {
     const [command, sub] = args;
@@ -172,12 +298,19 @@ export async function main(args: readonly string[], env: Env = process.env): Pro
       await runMcp(args, env);
       return 0;
     }
-    const settings = settingsOf(args, env);
+    const base = settingsOf(args, env);
+    const settings: Settings = {
+      home: options.home === undefined ? base.home : resolve(options.home),
+      port: options.port === undefined ? base.port : options.port,
+    };
     const spec = serviceSpecOf(settings, env);
     if (command === "doctor") {
       const lines = await runDoctor({ ...settings, service: spec, host, path: env.PATH });
       for (const line of lines) say(formatDoctorLine(line));
       return lines.every((line) => line.ok) ? 0 : 1;
+    }
+    if (command === "pair") {
+      return await commandPair(settings, io, args.slice(1), options.isTTY ?? isatty(1));
     }
     if (command !== "serve") {
       note(USAGE);
@@ -212,7 +345,7 @@ export async function main(args: readonly string[], env: Env = process.env): Pro
         return 2;
     }
   } catch (error) {
-    note(`operad: ${messageOf(error)}`);
-    return 1;
+    io.error(`operad: ${messageOf(error)}\n`);
+    return error instanceof UsageError ? 2 : 1;
   }
 }

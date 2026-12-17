@@ -11,7 +11,7 @@ import type { Store } from "../store/index.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
 import { bearer, resourceServer, type ResourceServer } from "./http.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
-import { verifySessionToken, type SessionGrant } from "./tokens.ts";
+import { TOKEN_OBJECT_TYPE, markSessionTokenUsed, verifySessionToken, type SessionGrant } from "./tokens.ts";
 import type { ResourcesOptions } from "./resources.ts";
 import type { ServedProject } from "./tools.ts";
 
@@ -55,8 +55,10 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     const encoder = new TextEncoder();
     let feed: Feed | undefined;
     let stream: Stream | undefined;
+    let stopTokenWatch: (() => void) | undefined;
     const forget = (): void => {
       feed?.close();
+      stopTokenWatch?.();
       if (streams.get(grant.session) === stream) streams.delete(grant.session);
     };
     const body = new ReadableStream<Uint8Array>({
@@ -85,6 +87,11 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           },
           log,
         });
+        stopTokenWatch = store.watch((fact) => {
+          if (fact.object?.type === TOKEN_OBJECT_TYPE && verifySessionToken(store, token) === undefined) {
+            stream?.close();
+          }
+        });
       },
       cancel() {
         forget();
@@ -110,6 +117,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           headers: { "www-authenticate": "Bearer" },
         });
       }
+      markSessionTokenUsed(store, grant.session);
       if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
       if (request.method === "GET") {
         // A quiet stream is not an idle connection.

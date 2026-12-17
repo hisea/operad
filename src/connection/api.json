@@ -194,6 +194,60 @@
         }
       }
     },
+    "/v1/clients": {
+      "get": {
+        "operationId": "listClientTokens",
+        "summary": "The apps' tokens, with their name, creation time and last use; never their secret.",
+        "responses": {
+          "200": { "description": "The apps' tokens.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientTokenList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/clients/{client}/rename": {
+      "post": {
+        "operationId": "renameClientToken",
+        "summary": "Rename an app's token; the token keeps working.",
+        "parameters": [{ "$ref": "#/components/parameters/client" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RenameToken" } } } },
+        "responses": {
+          "200": { "description": "The renamed token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientToken" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/clients/{client}/revoke": {
+      "post": {
+        "operationId": "revokeClientToken",
+        "summary": "Revoke an app's token; it stops working at once, open streams included.",
+        "parameters": [{ "$ref": "#/components/parameters/client" }],
+        "responses": {
+          "200": { "description": "The revoked token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientToken" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "get": {
+        "operationId": "listSessionTokens",
+        "summary": "The agent sessions' tokens, with their name, projects, creation time and last use; never their secret.",
+        "responses": {
+          "200": { "description": "The sessions' tokens.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionTokenList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/sessions/{session}/revoke": {
+      "post": {
+        "operationId": "revokeSessionToken",
+        "summary": "Revoke an agent session's token; it stops working at once, open streams included.",
+        "parameters": [{ "$ref": "#/components/parameters/session" }],
+        "responses": {
+          "200": { "description": "The revoked token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionToken" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/settings/agents": {
       "get": {
         "operationId": "readAgentSettings",
@@ -223,7 +277,9 @@
       "bot": { "name": "bot", "in": "path", "required": true, "schema": { "type": "string" } },
       "project": { "name": "project", "in": "path", "required": true, "schema": { "type": "string" } },
       "task": { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } },
-      "chat": { "name": "chat", "in": "path", "required": true, "schema": { "type": "string" } }
+      "chat": { "name": "chat", "in": "path", "required": true, "schema": { "type": "string" } },
+      "client": { "name": "client", "in": "path", "required": true, "schema": { "type": "string" } },
+      "session": { "name": "session", "in": "path", "required": true, "schema": { "type": "string" } }
     },
     "responses": {
       "Refusal": {
@@ -652,6 +708,45 @@
         "type": "object",
         "properties": { "usage": { "type": "array", "items": { "$ref": "#/components/schemas/Usage" } } },
         "required": ["usage"],
+        "additionalProperties": false
+      },
+      "ClientToken": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "createdAt": { "type": "integer" },
+          "lastUsedAt": { "type": "integer" }
+        },
+        "required": ["name", "createdAt"],
+        "additionalProperties": false
+      },
+      "ClientTokenList": {
+        "type": "object",
+        "properties": { "clients": { "type": "array", "items": { "$ref": "#/components/schemas/ClientToken" } } },
+        "required": ["clients"],
+        "additionalProperties": false
+      },
+      "SessionToken": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "projects": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "integer" },
+          "lastUsedAt": { "type": "integer" }
+        },
+        "required": ["name", "projects", "createdAt"],
+        "additionalProperties": false
+      },
+      "SessionTokenList": {
+        "type": "object",
+        "properties": { "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionToken" } } },
+        "required": ["sessions"],
+        "additionalProperties": false
+      },
+      "RenameToken": {
+        "type": "object",
+        "properties": { "name": { "type": "string", "minLength": 1 } },
+        "required": ["name"],
         "additionalProperties": false
       }
     }
