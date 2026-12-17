@@ -408,4 +408,18 @@ describe("agy's per-run settings", () => {
     const writable = await agyPermissionRules({ level: "full" }, root);
     expect(writable.deny).not.toContain("write_file(/)");
   });
+
+  test("the agent file refuses an unheld tool, whatever list reached it", async () => {
+    const root = await tempRoot();
+    await expect(
+      createAgySettingsDir(
+        { readOnly: true },
+        {
+          geminiDir: join(root, "gemini"),
+          cwd: root,
+          readOnlyAgent: { name: "operad-read-only-0123456789abcdef", description: "d", instructions: "i", tools: ["swarm"] },
+        },
+      ),
+    ).rejects.toThrow("names swarm, which agy runs without asking");
+  });
 });

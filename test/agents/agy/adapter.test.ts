@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgyAdapter } from "../../../src/agents/agy/index.ts";
+import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
   cleanupTempRoots,
@@ -235,6 +235,8 @@ describe("the agy adapter", () => {
     const file = String(start?.["agentFile"]);
     expect(file).toContain("tools: [read_file, run_command, search_web]\n");
     expect(file).toContain("inheritCustomizations: false\n");
+    expect(file).toContain(`description: ${JSON.stringify(AGY_TOOL_TABLE.readOnlyAgent.description)}\n`);
+    expect(file).toContain(`\n${AGY_TOOL_TABLE.readOnlyAgent.instructions}\n`);
     expect(file).toContain(`/operad-read-only/${agent}-marker"]`);
     const permissions = start?.["permissions"] as { deny?: string[] };
     expect(permissions.deny).toContain("write_file(/)");
