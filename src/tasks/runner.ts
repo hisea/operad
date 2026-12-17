@@ -527,6 +527,11 @@ class TaskRunner implements Runner {
     this.log(line);
   }
 
+  private noteGoodRead(path: string): void {
+    if (!this.invalidLogged.delete(path)) return;
+    this.log(`settings read again: ${path}`);
+  }
+
   private queueReload(key: string, run: () => Promise<void>): void {
     let state = this.reloads.get(key);
     if (state === undefined) {
@@ -570,7 +575,7 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
-    this.invalidLogged.delete(path);
+    this.noteGoodRead(path);
     if (JSON.stringify(read.settings) === JSON.stringify(this.agentsSettings)) return;
     this.applyAgentsSettings(read.settings);
     this.log(`settings changed: ${path}`);
@@ -602,7 +607,7 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
-    this.invalidLogged.delete(path);
+    this.noteGoodRead(path);
     if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;
     served.projects.applySettings(read.settings);
     this.tasks.setProjectSettings(served.id, read.settings);
@@ -619,7 +624,7 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
-    this.invalidLogged.delete(path);
+    this.noteGoodRead(path);
     if (homeBotsSignature(read.bots) === homeBotsSignature(this.botsList())) return;
     const options = {
       store: this.store,
@@ -653,7 +658,7 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
-    this.invalidLogged.delete(path);
+    this.noteGoodRead(path);
     const key = projectsSignature(read.projects);
     if (key === this.projectsKey) return;
     this.projectsKey = key;

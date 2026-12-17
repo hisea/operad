@@ -1005,3 +1005,4 @@ merge.
 | 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |
 | 261217-ujhf-M34 | ios/Operad/Tailscale/TailnetNode.swift | the state directory itself was left unprotected when the node started | TailnetNodeTests.testTheStateDirectoryIsProtectedBeforeTheNodeStarts |
 | 261217-ujhf-M35 | ios/Operad/Pages/ListModels.swift | the inbox login prompt was read as Markdown, so it carried links | InboxTests.testALoginPromptShowsNoLinkOfItsOwn |
+| 261217-n7ux-M1 | src/tasks/runner.ts | did not log a good read after a failed read, so the recovery line was silent | live settings changes > a good read after a failed read logs once, and an ordinary good read does not |
