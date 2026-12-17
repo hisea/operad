@@ -1,0 +1,25 @@
+{
+  "v": 3,
+  "assetGroups": {},
+  "blobs": {},
+  "createdOnFiles": {
+    "at": "2026-11-14T17:34:00Z",
+    "v": 1
+  },
+  "docs": {
+    "readme": "project/README.md",
+    "sections": []
+  },
+  "groups": [],
+  "lastChange": {
+    "by": "Yinghai",
+    "at": "2026-12-17T19:06:29Z",
+    "via": "Claude Code",
+    "note": "New design language: one sheet on a quiet ground; light, dark, paper and paper dark themes"
+  },
+  "layout": "files",
+  "libraries": [],
+  "namespace": "Operad",
+  "sections": {},
+  "title": "operad"
+}

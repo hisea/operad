@@ -1,0 +1,29 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+html,body{margin:0}
+.cover{position:relative;width:960px;height:288px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:var(--font-sans)}
+.cover svg{position:absolute;left:0;top:0}
+.sheet{fill:var(--sheet);stroke:var(--edge);rx:var(--radius-14)}
+.bar{rx:var(--radius-14)}.ink{fill:var(--ink)}.step{fill:var(--step)}.faint{fill:var(--faint)}.err{fill:var(--err)}.tint{fill:var(--tint)}
+.text{position:absolute;left:32px;bottom:28px;width:440px}
+.name{font-size:112px;line-height:.92;font-weight:600;letter-spacing:-.018em}
+.tagline{margin-top:12px;font-size:14px;line-height:1.4;color:var(--weak)}
+</style></head><body>
+<div class="cover">
+<svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+<!-- derivation
+blocks: one sheet on the ground, bleeding off the right and bottom; on it the step bars grown to 96x48 slabs in ink, step, faint, tint and a broken err bar.
+arrangement: three tasks stacked, each one step further back: waiting to merge, failed at its checks, at work.
+pattern: the Steps mark, four bars a task, the one shape only operad has.
+steps and radii: gaps 10 and 16, inset 26 (sp-10, sp-16, sp-26), corners radius-14. -->
+<rect class="sheet" x="496" y="32" width="500" height="300"/>
+<rect class="bar ink" x="522" y="58" width="96" height="48"/><rect class="bar ink" x="628" y="58" width="96" height="48"/><rect class="bar ink" x="734" y="58" width="96" height="48"/><rect class="bar step" x="840" y="58" width="96" height="48"/>
+<rect class="bar ink" x="522" y="122" width="96" height="48"/><rect class="bar ink" x="628" y="122" width="96" height="48"/><rect class="bar err" x="734" y="122" width="40" height="48"/><rect class="bar err" x="790" y="122" width="40" height="48"/><rect class="bar faint" x="840" y="122" width="96" height="48"/>
+<rect class="bar ink" x="522" y="186" width="96" height="48"/><rect class="bar step" x="628" y="186" width="96" height="48"/><rect class="bar faint" x="734" y="186" width="96" height="48"/><rect class="bar faint" x="840" y="186" width="96" height="48"/>
+</svg>
+<div class="text"><div class="name">operad</div><div class="tagline">Bots, and tasks in your projects, done by any coding agent.</div></div>
+</div>
+</body></html>

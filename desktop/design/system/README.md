@@ -1,0 +1,52 @@
+operad is a desktop app for one person who talks to bots and gives tasks to coding agents. An agent works, checks run, the person accepts, the change is merged. The interface is calm: one sheet of paper on a quiet ground, and color only for what is happening now.
+
+## Content fundamentals
+
+- Write plain, direct sentences. State facts; no exclamation marks, no emoji, no marketing tone. Real copy: "The server now refuses a revoked token at once." "This task has not passed its checks on the latest work."
+- Sentence case everywhere. Buttons are a verb or the state they lead to: Answer, Done, Close, Run checks again, Move to front.
+- A task is Queued, Working, Pending, Done or Closed. The Inbox holds only what waits for the person. The words a person sees are listed in the repository; a new one needs the owner's agreement.
+- A task is named by its title. Its id, `261217-c4wd`, is set in `id` and `weak`.
+- Agents keep their own names in lowercase: claude, codex, grok, pi.
+- Times are short: 2m, 1h, 3m 48s. Use tabular figures.
+
+## Visual foundations
+
+- **One sheet.** The window is `ground`. The sidebar and the list sit directly on it, with no panel and no line between them. Only the open thing is a `sheet`: 8px from the window's edge, `radius-14`, a 1px `edge`, no shadow. The selected row in the list takes the same `sheet` color, so the eye joins the two.
+- **Navigation recedes.** Sidebar items are `weak`; the current page is a `hov` pill with `ink` text. No color, no badge.
+- **Color means now.** `now` marks what is selected or focused, `step` the step a task is on. `err` is a failure, `warn` is usage that is nearly spent, `ok` is connected or passed. Everything else is neutral. Code is the one exception: keywords use `syn-k`.
+- **One solid button.** A view has one `pri` button. Other buttons are `fill` or have no fill.
+- **Space, not lines.** The only lines are the sheet's `edge` and the rows of a table. Groups are separated by 24 to 26px.
+- **Shadow floats.** `pop` is for menus, popovers and dialogs. No gradients, no glow, no icon in a tinted square.
+- **Type.** Geist for the interface, 13px by default, nothing under 12px, weights 400, 500 and 600. The open thing has one `title`. Chats are set in `reading`. JetBrains Mono is only for ids, commands and code.
+- **Never color alone.** A state always has words beside its color, and a failed step is also broken in two.
+- **Contrast.** Text reads at 4.5:1 or better on the grounds its note names, in all four themes; `step` and the focus ring at 3:1 or better on `ground` and `sheet`. `edge` and `faint` are below that and never carry meaning alone.
+- **Motion.** Nothing moves by itself except the caret of a streaming reply.
+- **Focus.** A 2px `now` ring. A field shows it when the caret is in it.
+
+## Themes
+
+Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-dark`. Layout, sizes and components are the same in all four. Never write a hex in a component.
+
+- **Paper** is comonad's Paper brought to operad, in light and dark: warm paper and brown ink, or dark brown paper and cream ink, with a russet primary button.
+- In both paper themes, `title`, `question` and `reading` are set in Newsreader with Songti SC for Chinese, one size larger: `title-paper`, `question-paper`, `reading-paper`. `bundle.css` does this through `--read`. The sidebar, lists, tables and buttons stay in Geist.
+- In both paper themes, `step` is ochre. The russet `now` and the red `err` are too close to tell a running step from a failed one.
+- The terminal follows the theme: it sits on `sheet`, with no dark slab in a light theme.
+
+## Layout
+
+- Sidebar `sidebar` (196px), list `list-column` (316px), then the sheet. A page without a list (Tasks, Terminal, a task's own chat) is the sidebar and the sheet.
+- The sheet's header is `toolbar` (56px): the project on the left, the actions on the right. Text is centered in a column of `text-column`, or `chat-column` when there is no list.
+- In a narrow window the list goes away, a back button leads to it, and the sidebar is `sidebar-icon` (72px).
+- The Tasks page is a table with rows of `table-row` (50px), grouped by state.
+- The person's messages are on `fill` at the right. An agent's messages have no bubble.
+
+## Iconography
+
+- Icons are inline SVG on a 24×24 grid, stroke 1.7, round caps and joins, `currentColor`, shown at 16px. No emoji, no icon font, no filled icons, no icon with a color of its own.
+- The product name is set in plain type: "operad".
+
+## Components
+
+`Button`, `Steps`, `Row`, `SidebarItem`, `Tabs`, `Question`, `MessageField`, `Notice` and `FormField` are plain HTML with `op-` classes from `components/bundle.css`. Load the tokens stylesheet first, then `bundle.css`, and put `op-surface` on the window root. Add `op-ground` where a part sits on the ground.
+
+The components of the earlier design (`ActionBar`, `StageCard`, `StateGlyph`, `StateTag`) are under `archived/`. They use tokens that no longer exist; do not use them.
