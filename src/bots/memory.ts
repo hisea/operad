@@ -7,7 +7,7 @@
  * search, never loaded by themselves.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BotError, MemoryError } from "./errors.ts";
@@ -434,8 +434,8 @@ export function topicsPrompt(topics: readonly LoadedTopic[]): string {
     .join("\n\n");
 }
 
-/** The full prompt for a new session: snapshot, named topics, then the message. */
-export function sessionMemoryPrompt(
+/** The memory prefix of a new session: snapshot and the topics the message names. */
+export function sessionMemoryPrefix(
   bot: BotFolder,
   message: string = "",
   options: SnapshotOptions = {},
@@ -444,8 +444,40 @@ export function sessionMemoryPrompt(
   const named = topicsNamedInMessage(bot, message);
   const parts = [snapshot.prompt];
   if (named.length > 0) parts.push(topicsPrompt(named));
+  return parts.join("\n\n");
+}
+
+/** The full prompt for a new session: snapshot, named topics, then the message. */
+export function sessionMemoryPrompt(
+  bot: BotFolder,
+  message: string = "",
+  options: SnapshotOptions = {},
+): string {
+  const parts = [sessionMemoryPrefix(bot, message, options)];
   if (message.trim().length > 0) parts.push(`[Message]\n${message}`);
   return parts.join("\n\n");
+}
+
+/** Why a bot folder's memory cannot be read, or undefined when the three layers are readable. */
+export function memoryReadProblem(bot: BotFolder): string | undefined {
+  const folder = folderOf(bot);
+  const memoryDir = memoryDirectory(folder);
+  try {
+    if (!statSync(memoryDir).isDirectory()) return `${memoryDir} is not a folder`;
+  } catch {
+    return `${memoryDir} is missing`;
+  }
+  for (const file of [PROFILE_FILE, BOT_TEXT_FILE, MAIN_MEMORY_FILE]) {
+    const path = join(memoryDir, file);
+    try {
+      const info = statSync(path);
+      if (!info.isFile()) return `${path} is not a file`;
+      readFileSync(path, "utf8");
+    } catch {
+      return `${path} cannot be read`;
+    }
+  }
+  return undefined;
 }
 
 function relativeInside(root: string, path: string): string | undefined {

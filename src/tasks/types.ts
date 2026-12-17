@@ -163,6 +163,8 @@ export interface Task {
   readonly agent?: string | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
   readonly confirmed?: boolean | undefined;
+  /** True while a task is only proposed and waits for the person to accept it before it starts. */
+  readonly proposed?: boolean | undefined;
   /** The last time a repeating task processed, in the injected clock's milliseconds. */
   readonly repeatAfter?: number | undefined;
   /** The repeating task that opened this run, when it is a repeat run. */
@@ -344,6 +346,8 @@ export interface TasksOptions {
 /** The tasks module on one store. */
 export interface Tasks {
   open(input: OpenTaskInput): Task;
+  /** Opens a task that waits in the inbox for the person to accept it before it starts. */
+  propose(input: OpenTaskInput): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */

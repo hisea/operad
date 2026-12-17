@@ -746,3 +746,10 @@ merge.
 | 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
+| 261217-zxrq-M1 | src/cli/serve.ts | skipped applying the home's bots settings to the store | bots from the home settings > a bot from the home settings is running after serve starts, and its chat replies |
+| 261217-zxrq-M2 | src/tasks/runner.ts | returned no memory prompt for a bot's new session | a bot's chat memory and tasks > a message to its chat gets a reply with its memory snapshot loaded |
+| 261217-zxrq-M3 | src/tasks/runner.ts | skipped starting the queued tasks of every bot on schedule | a bot's chat memory and tasks > a repeating task opens on time from the injected clock and skips while the previous run is not ended |
+| 261217-zxrq-M4 | src/tasks/runner.ts | ran a bot's task in a folder other than the bot's own | a bot's chat memory and tasks > a bot's task runs in the bot's folder and ends without a merge |
+| 261217-zxrq-M5 | src/tasks/tasks.ts | left a bot's task waiting for acceptance instead of becoming done when its checks pass | a bot's chat memory and tasks > a bot's task runs in the bot's folder and ends without a merge |
+| 261217-zxrq-M6 | src/tasks/tasks.ts | opened a proposed task queued instead of waiting in the inbox for the person | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
+| 261217-zxrq-M7 | src/cli/doctor.ts | accepted a missing bot folder and only reported its missing memory | doctor > doctor names a bot with a missing folder |

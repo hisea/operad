@@ -11,6 +11,8 @@ import { dirname, join, relative, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, JsonValue, Store } from "../store/index.ts";
+import { openTasks } from "../tasks/tasks.ts";
+import type { OpenTaskInput, Task, TaskMessageSender, TaskOpener, TaskRuleInput, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
@@ -474,4 +476,72 @@ export function memoryProposalPath(bot: Bot, path: string): string {
     if (error instanceof BotError) throw new ProposalError(error.message);
     throw error;
   }
+}
+
+/** What a bot proposes to do as a task. */
+export interface ProposedTaskInput {
+  readonly title?: string | undefined;
+  /** What to do: the task's first message. */
+  readonly text: string;
+  readonly rules?: TaskRuleInput | undefined;
+  readonly model?: string | undefined;
+  readonly opener?: TaskOpener | undefined;
+  readonly sender?: TaskMessageSender | undefined;
+}
+
+/**
+ * Proposes a task for a bot. It waits in the person's inbox as a pending task
+ * until the person accepts it; accepting opens it in the bot's queue. Nothing
+ * starts before then.
+ */
+export function proposeTask(
+  source: Tasks | Store,
+  botId: string,
+  input: ProposedTaskInput,
+  options: ProposeOptions = {},
+): Task {
+  const givenTasks = (source as Partial<Tasks>).propose;
+  const tasks: Tasks =
+    typeof givenTasks === "function"
+      ? (source as Tasks)
+      : (() => {
+          const store = source as Store;
+          const bot = getBot(store, botId);
+          const settings = {
+            defaultQueue: "default",
+            queues: {
+              default: {
+                agents: [
+                  {
+                    agent: bot.agent,
+                    ...(bot.model === undefined ? {} : { models: [bot.model] }),
+                  },
+                ],
+                places: 1,
+              },
+            },
+            doneBy: "checks" as const,
+          };
+          return openTasks({
+            store,
+            projectSettings: { [`bot:${bot.id}`]: settings },
+            ...(options.clock === undefined ? {} : { clock: options.clock }),
+          });
+        })();
+  const store = (tasks as unknown as { readonly store?: Store }).store;
+  if (store !== undefined && typeof givenTasks === "function") getBot(store, botId);
+  const opener: TaskOpener = input.opener ?? {
+    type: "chat",
+    id: options.chat ?? `bot-${botId}`,
+  };
+  const full: OpenTaskInput = {
+    owner: { type: "bot", id: botId },
+    opener,
+    message: input.text,
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.sender === undefined ? {} : { sender: input.sender }),
+    rules: input.rules ?? {},
+  };
+  return tasks.propose(full);
 }
