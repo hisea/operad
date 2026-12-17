@@ -200,6 +200,36 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
+  test("does not accept the old work when the round of a reply fails", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "feature.txt");
+    first.end("done");
+    await w.reach(task.id, pending);
+    await w.runner.reply(task.id, "rewrite it");
+    (await w.adapter.session()).end("failed");
+    await w.reach(task.id, pending);
+    expect(() => w.runner.done(task.id, { by: "person" })).toThrow("reply");
+    await w.runner.stop();
+  });
+
+  test("starts a waiting task when the agent place frees after the last task change", async () => {
+    const w = await world(
+      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
+      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+    );
+    const one = w.open("one");
+    (await w.adapter.session()).end("done");
+    // The second round holds the only place, taken by the chat itself.
+    const second = await w.adapter.session();
+    w.open("two");
+    w.runner.tasks.close(one.id);
+    expect((await w.adapter.session()).request.prompt).toContain("do two");
+    expect(second.stopCalls).toBe(1);
+    await w.runner.stop();
+  });
+
   test("closing it stops the running session", async () => {
     const w = await world({ checks: ["true"] });
     const task = w.open("one");
@@ -263,6 +293,46 @@ describe("a review", () => {
     commitFile(session.request.cwd, "later.txt");
     expect(() => w.runner.done(task.id, { by: "person" })).toThrow("latest review");
     await w.runner.stop();
+  });
+});
+
+describe("the commit a review read", () => {
+  async function reviewing() {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    commitFile(session.request.cwd, "feature.txt");
+    session.end("done");
+    await w.reach(task.id, pending);
+    const read = git(session.request.cwd, ["rev-parse", "HEAD"]);
+    const review = w.project().openTask({
+      owner: { type: "project", id: "p" },
+      opener: { type: "session", id: "lead" },
+      message: "look",
+      review: { of: task.id, commit: read },
+      rules: {},
+    });
+    const reader = await w.adapter.session();
+    return { ...w, task, review, reader, read, cwd: session.request.cwd };
+  }
+
+  test("is the one it started on, not one made while it ran", async () => {
+    const w = await reviewing();
+    commitFile(w.cwd, "unseen.txt");
+    w.reader.end("done");
+    expect((await w.reach(w.review.id, done)).review?.commit).toBe(w.read);
+    expect(() => w.runner.done(w.task.id, { by: "person" })).toThrow("latest review");
+    await w.runner.stop();
+  });
+
+  test("stays so when the review goes on after a restart", async () => {
+    const w = await reviewing();
+    await w.runner.stop();
+    commitFile(w.cwd, "unseen.txt");
+    const again = openWorld({ root: w.root });
+    (await again.adapter.session()).end("done");
+    expect((await again.reach(w.review.id, done)).review?.commit).toBe(w.read);
+    await again.runner.stop();
   });
 });
 

@@ -129,6 +129,7 @@ export class AgentLimiter {
   private readonly limitsOf: ((agent: string) => AgentSettings) | undefined;
   private readonly held = new Map<string, Map<number, string | undefined>>();
   private readonly waiters: Waiter[] = [];
+  private readonly releaseListeners = new Set<() => void>();
   private nextToken = 1;
 
   constructor(
@@ -145,6 +146,12 @@ export class AgentLimiter {
   setSettings(settings: AgentsSettings): void {
     this.settings = settings;
     this.wake();
+  }
+
+  /** Calls `listener` after each place given back; returns how to stop. */
+  onRelease(listener: () => void): () => void {
+    this.releaseListeners.add(listener);
+    return () => void this.releaseListeners.delete(listener);
   }
 
   /** The settings in force for an agent. */
@@ -205,6 +212,7 @@ export class AgentLimiter {
         if (current === undefined || !current.delete(token)) return;
         if (current.size === 0) this.held.delete(agent);
         this.wake();
+        for (const listener of this.releaseListeners) listener();
       },
     };
     PLACE_STATES.set(place, state);

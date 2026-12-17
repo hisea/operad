@@ -158,6 +158,7 @@ class TaskRunner implements Runner {
   /** Tasks that were working when this runner opened and were not resumed yet. */
   private readonly restarted = new Set<string>();
   private readonly unwatch: () => void;
+  private readonly unwatchPlaces: () => void;
   private scheduling = false;
   private closed = false;
 
@@ -212,6 +213,8 @@ class TaskRunner implements Runner {
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
     });
+    // A place can free after the last task fact, and a queued task may wait for it.
+    this.unwatchPlaces = limiter.onRelease(() => this.schedule());
     this.unwatch = this.store.watch((fact) => {
       if (fact.object?.type !== TASK_OBJECT_TYPE) return;
       const id = fact.object.id;
@@ -263,6 +266,7 @@ class TaskRunner implements Runner {
     if (this.closed) return;
     this.closed = true;
     this.unwatch();
+    this.unwatchPlaces();
     await Promise.all([...this.rounds.keys()].map((id) => this.chats.stop(id)));
     await Promise.allSettled([...this.drivers.values()]);
   }
@@ -384,7 +388,6 @@ class TaskRunner implements Runner {
     let commit: string | undefined;
     if (task.review !== undefined) {
       commit = headOf(worktree.path) ?? commitOf(project.projectPath, task.review.commit);
-      if (commit !== undefined) this.tasks.reviewRead(id, commit);
     }
 
     const agent = this.agentOf(task);
@@ -445,6 +448,9 @@ class TaskRunner implements Runner {
         parts.push(this.failureText(task, project));
       }
       if (parts.length === 0) parts.push(CONTINUE_PROMPT);
+      // Only a new session reads from the start: what is committed afterwards,
+      // or before it goes on, may never be read, so the record keeps this one.
+      if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
       if (full) {
         parts.push(
           task.review === undefined
