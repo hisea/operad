@@ -50,7 +50,11 @@ function rawWatch(
   return { close };
 }
 
-/** Options for watching a directory. */
+/**
+ * Options for watching a directory. Only parent mode has a fallback check for
+ * an existing directory, used by test file waits; plain mode reports directory
+ * events only, as its owners pair it with their own timer.
+ */
 export interface DirectoryWatchOptions {
   /**
    * When `directory` is missing, watch its nearest existing ancestor until it
@@ -58,6 +62,17 @@ export interface DirectoryWatchOptions {
    * false: watching a missing directory then does nothing.
    */
   readonly parent?: boolean | undefined;
+  /** Schedules the parent mode fallback; its timers use this clock when given. */
+  readonly clock?: Clock | undefined;
+  /** The parent mode fallback period; defaults to DEFAULT_POLL_MS. */
+  readonly pollMs?: number | undefined;
+  /** Replaces the platform watch in a test. */
+  readonly watch?:
+    | ((
+        directory: string,
+        onChange: (filename: string | null) => void,
+      ) => () => void)
+    | undefined;
 }
 
 /**
@@ -65,14 +80,15 @@ export interface DirectoryWatchOptions {
  * when the platform reports one. Returns a stop function; watching a missing
  * directory does nothing and still returns a stop function unless `parent` is
  * set. A watcher that loses its directory is set up again and reports one
- * change.
+ * change. Plain mode has no fallback timer; parent mode has one while the
+ * directory exists, and watches its nearest existing parent while it is missing.
  */
 export function watchDirectory(
   directory: string,
   onChange: (filename: string | null) => void,
   options: DirectoryWatchOptions = {},
 ): () => void {
-  if (options.parent === true) return watchDirectoryWithParent(directory, onChange);
+  if (options.parent === true) return watchDirectoryWithParent(directory, onChange, options);
   let stopped = false;
   let generation = 0;
   let closeCurrent: (() => void) | undefined;
@@ -123,14 +139,24 @@ function directorySignature(directory: string): string {
  * the nearest existing ancestor, and re-arm after it is created, removed or
  * renamed. Every re-arm finishes before the change is reported, so a caller
  * that checks its condition on each report sees the newly armed watch. Once
- * the directory exists, a fallback check covers a change the platform watch
+ * the directory exists, a fallback check scheduled through the injected clock
+ * (or a real timer when none is given) covers a change the platform watch
  * misses, as every other watcher in this module does; while it is missing,
  * the ancestor watch alone wakes the wait.
  */
 function watchDirectoryWithParent(
   directory: string,
   onChange: (filename: string | null) => void,
+  options: DirectoryWatchOptions,
 ): () => void {
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const clock = options.clock;
+  const customWatch = options.watch;
+  const repeat =
+    clock === undefined
+      ? repeatEvery
+      : (ms: number, callback: () => void): (() => void) =>
+          repeatWithClock(clock, ms, callback);
   let stopped = false;
   let generation = 0;
   const closes: (() => void)[] = [];
@@ -147,6 +173,14 @@ function watchDirectoryWithParent(
     stopFallback?.();
     stopFallback = undefined;
     const watchOne = (path: string, onEvent: (filename: string | null) => void): void => {
+      if (customWatch !== undefined) {
+        const close = customWatch(path, (filename) => {
+          if (stopped || mine !== generation) return;
+          onEvent(filename);
+        });
+        closes.push(close);
+        return;
+      }
       const handle = rawWatch(
         path,
         (_eventType, filename) => {
@@ -210,7 +244,7 @@ function watchDirectoryWithParent(
       });
     }
     signature = directorySignature(directory);
-    stopFallback = repeatEvery(DEFAULT_POLL_MS, () => {
+    stopFallback = repeat(pollMs, () => {
       if (stopped || mine !== generation) return;
       const now = directorySignature(directory);
       if (now === signature) return;

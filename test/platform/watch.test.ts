@@ -127,6 +127,36 @@ test("watchDirectory in parent mode waits for a missing directory and re-arms on
   }
 });
 
+test("watchDirectory parent mode uses the injected clock for a missed directory event", () => {
+  const directory = mkdtempSync(join(tmpdir(), "operad-watch-parent-clock-"));
+  directories.push(directory);
+  const clock = manualClock();
+  let changes = 0;
+  const stop = watchDirectory(
+    directory,
+    () => {
+      changes += 1;
+    },
+    {
+      parent: true,
+      watch: () => () => undefined,
+      clock,
+      pollMs: 25,
+    },
+  );
+  clock.advance(25);
+  expect(changes).toBe(0);
+  writeFileSync(join(directory, "entry.txt"), "one");
+  expect(changes).toBe(0);
+  clock.advance(25);
+  expect(changes).toBe(1);
+  clock.advance(25);
+  expect(changes).toBe(1);
+  stop();
+  clock.advance(25);
+  expect(changes).toBe(1);
+});
+
 test("watchDirectory in parent mode arms the directory before reporting it appeared", async () => {
   const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-arm-"));
   directories.push(root);

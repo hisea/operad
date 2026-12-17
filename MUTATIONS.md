@@ -792,3 +792,4 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-84te-M3 | src/platform/watch.ts | parent mode dropped the directory fallback check when an event was missed | watchDirectory parent mode uses the injected clock for a missed directory event |
