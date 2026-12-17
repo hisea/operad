@@ -17,7 +17,8 @@ every page in four themes, both private to the owner.
 The words on the boards that are not in ADR 0002 D2 are not approved yet: the
 owner reviews them after the pages are built.
 
-Updated 2026-12-17 (design system 1797544276-b994, boards 1797544334-7d15)
+Updated 2026-12-17 (design system 1797545544-542e, boards 1797545587-a2b8)
 after the owner's first look at the nsh app: TaskPending, TaskClose and
-TaskReview are new, the Transcript component and the `sel` token are new.
-The Layout section's list inside the sheet is not approved yet.
+TaskReview are new, and so is the Transcript component. The frame stays
+direction A: the list on `ground`, its selected row on `sheet`. Each theme
+now has its own 16 terminal colours.
