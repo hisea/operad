@@ -12,7 +12,7 @@ import type { Choice } from "../src/logic/host";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import { askedOf, choiceOf, settingsFileIn, settingsFolderOf, withAsked, withChoice } from "../src/logic/settings";
-import { WORDS } from "../src/logic/words";
+import { NEW_WORDS, WORDS } from "../src/logic/words";
 import { runOperad } from "./operad";
 
 async function readText(path: string): Promise<string | undefined> {
@@ -51,11 +51,11 @@ async function operad(args: readonly string[]): Promise<CommandResult | undefine
   return runOperad(args, await home());
 }
 
-/** The one question about this computer's server. */
+/** The one question about this computer's server (the FirstOpen board). */
 async function askToRegister(): Promise<boolean> {
   const answer = await AlertDialog.show({
-    title: WORDS.server,
-    description: WORDS.thisComputer,
+    title: NEW_WORDS.keepRunning,
+    description: NEW_WORDS.keepRunningDetail,
     actions: [
       { id: "no", label: WORDS.no, role: "cancel" },
       { id: "yes", label: WORDS.yes, role: "default" },

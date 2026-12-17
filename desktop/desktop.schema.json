@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/desktop/desktop.schema.json",
+  "title": "operad desktop settings",
+  "description": "desktop.json in the operad-desktop settings folder: the server the app uses and the themes it shows. Other keys are kept as they are.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "address": { "type": "string", "description": "The paired server's address; without it, this computer's server." },
+    "askedService": { "type": "boolean", "description": "The app asked once whether to keep the server running on this computer." },
+    "theme": {
+      "type": "object",
+      "description": "The theme for each appearance of the system: a built-in theme (light, dark, paper, paper-dark) or the id of a <id>.tokens file in the themes folder beside this file. A missing or refused theme falls back to the built-in light or dark.",
+      "additionalProperties": false,
+      "properties": {
+        "light": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "light" },
+        "dark": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "dark" }
+      }
+    }
+  }
+}

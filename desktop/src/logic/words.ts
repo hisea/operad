@@ -84,3 +84,29 @@ export const WORDS = {
   ended: "ended",
   exitCode: "exit code",
 } as const;
+
+/**
+ * NOT APPROVED YET: words from the design's boards (desktop/design/boards,
+ * 2026-12-17) that are not in ADR 0002 D2's lists. The owner settles them
+ * after the pages are built; until then every one of them is here and
+ * nowhere else.
+ */
+export const NEW_WORDS = {
+  // The built-in themes' names (desktop/themes/*.tokens.json hold them too).
+  themeLight: "Light",
+  themeDark: "Dark",
+  themePaper: "Paper",
+  themePaperDark: "Paper dark",
+  // First open (FirstOpen board).
+  keepRunning: "Keep operad running on this computer?",
+  keepRunningDetail:
+    "Tasks and bots go on after you close the window, and start again when you log in. You can turn this off in System Settings.",
+  // Pairing (Pair board): "Run `operad pair` on the computer with the server, then paste its link here."
+  pairRun: "Run",
+  pairCommand: "operad pair",
+  pairHint: "on the computer with the server, then paste its link here.",
+  // Done's confirmation (Main board).
+  cancel: "Cancel",
+  // The narrow window's way back to the list (Narrow board; an accessibility label).
+  back: "Back",
+} as const;

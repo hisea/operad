@@ -16,7 +16,8 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "resolveJsonModule": true
   },
   "include": ["src", "test"],
   "exclude": ["src/bun/index.ts", "src/mainview/electrobun.ts", "src/mainview/main.tsx", "node_modules", "dist", "build"]
