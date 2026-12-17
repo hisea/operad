@@ -325,11 +325,112 @@ describe("claude background runs", () => {
         }
         if (event.type === "end") end = event;
       }
-      expect(hookDecision(h.lines()).decision).not.toBe("deny");
+      expect(hookDecision(h.lines())).toMatchObject({ decision: "ask" });
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
       expect(questions).toHaveLength(1);
       expect(questions[0]?.prompt).toContain("git push origin main");
       expect(questions[0]?.choices?.map((item) => item.label)).toEqual(["allow_once", "reject_once"]);
       expect(askAnswer(h.lines()).behavior).toBe(choice === "allow_once" ? "allow" : "deny");
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("the hook tells the SDK to ask when canUseTool could be skipped", async () => {
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit(SESSION, undefined, "default") },
+        {
+          hook: "PreToolUse",
+          toolName: "Bash",
+          toolUseId: "tool-1",
+          input: { command: "git push origin main" },
+        },
+        { say: assistant("m1", "continued") },
+        { say: result() },
+      ],
+    });
+    const questions: AgentQuestion[] = [];
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true, askCommands: ["git push"] },
+    });
+    const { end } = await runSessionWith(session, questions);
+    expect(hookDecision(h.lines())).toMatchObject({ decision: "ask" });
+    expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+    expect(questions).toEqual([]);
+    expect(end.reason).toBe("done");
+  });
+
+  test("bypassPermissions and acceptEdits log their mode and refuse asks as auto mode does", async () => {
+    for (const mode of ["bypassPermissions", "acceptEdits"]) {
+      const logs: string[] = [];
+      const query = ((params: { readonly options?: Options }) => {
+        void params;
+        const stream = (async function* () {
+          yield systemInit(SESSION, undefined, mode) as unknown as SDKMessage;
+          yield result() as unknown as SDKMessage;
+        })();
+        return Object.assign(stream, {
+          initializationResult: async () => ({ account: {} }),
+          streamInput: async () => undefined,
+          close: () => undefined,
+        });
+      }) as unknown as NonNullable<WorkerHooks["query"]>;
+      const code = await runWorker(
+        { prompt: "hello", cwd: tempDir(), access: { background: true } },
+        { line: () => undefined, log: (text) => logs.push(text) },
+        new AbortController().signal,
+        {
+          query,
+          spawnClaudeCodeProcess: (() => {
+            throw new Error("the fake query must not spawn claude");
+          }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+        },
+      );
+      expect(code).toBe(0);
+      const warnings = logs.filter((line) => line.includes("auto"));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(mode);
+      expect(warnings[0]).toContain("refuses");
+
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, mode) },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines()).decision).toBe("deny");
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+      expect(askAnswer(h.lines()).behavior).toBe("deny");
+      expect(questions).toEqual([]);
       expect(end?.reason).toBe("done");
     }
   });
@@ -425,6 +526,128 @@ describe("claude background runs", () => {
       expect(askAnswer(h.lines()).behavior).toBe(choice === "allow_once" ? "allow" : "deny");
       expect(end?.reason).toBe("done");
     }
+  });
+
+  test("only the first init message latches the task's mode", async () => {
+    const cases = [
+      { first: "default", second: "auto", expectedQuestions: 1, expectedBehavior: "allow" },
+      { first: "auto", second: "default", expectedQuestions: 0, expectedBehavior: "deny" },
+    ] as const;
+    for (const item of cases) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, item.first) },
+          { say: systemInit(SESSION, undefined, item.second) },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(questions).toHaveLength(item.expectedQuestions);
+      expect(askAnswer(h.lines()).behavior).toBe(item.expectedBehavior);
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("with claude reported default, AskUserQuestion reaches askQuestion", async () => {
+    const input = {
+      questions: [
+        {
+          question: "How should it load?",
+          header: "Loader",
+          options: [{ label: "Built-in" }, { label: "Dynamic" }],
+        },
+      ],
+    };
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit(SESSION, undefined, "default") },
+        { hook: "PreToolUse", toolName: "AskUserQuestion", toolUseId: "q-1", input },
+        { ask: { toolName: "AskUserQuestion", toolUseId: "q-1", input } },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true },
+    });
+    const questions: AgentQuestion[] = [];
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    for await (const event of session.events) {
+      if (event.type === "question") {
+        questions.push(event.question);
+        expect(await session.answerQuestion(event.question.id, { choices: ["Dynamic"] })).toBe(true);
+      }
+      if (event.type === "end") end = event;
+    }
+    expect(hookDecision(h.lines())).toMatchObject({ decision: "ask" });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toBe("How should it load?");
+    expect(questions[0]?.choices?.map((choice) => choice.label)).toEqual(["Built-in", "Dynamic"]);
+    expect(askAnswer(h.lines())).toMatchObject({
+      behavior: "allow",
+      updatedInput: { answers: { "How should it load?": "Dynamic" } },
+    });
+    expect(end?.reason).toBe("done");
+  });
+
+  test("with claude reported default, ExitPlanMode reaches reviewPlan", async () => {
+    const plan = "# Change the loader\n\n1. Edit src/a.ts.";
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit(SESSION, undefined, "default") },
+        { hook: "PreToolUse", toolName: "ExitPlanMode", toolUseId: "p-1", input: { plan } },
+        { ask: { toolName: "ExitPlanMode", toolUseId: "p-1", input: { plan } } },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true },
+    });
+    const questions: AgentQuestion[] = [];
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    for await (const event of session.events) {
+      if (event.type === "question") {
+        questions.push(event.question);
+        expect(await session.answerQuestion(event.question.id, { choices: ["Approve"] })).toBe(true);
+      }
+      if (event.type === "end") end = event;
+    }
+    expect(hookDecision(h.lines())).toMatchObject({ decision: "ask" });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toContain("Change the loader");
+    expect(questions[0]?.prompt).toContain("Edit src/a.ts.");
+    expect(questions[0]?.choices?.map((choice) => choice.label)).toEqual(["Approve", "Request changes"]);
+    expect(askAnswer(h.lines())).toMatchObject({ behavior: "allow", updatedInput: { plan } });
+    expect(end?.reason).toBe("done");
   });
 
   test("a background question tool is refused without putting a question to a person", async () => {

@@ -675,8 +675,8 @@ class ClaudeSession {
     | undefined;
   /** What this claude said it supports, from the init line's capabilities. */
   private capabilities = new Set<string>();
-  /** Whether a task's claude reported auto mode; false means asks go to the person. */
-  private autoModeEngaged = true;
+  /** The mode a task's claude reported in its first init; undefined until then. */
+  private taskMode: "auto" | "default" | "other" | undefined;
   private started = false;
   private queryEnded = false;
   private closed = false;
@@ -906,15 +906,24 @@ class ClaudeSession {
           return "stop";
         }
         if (message.subtype === "init") {
-          if (liveAccess(turn.profile).background === true) {
-            this.autoModeEngaged = message.permissionMode === "auto";
-            if (!this.autoModeEngaged) {
-              const reported =
-                typeof message.permissionMode === "string" && message.permissionMode.length > 0
-                  ? message.permissionMode
-                  : "no mode";
+          if (liveAccess(turn.profile).background === true && this.taskMode === undefined) {
+            const reported =
+              typeof message.permissionMode === "string" && message.permissionMode.length > 0
+                ? message.permissionMode
+                : "no mode";
+            if (message.permissionMode === "auto") {
+              this.taskMode = "auto";
+            } else if (message.permissionMode === "default") {
+              this.taskMode = "default";
               const reason = oneLine(
                 `claude reported ${reported} instead of auto mode; the task will ask the person when a call needs an answer`,
+              );
+              turn.io.log(reason);
+              turn.io.line({ type: "log", text: reason });
+            } else {
+              this.taskMode = "other";
+              const reason = oneLine(
+                `claude reported ${reported} instead of auto mode; the task refuses calls that need an answer`,
               );
               turn.io.log(reason);
               turn.io.line({ type: "log", text: reason });
@@ -1228,6 +1237,29 @@ class ClaudeSession {
     return { behavior: "deny", message: oneLine(reason) };
   }
 
+  /** Whether a task's claude reported default mode, so its asks wait for the person. */
+  private taskAsksPerson(): boolean {
+    return this.taskMode === "default";
+  }
+
+  /** The hook's earlier grant decision for this call, consumed once. */
+  private hookGrantVerdict(
+    turn: Turn,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    toolUseID: string,
+  ): Awaited<ReturnType<CanUseTool>> | undefined {
+    if (turn.hookAllowed.delete(toolUseID)) {
+      return { behavior: "allow", updatedInput: toolInput };
+    }
+    const grantRefused = turn.hookGrantRefused.get(toolUseID);
+    if (grantRefused !== undefined) {
+      turn.hookGrantRefused.delete(toolUseID);
+      return this.backgroundRefusal(turn, toolName, toolUseID, grantRefused);
+    }
+    return undefined;
+  }
+
   /**
    * In auto mode `canUseTool` is called only for a call the classifier will not
    * settle alone, so in a background run that call is refused: nobody is there
@@ -1240,14 +1272,8 @@ class ClaudeSession {
     toolInput: Record<string, unknown>,
     options: { readonly toolUseID: string },
   ): Promise<Awaited<ReturnType<CanUseTool>>> {
-    if (turn.hookAllowed.delete(options.toolUseID)) {
-      return { behavior: "allow", updatedInput: toolInput };
-    }
-    const grantRefused = turn.hookGrantRefused.get(options.toolUseID);
-    if (grantRefused !== undefined) {
-      turn.hookGrantRefused.delete(options.toolUseID);
-      return this.backgroundRefusal(turn, toolName, options.toolUseID, grantRefused);
-    }
+    const hooked = this.hookGrantVerdict(turn, toolName, toolInput, options.toolUseID);
+    if (hooked !== undefined) return hooked;
     const profile = liveAccess(turn.profile);
     if (toolName === ASK_QUESTION_TOOL || toolName === EXIT_PLAN_MODE_TOOL) {
       return this.backgroundRefusal(
@@ -1289,17 +1315,11 @@ class ClaudeSession {
     const profile = liveAccess(turn.profile);
     io.log(`canUseTool ${toolName}`);
     if (profile.background === true) {
-      if (this.autoModeEngaged) {
+      if (!this.taskAsksPerson()) {
         return this.backgroundCanUseTool(turn, toolName, toolInput, options);
       }
-      if (turn.hookAllowed.delete(options.toolUseID)) {
-        return { behavior: "allow", updatedInput: toolInput };
-      }
-      const grantRefused = turn.hookGrantRefused.get(options.toolUseID);
-      if (grantRefused !== undefined) {
-        turn.hookGrantRefused.delete(options.toolUseID);
-        return this.backgroundRefusal(turn, toolName, options.toolUseID, grantRefused);
-      }
+      const hooked = this.hookGrantVerdict(turn, toolName, toolInput, options.toolUseID);
+      if (hooked !== undefined) return hooked;
       if (toolName !== ASK_QUESTION_TOOL && toolName !== EXIT_PLAN_MODE_TOOL) {
         const check = checkProfile(profile, toolName, toolInput, input.cwd);
         if (check.kind === "refuse") {
@@ -1566,15 +1586,15 @@ class ClaudeSession {
   ): Promise<
     | { readonly decision: "deny"; readonly reason: string }
     | { readonly decision: "allow" }
+    | { readonly decision: "ask"; readonly reason?: string }
     | undefined
   > {
     const record = typeof toolInput === "object" && toolInput !== null ? (toolInput as Record<string, unknown>) : {};
     const profile = liveAccess(turn.profile);
     if (profile.background === true) {
       if (name === ASK_QUESTION_TOOL || name === EXIT_PLAN_MODE_TOOL) {
-        return this.autoModeEngaged
-          ? { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) }
-          : undefined;
+        if (this.taskAsksPerson()) return { decision: "ask" };
+        return { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) };
       }
       const check = checkProfile(profile, name, record, turn.input.cwd);
       if (check.kind === "refuse") {
@@ -1595,10 +1615,10 @@ class ClaudeSession {
         return { decision: "deny", reason };
       }
       if (check.kind === "ask") {
-        if (this.autoModeEngaged) return { decision: "deny", reason: oneLine(check.reason) };
+        if (!this.taskAsksPerson()) return { decision: "deny", reason: oneLine(check.reason) };
         const refused = backgroundAskRefusal(profile, name, record, turn.input.cwd, check);
         if (refused !== undefined) return { decision: "deny", reason: oneLine(refused) };
-        return undefined;
+        return { decision: "ask", reason: oneLine(check.reason) };
       }
       return undefined;
     }
@@ -1660,13 +1680,15 @@ class ClaudeSession {
         this.startCall(turn, event.tool_use_id, event.tool_name, event.tool_input);
         // A bot that loads the owner's settings may have an allow rule there,
         // and auto mode may settle a call without `canUseTool`. The profile is
-        // judged first, in this hook, so no call skips its refusals; in a
-        // background run its asks refuse too. A chat's ask stays with
+        // judged first, in this hook, so no call skips its refusals; a task
+        // whose claude reported default makes the SDK ask through `canUseTool`,
+        // and any other task mode refuses asks here. A chat's ask stays with
         // `canUseTool` so a person can answer it.
         if (turn.input.useOwnSettings === true || liveAccess(turn.profile).background === true) {
           let verdict:
             | { readonly decision: "deny"; readonly reason: string }
             | { readonly decision: "allow" }
+            | { readonly decision: "ask"; readonly reason?: string }
             | undefined;
           try {
             verdict = await this.hookRefusal(turn, event.tool_use_id, event.tool_name, event.tool_input);
@@ -1693,6 +1715,17 @@ class ClaudeSession {
               hookSpecificOutput: {
                 hookEventName: "PreToolUse",
                 permissionDecision: "allow",
+              },
+            };
+          }
+          if (verdict?.decision === "ask") {
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "ask",
+                ...(verdict.reason === undefined
+                  ? {}
+                  : { permissionDecisionReason: verdict.reason }),
               },
             };
           }
