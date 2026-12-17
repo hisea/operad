@@ -83,8 +83,17 @@ export const AGY_TOOLS: Readonly<Record<string, AgyToolHold>> = {
  * The tools a read-only run's agent is given: each one reads, asks before it
  * runs, or is inert. Every `unheld` tool is left out, and so are the writing
  * tools, which the settings deny as well.
+ *
+ * Antigravity adds `manage_task` to any agent that has `run_command`, whatever
+ * its list says (`excludeDefaultComponents` does not remove it). It lists,
+ * kills and sends input to the commands `run_command` started, each one asked
+ * for and judged; Antigravity runs them with `PAGER=cat` and `GIT_PAGER=cat`,
+ * so no pager reads that input as a command.
  */
 export const AGY_READ_ONLY_TOOLS = ["read_file", "run_command", "search_web"] as const;
+
+/** The tools Antigravity adds to an agent beside its list (see `AGY_READ_ONLY_TOOLS`). */
+export const AGY_ADDED_TOOLS = ["manage_task"] as const;
 
 /**
  * The tools that neither run a command nor name a file, so no deny rule can
