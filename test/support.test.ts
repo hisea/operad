@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   alive,
@@ -30,9 +31,15 @@ describe("pids in tests are checked", () => {
     const folder = join(root, "later");
     const pidFile = join(folder, "agent.pid");
     const waiting = waitForPid(pidFile);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(pidFile, "4242\n");
-    expect(await waiting).toBe(4242);
+    const script =
+      `require("node:fs").mkdirSync(${JSON.stringify(folder)}, { recursive: true }); ` +
+      `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, "4242\\n");`;
+    const writer = spawn(process.execPath, ["-e", script], { stdio: "ignore" });
+    try {
+      expect(await waiting).toBe(4242);
+    } finally {
+      writer.kill("SIGKILL");
+    }
   });
 
   test("a pid file with an invalid pid fails and names the file and value", async () => {

@@ -748,3 +748,4 @@ merge.
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
 | 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-84te-M2 | src/platform/watch.ts | parent mode returned while the directory was missing instead of watching its nearest existing parent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch; watchDirectory in parent mode waits for a missing directory and re-arms on its replacement |

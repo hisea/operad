@@ -50,16 +50,29 @@ function rawWatch(
   return { close };
 }
 
+/** Options for watching a directory. */
+export interface DirectoryWatchOptions {
+  /**
+   * When `directory` is missing, watch its nearest existing ancestor until it
+   * appears, and re-arm when it is created, removed or replaced. Defaults to
+   * false: watching a missing directory then does nothing.
+   */
+  readonly parent?: boolean | undefined;
+}
+
 /**
  * Calls `onChange` when anything in `directory` changes, with the entry name
  * when the platform reports one. Returns a stop function; watching a missing
- * directory does nothing and still returns a stop function. A watcher that
- * loses its directory is set up again and reports one change.
+ * directory does nothing and still returns a stop function unless `parent` is
+ * set. A watcher that loses its directory is set up again and reports one
+ * change.
  */
 export function watchDirectory(
   directory: string,
   onChange: (filename: string | null) => void,
+  options: DirectoryWatchOptions = {},
 ): () => void {
+  if (options.parent === true) return watchDirectoryWithParent(directory, onChange);
   let stopped = false;
   let generation = 0;
   let closeCurrent: (() => void) | undefined;
@@ -91,6 +104,128 @@ export function watchDirectory(
     generation += 1;
     closeCurrent?.();
     closeCurrent = undefined;
+  };
+}
+
+/** One directory's identity and last change, for the parent-mode fallback. */
+function directorySignature(directory: string): string {
+  try {
+    const found = statSync(directory, { bigint: true });
+    if (!found.isDirectory()) return "not-a-directory";
+    return `${found.dev}:${found.ino}:${found.mtimeNs}:${found.ctimeNs}`;
+  } catch {
+    return "missing";
+  }
+}
+
+/**
+ * The parent mode of `watchDirectory`: while the directory is missing, watch
+ * the nearest existing ancestor, and re-arm after it is created, removed or
+ * renamed. Every re-arm finishes before the change is reported, so a caller
+ * that checks its condition on each report sees the newly armed watch. Once
+ * the directory exists, a fallback check covers a change the platform watch
+ * misses, as every other watcher in this module does; while it is missing,
+ * the ancestor watch alone wakes the wait.
+ */
+function watchDirectoryWithParent(
+  directory: string,
+  onChange: (filename: string | null) => void,
+): () => void {
+  let stopped = false;
+  let generation = 0;
+  const closes: (() => void)[] = [];
+  let stopFallback: (() => void) | undefined;
+  let signature = "";
+  const closeAll = (): void => {
+    for (const close of closes.splice(0)) close();
+  };
+  const arm = (): void => {
+    if (stopped) return;
+    generation += 1;
+    const mine = generation;
+    closeAll();
+    stopFallback?.();
+    stopFallback = undefined;
+    const watchOne = (path: string, onEvent: (filename: string | null) => void): void => {
+      const handle = rawWatch(
+        path,
+        (_eventType, filename) => {
+          if (stopped || mine !== generation) return;
+          onEvent(filename);
+        },
+        () => {
+          if (stopped || mine !== generation) return;
+          arm();
+          onChange(null);
+        },
+      );
+      if (handle !== undefined) closes.push(handle.close);
+    };
+    let existing = directory;
+    const missing: string[] = [];
+    while (!existsSync(existing)) {
+      const parent = dirname(existing);
+      if (parent === existing) break;
+      missing.unshift(basename(existing));
+      existing = parent;
+    }
+    const first = missing[0];
+    if (first !== undefined) {
+      watchOne(existing, (filename) => {
+        if (
+          filename !== null &&
+          filename !== first &&
+          !existsSync(join(existing, first))
+        ) {
+          return;
+        }
+        arm();
+        onChange(null);
+      });
+      const parent = dirname(existing);
+      if (parent !== existing && existsSync(parent)) {
+        watchOne(parent, (filename) => {
+          if (filename !== null && filename !== basename(existing)) return;
+          arm();
+          onChange(null);
+        });
+      }
+      return;
+    }
+    watchOne(directory, (filename) => {
+      if (!existsSync(directory)) {
+        arm();
+        onChange(null);
+        return;
+      }
+      signature = directorySignature(directory);
+      onChange(filename);
+    });
+    const parent = dirname(directory);
+    if (parent !== directory && existsSync(parent)) {
+      watchOne(parent, (filename) => {
+        if (filename !== null && filename !== basename(directory)) return;
+        arm();
+        onChange(null);
+      });
+    }
+    signature = directorySignature(directory);
+    stopFallback = repeatEvery(DEFAULT_POLL_MS, () => {
+      if (stopped || mine !== generation) return;
+      const now = directorySignature(directory);
+      if (now === signature) return;
+      arm();
+      onChange(null);
+    });
+  };
+  arm();
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    generation += 1;
+    closeAll();
+    stopFallback?.();
+    stopFallback = undefined;
   };
 }
 
