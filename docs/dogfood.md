@@ -96,6 +96,25 @@ bun bin/operad.ts serve install --home ~/.operad-next --port 8766
 `serve stop` stops that server; `doctor` says which setting or port stopped it
 from starting.
 
+## Reach the server from a phone on the home network
+
+By default the server answers only on 127.0.0.1, this computer. To test the
+iPhone app over the home network, write the addresses the server listens on in
+`~/.operad-next/listen.json` (its schema is `src/connection/listen.schema.json`):
+
+```json
+{ "addresses": ["192.168.1.20"] }
+```
+
+The server always keeps 127.0.0.1. Any other address must be a private address
+of this computer (10.x.x.x, 172.16 to 172.31.x.x, 192.168.x.x or fc00::/7); the
+server refuses to start on `0.0.0.0`, `::`, a public address or an address this
+computer does not have, and says which. Every address uses the same port.
+Terminals work only from this computer, and every other request needs its token
+as before. With an address set, `bun bin/operad.ts pair` shows a code for that
+address (the first one when there are several; it says which); `--url` still
+wins.
+
 ## Make a token and add the MCP server to Claude Code
 
 A token belongs to one session and one or more projects, is shown once, and

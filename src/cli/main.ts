@@ -19,7 +19,10 @@ import {
   CLIENT_TOKEN_OBJECT_TYPE,
   createClientToken,
   createSessionToken,
+  lanAddresses,
+  originOf,
   pairLink,
+  readListenSettings,
   replaceClientToken,
 } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
@@ -130,6 +133,7 @@ function note(line: string): void {
 async function serveForeground(settings: Settings): Promise<void> {
   const running = await startServe({ ...settings });
   note(`serving on ${running.url}`);
+  for (const origin of running.origins.slice(1)) note(`also on ${origin}`);
   clearServeStopRequest(settings.home);
   const done = Promise.withResolvers<void>();
   const stop = (): void => {
@@ -384,7 +388,23 @@ async function commandPair(
   if (given === undefined && settings.port === 0) {
     throw new UsageError("--port is 0; give the address with --url");
   }
-  const url = given === undefined ? `http://127.0.0.1:${settings.port}` : givenBaseUrl(given);
+  let url: string;
+  if (given !== undefined) {
+    url = givenBaseUrl(given);
+  } else {
+    const listen = await readListenSettings(settings.home);
+    if (!listen.ok) throw new Error(listen.message);
+    const lan = lanAddresses(listen.addresses);
+    const chosen = lan[0];
+    url = chosen === undefined ? `http://127.0.0.1:${settings.port}` : originOf(chosen, settings.port);
+    if (chosen !== undefined) {
+      io.error(
+        lan.length > 1
+          ? `pairing on ${chosen}, the first of ${lan.length} listen addresses; pass --url to use another\n`
+          : `pairing on ${chosen}, the address the server listens on besides 127.0.0.1\n`,
+      );
+    }
+  }
   const store = openStore({ path: storePath(settings.home) });
   let token = "";
   try {
