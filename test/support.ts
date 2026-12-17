@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, systemClock, watchDirectory } from "../src/platform/index.ts";
+import { listEnvCarriers, systemClock, waitForChange } from "../src/platform/index.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -126,29 +126,21 @@ export async function cleanupTempRoots(): Promise<void> {
   }
 }
 
-/** Resolves when the file exists, driven by the platform's directory watch. */
+/** Resolves when the file exists, woken by the directory watch or its fallback check. */
 export async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
     await waitForEntry(dirname(path), basename(path), () => existsSync(path));
   }
 }
 
-/** Waits for one directory change, or for the ready check to hold after the watch starts. */
-function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let stopped = false;
-    let stop = (): void => undefined;
-    const finish = (): void => {
-      if (stopped || !ready()) return;
-      stopped = true;
-      stop();
-      resolve();
-    };
-    stop = watchDirectory(directory, (name) => {
-      if (name === null || name === entry) finish();
-    });
-    finish();
-  });
+/**
+ * Waits until `ready` holds, woken by the directory event or a fallback tick.
+ * A directory watch is the fast path, not a promise: a change can land before
+ * the watch is active or produce no event at all, so the timer checks again
+ * instead of leaving the wait hanging for ever.
+ */
+async function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
+  while (!ready()) await waitForChange(directory, entry, 100);
 }
 
 /** True for a pid a test may signal: a finite integer above 1 (never 0, 1 or a group). */

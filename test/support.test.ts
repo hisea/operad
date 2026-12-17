@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   alive,
@@ -23,6 +23,16 @@ describe("pids in tests are checked", () => {
     expect(() => checkedPid("1", "the test output")).toThrow("not an integer above 1");
     expect(() => checkedPid("abc", "the test output")).toThrow('the test output gave "abc"');
     expect(() => checkedPid(undefined, "the test output")).toThrow("the test output gave undefined");
+  });
+
+  test("waiting for a pid file checks again when its folder was not there to watch", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "later");
+    const pidFile = join(folder, "agent.pid");
+    const waiting = waitForPid(pidFile);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(pidFile, "4242\n");
+    expect(await waiting).toBe(4242);
   });
 
   test("a pid file with an invalid pid fails and names the file and value", async () => {
