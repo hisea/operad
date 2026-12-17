@@ -47,8 +47,9 @@ export function makeAdapter(name: string, config: AdapterConfig = {}): AgentAdap
     case "radian":
       return createRadianAdapter(model);
     case "pi":
+      if (config.home === undefined) throw new Error("the pi adapter needs the home");
       return createPiAdapter({
-        ...(config.home === undefined ? {} : { home: config.home }),
+        home: config.home,
         ...model,
       });
     case "fake":

@@ -73,7 +73,7 @@ export interface RunnerOptions {
     | undefined;
   /** The home's agent settings: one limit for each agent across all projects. */
   readonly agents?: AgentsSettings | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
   readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -205,7 +205,7 @@ class TaskRunner implements Runner {
   readonly chats: Chats;
   readonly served: Served[] = [];
   private readonly store: Store;
-  private readonly home: string | undefined;
+  private readonly home: string;
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
@@ -319,9 +319,10 @@ class TaskRunner implements Runner {
     const projects = openProjects({
       store: this.store,
       projectPath: project.path,
+      projectId: project.id,
       settings,
       tasks: this.tasks,
-      ...(this.home === undefined ? {} : { home: this.home }),
+      home: this.home,
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     });
@@ -329,7 +330,6 @@ class TaskRunner implements Runner {
   }
 
   private watchHome(): void {
-    if (this.home === undefined) return;
     const home = this.home;
     this.homeUnwatches.push(
       watchFile(
