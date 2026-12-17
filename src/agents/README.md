@@ -9,8 +9,9 @@ The `codex`, `grok`, `agy` and `radian` adapters were ported from the old
 `packages/harness/*` packages. A start or resume request carries the folder,
 prompt, access profile and optional named `mcpServers` (a named list or the
 older name-to-command map). The adapters feed those servers to Codex's
-`mcp_servers` config, ACP's `session/new` and `session/load`, and radian's
-`--mcp-config`. The server name `operad` is reserved and refused in both forms;
+`mcp_servers` config, ACP's `session/new` and `session/load`, radian's
+`--mcp-config` and claude's `mcpServers`. pi has no MCP client, so its adapter
+refuses a request that names any server. The server name `operad` is reserved and refused in both forms;
 operad's own tools will come over MCP over HTTP with a per-session URL and
 token in a later task.
 
