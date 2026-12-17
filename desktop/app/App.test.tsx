@@ -45,6 +45,8 @@ interface World {
   /** What the person answers when asked about this computer's server, and how often they were asked. */
   answer: "yes" | "no";
   asked: number;
+  /** The Last-Event-ID of each chat stream opened. */
+  readonly lastEventIds: string[];
 }
 
 function world(): World {
@@ -65,6 +67,7 @@ function world(): World {
     sentDone: [],
     answer: "yes",
     asked: 0,
+    lastEventIds: [],
   };
 }
 
@@ -117,6 +120,23 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/tasks*`]: guard(() => ({
       body: { tasks: [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")] },
     })),
+    [`GET ${origin}/v1/chats/chat-p1`]: guard(() => ({
+      body: {
+        id: "chat-p1",
+        kind: "project",
+        owner: "p1",
+        agent: "claude",
+        messages: [{ id: "m1", from: "person", text: "Plan the release", attachments: [], time: 1 }],
+        questions: [],
+        answered: [],
+        lastEventId: "5",
+      },
+    })),
+    [`GET ${origin}/v1/chats/chat-p1/events`]: guard((request) => {
+      w.lastEventIds.push(request.headers["last-event-id"] ?? "");
+      const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
+      return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
+    }),
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
       return { body: { usage: w.usage } };
@@ -332,7 +352,7 @@ test("the tray shows how many things wait, read again every 30 seconds", async (
   await app.waitUntil(() => w.trays.at(-1) === "3");
 });
 
-test("a page's link to a chat leads to the chat's placeholder", async () => {
+test("a page's link to a chat opens the chat page, read and then live", async () => {
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
@@ -341,7 +361,10 @@ test("a page's link to a chat leads to the chat's placeholder", async () => {
   await app.press("id:nav:projects");
   await app.waitFor("text:Alpha");
   await app.press("id:chat:p1");
-  await app.waitFor("text:Chat");
+  await app.waitFor("text:Plan the release");
+  await app.waitFor("id:message:m2");
+  expect(w.lastEventIds).toEqual(["5"]);
+  expect(app.shows("text:Project · p1")).toBe(true);
 });
 
 const CLAUDE = {

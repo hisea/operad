@@ -11,8 +11,9 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
+import { ChatPage } from "./chat";
 import { startMenuBar } from "./menubar";
-import { BotsPage, Button, ChatPlaceholder, InboxPage, ProjectsPage, TasksPage, Title, type Route } from "./pages";
+import { BotsPage, Button, InboxPage, ProjectsPage, TasksPage, Title, type Route } from "./pages";
 import { mayAsk, sessionPorts } from "./ports";
 import { TerminalPage } from "./terminal";
 
@@ -114,7 +115,6 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "chat") return <ChatPlaceholder />;
         return <ServerPage />;
       }}
     </View>
@@ -147,8 +147,10 @@ function Main() {
             </View>
             {() => {
               const page = terminals();
-              // The terminal fills the page, which does not scroll.
-              if (route().page !== "terminal" || page === undefined) {
+              const shown = route();
+              // The chat page scrolls its own list, and the terminal fills the page; the other pages scroll as a whole.
+              if (shown.page === "chat") return <ChatPage client={now} chat={shown.chat} go={(next) => route.set(next)} />;
+              if (shown.page !== "terminal" || page === undefined) {
                 return (
                   <Scroll class="flex-1" contentClass="p-4">
                     <Page client={now} />
