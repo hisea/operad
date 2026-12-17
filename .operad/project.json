@@ -18,9 +18,21 @@
     "default": { "agents": ["pi", { "agent": "claude", "models": ["sonnet", "opus"] }], "places": 3 },
     "review": { "agents": ["claude"], "places": 2 }
   },
+  "review": {
+    "queue": "review",
+    "acceptWhenClean": true
+  },
   "defaultQueue": "default",
   "doneBy": "accept",
   "openerMayAccept": true,
+  "acceptByPerson": [
+    "src/agents/access/**",
+    "src/agents/claude/worker.ts",
+    "src/connection/tokens.ts",
+    "src/platform/**",
+    "docs/adr/**",
+    ".operad/**"
+  ],
   "commandTimeoutSecs": 1800,
   "stallSecs": 900
 }
