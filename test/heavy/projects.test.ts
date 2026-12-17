@@ -361,8 +361,9 @@ describe("project merge", () => {
       await projects.runChecks("conflict");
       commitMain(repo, "README.md", "# main\n");
       const conflicted = await projects.runMerge("conflict");
-      expect(conflicted.state).toBe("working");
-      expect(conflicted.step).toBe("work");
+      expect(conflicted.state).toBe("queued");
+      expect(conflicted.step).toBeUndefined();
+      expect(conflicted.reason).toBe('waiting for a place in queue "default"');
       expect(conflicted.messages.at(-1)?.text).toContain("conflicts with the latest main");
       expect(conflicted.messages.at(-1)?.text).toContain("README.md");
       expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("# main\n");
@@ -383,8 +384,9 @@ describe("project merge", () => {
       await prepareTaskForMerge(projects, "bad", "bad.txt");
       const before = git(repo, ["rev-parse", "HEAD"]);
       const result = await projects.runMerge("bad");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("check of the merged branch failed");
       expect(result.messages.at(-1)?.text).toContain("Log:");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
@@ -473,8 +475,9 @@ describe("project merge", () => {
         [second.id, second],
       ]);
       expect(byId.get("a")?.state).toBe("done");
-      expect(byId.get("b")?.state).toBe("working");
-      expect(byId.get("b")?.step).toBe("work");
+      expect(byId.get("b")?.state).toBe("queued");
+      expect(byId.get("b")?.step).toBeUndefined();
+      expect(byId.get("b")?.reason).toBe('waiting for a place in queue "default"');
       expect(byId.get("b")?.messages.at(-1)?.text).toContain(
         "check of the merged branch failed",
       );
@@ -744,8 +747,9 @@ describe("projects rework fixes", () => {
       projects.tasks.finishWork("t1");
       await projects.runChecks("t1");
       const result = await projects.runMerge("t1");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("uncommitted changes");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
       expect(existsSync(join(repo, "needed.txt"))).toBe(false);
@@ -899,8 +903,9 @@ describe("projects rework fixes", () => {
       commitMain(repo, "config.txt", "broken\n", "main breaks the check");
       const before = git(repo, ["rev-parse", "HEAD"]);
       const result = await projects.runMerge("t1");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("check of the merged branch failed");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {

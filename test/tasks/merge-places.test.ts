@@ -211,4 +211,53 @@ describe("a task's merge takes no queue place or agent", () => {
       store.close();
     }
   });
+
+  test("a merge conflict or a failed merged check goes back to the queue and starts when the queue has a place", async () => {
+    for (const failure of ["conflict", "merged check"] as const) {
+      const { tasks, store, limiter } = await setup();
+      try {
+        openTask(tasks, "a");
+        openTask(tasks, "b");
+        driveToPending(tasks, "b");
+        tasks.start("a");
+        expect(tasks.queuePlacesUsed("q")).toBe(1);
+        expect(tasks.accept("b", "person").step).toBe("merge");
+        expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+
+        const failed =
+          failure === "conflict"
+            ? tasks.mergeConflicted("b", "conflict in src/x.ts")
+            : tasks.stepFailed("b", "The check of the merged branch failed");
+        expect(failed.state).toBe("queued");
+        expect(failed.step).toBeUndefined();
+        expect(failed.reason).toBe('waiting for a place in queue "q"');
+        expect(failed.accepted).toBe(false);
+        expect(failed.messages.at(-1)?.text).toContain(
+          failure === "conflict" ? "conflict in src/x.ts" : "merged branch failed",
+        );
+        expect(tasks.queuePlacesUsed("q")).toBe(1);
+        expect(tasks.canStart("b")).toEqual({
+          ok: false,
+          reason: 'queue "q" is full',
+          blockedBy: "queue",
+        });
+        expect(tasks.tick().started).toEqual([]);
+        expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+
+        tasks.close("a");
+        expect(tasks.queuePlacesUsed("q")).toBe(0);
+        const started = tasks.tick().started;
+        expect(started.map((task) => task.id)).toEqual(["b"]);
+        expect(tasks.get("b")).toMatchObject({
+          state: "working",
+          step: "work",
+          agent: "fake",
+        });
+        expect(tasks.queuePlacesUsed("q")).toBe(1);
+        expect(limiter.used("fake")).toBe(1);
+      } finally {
+        store.close();
+      }
+    }
+  });
 });

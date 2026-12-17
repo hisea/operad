@@ -373,8 +373,10 @@ test("checks and merge fakes report their results through the module", async () 
     const passed = await tasks.runChecks("a");
     expect(passed.step).toBe("merge");
     const conflicted = await tasks.runMerge("a");
-    expect(conflicted.step).toBe("work");
+    expect(conflicted.state).toBe("queued");
+    expect(conflicted.reason).toBe('waiting for a place in queue "q"');
     expect(conflicted.messages.at(-1)?.text).toBe("conflict");
+    tasks.start("a");
     tasks.finishWork("a");
     await tasks.runChecks("a");
     const done = await tasks.runMerge("a");

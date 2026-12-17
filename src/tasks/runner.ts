@@ -221,7 +221,9 @@ class TaskRunner implements Runner {
     this.unwatch = this.store.watch((fact) => {
       if (fact.object?.type !== TASK_OBJECT_TYPE) return;
       const id = fact.object.id;
-      queueMicrotask(() => this.changed(id));
+      // The end of a merge schedules the next merge and the queue itself.
+      const schedule = fact.cause !== "tasks:merged";
+      queueMicrotask(() => this.changed(id, schedule));
     });
     for (const project of this.served) {
       for (const task of this.tasks.list({
@@ -274,7 +276,7 @@ class TaskRunner implements Runner {
     await Promise.allSettled([...this.drivers.values()]);
   }
 
-  private changed(id: string): void {
+  private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
     const sent = this.rounds.get(id);
@@ -291,7 +293,7 @@ class TaskRunner implements Runner {
       });
     }
     if (task?.state === "working") this.drive(id);
-    this.schedule();
+    if (schedule) this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */
@@ -513,6 +515,8 @@ class TaskRunner implements Runner {
         this.tasks.stepFailed(task.id, `merge failed: ${messageOf(error)}`);
       }
       return;
+    } finally {
+      this.schedule();
     }
     if (merged.state !== "done") return;
     const main = project.settings().mainBranch;

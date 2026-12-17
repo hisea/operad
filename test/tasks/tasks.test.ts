@@ -573,16 +573,18 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
     }
   });
 
-  test("a merge conflict is not done: it goes back to work with the conflict as a message", async () => {
+  test("a merge conflict is not done: it goes back to its queue with the conflict as a message", async () => {
     const { tasks, store } = await setup();
     try {
       openBasic(tasks, "a");
       driveToMerge(tasks, "a");
       const conflicted = tasks.mergeConflicted("a", "conflict in src/x.ts");
-      expect(conflicted.state).toBe("working");
-      expect(conflicted.step).toBe("work");
+      expect(conflicted.state).toBe("queued");
+      expect(conflicted.step).toBeUndefined();
+      expect(conflicted.reason).toBe('waiting for a place in queue "default"');
       expect(conflicted.merged).toBe(-1);
       expect(conflicted.messages.at(-1)?.text).toBe("conflict in src/x.ts");
+      expect(tasks.start("a")).toMatchObject({ state: "working", step: "work" });
       tasks.finishWork("a");
       expect(tasks.get("a")?.head).toBe(2);
       tasks.checkPassed("a");
@@ -1218,6 +1220,7 @@ describe("rework 3 regressions", () => {
       openBasic(tasks, "after-conflict");
       driveToMerge(tasks, "after-conflict");
       tasks.mergeConflicted("after-conflict", "conflict");
+      tasks.start("after-conflict");
       tasks.finishWork("after-conflict", { changed: false });
       expect(tasks.get("after-conflict")?.changed).toBe(true);
       expect(tasks.checkPassed("after-conflict").step).toBe("merge");

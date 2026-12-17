@@ -1036,9 +1036,11 @@ class TaskService implements Tasks {
     const merging = mergesOnStart(task);
     const step = merging
       ? "merge"
-      : task.step === "check" && !merging
+      : task.step === "check"
         ? "check"
-        : options.prepare === true
+        : task.step === "prepare" ||
+            task.prepareAgain === true ||
+            options.prepare === true
           ? "prepare"
           : "work";
     const preparing = step === "prepare";
@@ -1583,16 +1585,9 @@ class TaskService implements Tasks {
       );
     }
     const now = this.clock();
-    const again = task.prepareAgain === true;
-    const next = changeTask(task, now, {
-      state: "working",
-      step: again ? "prepare" : "work",
-      reason: undefined,
-      mergingRevision: undefined,
-      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
+    return this.queueAfterMergeFailure(task, now, "tasks:merge-conflict", {
       messages: [...task.messages, { text, time: now }],
     });
-    return saveTask(this.store, next, "tasks:merge-conflict");
   }
 
   stepFailed(id: string, reason: string): Task {
@@ -1601,17 +1596,52 @@ class TaskService implements Tasks {
       throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
     }
     this.abortActive(id);
+    const text = requireText(reason, "reason");
     const now = this.clock();
+    if (task.step === "merge") {
+      return this.queueAfterMergeFailure(task, now, "tasks:merge-failed", {
+        messages: [...task.messages, { text, time: now }],
+      });
+    }
     const next = changeTask(task, now, {
       state: "pending",
       step: undefined,
-      reason: requireText(reason, "reason"),
+      reason: text,
       agent: undefined,
       mergingRevision: undefined,
       prepareCancelled: undefined,
     });
     const saved = saveTask(this.store, next, "tasks:step-failed");
     this.leaveWorking(id);
+    return saved;
+  }
+
+  /** A failed merge goes back to its queue: it needs a place and an agent to work again. */
+  private queueAfterMergeFailure(
+    task: Task,
+    now: number,
+    cause: string,
+    changes: Partial<Task>,
+  ): Task {
+    const again = task.prepareAgain === true;
+    const queued = changeTask(task, now, {
+      state: "queued",
+      step: again ? "prepare" : undefined,
+      reason: undefined,
+      accepted: false,
+      acceptedBy: undefined,
+      mergingRevision: undefined,
+      agent: undefined,
+      prepareCancelled: undefined,
+      ...changes,
+    });
+    const map = taskMap(this.store);
+    map.set(task.id, queued);
+    const next = changeTask(queued, now, {
+      reason: queuedReason(queued, map, now),
+    });
+    const saved = saveTask(this.store, next, cause);
+    this.leaveWorking(task.id);
     return saved;
   }
 
