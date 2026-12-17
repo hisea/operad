@@ -734,6 +734,7 @@ merge.
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-84te-M1 | test/support.ts | waited only for the directory event and never checked again when the watch missed the change or the folder was absent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch |
 | 261217-rfpr-M1 | src/tasks/runner.ts | opened the automatic review in the default queue instead of the review queue | automatic review > a pending task gets a review opened in the set queue |
 | 261217-rfpr-M2 | src/tasks/runner.ts | stored only major findings on a review, dropping minor and nit findings | automatic review > a clean review leaves the task pending with the clean reason and findings stored |
 | 261217-rfpr-M3 | src/tasks/runner.ts | omitted the Fix: part of an automatic reply line | automatic review > a major finding is replied to the task and a second review opens after the rework |
@@ -771,6 +772,7 @@ merge.
 | 261217-zxrq-M6 | src/tasks/tasks.ts | opened a proposed task queued instead of waiting in the inbox for the person | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
 | 261217-zxrq-M7 | src/cli/doctor.ts | accepted a missing bot folder and only reported its missing memory | doctor > doctor names a bot with a missing folder |
 | 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-84te-M2 | src/platform/watch.ts | parent mode returned while the directory was missing instead of watching its nearest existing parent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch; watchDirectory in parent mode waits for a missing directory and re-arms on its replacement |
 | 261217-zxrq-M8 | src/tasks/tasks.ts | defaulted a bot's task to done when its checks pass instead of waiting for the person | a bot's chat memory and tasks > a bot's task with no checks waits for the person instead of passing checks that never ran |
 | 261217-zxrq-M9 | src/tasks/runner.ts | ran a bot task's checks outside the bot's folder | a bot's chat memory and tasks > a bot's task runs its own checks in the bot's folder and ends without a merge |
 | 261217-zxrq-M10 | src/tasks/tasks.ts | let a bot task with no checks go through the check step as a pass and recorded it checked | a bot's chat memory and tasks > a bot's task with no checks waits for the person instead of passing checks that never ran |
@@ -817,3 +819,4 @@ merge.
 | 261217-255t-M25 | src/connection/tokens.ts | created a client token with put instead of insert, replacing an existing name | token store writes > creating a client token fails when its name exists and keeps the first token |
 | 261217-255t-M26 | src/connection/server.ts | closed a session stream on its last-use fact | events > a session last-use fact leaves its open stream open |
 | 261217-255t-M27 | src/store/sqlite.ts | did not increment an object's version on update | Store.update > a change writes one fact and one version |
+| 261217-84te-M3 | src/platform/watch.ts | parent mode dropped the directory fallback check when an event was missed | watchDirectory parent mode uses the injected clock for a missed directory event |
