@@ -38,7 +38,8 @@ async function readText(path: string): Promise<string | undefined> {
 
 /** Reads `desktop.json`'s choice and the person's theme files; the theme follows at once. */
 export async function loadTheme(): Promise<void> {
-  const folder = settingsFolderOf(process.platform, homedir());
+  // `homedir` is awaited: a test's stand-in answers with a promise.
+  const folder = settingsFolderOf(process.platform, await Promise.resolve(homedir()));
   const separator = process.platform === "windows" ? "\\" : "/";
   choice.set(themeChoiceOf(await readText(settingsFileIn(folder, process.platform))));
   const files = new Map<string, string>();
@@ -59,6 +60,10 @@ export async function loadTheme(): Promise<void> {
 /** Makes the chosen theme nsh's, again whenever the appearance or the files change. */
 export function applyTheme(): void {
   effect(() => {
-    setTheme({ cssVars: { theme: nshTokens(currentTheme()) } });
+    try {
+      setTheme({ cssVars: { theme: nshTokens(currentTheme()) } });
+    } catch (error) {
+      console.error(String(error));
+    }
   });
 }

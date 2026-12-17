@@ -233,7 +233,7 @@ function Main() {
   applyTheme();
   void connect(async () => session.start(await mayAsk()));
   return (
-    <View class="flex-1 flex-row bg-ground font-sans text-[13px] leading-[18px] text-ink">
+    <View testID="root" class="flex-1 flex-row bg-ground font-sans text-[13px] leading-[18px] text-ink">
       {() => {
         const state = server();
         const now = client();

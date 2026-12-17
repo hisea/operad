@@ -220,7 +220,7 @@ export function Weak(props: { readonly text: string }) {
 /** The title of the open thing: one per view, in the theme's reading face. */
 export function Title(props: { readonly text: string }) {
   return (
-    <Text role="header" class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink">
+    <Text testID="title" role="header" class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink">
       {props.text}
     </Text>
   );
