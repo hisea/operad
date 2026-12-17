@@ -11,8 +11,9 @@ never imported. The old app is retired.
 | Path | What it is |
 |---|---|
 | `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
-| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state, the tray's lines, the Terminal page's state |
-| `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages and the tray; `App.test.tsx` runs headless with `nsh test` |
+| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
+| `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
+| `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
 | `native/` | the desktop's own nsh module (Rust): the keychain and mermaid |
 | `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates (to be removed) |
 | `src/mainview/` | the Electrobun window (React): one page per fixed resource and one chat page (to be removed) |
@@ -48,8 +49,25 @@ later task removes the Electrobun code. It keeps the identity
 - **Pages.** Inbox, projects, bots, tasks and Terminal, with a task's actions
   where its state allows them and Done's confirmation for the server's two
   refusal lines. The inbox's login link opens only if the server gave it and
-  it is https. A link to a chat shows a placeholder: the chat page and
-  packaging are later tasks.
+  it is https. Packaging is a later task.
+- **The chat page** (`app/chat.tsx`), one for a bot, project or task. It
+  reads the chat, then follows its stream from the read's last event id and
+  reconnects with the last id it saw (`src/logic/chatstate.ts`): output
+  pieces apply at their `from` and clear when the agent's message comes, and
+  a message, question or sent reply is shown once by its id. Messages are
+  nsh's `TextView` (streamed Markdown, code highlighted by its language); a
+  `mermaid` block is drawn by the native module through the code block hook
+  once the message is whole, and stays code when it cannot be drawn. Links
+  in an agent's message only report a press: nothing opens. The list is
+  inverted: it rests at the bottom and keeps its place while a reply grows.
+  A message's attachments are named. The draft is sent with Return or Send,
+  never while an input method composes. Questions are answered in place and
+  stay, read only, with their answer. A task's chat has its state, reason or
+  step, and its actions; a reply that opened a new task opens its chat.
+  `src/logic/chatpage.ts` holds the page's own logic, tested with `bun:test`;
+  `chat-check/` runs the page alone under `nsh test` on a fake of the
+  generated client, whose requests and stream the test answers as the
+  embedding app (nsh's `host`), so the app itself is granted no `host`.
 - **Menu bar.** The menu bar item below, on nsh's tray (`app/menubar.ts`).
 - **Terminal.** The Terminal page below, on nsh's own terminal element
   (`app/terminal.tsx`).
@@ -61,7 +79,7 @@ folder as a write root to run `operad` there), running `operad` with
 `OPERAD_HOME`, and opening https links.
 
 ```sh
-cd app && nsh check && nsh test   # verify-desktop.sh runs both, and operad-path-check
+cd app && nsh check && nsh test   # verify-desktop.sh runs both, chat-check and operad-path-check
 cd app && nsh run App.tsx         # the app, in a development host
 ```
 

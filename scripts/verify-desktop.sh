@@ -33,6 +33,8 @@ fi
 # headless. It builds the native module, so it needs cargo as well.
 if command -v nsh >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
   (cd app && nsh check && nsh test)
+  # The chat page alone, on a fake of the generated client.
+  (cd chat-check && nsh check && nsh test)
 else
   echo "verify-desktop: nsh or cargo is not installed; the app's nsh check and tests are skipped"
 fi

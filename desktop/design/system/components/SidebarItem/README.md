@@ -1,4 +1,4 @@
-A 30px item in the sidebar: a 16px outline icon, a label and, for the Inbox, a count.
+A 30px item in the sidebar: a 16px icon with a thick stroke, a label and, for the Inbox, a count.
 
 The consumer provides the icon, the label and the count.
 

@@ -2,7 +2,8 @@
 // Inbox (a list and the one sheet), Tasks (a table grouped by state), a
 // project's or a bot's page (its tasks and the sheet), with a task's actions
 // where its state allows them (D2). Every request is the generated client's.
-// The chat page is a later task: a link to a chat shows a placeholder.
+// The one chat page is ./chat.tsx (task 261217-5fb8, restyled in its own
+// task); the exports at the end keep the names it imports.
 import { signal, Text, token, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { JSX } from "nsh/types";
@@ -13,7 +14,7 @@ import { httpsLink } from "../src/logic/links";
 import { ago, groupByState } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, type TaskAction } from "../src/logic/tasks";
 import { NEW_WORDS, STATE_WORDS, WORDS } from "../src/logic/words";
-import { Button, Column, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak, type ButtonKind } from "./ui";
+import { Button as UiButton, Column, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak, type ButtonKind } from "./ui";
 import back from "./icons/back.svg";
 
 export type Route =
@@ -148,7 +149,7 @@ function useTaskActions(task: TaskSummary, client: OperadClient, onChange: (task
       {order
         .filter((action) => taskActions(task.state).includes(action))
         .map((action) => (
-          <Button label={ACTION_WORDS[action]} testID={`${action}:${task.id}`} kind={ACTION_KIND[action]} sm={sm} onPress={() => run(action)} />
+          <UiButton label={ACTION_WORDS[action]} testID={`${action}:${task.id}`} kind={ACTION_KIND[action]} sm={sm} onPress={() => run(action)} />
         ))}
     </View>
   );
@@ -161,8 +162,8 @@ function useTaskActions(task: TaskSummary, client: OperadClient, onChange: (task
         if (body === undefined) return <Problem text={line} />;
         return (
           <Notice text={line} risk>
-            <Button label={NEW_WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => refusal.set(undefined)} />
-            <Button label={WORDS.confirmDone} kind="dng" testID={`confirm:${task.id}`} onPress={() => done(body)} />
+            <UiButton label={NEW_WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => refusal.set(undefined)} />
+            <UiButton label={WORDS.confirmDone} kind="dng" testID={`confirm:${task.id}`} onPress={() => done(body)} />
           </Notice>
         );
       }}
@@ -184,7 +185,7 @@ function StateLine(props: { readonly task: TaskSummary }) {
 }
 
 /** A question an agent asks, answered in place: Yes and No, one option per choice, or text. */
-function QuestionCard(props: { readonly chat: string; readonly question: Question; readonly client: OperadClient; readonly onAnswered: () => void }) {
+export function QuestionCard(props: { readonly chat: string; readonly question: Question; readonly client: OperadClient; readonly onAnswered: (shown: string) => void }) {
   const { question } = props;
   const text = signal("");
   const picked = signal<readonly string[]>([]);
@@ -193,8 +194,9 @@ function QuestionCard(props: { readonly chat: string; readonly question: Questio
   const send = async (given: Parameters<typeof answerFor>[1]): Promise<void> => {
     refusal.set(undefined);
     try {
-      await props.client.answerQuestion(props.chat, question.id, answerFor(question, given).body);
-      props.onAnswered();
+      const answer = answerFor(question, given);
+      await props.client.answerQuestion(props.chat, question.id, answer.body);
+      props.onAnswered(answer.shown);
     } catch (error) {
       refusal.set(messageOf(error));
     }
@@ -205,8 +207,8 @@ function QuestionCard(props: { readonly chat: string; readonly question: Questio
       <QuestionText text={question.text} />
       {yesNo ? (
         <View class="flex-row gap-1">
-          <Button label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
-          <Button label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
+          <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
+          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
         </View>
       ) : null}
       <View class="gap-0.5">
@@ -238,7 +240,7 @@ function QuestionCard(props: { readonly chat: string; readonly question: Questio
       ) : null}
       {question.multiple === true || (question.freeText === true && choices.length === 0) ? (
         <View class="flex-row">
-          <Button label={WORDS.answer} kind="pri" onPress={() => void send({ choices: picked(), text: text() })} />
+          <UiButton label={WORDS.answer} kind="pri" onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : null}
       {() => {
@@ -355,7 +357,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                   <Title text={item.prompt} />
                   {httpsLink(item.url) === undefined ? null : (
                     <View class="flex-row">
-                      <Button label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
+                      <UiButton label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
                     </View>
                   )}
                 </View>
@@ -510,8 +512,8 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       <Toolbar
         actions={
           <View class="flex-row gap-1">
-            <Button label={WORDS.tasks} testID={`tasks:${props.id}`} kind="gho" onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })} />
-            <Button label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat })} />
+            <UiButton label={WORDS.tasks} testID={`tasks:${props.id}`} kind="gho" onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })} />
+            <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat })} />
           </View>
         }
       >
@@ -523,14 +525,21 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   return <ListAndSheet list={list} sheet={sheet} open={opened} onBack={() => opened.set(false)} />;
 }
 
-/** Where a page links to a chat: the chat page is a later task. */
-export function ChatPlaceholder() {
+/** The names the chat page (./chat.tsx) imports, in the design's components; it is restyled in its own task. */
+export function Button(props: { readonly label: string; readonly onPress: () => void; readonly testID?: string; readonly quiet?: boolean }) {
+  return <UiButton label={props.label} onPress={props.onPress} kind={props.quiet === true ? "fill" : "pri"} {...(props.testID === undefined ? {} : { testID: props.testID })} />;
+}
+export const Muted = Weak;
+export const Refusal = Problem;
+export { Title };
+
+/** A task's actions and what came of them, as one block (the chat page's). */
+export function TaskActions(props: { readonly task: TaskSummary; readonly client: OperadClient; readonly onChange: (task: TaskSummary) => void }) {
+  const actions = useTaskActions(props.task, props.client, props.onChange);
   return (
-    <Sheet>
-      <Toolbar />
-      <Column wide>
-        <Title text={WORDS.chat} />
-      </Column>
-    </Sheet>
+    <View class="gap-2">
+      {actions.buttons(false)}
+      {actions.outcome()}
+    </View>
   );
 }

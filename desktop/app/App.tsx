@@ -19,7 +19,8 @@ import projectIcon from "./icons/project.svg";
 import tasksIcon from "./icons/tasks.svg";
 import terminalIcon from "./icons/terminal.svg";
 import { startMenuBar } from "./menubar";
-import { ChatPlaceholder, InboxPage, isNarrow, OwnerPage, TasksPage, type Route } from "./pages";
+import { ChatPage } from "./chat";
+import { InboxPage, isNarrow, OwnerPage, TasksPage, type Route } from "./pages";
 import { mayAsk, sessionPorts } from "./ports";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
@@ -210,7 +211,16 @@ function Page(props: { readonly client: OperadClient }) {
             <TasksPage {...common} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
           );
         }
-        if (now.page === "chat") return <ChatPlaceholder />;
+        if (now.page === "chat") {
+          // The chat page as task 261217-5fb8 made it, on the sheet; it is restyled in its own task.
+          return (
+            <Sheet>
+              <View class="flex-1 p-4">
+                <ChatPage client={props.client} chat={now.chat} go={go} />
+              </View>
+            </Sheet>
+          );
+        }
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {
           return (
