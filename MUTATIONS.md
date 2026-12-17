@@ -1058,3 +1058,4 @@ merge.
 | 261217-ndk3-M13 | desktop/app/ports.ts | ran operad from a PATH with a relative folder | App.test.tsx › runs operad only from a PATH of absolute folders (nsh test) |
 | 261217-ndk3-M14 | desktop/app/operad.ts | refused to run operad when the PATH had a relative or empty folder, instead of finding it in the absolute ones | operad-path-check/App.test.tsx › runs operad from the PATH's absolute folders only, passing over relative and empty ones (nsh test, PATH rel:.::<abs>:/usr/bin:/bin) |
 | 261217-ndk3-M15 | desktop/app/operad.ts | passed on nsh's not-found error instead of saying no PATH folder has operad | operad-path-check/App.test.tsx › finds no operad when only relative and empty PATH entries have one (nsh test, PATH rel:.::/usr/bin:/bin) |
+| 261217-bwy6-M1 | src/cli/service.ts | kept empty, relative and duplicate PATH folders in service files | each service file keeps only absolute PATH folders, in order, without duplicates |
