@@ -84,6 +84,25 @@ export interface ProjectCheckSettings {
   readonly flakyLoadLimit?: number | undefined;
 }
 
+/** The rules a project adds to the access profile of its tasks' agents. */
+export interface ProjectAccess {
+  readonly denyPaths?: readonly string[] | undefined;
+  readonly denyCommands?: readonly string[] | undefined;
+  readonly askCommands?: readonly string[] | undefined;
+  readonly askPaths?: readonly string[] | undefined;
+  readonly readPaths?: readonly string[] | undefined;
+  readonly allowMcp?: readonly string[] | undefined;
+}
+
+const ACCESS_LISTS = [
+  "denyPaths",
+  "denyCommands",
+  "askCommands",
+  "askPaths",
+  "readPaths",
+  "allowMcp",
+] as const;
+
 /** The validated settings of one project, with every default filled. */
 export interface ProjectSettings {
   readonly defaultQueue: string;
@@ -104,6 +123,8 @@ export interface ProjectSettings {
   readonly doneBy?: TaskDoneRule | undefined;
   /** Whether a task's opener may accept it as done (ADR 0002 D4). */
   readonly openerMayAccept?: boolean | undefined;
+  /** Added to the access profile of every task agent of the project. */
+  readonly access?: ProjectAccess | undefined;
   readonly commandTimeoutSecs?: number | undefined;
   readonly stallSecs?: number | undefined;
   readonly check?: ProjectCheckSettings | undefined;
@@ -208,6 +229,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     defaultQueue,
     doneBy: settings.doneBy ?? defaults.doneBy,
     ...(settings.openerMayAccept === true ? { openerMayAccept: true } : {}),
+    ...(settings.access === undefined ? {} : { access: settings.access }),
     commandTimeoutSecs: settings.commandTimeoutSecs ?? defaults.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     check: settings.check ?? defaults.check,
@@ -353,6 +375,19 @@ function checkCommands(value: unknown, field: string): readonly CheckCommand[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail(field, "must be an array of check commands");
   return value.map((item, index) => checkCommand(item, `${field}[${index}]`));
+}
+
+function accessOf(value: unknown): ProjectAccess {
+  if (!isRecord(value)) fail("access", "must be an object");
+  const access: Record<string, readonly string[]> = {};
+  for (const [key, list] of Object.entries(value)) {
+    if (!(ACCESS_LISTS as readonly string[]).includes(key)) {
+      fail(`access.${key}`, "is not an access rule");
+    }
+    if (!Array.isArray(list)) fail(`access.${key}`, "must be an array");
+    access[key] = list.map((item, index) => nonEmpty(item, `access.${key}[${index}]`));
+  }
+  return access;
 }
 
 function mergedCheckOf(raw: Record<string, unknown>): MergedCheckSettings {
@@ -517,6 +552,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "doneRule",
     "defaultDoneBy",
     "openerMayAccept",
+    "access",
     "commandTimeoutSecs",
     "timeoutSecs",
     "stallSecs",
@@ -641,6 +677,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     defaultQueue,
     doneBy,
     ...(openerMayAccept ? { openerMayAccept: true } : {}),
+    ...(raw["access"] === undefined ? {} : { access: accessOf(raw["access"]) }),
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),
     check: {
