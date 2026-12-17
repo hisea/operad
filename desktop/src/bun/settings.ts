@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Choice } from "../logic/host";
+import { choiceOf, withChoice } from "../logic/settings";
 
 /** The app's settings: which server it uses. The token is not here (see `secrets.ts`). */
 export interface SettingsStore {
@@ -28,32 +29,24 @@ export function settingsPath(folder: string = settingsFolder()): string {
   return join(folder, "desktop.json");
 }
 
-type SettingsFile = Record<string, unknown>;
-
-function readFile(path: string): SettingsFile {
+function readFile(path: string): string | undefined {
   try {
-    const value: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as SettingsFile;
+    return readFileSync(path, "utf8");
   } catch {
-    // No file, or not JSON: the defaults.
+    return undefined;
   }
-  return {};
 }
 
 /** Settings kept in a JSON file; a missing or unreadable file means this computer's server. */
 export function fileSettings(path: string = settingsPath()): SettingsStore {
   return {
     read() {
-      const address = readFile(path).address;
-      if (typeof address === "string" && address !== "") return { kind: "remote", address };
-      return { kind: "local" };
+      return choiceOf(readFile(path));
     },
     write(choice) {
-      const next = { ...readFile(path) };
-      if (choice.kind === "remote") next.address = choice.address;
-      else delete next.address;
+      const next = withChoice(readFile(path), choice);
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+      writeFileSync(path, next);
     },
   };
 }

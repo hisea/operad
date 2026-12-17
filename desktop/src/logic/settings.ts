@@ -1,0 +1,59 @@
+/**
+ * The app's settings file, `desktop.json` in the old operad-desktop app's
+ * settings folder: which server the app uses. The token is not here (it is in
+ * the keychain). Other keys in the file are kept as they are.
+ */
+import type { Choice } from "./host";
+
+type SettingsFile = Record<string, unknown>;
+
+function parsed(text: string | undefined): SettingsFile {
+  if (text === undefined) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as SettingsFile;
+  } catch {
+    // Not JSON: the defaults.
+  }
+  return {};
+}
+
+/** The choice the file holds; a missing or unreadable file means this computer's server. */
+export function choiceOf(text: string | undefined): Choice {
+  const address = parsed(text).address;
+  if (typeof address === "string" && address !== "") return { kind: "remote", address };
+  return { kind: "local" };
+}
+
+/** The file's text with `choice` in it, every other key kept. */
+export function withChoice(text: string | undefined, choice: Choice): string {
+  const next = { ...parsed(text) };
+  if (choice.kind === "remote") next.address = choice.address;
+  else delete next.address;
+  return `${JSON.stringify(next, null, 2)}\n`;
+}
+
+/** Whether the app asked the person about this computer's server before. */
+export function askedOf(text: string | undefined): boolean {
+  return parsed(text).askedService === true;
+}
+
+/** The file's text noting that the person was asked, every other key kept. */
+export function withAsked(text: string | undefined): string {
+  return `${JSON.stringify({ ...parsed(text), askedService: true }, null, 2)}\n`;
+}
+
+/**
+ * The old operad-desktop app's settings folder, per system (`platform` as
+ * Native Shell names it: macos, windows, linux), under the home folder `home`.
+ */
+export function settingsFolderOf(platform: string, home: string): string {
+  if (platform === "macos") return `${home}/Library/Application Support/operad-desktop`;
+  if (platform === "windows") return `${home}\\AppData\\Roaming\\operad-desktop`;
+  return `${home}/.config/operad-desktop`;
+}
+
+/** The settings file in `folder`. */
+export function settingsFileIn(folder: string, platform: string): string {
+  return `${folder}${platform === "windows" ? "\\" : "/"}desktop.json`;
+}

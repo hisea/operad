@@ -1,0 +1,172 @@
+/**
+ * This computer's server, as the Native Shell app reaches it: the app never
+ * starts `operad serve`. When no server answers it asks the person once, then
+ * registers the server as the person's service with `operad serve install`,
+ * and waits until it answers. Everything outside the app (the files, the
+ * command, the keychain, the person, time) comes in through `ServicePorts`, so
+ * this module runs under bun:test as it runs in the app.
+ */
+import { OperadApiError, operadClient } from "../api/operad-api";
+import { messageOf } from "./host";
+import { serverFetch, type Fetch } from "./request";
+
+/** The name of the token this app makes for itself on this computer's server. */
+export const LOCAL_CLIENT = "operad desktop";
+
+/** How often, and how far apart, a started server is asked whether it answers. */
+export const START_TRIES = 50;
+export const START_GAP_MS = 200;
+
+/** The origin the home's running server answers on, from its `serve.json`. */
+export function runFileOrigin(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null) return undefined;
+    const url: unknown = Reflect.get(value, "url");
+    return typeof url === "string" ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What `operad` printed and how it ended. */
+export interface CommandResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** The keychain of the desktop's own module (`operad-desktop-native`). */
+export interface Keychain {
+  get(server: string): Promise<string | null>;
+  set(server: string, token: string): Promise<void>;
+  delete(server: string): Promise<void>;
+}
+
+export interface ServicePorts {
+  /** The text of the server home's `serve.json`, undefined when there is none. */
+  readonly readServeFile: () => Promise<string | undefined>;
+  /**
+   * Runs `operad` with `args`, from the PATH's absolute folders, in the
+   * person's home folder; undefined when this computer has no `operad` the
+   * app may run.
+   */
+  readonly operad: (args: readonly string[]) => Promise<CommandResult | undefined>;
+  /** Asks the person whether to register the server here; true for yes. */
+  readonly ask: () => Promise<boolean>;
+  readonly keychain: Keychain;
+  readonly fetch: Fetch;
+  /** Waits `ms` on the app's clock. */
+  readonly wait: (ms: number) => Promise<void>;
+}
+
+export type LocalResult =
+  | { readonly state: "running"; readonly url: string; readonly token: string }
+  /** No server answers and the person did not want one registered here. */
+  | { readonly state: "declined" }
+  | { readonly state: "failed"; readonly message: string };
+
+/** The origin of the server that answers now, from `serve.json`; undefined when none does. */
+export async function answeringServer(ports: Pick<ServicePorts, "readServeFile" | "fetch">): Promise<string | undefined> {
+  const origin = runFileOrigin(await ports.readServeFile().catch(() => undefined));
+  if (origin === undefined) return undefined;
+  try {
+    // Any answer counts: without a token the server says 401. No token is sent.
+    await ports.fetch(`${origin}/v1/projects`, { method: "GET", redirect: "manual" });
+    return origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The last lines `operad` wrote, for the reason it failed. */
+function lastLines(text: string): string {
+  const lines = text.trim().split("\n").filter((line) => line.trim() !== "");
+  return lines.slice(-3).join(" ").trim();
+}
+
+/** Whether the server takes `token`: false only when it says 401. */
+async function takes(url: string, token: string, fetchImpl: Fetch): Promise<boolean> {
+  try {
+    await operadClient({ baseUrl: url, token, fetch: serverFetch(url, fetchImpl) }).listProjects();
+    return true;
+  } catch (error) {
+    return !(error instanceof OperadApiError && error.status === 401);
+  }
+}
+
+/**
+ * This computer's server with the app's token. When none answers: asks the
+ * person when `ask` is true (else counts it as declined), registers the
+ * service with `operad serve install` and waits for an answer. Then reads the
+ * app's token from the keychain, or makes one with
+ * `operad serve token --client` and keeps it once the server takes it.
+ */
+export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean }): Promise<LocalResult> {
+  let url = await answeringServer(ports);
+  if (url === undefined) {
+    if (!options.ask || !(await ports.ask())) return { state: "declined" };
+    let installed: CommandResult | undefined;
+    try {
+      installed = await ports.operad(["serve", "install"]);
+    } catch (error) {
+      return { state: "failed", message: `the server could not start: ${messageOf(error)}` };
+    }
+    if (installed === undefined) {
+      return { state: "failed", message: "operad is not installed on this computer, and no server answers" };
+    }
+    if (installed.code !== 0) {
+      const tail = lastLines(installed.stderr);
+      return { state: "failed", message: `the server could not start${tail === "" ? "" : `: ${tail}`}` };
+    }
+    for (let attempt = 0; attempt < START_TRIES && url === undefined; attempt += 1) {
+      await ports.wait(START_GAP_MS);
+      url = await answeringServer(ports);
+    }
+    if (url === undefined) return { state: "failed", message: "the server started but does not answer" };
+  }
+
+  const kept = await ports.keychain.get(url).catch(() => null);
+  if (kept !== null && (await takes(url, kept, ports.fetch))) return { state: "running", url, token: kept };
+
+  let made: CommandResult | undefined;
+  try {
+    made = await ports.operad(["serve", "token", "--client", LOCAL_CLIENT]);
+  } catch (error) {
+    return { state: "failed", message: `the app's token could not be made: ${messageOf(error)}` };
+  }
+  if (made === undefined) {
+    return { state: "failed", message: "operad is not installed on this computer, so the app cannot make its token" };
+  }
+  const token = made.stdout.trim();
+  if (made.code !== 0 || token === "") {
+    return { state: "failed", message: `the app's token could not be made: ${made.stderr.trim() || "no token"}` };
+  }
+  if (!(await takes(url, token, ports.fetch))) {
+    return { state: "failed", message: "the app's token could not be made: the server refused it" };
+  }
+  try {
+    await ports.keychain.set(url, token);
+  } catch (error) {
+    return { state: "failed", message: messageOf(error) };
+  }
+  return { state: "running", url, token };
+}
+
+/**
+ * Whether every folder of `path` is absolute, so a command found on it does
+ * not depend on the folder the app runs in. An empty PATH has none.
+ */
+export function absoluteFoldersOnly(path: string, platform: string): boolean {
+  const windows = platform === "windows";
+  const folders = path.split(windows ? ";" : ":");
+  if (path === "" || folders.length === 0) return false;
+  return folders.every((folder) => (windows ? /^(?:[a-zA-Z]:\\|\\\\)/.test(folder) : folder.startsWith("/")));
+}
+
+/** The server's home, as `operad` finds it: `OPERAD_HOME`, else `.operad-next` in the person's home folder. */
+export function serverHome(given: string | undefined, home: string, platform: string): string {
+  if (given !== undefined && given !== "") return given;
+  return `${home}${platform === "windows" ? "\\" : "/"}.operad-next`;
+}
