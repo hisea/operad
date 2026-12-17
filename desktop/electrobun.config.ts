@@ -1,12 +1,10 @@
 import type { ElectrobunConfig } from "electrobun";
 
-// The same shape as the old operad-desktop app's config. The identifier is not
-// the old app's (`io.operad.desktop`): both apps run side by side until the
-// switch, each with its own server.
+// The old operad-desktop app's identity; the old app is retired.
 export default {
   app: {
-    name: "operad next",
-    identifier: "io.operad.next.desktop",
+    name: "operad",
+    identifier: "io.operad.desktop",
     version: "0.7.0",
   },
   build: {
