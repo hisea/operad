@@ -521,7 +521,7 @@ describe("after the server is stopped", () => {
       w.runner.tasks.accept(task.id, "person");
       await w.runner.stop();
       expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "merge" });
-      git(folder, ["merge", "--ff-only", commit]);
+      git(folder, ["merge", "--no-ff", "-m", "merge feature", commit]);
       const mergedCount = git(folder, ["rev-list", "--count", "main"]);
       w.store.close();
 

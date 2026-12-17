@@ -1005,3 +1005,9 @@ merge.
 | 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |
 | 261217-ujhf-M34 | ios/Operad/Tailscale/TailnetNode.swift | the state directory itself was left unprotected when the node started | TailnetNodeTests.testTheStateDirectoryIsProtectedBeforeTheNodeStarts |
 | 261217-ujhf-M35 | ios/Operad/Pages/ListModels.swift | the inbox login prompt was read as Markdown, so it carried links | InboxTests.testALoginPromptShowsNoLinkOfItsOwn |
+| 261217-brm9-M1 | src/tasks/runner.ts | stopRunning did not abort the prepare stop signal | operad serve > serve stops a long prepare command and exits quickly |
+| 261217-brm9-M2 | src/projects/projects.ts | recorded a cancelled prepare as a failure after stop | after the server is stopped > a prepare cut off by the stop stays at prepare and runs again after a restart |
+| 261217-brm9-M3 | src/tasks/tasks.ts | stopActive aborted no running check or merge | after the server is stopped > a check cut off by the stop stays at check and runs again after a restart |
+| 261217-brm9-M4 | src/projects/merge.ts | did not pass the stop signal to the merge gate's check command | after the server is stopped > a merge cut off by the stop is redone once after a restart |
+| 261217-brm9-M5 | src/projects/merge.ts | did not treat a merged work commit that is an ancestor of main as already in main | after the server is stopped > a merge whose main was already written finishes on restart without applying it again |
+| 261217-brm9-M6 | src/cli/main.ts | added the old command timeout back to the serve stop bound | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
