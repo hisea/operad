@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TaskAuthorisationError, type Task } from "../../src/index.ts";
+import { TaskAuthorisationError, defaultBrief, type Task } from "../../src/index.ts";
 import {
   commitFile,
   git,
@@ -367,11 +367,17 @@ describe("the commit a review read", () => {
 });
 
 describe("after the server is killed", () => {
-  async function killed(rounds: number) {
+  async function killed(rounds: number, extra?: string) {
     const root = await tempRoot();
     makeProject(join(root, "p"), {});
     const child = Bun.spawn({
-      cmd: [process.execPath, join(import.meta.dir, "../fixtures/runner-child.ts"), root, `${rounds}`],
+      cmd: [
+        process.execPath,
+        join(import.meta.dir, "../fixtures/runner-child.ts"),
+        root,
+        `${rounds}`,
+        ...(extra === undefined ? [] : [extra]),
+      ],
       env: { ...process.env },
       stdout: "inherit",
       stderr: "inherit",
@@ -419,5 +425,19 @@ describe("after the server is killed", () => {
     expect(w.adapter.starts).toHaveLength(0);
     expect(w.adapter.resumes[0]?.sessionId).toBe("fake-1");
     expect(w.adapter.resumes[0]?.prompt).toContain("The checks failed");
+  });
+
+  test("a re-run in a new session posts several messages as one joined message", async () => {
+    const w = await killed(2, "also two");
+    (await w.adapter.session()).end("failed", { sessionId: null });
+    const next = await w.adapter.session();
+    const messages = await w.runner.chats.messages(w.task.id);
+    const rerun = messages.findLast((message) => message.newSession === true);
+    expect(rerun?.text).toBe(`do one\n\n---\n\n${defaultBrief("work")}\n\n---\n\nalso two`);
+    expect(rerun?.sender).toEqual({ type: "person" });
+    expect(rerun?.appended).toContain("The checks failed");
+    expect(rerun?.appended).toContain("Work in this folder");
+    next.end("done");
+    await w.runner.stop();
   });
 });

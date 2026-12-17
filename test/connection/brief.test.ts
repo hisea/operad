@@ -24,9 +24,9 @@ describe("the brief in a task's first message", () => {
     const task = String(opened.task);
     expect(f.alpha.tasks.get(task)?.messages[0]?.text).toBe("do one\n\n---\n\nWORK RULES\n");
     const read = await ok(f, "read_task", { task });
-    expect(read.instructions).toEqual(["do one"]);
+    expect(read.instructions).toEqual([{ text: "do one" }]);
     expect(read.brief).toBe(".operad/brief/work.md");
-    expect((read.instructions as string[]).join("\n")).not.toContain("WORK RULES");
+    expect((read.instructions as { text: string }[]).map((item) => item.text).join("\n")).not.toContain("WORK RULES");
     await f.stop();
   });
 
@@ -42,9 +42,9 @@ describe("the brief in a task's first message", () => {
     writeFileSync(join(f.alpha.projectPath, ".operad", "brief", "work.md"), "CHANGED RULES\n");
     expect(f.alpha.tasks.get(task)?.messages[0]?.text).toBe("do one\n\n---\n\nWORK RULES\n");
     const read = await ok(f, "read_task", { task });
-    expect(read.instructions).toEqual(["do one"]);
+    expect(read.instructions).toEqual([{ text: "do one" }]);
     expect(read.brief).toBe(".operad/brief/work.md");
-    expect((read.instructions as string[]).join("\n")).not.toContain("CHANGED RULES");
+    expect((read.instructions as { text: string }[]).map((item) => item.text).join("\n")).not.toContain("CHANGED RULES");
     await f.stop();
   });
 
@@ -56,7 +56,7 @@ describe("the brief in a task's first message", () => {
       `do one\n\n---\n\n${defaultBrief("work")}`,
     );
     const read = await ok(f, "read_task", { task });
-    expect(read.instructions).toEqual(["do one"]);
+    expect(read.instructions).toEqual([{ text: "do one" }]);
     expect(read.brief).toBe(".operad/brief/work.md");
     await f.stop();
   });
@@ -91,9 +91,14 @@ describe("the brief in a task's first message", () => {
         `${opener}\n\n---\n\nREVIEW RULES\n`,
       );
       const read = await ok(client, "read_task", { task: reviewTask });
-      expect(read.instructions).toEqual([opener]);
+      expect(read.instructions).toEqual([
+        {
+          text: opener,
+          added: `Read only: change no file. The commit to review is ${String(review.commit)}.`,
+        },
+      ]);
       expect(read.brief).toBe(".operad/brief/review.md");
-      expect((read.instructions as string[]).join("\n")).not.toContain("REVIEW RULES");
+      expect((read.instructions as { text: string }[]).map((item) => item.text).join("\n")).not.toContain("REVIEW RULES");
 
       const reader = await w.adapter.session();
       reader.end("done");
