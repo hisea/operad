@@ -256,6 +256,31 @@ describe("the pi adapter session", () => {
     expect(existsSync(marker)).toBe(true);
   });
 
+  test("a background askCommands call is refused without a question", async () => {
+    const marker = join(tempDir(), "created");
+    const h = setup([
+      { text: "", toolCall: { name: "bash", arguments: { command: `touch ${marker}` } } },
+      { text: "done" },
+    ]);
+    const session = await h.adapter.start(
+      request(h, { askCommands: ["touch"], background: true }),
+    );
+    const asked: string[] = [];
+    const { events, end } = await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      asked.push(event.question.prompt);
+      expect(await session.answerQuestion(event.question.id, { choices: ["reject_once"] })).toBe(true);
+    });
+    expect(asked).toEqual([]);
+    expect(existsSync(marker)).toBe(false);
+    expect(events.find((event) => event.type === "tool-end")).toMatchObject({
+      type: "tool-end",
+      name: "bash",
+      error: "refused by the access profile",
+    });
+    expect(end.reason).toBe("done");
+  });
+
   test("a mid-run message steers the agent and reaches the next model call", async () => {
     const h = setup([]);
     const release = join(h.dir, "release");
@@ -438,6 +463,33 @@ describe("the pi adapter session", () => {
     expect(end.reason).toBe("done");
     expect(contexts(h)[1]).toContain("main");
     expect(contexts(h)[1]).toContain("because");
+  });
+
+  test("a background agent's own ask tool is refused without a question", async () => {
+    const h = setup([
+      {
+        text: "",
+        toolCall: {
+          name: "operad_ask",
+          arguments: {
+            questions: [
+              { text: "Which branch?", choices: [{ label: "main" }, { label: "feature" }] },
+            ],
+          },
+        },
+      },
+      { text: "went on" },
+    ]);
+    const session = await h.adapter.start(request(h, { background: true }));
+    const questions: string[] = [];
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      questions.push(event.question.prompt);
+      expect(await session.answerQuestion(event.question.id, { choices: ["reject_once"] })).toBe(true);
+    });
+    expect(questions).toEqual([]);
+    expect(end.reason).toBe("done");
+    expect(contexts(h)[1]).toContain("background run does not ask");
   });
 });
 

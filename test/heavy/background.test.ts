@@ -1,0 +1,105 @@
+/** A background task asks nothing: its refused command adds no pending question. */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  ClaudeAdapter,
+  createSessionToken,
+  openRunner,
+  openStore,
+  startMcpServer,
+} from "../../src/index.ts";
+import { assistant, fakeSpawn, result, systemInit } from "../agents/claude/fake-claude.ts";
+import { ok, type Fixture } from "../connection/support.ts";
+import { makeProject, until } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+describe("a background run", () => {
+  test("refuses a call that would ask and adds no question to list_pending", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "checks",
+      access: { askCommands: ["git push"] },
+    });
+    const record = join(root, "record.jsonl");
+    const adapter = new ClaudeAdapter({
+      env: { ...process.env },
+      spawnClaudeCodeProcess: fakeSpawn(
+        {
+          steps: [
+            { say: systemInit() },
+            {
+              hook: "PreToolUse",
+              toolName: "Bash",
+              toolUseId: "b1",
+              input: { command: "git push origin main" },
+            },
+            {
+              ask: {
+                toolName: "Bash",
+                toolUseId: "b1",
+                input: { command: "git push origin main" },
+              },
+            },
+            { say: assistant("m1", "I could not push.") },
+            { say: result() },
+          ],
+        },
+        record,
+        () => undefined,
+      ),
+    });
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const runner = openRunner({
+      store,
+      adapters: [adapter],
+      agents: {
+        agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
+      },
+      projects: [{ id: "p", path: folder }],
+    });
+    const server = startMcpServer({
+      store,
+      chats: runner.chats,
+      projects: runner.served,
+    });
+    const { token } = createSessionToken(store, { session: "lead", projects: ["p"] });
+    const client = { server, token } as unknown as Fixture;
+    try {
+      const receipt = await ok(client, "open_task", {
+        project: "p",
+        title: "one",
+        text: "do one",
+      });
+      const taskId = String(receipt.task);
+      await until(store, () => runner.tasks.get(taskId), (task) => task.state !== "working");
+      const pending = await ok(client, "list_pending");
+      const items = Array.isArray(pending["pending"])
+        ? (pending["pending"] as Array<Record<string, unknown>>)
+        : [];
+      expect(items.filter((item) => "question" in item)).toEqual([]);
+      expect(await runner.chats.pending(taskId)).toEqual([]);
+      const lines = existsSync(record)
+        ? readFileSync(record, "utf8")
+            .split("\n")
+            .filter((line) => line.length > 0)
+            .map((line) => JSON.parse(line) as Record<string, unknown>)
+        : [];
+      const ask = lines.find((entry) => "askReply" in entry)?.["answer"] as
+        | { readonly behavior?: unknown; readonly message?: unknown }
+        | undefined;
+      expect(ask?.behavior).toBe("deny");
+      expect(String(ask?.message)).toContain('askCommands rule "git push"');
+      expect(String(ask?.message)).not.toContain("\n");
+    } finally {
+      await server.stop();
+      await runner.stop();
+      store.close();
+    }
+  });
+});

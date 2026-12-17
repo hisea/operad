@@ -157,6 +157,9 @@ export async function decideAccess(
       }
       if (used) continue;
     }
+    if (verdict.ask === true && profile.background === true) {
+      return { allow: false, reason: verdict.reason };
+    }
     if (verdict.ask === true && deciders.ask !== undefined) {
       let answer: CallAnswer;
       try {

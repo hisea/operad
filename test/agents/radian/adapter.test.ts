@@ -249,7 +249,7 @@ describe("the radian adapter", () => {
     expect(env.decisions()).toEqual(["allow_once"]);
   });
 
-  test("an MCP tool is judged by its server and tool, and a background call asks with its target", async () => {
+  test("an MCP tool is judged by its server and tool, and a background call is refused", async () => {
     const env = await setup("mcp");
     const session = await env.adapter.start(request(env, { allowMcp: [] }));
     const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
@@ -262,9 +262,16 @@ describe("the radian adapter", () => {
       request(background, { allowMcp: [], background: true }),
     );
     const bgQuestions = await answerQuestions(bgSession, [{ choices: ["reject_once"] }]);
-    expect(bgQuestions).toHaveLength(1);
-    expect(bgQuestions[0]?.prompt).toContain("Call mcp notes.echo?");
+    expect(bgQuestions).toEqual([]);
     expect(background.decisions()).toEqual(["reject_once"]);
+  });
+
+  test("a background ask_user question is refused without asking a person", async () => {
+    const env = await setup("ask_user");
+    const session = await env.adapter.start(request(env, { background: true }));
+    const questions = await answerQuestions(session, [{ choices: ["B"] }]);
+    expect(questions).toEqual([]);
+    expect(env.decisions()).toEqual(["tier:__decline"]);
   });
 
   test("an unknown tool, with or without a path, is refused and not judged as a read", async () => {

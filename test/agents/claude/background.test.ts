@@ -1,0 +1,400 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ClaudeAdapter } from "../../../src/agents/claude/index.ts";
+import { runWorker, type WorkerHooks, type WorkerIo } from "../../../src/agents/claude/worker.ts";
+import type { AccessProfile } from "../../../src/agents/access/index.ts";
+import type { AgentEvent, AgentQuestion, AgentSession } from "../../../src/agents/index.ts";
+import { assistant, fakeSpawn, result, SESSION, systemInit } from "./fake-claude.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "operad-claude-background-"));
+  roots.push(dir);
+  return dir;
+}
+
+function fakeQuery(captured: Options[]): NonNullable<WorkerHooks["query"]> {
+  const fake = (params: { readonly options?: Options }) => {
+    if (params.options !== undefined) captured.push(params.options);
+    const final = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "done",
+      session_id: SESSION,
+      uuid: "00000000-0000-4000-8000-0000000000bb",
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      stop_reason: "end_turn",
+      total_cost_usd: 0,
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      modelUsage: {},
+      permission_denials: [],
+    } as unknown as SDKMessage;
+    const stream = (async function* () {
+      yield final;
+    })();
+    return Object.assign(stream, {
+      initializationResult: async () => ({ account: {} }),
+      streamInput: async () => undefined,
+      close: () => undefined,
+    }) as unknown as ReturnType<NonNullable<WorkerHooks["query"]>>;
+  };
+  return fake as unknown as NonNullable<WorkerHooks["query"]>;
+}
+
+function harness(root: string, script: Parameters<typeof fakeSpawn>[0]) {
+  const work = join(root, "work");
+  mkdirSync(work, { recursive: true });
+  const record = join(root, "record.jsonl");
+  const adapter = new ClaudeAdapter({
+    env: { ...process.env },
+    spawnClaudeCodeProcess: fakeSpawn(script, record, () => undefined),
+  });
+  const lines = (): Array<Record<string, unknown>> =>
+    existsSync(record)
+      ? readFileSync(record, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+      : [];
+  return { adapter, work, lines };
+}
+
+function hookDecision(lines: Array<Record<string, unknown>>): {
+  readonly decision?: unknown;
+  readonly reason?: unknown;
+} {
+  const reply = lines.find((entry) => entry["hookReply"] === "PreToolUse");
+  const response = reply?.["response"];
+  const output =
+    typeof response === "object" && response !== null
+      ? (response as Record<string, unknown>)["hookSpecificOutput"]
+      : undefined;
+  if (typeof output !== "object" || output === null) return {};
+  const record = output as Record<string, unknown>;
+  return {
+    ...(record["permissionDecision"] === undefined ? {} : { decision: record["permissionDecision"] }),
+    ...(record["permissionDecisionReason"] === undefined
+      ? {}
+      : { reason: record["permissionDecisionReason"] }),
+  };
+}
+
+function askAnswer(lines: Array<Record<string, unknown>>): {
+  readonly behavior?: unknown;
+  readonly message?: unknown;
+} {
+  const reply = lines.find((entry) => "askReply" in entry);
+  const answer = reply?.["answer"];
+  return typeof answer === "object" && answer !== null
+    ? (answer as Record<string, unknown>)
+    : {};
+}
+
+describe("claude background runs", () => {
+  test("a background worker passes auto permission mode and a chat passes default", async () => {
+    const seen: Options[] = [];
+    const io: WorkerIo = { line: () => undefined, log: () => undefined };
+    const hooks: WorkerHooks = {
+      query: fakeQuery(seen),
+      spawnClaudeCodeProcess: (() => {
+        throw new Error("the fake query must not spawn claude");
+      }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+    };
+    const cancelled = new AbortController();
+    await runWorker(
+      { prompt: "hello", cwd: tempDir(), access: { background: true } },
+      io,
+      cancelled.signal,
+      hooks,
+    );
+    await runWorker(
+      { prompt: "hello", cwd: tempDir(), access: {} },
+      io,
+      cancelled.signal,
+      hooks,
+    );
+    expect(seen.map((options) => options.permissionMode)).toEqual(["auto", "default"]);
+    expect(seen.map((options) => options.permissionPrompts)).toEqual(["host", "host"]);
+  });
+
+  test("denied paths, denied commands and read-only writes refuse before any question", async () => {
+    const cases: ReadonlyArray<{
+      readonly name: string;
+      readonly tool: string;
+      readonly input: (work: string) => Record<string, unknown>;
+      readonly access: (work: string) => AccessProfile;
+    }> = [
+      {
+        name: "denied path",
+        tool: "Read",
+        input: () => ({ file_path: "/etc/passwd" }),
+        access: () => ({ background: true, denyPaths: ["/etc"] }),
+      },
+      {
+        name: "denied command",
+        tool: "Bash",
+        input: () => ({ command: "rm -rf build" }),
+        access: () => ({ background: true, denyCommands: ["rm"] }),
+      },
+      {
+        name: "read-only write",
+        tool: "Write",
+        input: (work) => ({ file_path: join(work, "a.ts"), content: "x" }),
+        access: () => ({ background: true, readOnly: true }),
+      },
+    ];
+    for (const item of cases) {
+      const id = item.name.replace(/\s+/g, "-");
+      const root = tempDir();
+      const work = join(root, "work");
+      const input = item.input(work);
+      const script = {
+        steps: [
+          { say: systemInit() },
+          { hook: "PreToolUse" as const, toolName: item.tool, toolUseId: id, input },
+          { ask: { toolName: item.tool, toolUseId: id, input } },
+          { say: assistant("m1", "went on") },
+          { say: result() },
+        ],
+      };
+      const second = harness(root, script);
+      const questions: AgentQuestion[] = [];
+      const session = await second.adapter.start({
+        cwd: second.work,
+        prompt: "hello",
+        access: item.access(second.work),
+      });
+      const { events, end } = await runSessionWith(session, questions);
+      const lines = second.lines();
+      expect(hookDecision(lines)).toMatchObject({ decision: "deny" });
+      expect(String(hookDecision(lines).reason)).not.toContain("\n");
+      const answer = askAnswer(lines);
+      expect(answer.behavior).toBe("deny");
+      expect(String(answer.message)).not.toContain("\n");
+      expect(questions).toEqual([]);
+      expect(events.some((event) => event.type === "question")).toBe(false);
+      expect(end.reason).toBe("done");
+    }
+  });
+
+  test("a call that would ask is refused with one line and no question", async () => {
+    const root = tempDir();
+    const h = harness(root, {
+      steps: [
+        { say: systemInit() },
+        {
+          hook: "PreToolUse",
+          toolName: "Bash",
+          toolUseId: "tool-1",
+          input: { command: "git push origin main" },
+        },
+        {
+          ask: {
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+        },
+        { say: result() },
+      ],
+    });
+    const questions: AgentQuestion[] = [];
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true, askCommands: ["git push"] },
+    });
+    await runSessionWith(session, questions);
+    const lines = h.lines();
+    const hook = hookDecision(lines);
+    expect(hook.decision).toBe("deny");
+    expect(String(hook.reason)).toContain('askCommands rule "git push"');
+    expect(String(hook.reason)).not.toContain("\n");
+    const answer = askAnswer(lines);
+    expect(answer.behavior).toBe("deny");
+    expect(String(answer.message)).toContain('askCommands rule "git push"');
+    expect(String(answer.message)).not.toContain("\n");
+    expect(questions).toEqual([]);
+  });
+
+  test("a call auto mode would not settle is refused with a one-line reason", async () => {
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit() },
+        { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "ls -la" } } },
+        { say: result() },
+      ],
+    });
+    const questions: AgentQuestion[] = [];
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true },
+    });
+    await runSessionWith(session, questions);
+    const answer = askAnswer(h.lines());
+    expect(answer.behavior).toBe("deny");
+    expect(String(answer.message)).toContain("auto mode did not allow");
+    expect(String(answer.message)).not.toContain("\n");
+    expect(questions).toEqual([]);
+  });
+
+  test("a background question tool is refused without putting a question to a person", async () => {
+    const input = {
+      questions: [
+        {
+          question: "How should it load?",
+          header: "Loader",
+          options: [{ label: "Built-in" }, { label: "Dynamic" }],
+        },
+      ],
+    };
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit() },
+        {
+          hook: "PreToolUse",
+          toolName: "AskUserQuestion",
+          toolUseId: "q-1",
+          input,
+        },
+        { ask: { toolName: "AskUserQuestion", toolUseId: "q-1", input } },
+        { say: result() },
+      ],
+    });
+    const questions: AgentQuestion[] = [];
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true },
+    });
+    await runSessionWith(session, questions);
+    expect(hookDecision(h.lines()).decision).toBe("deny");
+    expect(askAnswer(h.lines()).behavior).toBe("deny");
+    expect(questions).toEqual([]);
+  });
+
+  test("operad's own MCP server rules stay unchanged in a background run", async () => {
+    const loop: Array<{ readonly tool: string; readonly access: AccessProfile; readonly denied: boolean }> = [
+      { tool: "mcp__operad__list", access: { background: true, allowMcp: [] }, denied: false },
+      { tool: "mcp__notes__write", access: { background: true, allowMcp: [] }, denied: true },
+    ];
+    for (const item of loop) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit() },
+          {
+            hook: "PreToolUse",
+            toolName: item.tool,
+            toolUseId: "m-1",
+            input: {},
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: item.access,
+      });
+      await runSessionWith(session, []);
+      expect(hookDecision(h.lines()).decision === "deny").toBe(item.denied);
+    }
+  });
+
+  test("a chat's call that would ask still asks a person", async () => {
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit() },
+        {
+          hook: "PreToolUse",
+          toolName: "Bash",
+          toolUseId: "tool-1",
+          input: { command: "git push origin main" },
+        },
+        {
+          ask: {
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+        },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { askCommands: ["git push"] },
+    });
+    const questions: AgentQuestion[] = [];
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    for await (const event of session.events) {
+      if (event.type === "question") {
+        questions.push(event.question);
+        expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+      }
+      if (event.type === "end") end = event;
+    }
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toContain("git push origin main");
+    expect(askAnswer(h.lines()).behavior).toBe("allow");
+    expect(end?.reason).toBe("done");
+  });
+
+  test("a review runs read-only grep, git show and git log without a question", async () => {
+    const command =
+      "grep -n need src/a.ts | head -20; git show 0123456789abcdef -- src/a.ts; git log --oneline -3";
+    const h = harness(tempDir(), {
+      steps: [
+        { say: systemInit() },
+        {
+          hook: "PreToolUse",
+          toolName: "Bash",
+          toolUseId: "tool-1",
+          input: { command },
+        },
+        { say: assistant("m1", "no findings") },
+        { say: result() },
+      ],
+    });
+    const questions: AgentQuestion[] = [];
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "review",
+      access: { background: true, readOnly: true },
+    });
+    const { end } = await runSessionWith(session, questions);
+    expect(hookDecision(h.lines()).decision).not.toBe("deny");
+    expect(questions).toEqual([]);
+    expect(end.reason).toBe("done");
+  });
+});
+
+async function runSessionWith(
+  session: AgentSession,
+  questions: AgentQuestion[],
+): Promise<{
+  readonly events: AgentEvent[];
+  readonly end: Extract<AgentEvent, { type: "end" }>;
+}> {
+  const events: AgentEvent[] = [];
+  let end: Extract<AgentEvent, { type: "end" }> | undefined;
+  for await (const event of session.events) {
+    events.push(event);
+    if (event.type === "question") questions.push(event.question);
+    if (event.type === "end") end = event;
+  }
+  if (end === undefined) throw new Error("the session ended without an end event");
+  return { events, end };
+}

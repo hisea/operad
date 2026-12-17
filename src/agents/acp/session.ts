@@ -294,6 +294,7 @@ export async function answerAcpPermission(options: AcpPermissionOptions): Promis
       return true;
     }
   }
+  if (live.background === true) return deny();
   const shown =
     summarizeCall(live, call.tool, call.input, options.cwd, {
       secrets: options.secrets,
