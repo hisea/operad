@@ -945,3 +945,22 @@ merge.
 | 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
 | 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
+| 261217-ujhf-M1 | ios/Operad/Pages/ListModels.swift | the projects page dropped the server's projects | PagesTests.testTheProjectsPageShowsTheServersProjects |
+| 261217-ujhf-M2 | ios/Operad/Pages/ListModels.swift | the bots page dropped the server's bots | PagesTests.testTheBotsPageShowsTheServersBots |
+| 261217-ujhf-M3 | ios/Operad/Pages/ListModels.swift | the tasks page kept the server's oldest-first order | PagesTests.testTheTasksPageShowsEveryTaskNewestFirst |
+| 261217-ujhf-M4 | ios/Operad/Pages/TaskModel.swift | Done sent Close | TaskPageTests.testDoneSendsDoneAndReadsTheTaskAgain |
+| 261217-ujhf-M5 | ios/Operad/Pages/TaskModel.swift | Move to front sent Run checks again | TaskPageTests.testMoveToFrontSendsMoveToFront |
+| 261217-ujhf-M6 | ios/Operad/Pages/TaskModel.swift | Done on failed checks did not ask first | TaskPageTests.testDoneOnFailedChecksAsksFirstThenMergesPastThem |
+| 261217-ujhf-M7 | ios/Operad/Pages/TaskModel.swift | Done anyway after a refusal left out pastReviewFindings | TaskPageTests.testARefusedDoneShowsTheServersLineAndDoneAnywayAcceptsPastFindings |
+| 261217-ujhf-M8 | ios/Operad/Pages/ListModels.swift | the inbox answered with the chat id as the question id | InboxTests.testTheInboxAnswersAQuestion |
+| 261217-ujhf-M9 | ios/Operad/Pages/ChatModel.swift | the chat did not keep the last event id, so a reconnect started from the read | ChatTests.testTheChatAppliesItsEventsInOrderAndAfterAReconnect |
+| 261217-ujhf-M10 | ios/Operad/Pages/ChatModel.swift | the agent's stored message did not clear the reply so far | ChatTests.testTheChatAppliesItsEventsInOrderAndAfterAReconnect |
+| 261217-ujhf-M11 | ios/Operad/Pages/ChatModel.swift | an output event cut the reply by characters instead of UTF-16 units | ChatTests.testAnOutputEventCutsTheReplyAtTheServersCharacterCount |
+| 261217-ujhf-M12 | ios/Operad/Pages/ChatModel.swift | a sent reply was added again after the stream brought it | ChatTests.testSendingAReplyPostsItAndShowsItOnce |
+| 261217-ujhf-M13 | ios/Operad/App/AppModel.swift | a scanned pairing did not write the token to the Keychain | PairingTests.testAScannedPairingStoresTheTokenInTheKeychain |
+| 261217-ujhf-M14 | ios/Operad/Server/RoutedServer.swift | a 401 was not reported as a refused token | PairingTests.testTheServerRefusingTheTokenReportsIt |
+| 261217-ujhf-M15 | ios/Operad/Server/OperadServer.swift | the stream dropped each frame's event id | StreamTests.testTheStreamSendsTheGeneratedRequestFromTheLastEventAndReadsItsEvents |
+| 261217-ujhf-M16 | ios/Operad/Pages/QuestionForm.swift | a question with several choices sent only the first as choice | InboxTests.testAQuestionWithSeveralChoicesSendsTheChosenOnes |
+| 261217-ujhf-M17 | ios/Operad/App/AppModel.swift | a refused token did not unpair | PairingTests.testARefusedTokenUnpairsAndSaysWhy |
+| 261217-ujhf-M18 | ios/Operad/Tailscale/TailnetNode.swift | going to the background did not stop the node | TailnetNodeTests.testBackgroundStopsTheNodeUnlessAStreamWasOpen |
+| 261217-ujhf-M19 | ios/Operad/Pages/ListModels.swift | an inbox login link opened any scheme, not only https | InboxTests.testALoginLinkOpensOnlyAnHTTPSAddress |

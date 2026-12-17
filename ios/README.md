@@ -26,7 +26,9 @@ the event stream's line parser, and the colours of its palette.
 - `Operad/Pages/`: one page per fixed resource (ADR 0002 D10): the inbox,
   projects, bots, tasks (a task's state with its reason or step, and Done,
   Close, Move to front, Run checks again), and one chat page shared by bots,
-  projects and tasks, live from the chat's event stream.
+  projects and tasks, live from the chat's event stream. The inbox also shows
+  the server's Tailscale login link when its node waits for one, and opens
+  it only when it is https.
 - `Operad/App/Words.swift`: every word a person sees. ADR 0002 D2's words
   first; the rest wait for the owner's agreement.
 - `Operad/Tailscale/`: the app's own tailnet node (TailscaleKit), switched in

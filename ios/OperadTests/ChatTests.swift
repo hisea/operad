@@ -94,8 +94,9 @@ final class ChatTests: XCTestCase {
         let sent = Sample.message("m9", from: .person, "go on")
         server.answer("sendMessage", with: MessageReceipt(chat: "c1", delivered: true, message: sent))
 
-        let accepted = await model.send("  go on ")
+        // The stream can bring the message before the reply's answer does.
         model.apply(event("20", .message(MessageEvent(message: sent))))
+        let accepted = await model.send("  go on ")
 
         XCTAssertTrue(accepted)
         XCTAssertEqual(server.calls, [.sendMessage("c1", NewMessage(text: "go on"))])

@@ -73,11 +73,11 @@ final class PairingTests: XCTestCase {
 
     func testTheServerRefusingTheTokenReportsIt() async throws {
         let session = StubURLProtocol.session { _ in .init(status: 401, body: Data(#"{"message":"the token is not valid"}"#.utf8)) }
-        let refused = expectation(description: "the refused token is reported")
+        let reports = Reports()
         let server = RoutedServer(
             credentials: Credentials(url: URL(string: "http://localhost:4242")!, token: "old"),
             dialer: TailnetDialer(systemSession: session),
-            onRefusedToken: { refused.fulfill() }
+            onRefusedToken: { reports.add() }
         )
 
         do {
@@ -86,7 +86,26 @@ final class PairingTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as? OperadAPIError)?.status, 401)
         }
-        await fulfillment(of: [refused])
+        // The report comes before the request throws.
+        XCTAssertEqual(reports.count, 1)
         XCTAssertEqual(StubURLProtocol.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+    }
+}
+
+/// Counts the refused-token reports, from any thread.
+private final class Reports: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reported = 0
+
+    func add() {
+        lock.lock()
+        reported += 1
+        lock.unlock()
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return reported
     }
 }
