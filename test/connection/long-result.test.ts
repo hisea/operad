@@ -51,7 +51,7 @@ describe("long results", () => {
     const f = await fixture();
     const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: LONG });
     const task = String(opened.task);
-    expect((await ok(f, "read_task", { task })).instructions).toEqual([LONG]);
+    expect((await ok(f, "read_task", { task })).instructions).toEqual([{ text: LONG }]);
     const stream = await listen(f);
     await ok(f, "report_on_task", { task, text: LONG });
     const event = await stream.next();

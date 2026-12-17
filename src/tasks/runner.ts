@@ -221,7 +221,9 @@ class TaskRunner implements Runner {
     this.unwatch = this.store.watch((fact) => {
       if (fact.object?.type !== TASK_OBJECT_TYPE) return;
       const id = fact.object.id;
-      queueMicrotask(() => this.changed(id));
+      // The end of a merge schedules the next merge and the queue itself.
+      const schedule = fact.cause !== "tasks:merged";
+      queueMicrotask(() => this.changed(id, schedule));
     });
     for (const project of this.served) {
       for (const task of this.tasks.list({
@@ -274,7 +276,7 @@ class TaskRunner implements Runner {
     await Promise.allSettled([...this.drivers.values()]);
   }
 
-  private changed(id: string): void {
+  private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
     const sent = this.rounds.get(id);
@@ -291,7 +293,7 @@ class TaskRunner implements Runner {
       });
     }
     if (task?.state === "working") this.drive(id);
-    this.schedule();
+    if (schedule) this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */
@@ -445,29 +447,94 @@ class TaskRunner implements Runner {
     const full = again || changedAgent || session === undefined;
     const run = unanswered.length > 0 && !news && !changedAgent && (session !== undefined || !answeredBefore);
     if (!run) {
-      const parts = full
-        ? task.messages.filter((item) => item.note !== true).map((item) => item.text)
-        : fresh.map((item) => item.text);
+      const start = record?.sent ?? 0;
+      const sources = full
+        ? task.messages
+            .map((item, index) => ({ item, index }))
+            .filter(({ item }) => item.note !== true)
+        : task.messages
+            .map((item, index) => ({ item, index }))
+            .slice(start)
+            .filter(({ item }) => item.note !== true && item.delivered !== true);
+      // Keep one joined message when the sender is the same; only different
+      // senders need separate messages so read_task reports each one.
+      const senderKey = (sender: TaskMessage["sender"]): string =>
+        sender === undefined || sender.type === "person"
+          ? "person"
+          : sender.type === "session"
+            ? `session:${sender.id}`
+            : "server";
+      const posts: {
+        text: string;
+        sender?: TaskMessage["sender"];
+        appended?: string;
+        indices: number[];
+      }[] = [];
+      for (const { item, index } of sources) {
+        const last = posts[posts.length - 1];
+        if (last !== undefined && senderKey(last.sender) === senderKey(item.sender)) {
+          last.text = `${last.text}\n\n---\n\n${item.text}`;
+          last.indices.push(index);
+        } else {
+          posts.push({
+            text: item.text,
+            indices: [index],
+            ...(item.sender === undefined ? {} : { sender: item.sender }),
+          });
+        }
+      }
+      const trailing: string[] = [];
       // A new session is told of the last failure again.
       if (failed || (full && task.lastFailure !== undefined)) {
-        parts.push(this.failureText(task, project));
+        trailing.push(this.failureText(task, project));
       }
-      if (parts.length === 0) parts.push(CONTINUE_PROMPT);
+      if (posts.length === 0) {
+        posts.push({
+          text: trailing.shift() ?? CONTINUE_PROMPT,
+          sender: { type: "server" },
+          indices: [],
+        });
+      }
       // Only a new session reads from the start: what is committed afterwards,
       // or before it goes on, may never be read, so the record keeps this one.
       if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
       if (full) {
-        parts.push(
+        trailing.push(
           task.review === undefined
             ? COMMIT_LINE
             : `Read only: change no file. The commit to review is ${commit ?? task.review.commit}.`,
         );
       }
-      const message = await this.chats.post(id, {
-        text: parts.join("\n\n---\n\n"),
-        ...(full && session !== undefined ? { newSession: true } : {}),
-      });
-      posted = message.id;
+      if (trailing.length > 0) {
+        const last = posts[posts.length - 1];
+        if (last !== undefined) last.appended = trailing.join("\n\n---\n\n");
+      }
+      for (const [index, post] of posts.entries()) {
+        const message = await this.chats.post(
+          id,
+          {
+            text: post.text,
+            ...(index === posts.length - 1 && full && session !== undefined
+              ? { newSession: true }
+              : {}),
+          },
+          {
+            ...(post.sender === undefined ? {} : { sender: post.sender }),
+            ...(post.appended === undefined ? {} : { appended: post.appended }),
+          },
+        );
+        posted = message.id;
+      }
+      for (const post of posts) {
+        const target = post.indices.at(-1) ?? task.messages.length - 1;
+        const added =
+          post.indices.length === 0
+            ? [post.text, post.appended].filter((part) => part !== undefined).join("\n\n---\n\n")
+            : post.appended;
+        if (target >= 0 && added !== undefined && added.length > 0) {
+          this.tasks.recordAdded(id, target, added);
+        }
+      }
       sent = task.messages.length;
     } else if (posted === "") {
       posted = unanswered.at(-1)?.id ?? "";
@@ -515,6 +582,8 @@ class TaskRunner implements Runner {
         this.tasks.stepFailed(task.id, `merge failed: ${messageOf(error)}`);
       }
       return;
+    } finally {
+      this.schedule();
     }
     if (merged.state !== "done") return;
     const main = project.settings().mainBranch;

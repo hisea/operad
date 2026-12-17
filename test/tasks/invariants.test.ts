@@ -282,12 +282,14 @@ test("DoneIsLatest: a done task's last instruction is what reached main", async 
     const firstMerge = tasks.runMerge("a");
     expect(calls).toBe(1);
     const replied = tasks.reply("a", "change it before merging");
-    expect(replied.step).toBe("work");
+    expect(replied.state).toBe("queued");
+    expect(replied.step).toBeUndefined();
     releases[0]?.({ ok: true });
     await firstMerge;
-    expect(tasks.get("a")?.state).toBe("working");
+    expect(tasks.get("a")?.state).toBe("queued");
     expect(tasks.get("a")?.merged).toBe(-1);
 
+    tasks.start("a");
     tasks.finishWork("a");
     await tasks.runChecks("a");
     const secondMerge = tasks.runMerge("a");
@@ -373,8 +375,10 @@ test("checks and merge fakes report their results through the module", async () 
     const passed = await tasks.runChecks("a");
     expect(passed.step).toBe("merge");
     const conflicted = await tasks.runMerge("a");
-    expect(conflicted.step).toBe("work");
+    expect(conflicted.state).toBe("queued");
+    expect(conflicted.reason).toBe('waiting for a place in queue "q"');
     expect(conflicted.messages.at(-1)?.text).toBe("conflict");
+    tasks.start("a");
     tasks.finishWork("a");
     await tasks.runChecks("a");
     const done = await tasks.runMerge("a");

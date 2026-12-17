@@ -196,7 +196,7 @@ describe("tools", () => {
       step: "work",
       opened_by_you: true,
       rules: { after: [], queue: "default", checks: ["true"], done: "accept", opener_may_accept: false },
-      instructions: ["do one"],
+      instructions: [{ text: "do one" }],
       reports: [{ text: "half way", silent: false }],
     });
     await f.stop();

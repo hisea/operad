@@ -57,6 +57,7 @@ import type {
   AcceptOptions,
   OpenTaskInput,
   ProjectSettingsSource,
+  ReplyOptions,
   RepeatSkip,
   StartDecision,
   StartOptions,
@@ -151,6 +152,20 @@ function needsMerge(task: Task): boolean {
   return task.owner.type === "project" && task.changed !== false;
 }
 
+/** A task ready to enter the merge step without doing more work or checks. */
+function mergesOnStart(task: Task): boolean {
+  return (
+    task.accepted &&
+    (task.checked === task.head || task.unchecked === task.head) &&
+    needsMerge(task)
+  );
+}
+
+/** Working and checking hold a queue place; a merge does not (D8). */
+function holdsPlace(task: Task): boolean {
+  return task.state === "working" && task.step !== "merge";
+}
+
 function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
   const closed: string[] = [];
   for (const id of task.rules.after) {
@@ -210,6 +225,7 @@ function queuedReason(
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   if (!isStartDue(task, now)) return `starts at ${startDueAt(task) ?? now}`;
+  if (mergesOnStart(task)) return "waiting to merge";
   return `waiting for a place in queue "${task.rules.queue}"`;
 }
 
@@ -337,7 +353,7 @@ class TaskService implements Tasks {
 
   private reconcileWorkingAgents(): void {
     for (const task of this.list({ state: "working" })) {
-      if (task.agent === undefined) continue;
+      if (task.agent === undefined || task.step === "merge") continue;
       const place = this.limiter.restore(task.agent, task.id);
       this.agentPlaces.set(task.id, place);
     }
@@ -514,6 +530,10 @@ class TaskService implements Tasks {
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
+      ...(input.brief === undefined ? {} : { brief: requireText(input.brief, "brief") }),
+      ...(input.openerText === undefined
+        ? {}
+        : { openerText: requireText(input.openerText, "openerText") }),
       ...(input.review === undefined
         ? {}
         : {
@@ -528,7 +548,9 @@ class TaskService implements Tasks {
       ...(model === undefined ? {} : { model }),
       state: "queued",
       messages:
-        seededMessages !== undefined ? [...seededMessages] : [{ text: message, time: now }],
+        seededMessages !== undefined
+          ? [...seededMessages]
+          : [{ text: message, time: now, ...(input.sender === undefined ? {} : { sender: input.sender }) }],
       head: 0,
       checked: -1,
       merged: -1,
@@ -638,7 +660,7 @@ class TaskService implements Tasks {
       ) {
         throw new TaskRuleError(`queue "${queue}" is not in the project settings`);
       }
-      if (task.state === "working") {
+      if (holdsPlace(task)) {
         const moved = { ...task, rules: { ...task.rules, queue } };
         const places = this.placesFor(queue, moved);
         if (places !== undefined && this.usedPlaces(queue, map, moved) >= places) {
@@ -695,6 +717,7 @@ class TaskService implements Tasks {
           changed.head > 0 && (changed.accepted || changed.step === "check");
         changed = changeTask(invalidated, now, {
           step: waitingAtCheck ? "check" : undefined,
+          reason: queuedReason(invalidated, map, now),
         });
       } else {
         changed = invalidated;
@@ -784,6 +807,19 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:report");
   }
 
+  recordAdded(id: string, index: number, text: string): Task {
+    const task = this.requireTask(id);
+    const target = task.messages[index];
+    if (target === undefined) throw new TaskRuleError(`task "${id}" has no message ${index}`);
+    const added = requireText(text, "added");
+    const combined =
+      target.added === undefined ? added : `${target.added}\n\n---\n\n${added}`;
+    const messages = task.messages.map((message, at) =>
+      at === index ? { ...message, added: combined } : message,
+    );
+    return saveTask(this.store, changeTask(task, this.clock(), { messages }), "tasks:added");
+  }
+
   recheck(id: string): Task {
     const task = this.requireTask(id);
     const atCheck = task.state === "working" && (task.step === "check" || task.step === "merge");
@@ -861,12 +897,18 @@ class TaskService implements Tasks {
     return changeTask(queued, now, { reason: decision.reason });
   }
 
-  reply(id: string, text: string, options: { readonly delivered?: boolean | undefined } = {}): Task {
+  reply(id: string, text: string, options: ReplyOptions = {}): Task {
     const task = this.requireTask(id);
     const message = requireText(text, "reply");
     const now = this.clock();
+    const sender = options.sender;
+    const posted = {
+      text: message,
+      time: now,
+      ...(sender === undefined ? {} : { sender }),
+    };
     const withMessage = changeTask(task, now, {
-      messages: [...task.messages, { text: message, time: now }],
+      messages: [...task.messages, posted],
       fails: 0,
       lastFailure: undefined,
       result: undefined,
@@ -892,6 +934,7 @@ class TaskService implements Tasks {
         owner: task.owner,
         opener: task.opener,
         message,
+        ...(sender === undefined ? {} : { sender }),
         ...(task.model === undefined ? {} : { model: task.model }),
         rules: {
           after: [task.id],
@@ -903,10 +946,27 @@ class TaskService implements Tasks {
       });
     }
     if (options.delivered === true && task.state === "working" && task.step === "work") {
-      const taken = [...task.messages, { text: message, time: now, delivered: true }];
+      const taken = [...task.messages, { ...posted, delivered: true }];
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     this.abortActive(id);
+    if (task.state === "working" && task.step === "merge") {
+      // A merge holds no place: a reply stops it and returns the task to its queue.
+      const preparing = task.prepareAgain === true;
+      const map = taskMap(this.store);
+      const queued = changeTask(withMessage, now, {
+        state: "queued",
+        step: preparing ? "prepare" : undefined,
+        reason: undefined,
+        agent: undefined,
+        mergingRevision: undefined,
+        prepareCancelled: undefined,
+      });
+      const next = this.refreshDependencyState(queued, map, now);
+      const saved = saveTask(this.store, next, "tasks:reply");
+      this.leaveWorking(id);
+      return saved;
+    }
     if (task.state === "working") {
       this.stopTaskSession(id);
       const preparing = task.step === "prepare" || task.prepareAgain === true;
@@ -1047,6 +1107,12 @@ class TaskService implements Tasks {
         blockedBy: "start",
       };
     }
+    if (mergesOnStart(task)) {
+      if (this.mergeInProgress(task, map)) {
+        return { ok: false, reason: "waiting to merge", blockedBy: "merge" };
+      }
+      return { ok: true };
+    }
     const placement = this.placementDecision(task, map);
     if (!placement.ok) {
       return {
@@ -1064,20 +1130,19 @@ class TaskService implements Tasks {
     options: StartOptions,
     reason: string | undefined,
   ): Task {
-    const merging =
-      task.accepted &&
-      (task.checked === task.head || task.unchecked === task.head) &&
-      needsMerge(task);
+    const merging = mergesOnStart(task);
     const step = merging
       ? "merge"
-      : task.step === "check" && !merging
+      : task.step === "check"
         ? "check"
-        : options.prepare === true
+        : task.step === "prepare" ||
+            task.prepareAgain === true ||
+            options.prepare === true
           ? "prepare"
           : "work";
     const preparing = step === "prepare";
     this.leaveWorking(task.id);
-    const acquired = this.acquireAgent(task);
+    const acquired = merging ? undefined : this.acquireAgent(task);
     return changeTask(task, now, {
       state: "working",
       step,
@@ -1177,7 +1242,7 @@ class TaskService implements Tasks {
 
   queuePlacesUsed(queue: string): number {
     assertName(queue, "queue");
-    return this.list({ queue }).filter((task) => task.state === "working").length;
+    return this.list({ queue }).filter(holdsPlace).length;
   }
 
   tick(now?: number): TickResult {
@@ -1231,10 +1296,17 @@ class TaskService implements Tasks {
             template = changeTask(template, at, { repeatAfter: due });
           } else {
             const instructions = template.messages.filter((item) => !isRepeatNote(item));
+            const first = template.messages[0];
             const seeded =
               instructions.length > 0
                 ? instructions
-                : [{ text: template.messages[0]?.text ?? "", time: at }];
+                : [
+                    {
+                      text: first?.text ?? "",
+                      time: at,
+                      ...(first?.sender === undefined ? {} : { sender: first.sender }),
+                    },
+                  ];
             const message = seeded[0]?.text ?? "";
             try {
               const child = this.openAt(
@@ -1243,6 +1315,10 @@ class TaskService implements Tasks {
                   opener: template.opener,
                   message,
                   ...(template.title === undefined ? {} : { title: template.title }),
+                  ...(template.brief === undefined ? {} : { brief: template.brief }),
+                  ...(template.openerText === undefined
+                    ? {}
+                    : { openerText: template.openerText }),
                   ...(template.model === undefined ? {} : { model: template.model }),
                   rules: {
                     after: template.rules.after,
@@ -1413,7 +1489,7 @@ class TaskService implements Tasks {
       mergingRevision: undefined,
       prepareCancelled: undefined,
       prepareAgain: true,
-      messages: [...task.messages, { text, time: now }],
+      messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
     return saveTask(this.store, next, "tasks:prepare-conflict");
   }
@@ -1555,12 +1631,11 @@ class TaskService implements Tasks {
     }
     const map = taskMap(this.store);
     map.set(id, accepted);
-    const placement = this.placementDecision(accepted, map);
-    if (!placement.ok) {
+    if (this.mergeInProgress(accepted, map)) {
       const queued = changeTask(accepted, now, {
         state: "queued",
         step: undefined,
-        reason: placement.reason,
+        reason: "waiting to merge",
         agent: undefined,
         mergingRevision: undefined,
       });
@@ -1569,17 +1644,13 @@ class TaskService implements Tasks {
       return saved;
     }
     this.leaveWorking(id);
-    const acquired = this.acquireAgent(accepted);
     const next = changeTask(accepted, now, {
       state: "working",
       step: "merge",
+      reason: undefined,
       mergingRevision: accepted.head,
-      ...(acquired === undefined
-        ? { agent: undefined, agentModel: undefined }
-        : {
-            agent: acquired.agent,
-            ...(acquired.model === undefined ? {} : { agentModel: acquired.model }),
-          }),
+      agent: undefined,
+      agentModel: undefined,
     });
     return saveTask(this.store, next, "tasks:accepted");
   }
@@ -1629,16 +1700,9 @@ class TaskService implements Tasks {
       );
     }
     const now = this.clock();
-    const again = task.prepareAgain === true;
-    const next = changeTask(task, now, {
-      state: "working",
-      step: again ? "prepare" : "work",
-      reason: undefined,
-      mergingRevision: undefined,
-      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
-      messages: [...task.messages, { text, time: now }],
+    return this.queueAfterMergeFailure(task, now, "tasks:merge-conflict", {
+      messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
-    return saveTask(this.store, next, "tasks:merge-conflict");
   }
 
   stepFailed(id: string, reason: string): Task {
@@ -1647,17 +1711,52 @@ class TaskService implements Tasks {
       throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
     }
     this.abortActive(id);
+    const text = requireText(reason, "reason");
     const now = this.clock();
+    if (task.step === "merge") {
+      return this.queueAfterMergeFailure(task, now, "tasks:merge-failed", {
+        messages: [...task.messages, { text, time: now }],
+      });
+    }
     const next = changeTask(task, now, {
       state: "pending",
       step: undefined,
-      reason: requireText(reason, "reason"),
+      reason: text,
       agent: undefined,
       mergingRevision: undefined,
       prepareCancelled: undefined,
     });
     const saved = saveTask(this.store, next, "tasks:step-failed");
     this.leaveWorking(id);
+    return saved;
+  }
+
+  /** A failed merge goes back to its queue: it needs a place and an agent to work again. */
+  private queueAfterMergeFailure(
+    task: Task,
+    now: number,
+    cause: string,
+    changes: Partial<Task>,
+  ): Task {
+    const again = task.prepareAgain === true;
+    const queued = changeTask(task, now, {
+      state: "queued",
+      step: again ? "prepare" : undefined,
+      reason: undefined,
+      accepted: false,
+      acceptedBy: undefined,
+      mergingRevision: undefined,
+      agent: undefined,
+      prepareCancelled: undefined,
+      ...changes,
+    });
+    const map = taskMap(this.store);
+    map.set(task.id, queued);
+    const next = changeTask(queued, now, {
+      reason: queuedReason(queued, map, now),
+    });
+    const saved = saveTask(this.store, next, cause);
+    this.leaveWorking(task.id);
     return saved;
   }
 
@@ -1672,6 +1771,18 @@ class TaskService implements Tasks {
   }
 
   async runMerge(id: string): Promise<Task> {
+    const queued = this.requireTask(id);
+    if (queued.state === "queued" && mergesOnStart(queued)) {
+      const now = this.clock();
+      const started = changeTask(queued, now, {
+        state: "working",
+        step: "merge",
+        reason: undefined,
+        mergingRevision: queued.head,
+        agent: undefined,
+      });
+      saveTask(this.store, started, "tasks:merge-start");
+    }
     const task = this.requireWorkingStep(id, "merge");
     const merger = this.merge;
     if (merger === undefined) {
@@ -1736,15 +1847,34 @@ class TaskService implements Tasks {
         this.leaveWorking(task.id);
         return saved;
       }
-      const next = changeTask(passed, now, {
+      const accepted = changeTask(passed, now, {
+        accepted: true,
+        acceptedBy: "itself",
+      });
+      const map = taskMap(this.store);
+      map.set(task.id, accepted);
+      if (this.mergeInProgress(accepted, map)) {
+        const next = changeTask(accepted, now, {
+          state: "queued",
+          step: undefined,
+          reason: "waiting to merge",
+          agent: undefined,
+          mergingRevision: undefined,
+        });
+        const saved = saveTask(this.store, next, "tasks:check-passed");
+        this.leaveWorking(task.id);
+        return saved;
+      }
+      const next = changeTask(accepted, now, {
         state: "working",
         step: "merge",
         reason: undefined,
-        accepted: true,
-        acceptedBy: "itself",
         mergingRevision: passed.head,
+        agent: undefined,
       });
-      return saveTask(this.store, next, "tasks:check-passed");
+      const saved = saveTask(this.store, next, "tasks:check-passed");
+      this.leaveWorking(task.id);
+      return saved;
     }
     const next = changeTask(passed, now, {
       state: "pending",
@@ -1874,7 +2004,20 @@ class TaskService implements Tasks {
             (item) =>
               item.owner.type === task.owner.type && item.owner.id === task.owner.id,
           );
-    return scoped.filter((item) => item.state === "working").length;
+    return scoped.filter(holdsPlace).length;
+  }
+
+  private mergeInProgress(
+    task: Task,
+    map: ReadonlyMap<string, Task>,
+  ): boolean {
+    if (task.owner.type !== "project") return false;
+    for (const other of map.values()) {
+      if (other.id === task.id) continue;
+      if (other.owner.type !== "project" || other.owner.id !== task.owner.id) continue;
+      if (other.state === "working" && other.step === "merge") return true;
+    }
+    return false;
   }
 
   private placementDecision(
@@ -1887,6 +2030,7 @@ class TaskService implements Tasks {
         readonly reason: string;
         readonly blockedBy: "queue" | "agent";
       } {
+    if (mergesOnStart(task)) return { ok: true };
     if (this.queueConfigFor(task) === undefined) {
       const settings = this.settingsFor(task);
       return {

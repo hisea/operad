@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TaskAuthorisationError, type Task } from "../../src/index.ts";
+import { TaskAuthorisationError, defaultBrief, type Task } from "../../src/index.ts";
 import {
   commitFile,
   git,
@@ -90,6 +90,34 @@ describe("a started task", () => {
     await w.runner.stop();
     const chat = await w.runner.chats.get(task.id);
     expect(chat?.messages.at(-1)?.text).toBe("Merged into main without passing its checks.");
+  });
+
+  test("two accepted tasks merge one after the other with no running task or other event", async () => {
+    const w = await world({ checks: ["true"], doneBy: "accept" });
+    try {
+      const one = w.open("one");
+      const first = await w.adapter.session();
+      commitFile(first.request.cwd, "one.txt");
+      first.end("done");
+      await w.reach(one.id, pending);
+      const two = w.open("two");
+      const second = await w.adapter.session();
+      commitFile(second.request.cwd, "two.txt");
+      second.end("done");
+      await w.reach(two.id, pending);
+
+      w.runner.done(one.id, { by: "person" });
+      w.runner.done(two.id, { by: "person" });
+      const doneTasks = await Promise.all([
+        w.reach(one.id, done),
+        w.reach(two.id, done),
+      ]);
+      expect(doneTasks.map((task) => task.state)).toEqual(["done", "done"]);
+      expect(onMain(w.folder, "one.txt")).toBe("work");
+      expect(onMain(w.folder, "two.txt")).toBe("work");
+    } finally {
+      await w.runner.stop();
+    }
   });
 
   test("in a project with no checks merges once accepted", async () => {
@@ -339,11 +367,17 @@ describe("the commit a review read", () => {
 });
 
 describe("after the server is killed", () => {
-  async function killed(rounds: number) {
+  async function killed(rounds: number, extra?: string) {
     const root = await tempRoot();
     makeProject(join(root, "p"), {});
     const child = Bun.spawn({
-      cmd: [process.execPath, join(import.meta.dir, "../fixtures/runner-child.ts"), root, `${rounds}`],
+      cmd: [
+        process.execPath,
+        join(import.meta.dir, "../fixtures/runner-child.ts"),
+        root,
+        `${rounds}`,
+        ...(extra === undefined ? [] : [extra]),
+      ],
       env: { ...process.env },
       stdout: "inherit",
       stderr: "inherit",
@@ -391,5 +425,19 @@ describe("after the server is killed", () => {
     expect(w.adapter.starts).toHaveLength(0);
     expect(w.adapter.resumes[0]?.sessionId).toBe("fake-1");
     expect(w.adapter.resumes[0]?.prompt).toContain("The checks failed");
+  });
+
+  test("a re-run in a new session posts several messages as one joined message", async () => {
+    const w = await killed(2, "also two");
+    (await w.adapter.session()).end("failed", { sessionId: null });
+    const next = await w.adapter.session();
+    const messages = await w.runner.chats.messages(w.task.id);
+    const rerun = messages.findLast((message) => message.newSession === true);
+    expect(rerun?.text).toBe(`do one\n\n---\n\n${defaultBrief("work")}\n\n---\n\nalso two`);
+    expect(rerun?.sender).toEqual({ type: "person" });
+    expect(rerun?.appended).toContain("The checks failed");
+    expect(rerun?.appended).toContain("Work in this folder");
+    next.end("done");
+    await w.runner.stop();
   });
 });

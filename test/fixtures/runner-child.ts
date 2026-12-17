@@ -13,7 +13,9 @@ const rounds = Number(process.argv[3]);
 if (root === undefined) throw new Error("give the test's folder");
 
 const world = openWorld({ root });
-world.open("one", { checks: ["test -f feature.txt"] });
+const task = world.open("one", { checks: ["test -f feature.txt"] });
+const extra = process.argv[4];
+if (extra !== undefined) world.runner.tasks.reply(task.id, extra);
 for (let round = 1; round < rounds; round += 1) (await world.adapter.session()).end("done");
 const session = await world.adapter.session();
 writeFileSync(join(root, "working"), session.request.cwd);

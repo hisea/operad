@@ -66,10 +66,20 @@ export interface TaskRuleInput {
   readonly openerAuthorised?: boolean | undefined;
 }
 
+/** Who sent a task message: a person, a session over MCP, or the server. */
+export type TaskMessageSender =
+  | { readonly type: "person" }
+  | { readonly type: "session"; readonly id: string }
+  | { readonly type: "server" };
+
 /** A message of the task's chat; the first one is what to do (ADR 0002 D3). */
 export interface TaskMessage {
   readonly text: string;
   readonly time: number;
+  /** The session that sent it; absent on messages stored before senders were kept. */
+  readonly sender?: TaskMessageSender | undefined;
+  /** Server-written text sent after this message to the agent. */
+  readonly added?: string | undefined;
   /** Internal: a repeat note the server said, not an instruction from a person. */
   readonly note?: boolean | undefined;
   /** Internal: the running session already took it. */
@@ -95,6 +105,10 @@ export interface TaskReview {
 export interface Task {
   readonly id: string;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text of the first message, when a brief was added after it. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
   readonly owner: TaskOwner;
@@ -173,6 +187,13 @@ export interface TaskRuleChanges {
   readonly openerAuthorised?: boolean | undefined;
 }
 
+/** What a caller may say about a reply to a task. */
+export interface ReplyOptions {
+  readonly delivered?: boolean | undefined;
+  /** Who sent the reply: a session over MCP, or omitted for the person. */
+  readonly sender?: TaskMessageSender | undefined;
+}
+
 /** What to open a new task with. */
 export interface OpenTaskInput {
   readonly id?: string | undefined;
@@ -180,7 +201,13 @@ export interface OpenTaskInput {
   readonly opener: TaskOpener;
   /** Its first message: what to do. */
   readonly message: string;
+  /** Who sent the first message: a session over MCP, or omitted for the person. */
+  readonly sender?: TaskMessageSender | undefined;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text before the brief, when a brief was added. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
@@ -203,7 +230,7 @@ export type StartDecision =
   | {
       readonly ok: false;
       readonly reason: string;
-      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent";
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent" | "merge";
     };
 
 export interface StartOptions {
@@ -349,7 +376,7 @@ export interface Tasks {
    * Adds a message to the task. `delivered` says the running session already
    * took it, so a task at its work step goes on in that session.
    */
-  reply(id: string, text: string, options?: { readonly delivered?: boolean | undefined }): Task;
+  reply(id: string, text: string, options?: ReplyOptions): Task;
   /**
    * Changes a task's title in any state, without changing anything else.
    * Renaming a repeating task changes the title of the runs opened after it,
@@ -358,6 +385,8 @@ export interface Tasks {
   rename(id: string, title: string): Task;
   /** Records a report on the task; it changes no state. */
   report(id: string, text: string, options?: { readonly silent?: boolean | undefined }): Task;
+  /** Records server-written text sent to the agent after one of the task's messages. */
+  recordAdded(id: string, index: number, text: string): Task;
   /** Runs the checks of the latest work again. */
   recheck(id: string): Task;
   close(id: string): Task;
@@ -370,7 +399,7 @@ export interface Tasks {
     queue: string,
     options?: Pick<StartOptions, "now" | "prepare">,
   ): Task | undefined;
-  /** How many places of a queue are held now (working tasks only). */
+  /** How many places of a queue are held now (working and checking, not merging). */
   queuePlacesUsed(queue: string): number;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;

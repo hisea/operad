@@ -1,0 +1,35 @@
+# operad-next work brief
+
+## Default rules
+
+- Read the project's `AGENTS.md` or `CLAUDE.md` first, if there is one.
+- Run the project's checks before saying the work is done.
+- Commit your changes before finishing.
+- Never put secrets in code or logs.
+- A test that failed and then passed is a bug. Never raise a timeout or add a retry to make it pass.
+- Do only what the task asks, and say in the result what you did not do.
+
+## operad-next rules
+
+- Read `AGENTS.md` and the ADRs that touch the change before changing anything, and do not contradict an ADR.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it; code is TypeScript only.
+- Runtime is Bun; tests use `bun:test` and SQLite is `bun:sqlite`.
+- Add a runtime dependency only when the task says so.
+- Every behaviour has a test.
+- A test that needs time uses an injected clock. Do not use sleeps; wait for the event.
+- A test that needs a crash kills a real child process.
+- Use strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises. Run `bun run lint`.
+- Do not disable a lint rule or add a disable comment.
+- Do not put personal paths such as `/Users/<name>` in repository text.
+- Write repository text in English.
+- A change to the HTTP interface changes the server and both clients in the same task.
+- Internal names (module, fact, adapter, worktree pipeline) never appear in output, errors meant for a person, or user docs.
+- Never write under `.git`.
+- Code from the old repository is read there and copied in with its tests, never imported.
+- A child process gets at most three stdio entries, and no code reads `stdio[3]` or higher.
+- Processes, locks and watches in `src/` go through `src/platform/`: nothing outside it calls `linkSync(`, `process.kill(-` or `fs.watch(`. Tests may start processes directly.
+- An ADR change goes in its own docs-only commit merged with the code.
+- A mutation check breaks the new code once by hand, runs the tests, names the test that fails and restores the code (one per new or changed behaviour).
+- Record mutation checks in `MUTATIONS.md` with the id `<this task's id>-M<n>`, appended only.
+- Add no new word a person sees beyond ADR 0002 D2; say so in the result instead of adding it.
+- Run `bash scripts/verify.sh`; it must pass.
