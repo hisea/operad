@@ -23,6 +23,7 @@ import {
   replaceClientToken,
 } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
+import { systemClock, type Clock } from "../platform/process-group.ts";
 import { messageOf } from "../platform/support.ts";
 import {
   clearServeStopRequest,
@@ -35,7 +36,7 @@ import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
 import { runMcp } from "./mcp.ts";
-import { readRunFile, startServe } from "./serve.ts";
+import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
   DEFAULT_SERVICE_LABEL,
   installService,
@@ -65,6 +66,16 @@ export interface MainOptions {
   readonly port?: number | undefined;
   readonly io?: CliIo | undefined;
   readonly isTTY?: boolean | undefined;
+  /** The clock that bounds `serve stop` and schedules its checks. */
+  readonly clock?: Clock | undefined;
+  /** Replaces the service manager of this machine in a test. */
+  readonly host?: ServiceHost | undefined;
+  /** Whether a pid is alive; tests replace the process table. */
+  readonly alive?: ((pid: number) => boolean) | undefined;
+  /** Asks a pid to stop; tests record the signal instead of sending it. */
+  readonly signal?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
+  /** The system a test asks the stop path for. */
+  readonly platform?: NodeJS.Platform | undefined;
 }
 
 class UsageError extends Error {
@@ -134,38 +145,180 @@ async function serveForeground(settings: Settings): Promise<void> {
   unwatch();
 }
 
-function runningServe(home: string): { readonly pid: number } | undefined {
+/** How often `serve stop` checks whether the server has exited. */
+export const SERVE_STOP_POLL_MS = 100;
+/** How long `serve stop` waits before it says once that the server is stopping. */
+export const SERVE_STOP_NOTICE_MS = 1_000;
+/**
+ * How long `serve stop` waits for the server to exit. While stopping, the
+ * server waits for its running task drivers to finish: a prepare, check or
+ * merge command may run up to the project's commandTimeoutSecs (1800 s by
+ * default), then its process group gets KILL_GRACE_MS and DRAIN_GRACE_MS to
+ * stop, and an agent session gets the same stop grace. Five seconds beyond the
+ * default command timeout covers that shutdown.
+ */
+export const SERVE_STOP_BOUND_MS = 1_800_000 + 5_000;
+
+export interface WaitForExitOptions {
+  readonly clock?: Clock | undefined;
+  readonly alive?: ((pid: number) => boolean) | undefined;
+  /** Called once, after more than a moment with the process still alive. */
+  readonly onWait?: (() => void) | undefined;
+  readonly pollMs?: number | undefined;
+  readonly noticeMs?: number | undefined;
+  readonly boundMs?: number | undefined;
+}
+
+/** Waits until the pid is gone, or until the bound passes. */
+export async function waitForExit(
+  pid: number,
+  options: WaitForExitOptions = {},
+): Promise<"exited" | "timeout"> {
+  const clock = options.clock ?? systemClock;
+  const alive = options.alive ?? isAlive;
+  if (!alive(pid)) return "exited";
+  const pollMs = options.pollMs ?? SERVE_STOP_POLL_MS;
+  const noticeMs = options.noticeMs ?? SERVE_STOP_NOTICE_MS;
+  const boundMs = options.boundMs ?? SERVE_STOP_BOUND_MS;
+  return new Promise((resolve) => {
+    let settled = false;
+    let poll: unknown;
+    let notice: unknown;
+    let deadline: unknown;
+    const clear = (): void => {
+      if (poll !== undefined) clock.clearTimeout(poll);
+      if (notice !== undefined) clock.clearTimeout(notice);
+      if (deadline !== undefined) clock.clearTimeout(deadline);
+      poll = undefined;
+      notice = undefined;
+      deadline = undefined;
+    };
+    const finish = (outcome: "exited" | "timeout"): void => {
+      if (settled) return;
+      settled = true;
+      clear();
+      resolve(outcome);
+    };
+    const armPoll = (): void => {
+      poll = clock.setTimeout(() => {
+        poll = undefined;
+        if (settled) return;
+        if (!alive(pid)) {
+          finish("exited");
+          return;
+        }
+        armPoll();
+      }, pollMs);
+    };
+    armPoll();
+    notice = clock.setTimeout(() => {
+      notice = undefined;
+      if (settled) return;
+      if (!alive(pid)) {
+        finish("exited");
+        return;
+      }
+      options.onWait?.();
+    }, noticeMs);
+    deadline = clock.setTimeout(() => {
+      deadline = undefined;
+      if (settled) return;
+      if (!alive(pid)) {
+        finish("exited");
+        return;
+      }
+      finish("timeout");
+    }, boundMs);
+  });
+}
+
+function writeLine(io: CliIo | undefined, line: string): void {
+  if (io === undefined) process.stdout.write(`${line}\n`);
+  else io.write(`${line}\n`);
+}
+
+function runningServe(
+  home: string,
+  alive: (pid: number) => boolean,
+): { readonly pid: number } | undefined {
   try {
     const run = readRunFile(readFileSync(runFilePath(home), "utf8"));
-    return run !== undefined && isAlive(run.pid) ? run : undefined;
+    return run !== undefined && alive(run.pid) ? run : undefined;
   } catch {
     return undefined;
   }
 }
 
-async function gone(pid: number, limitMs: number): Promise<boolean> {
-  const until = Date.now() + limitMs;
-  while (Date.now() < until) {
-    if (!isAlive(pid)) return true;
-    await Bun.sleep(100);
-  }
-  return !isAlive(pid);
+export interface ServeStopOptions {
+  readonly io?: CliIo | undefined;
+  readonly clock?: Clock | undefined;
+  readonly alive?: ((pid: number) => boolean) | undefined;
+  readonly signal?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
 }
 
-async function serveStop(settings: Settings, spec: ServiceSpec, host: ServiceHost): Promise<void> {
-  const before = runningServe(settings.home);
+export async function serveStop(
+  settings: Settings,
+  spec: ServiceSpec,
+  host: ServiceHost,
+  options: ServeStopOptions = {},
+): Promise<void> {
+  const alive = options.alive ?? isAlive;
+  const platform = options.platform ?? process.platform;
+  const send =
+    options.signal ??
+    ((pid: number, signal: NodeJS.Signals): void => {
+      process.kill(pid, signal);
+    });
+  const before = runningServe(settings.home, alive);
   const status = await serviceStatus(spec, host);
   if (status.installed) {
-    await stopService(spec, host);
+    if (before !== undefined) writeServeStopping(settings.home, before.pid);
+    try {
+      await stopService(spec, host);
+    } catch (error) {
+      if (before !== undefined && alive(before.pid)) {
+        clearServeStopping(settings.home, before.pid);
+      }
+      throw error;
+    }
   } else if (before !== undefined) {
-    if (process.platform === "win32") writeServeStopRequest(settings.home, [before.pid]);
-    else process.kill(before.pid, "SIGTERM");
+    writeServeStopping(settings.home, before.pid);
+    if (platform === "win32") {
+      writeServeStopRequest(settings.home, [before.pid]);
+    } else {
+      try {
+        send(before.pid, "SIGTERM");
+      } catch (error) {
+        if (alive(before.pid)) {
+          clearServeStopping(settings.home, before.pid);
+          throw error;
+        }
+      }
+    }
   } else {
-    say("no server is running");
+    writeLine(options.io, "no server is running");
     return;
   }
-  if (before !== undefined && !(await gone(before.pid, 30_000))) throw new Error(`the server (pid ${before.pid}) did not stop`);
-  say("stopped");
+  if (before !== undefined) {
+    const outcome = await waitForExit(before.pid, {
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
+      alive,
+      onWait: () => {
+        writeLine(
+          options.io,
+          `the server (pid ${before.pid}) is stopping; waiting for it to exit`,
+        );
+      },
+    });
+    if (outcome === "timeout") {
+      throw new Error(
+        `the server (pid ${before.pid}) is still stopping; waiting for it to exit`,
+      );
+    }
+    clearServeStopping(settings.home, before.pid);
+  }
+  writeLine(options.io, "stopped");
 }
 
 /** The `--url` a person named, as the base URL it spells. */
@@ -316,7 +469,7 @@ export async function main(
       process.stderr.write(text);
     },
   };
-  const host = realServiceHost();
+  const host = options.host ?? realServiceHost();
   try {
     const [command, sub] = args;
     if (command === "mcp") {
@@ -328,7 +481,7 @@ export async function main(
       home: options.home === undefined ? base.home : resolve(options.home),
       port: options.port === undefined ? base.port : options.port,
     };
-    const spec = serviceSpecOf(settings, env);
+    const spec = serviceSpecOf(settings, env, options.platform);
     if (command === "doctor") {
       const lines = await runDoctor({ ...settings, service: spec, host, path: env.PATH });
       for (const line of lines) say(formatDoctorLine(line));
@@ -346,7 +499,13 @@ export async function main(
         await serveForeground(settings);
         return 0;
       case "stop":
-        await serveStop(settings, spec, host);
+        await serveStop(settings, spec, host, {
+          io,
+          ...(options.clock === undefined ? {} : { clock: options.clock }),
+          ...(options.alive === undefined ? {} : { alive: options.alive }),
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(options.platform === undefined ? {} : { platform: options.platform }),
+        });
         return 0;
       case "restart": {
         if (!(await serviceStatus(spec, host)).installed) throw new Error("no service is installed; run operad serve install");
