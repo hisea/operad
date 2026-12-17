@@ -1,0 +1,287 @@
+/** Tasks run end to end over a real git repository, with the fake agent. */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { TaskAuthorisationError, type Task } from "../../src/index.ts";
+import {
+  commitFile,
+  git,
+  makeProject,
+  openWorld,
+  type WorldOptions,
+} from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+async function world(
+  settings: Record<string, unknown>,
+  options: Omit<WorldOptions, "root"> = {},
+) {
+  const root = await tempRoot();
+  for (const id of options.projects ?? ["p"]) makeProject(join(root, id), settings);
+  return { root, folder: join(root, "p"), ...openWorld({ root, ...options }) };
+}
+
+const done = (task: Task): boolean => task.state === "done";
+const pending = (task: Task): boolean => task.state === "pending";
+
+function onMain(folder: string, file: string): string {
+  return git(folder, ["show", `main:${file}`]);
+}
+
+describe("a started task", () => {
+  test("works in its worktree, passes its check, is accepted and reaches main", async () => {
+    const w = await world({ checks: ["test -f feature.txt"] });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    expect(session.request.cwd).toBe(w.project().worktreePath(task.id));
+    expect(session.request.prompt).toContain("do one");
+    expect(session.request.access.readOnly).toBeUndefined();
+    expect(session.request.access.denyPaths).toContain("~/.ssh");
+    commitFile(session.request.cwd, "feature.txt");
+    session.text("I wrote it.");
+    session.end("done");
+    expect((await w.reach(task.id, pending)).reason).toBe("waiting for acceptance");
+
+    w.runner.done(task.id, { by: "person" });
+    await w.reach(task.id, done);
+    expect(onMain(w.folder, "feature.txt")).toBe("work");
+    await w.runner.stop();
+    const chat = await w.runner.chats.get(task.id);
+    expect(chat?.messages.map((message) => message.role)).toEqual(["person", "agent", "note"]);
+    expect(chat?.messages[1]?.text).toBe("I wrote it.");
+    expect(chat?.messages[2]?.text).toBe("Merged into main.");
+  });
+
+  test("gets a failed check back in the same session and passes on the second round", async () => {
+    const w = await world({ checks: ["test -f feature.txt"], doneBy: "checks" });
+    const task = w.open("one");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "other.txt");
+    first.end("done");
+    const second = await w.adapter.session();
+    expect(w.adapter.resumes[0]?.sessionId).toBe(first.id);
+    expect(second.request.prompt).toContain("The checks failed");
+    expect(second.request.prompt).not.toContain("do one");
+    commitFile(second.request.cwd, "feature.txt");
+    second.end("done");
+    await w.reach(task.id, done);
+    expect(onMain(w.folder, "feature.txt")).toBe("work");
+    expect(w.adapter.sessions).toHaveLength(2);
+    await w.runner.stop();
+  });
+
+  test("waits for a person after the repeat limit, who alone can go past the check", async () => {
+    const w = await world({ checks: ["test -f never.txt"], openerMayAccept: true });
+    const task = w.open("one");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "feature.txt");
+    first.end("done");
+    (await w.adapter.session()).end("done");
+    expect((await w.reach(task.id, pending)).reason).toStartWith("check failed 2 times");
+
+    expect(() => w.runner.done(task.id, { by: "opener" })).toThrow(TaskAuthorisationError);
+    w.runner.done(task.id, { by: "person", pastFailedChecks: true });
+    await w.reach(task.id, done);
+    expect(onMain(w.folder, "feature.txt")).toBe("work");
+    await w.runner.stop();
+    const chat = await w.runner.chats.get(task.id);
+    expect(chat?.messages.at(-1)?.text).toBe("Merged into main without passing its checks.");
+  });
+
+  test("in a project with no checks merges once accepted", async () => {
+    const w = await world({ doneBy: "checks" });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    commitFile(session.request.cwd, "doc.md");
+    session.end("done");
+    expect((await w.reach(task.id, pending)).reason).toBe("waiting for acceptance");
+    w.runner.done(task.id, { by: "person" });
+    await w.reach(task.id, done);
+    expect(onMain(w.folder, "doc.md")).toBe("work");
+    await w.runner.stop();
+  });
+
+  test("ends without an agent when preparing finds nothing to do", async () => {
+    const w = await world({ checks: ["true"], prepare: ["echo NOTHING_TO_DO"] });
+    const task = w.open("one");
+    await w.reach(task.id, done);
+    expect(w.adapter.sessions).toHaveLength(0);
+    await w.runner.stop();
+    const chat = await w.runner.chats.get(task.id);
+    expect(chat?.messages.map((message) => message.role)).toEqual(["note"]);
+  });
+
+  test("gives a reply to the running session, which goes on", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    await w.runner.reply(task.id, "also the docs");
+    expect(session.messages).toEqual(["also the docs"]);
+    expect(session.stopCalls).toBe(0);
+    commitFile(session.request.cwd, "feature.txt");
+    session.end("done");
+    await w.reach(task.id, pending);
+    expect(w.adapter.sessions).toHaveLength(1);
+    await w.runner.stop();
+  });
+
+  test("starts the next round with a reply the session does not take", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const first = await w.adapter.session();
+    w.runner.tasks.reply(task.id, "do it the other way");
+    const second = await w.adapter.session();
+    expect(first.stopCalls).toBe(1);
+    expect(second.request.prompt).toContain("do it the other way");
+    second.end("done");
+    await w.reach(task.id, pending);
+    await w.runner.stop();
+  });
+
+  test("goes back to work with a merge conflict as the message", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "same.txt", "task\n");
+    first.end("done");
+    await w.reach(task.id, pending);
+    commitFile(w.folder, "same.txt", "main\n");
+    w.runner.done(task.id, { by: "person" });
+    const second = await w.adapter.session();
+    expect(second.request.prompt).toContain("conflicts with the latest main");
+    expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "work" });
+    await w.runner.stop();
+  });
+
+  test("waits for a person when its agent fails", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    (await w.adapter.session()).end("failed", { message: "not signed in" });
+    expect((await w.reach(task.id, pending)).reason).toContain("not signed in");
+    await w.runner.reply(task.id, "signed in now");
+    const again = await w.adapter.session();
+    expect(again.request.prompt).toContain("signed in now");
+    await w.runner.stop();
+  });
+
+  test("closing it stops the running session", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    w.runner.tasks.close(task.id);
+    await w.runner.stop();
+    expect(session.stopCalls).toBe(1);
+  });
+
+  test("shares one agent limit with the tasks of every project", async () => {
+    const w = await world(
+      { checks: ["true"] },
+      {
+        projects: ["p", "q"],
+        agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } },
+      },
+    );
+    w.open("one");
+    const two = w.open("two", {}, "q");
+    const first = await w.adapter.session();
+    const waiting = await w.reach(two.id, (task) => task.reason?.includes("fake") === true);
+    expect(waiting.state).toBe("queued");
+    expect(w.adapter.sessions).toHaveLength(1);
+    first.end("done");
+    const second = await w.adapter.session();
+    expect(second.request.prompt).toContain("do two");
+    await w.runner.stop();
+  });
+});
+
+describe("a review", () => {
+  test("reads the reviewed task's worktree read-only, and a stale one blocks accepting", async () => {
+    const w = await world({ checks: ["true"] });
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    commitFile(session.request.cwd, "feature.txt");
+    session.end("done");
+    await w.reach(task.id, pending);
+
+    const head = git(session.request.cwd, ["rev-parse", "HEAD"]);
+    const review = w.project().openTask({
+      owner: { type: "project", id: "p" },
+      opener: { type: "session", id: "lead" },
+      message: "look for races",
+      review: { of: task.id, commit: "opened-before" },
+      rules: {},
+    });
+    const reader = await w.adapter.session();
+    expect(reader.request.cwd).toBe(session.request.cwd);
+    expect(reader.request.access.readOnly).toBe(true);
+    reader.text("No races.");
+    reader.end("done");
+    const read = await w.reach(review.id, done);
+    expect(read.result).toBe("No races.");
+    expect(read.review?.commit).toBe(head);
+    expect(existsSync(w.project().worktreePath(review.id))).toBe(false);
+
+    commitFile(session.request.cwd, "later.txt");
+    expect(() => w.runner.done(task.id, { by: "person" })).toThrow("latest review");
+    await w.runner.stop();
+  });
+});
+
+describe("after the server is killed", () => {
+  async function killed(rounds: number) {
+    const root = await tempRoot();
+    makeProject(join(root, "p"), {});
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/runner-child.ts"), root, `${rounds}`],
+      env: { ...process.env },
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    await waitForFile(join(root, "working"), Date.now() + 30_000);
+    child.kill("SIGKILL");
+    await child.exited;
+    const cwd = readFileSync(join(root, "working"), "utf8");
+    const w = openWorld({ root });
+    const task = w.runner.tasks.list()[0];
+    if (task === undefined) throw new Error("no task");
+    return { ...w, folder: join(root, "p"), cwd, task };
+  }
+
+  async function finish(w: Awaited<ReturnType<typeof killed>>): Promise<void> {
+    const session = await w.adapter.session();
+    commitFile(session.request.cwd, "feature.txt");
+    session.end("done");
+    await w.reach(w.task.id, pending);
+    w.runner.done(w.task.id, { by: "person" });
+    await w.reach(w.task.id, done);
+    expect(onMain(w.folder, "feature.txt")).toBe("work");
+    await w.runner.stop();
+  }
+
+  test("a first round starts again with what was recorded", async () => {
+    const w = await killed(1);
+    await finish(w);
+    expect(w.adapter.starts).toHaveLength(1);
+    expect(w.adapter.starts[0]?.prompt).toContain("do one");
+    expect(w.adapter.starts[0]?.cwd).toBe(w.cwd);
+  });
+
+  test("a session that cannot be resumed is started again from the record", async () => {
+    const w = await killed(2);
+    (await w.adapter.session()).end("failed", { sessionId: null });
+    await finish(w);
+    expect(w.adapter.starts[0]?.prompt).toContain("do one");
+    expect(w.adapter.starts[0]?.prompt).toContain("The checks failed");
+  });
+
+  test("a later round resumes its session", async () => {
+    const w = await killed(2);
+    await finish(w);
+    expect(w.adapter.starts).toHaveLength(0);
+    expect(w.adapter.resumes[0]?.sessionId).toBe("fake-1");
+    expect(w.adapter.resumes[0]?.prompt).toContain("The checks failed");
+  });
+});
