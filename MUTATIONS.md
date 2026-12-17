@@ -601,6 +601,14 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-s2st-M1 | src/connection/mcp.ts | declared the tools capability without listChanged | the protocol > initialize declares the channel, lists the tools and accepts notifications |
+| 261217-s2st-M2 | src/connection/bridge.ts | did not ask for the tool list again when the event stream came back | the stdio bridge > asks for the tool list again after a restart and sends list_changed once when it differs |
+| 261217-s2st-M3 | src/connection/bridge.ts | kept the old tool list after noticing a change, so a second notice repeated | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M4 | src/connection/bridge.ts | sent list_changed on reconnect even when the tool list was the same | the stdio bridge > sends nothing after a restart when the tool list is the same |
+| 261217-s2st-M5 | src/connection/bridge.ts | forwarded the server's tools/list_changed notice instead of asking for the list and comparing it | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M6 | src/connection/bridge.ts | changed the down-server error from not answering to cannot be reached | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M7 | src/connection/bridge.ts | ignored the injected clock for reconnect waits | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M8 | src/connection/bridge.ts | stopped reopening the event stream after it ended | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-5xtn-M1 | src/projects/brief.ts | overwrote an existing brief instead of keeping it | project briefs > a project with no brief gets both defaults and keeps an existing file untouched |
@@ -611,3 +619,7 @@ merge.
 | 261217-5xtn-M6 | src/connection/tools.ts | omitted the brief file name from read_task | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
 | 261217-5xtn-M7 | src/cli/doctor.ts | omitted the brief check for a project | doctor > the brief line reports readable files, or a missing or unreadable one |
 | 261217-5xtn-M8 | src/cli/serve.ts | did not put the default briefs into projects when the server starts | startServe > a project with no brief gets both defaults, keeps an existing file, and a newly added project gets them too |
+| 261217-s2st-M9 | src/connection/bridge.ts | compared only tool names when deciding whether the list changed | the stdio bridge > sends list_changed after a restart when only a tool description changes |
+| 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
+| 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
