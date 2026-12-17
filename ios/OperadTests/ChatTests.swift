@@ -135,4 +135,23 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(shown.runs.allSatisfy { $0.link == nil })
         XCTAssertEqual(String(shown.characters), "See the fix (https://example.com/x) and https://example.org/y, done.")
     }
+
+    func testAnAgentsReplyShowsItsTimeAndTokensEachOnlyWhenKnown() {
+        func reply(_ from: MessageFrom, took: Int?, tokens: Int?) -> Message {
+            Message(id: "m", from: from, text: "x", attachments: [], tookMs: took, tokens: tokens, time: 1)
+        }
+
+        XCTAssertEqual(ReplyStats.line(reply(.agent, took: 228_000, tokens: 86_000)), "3m 48s · 86k tokens")
+        XCTAssertEqual(ReplyStats.line(reply(.agent, took: 228_000, tokens: nil)), "3m 48s")
+        XCTAssertEqual(ReplyStats.line(reply(.agent, took: nil, tokens: 842)), "842 tokens")
+        XCTAssertNil(ReplyStats.line(reply(.agent, took: nil, tokens: nil)))
+        XCTAssertNil(ReplyStats.line(reply(.person, took: 1_000, tokens: 5)))
+        XCTAssertEqual(ReplyStats.took(400), "<1s")
+        XCTAssertEqual(ReplyStats.took(45_000), "45s")
+        XCTAssertEqual(ReplyStats.took(300_000), "5m")
+        XCTAssertEqual(ReplyStats.took(3_900_000), "1h 5m")
+        XCTAssertEqual(ReplyStats.tokens(1_500), "1.5k tokens")
+        XCTAssertEqual(ReplyStats.tokens(999_600), "1M tokens")
+        XCTAssertEqual(ReplyStats.tokens(1_240_000), "1.2M tokens")
+    }
 }
