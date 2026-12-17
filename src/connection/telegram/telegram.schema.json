@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/telegram.schema.json",
+  "title": "operad Telegram settings",
+  "description": "The Telegram connection in $OPERAD_HOME/telegram.json: which Telegram chats may write to a bot and which bot a new chat is bound to. The bot token is kept separately under $OPERAD_HOME/secrets/telegram.json.",
+  "type": "object",
+  "properties": {
+    "users": {
+      "type": "array",
+      "title": "Allowed Telegram chats",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "default": [],
+      "description": "The Telegram chat ids whose private messages become messages to one of the home's bots."
+    },
+    "bot": {
+      "type": "string",
+      "title": "Default bot",
+      "minLength": 1,
+      "default": "default",
+      "description": "The bot a Telegram chat is bound to when the chat writes first."
+    }
+  },
+  "additionalProperties": false
+}

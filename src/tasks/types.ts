@@ -190,6 +190,8 @@ export interface Task {
   readonly confirmed?: boolean | undefined;
   /** True while a task is only proposed and waits for the person to accept it before it starts. */
   readonly proposed?: boolean | undefined;
+  /** Internal: the task stays in the inbox and is not sent to outside channels. */
+  readonly localOnly?: true | undefined;
   /** The last time a repeating task processed, in the injected clock's milliseconds. */
   readonly repeatAfter?: number | undefined;
   /** The repeating task that opened this run, when it is a repeat run. */
@@ -243,6 +245,12 @@ export interface OpenTaskInput {
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
   readonly rules: TaskRuleInput;
+}
+
+/** Server-only metadata for opening a task; never read from caller input. */
+export interface OpenTaskOptions {
+  /** Internal: the task stays in the inbox and is not sent to outside channels. */
+  readonly localOnly?: true | undefined;
 }
 
 /** Filters for listing tasks. */
@@ -379,9 +387,9 @@ export interface TasksOptions {
 
 /** The tasks module on one store. */
 export interface Tasks {
-  open(input: OpenTaskInput): Task;
+  open(input: OpenTaskInput, options?: OpenTaskOptions): Task;
   /** Opens a task that waits in the inbox for the person to accept it before it starts. */
-  propose(input: OpenTaskInput): Task;
+  propose(input: OpenTaskInput, options?: OpenTaskOptions): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */
