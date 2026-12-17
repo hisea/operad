@@ -174,8 +174,8 @@ export function planQuestions(review: PlanReview) {
 /** Why a background run refuses a tool that would put a question to a person. */
 function backgroundQuestionReason(name: string): string {
   return name === EXIT_PLAN_MODE_TOOL
-    ? "a background run does not ask a person to review a plan"
-    : "a background run does not ask a person; continue without an answer";
+    ? "a task does not ask a person to review a plan"
+    : "a task does not ask a person; continue without an answer";
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -859,7 +859,7 @@ class ClaudeSession {
               typeof message.permissionMode === "string" && message.permissionMode.length > 0
                 ? message.permissionMode
                 : "no mode";
-            const reason = oneLine(`a background run needs auto mode, but claude reported ${reported}`);
+            const reason = oneLine(`a task needs claude's auto mode, but claude reported ${reported}`);
             turn.io.log(reason);
             turn.io.line({ type: "log", text: reason });
             turn.thrown = reason;
@@ -1203,7 +1203,7 @@ class ClaudeSession {
         turn,
         toolName,
         options.toolUseID,
-        "auto mode did not allow this call without a person, and a background run does not ask; it is refused",
+        "auto mode did not allow this call, and a task does not ask a person; it is refused",
       );
     }
     if (check.kind === "grant") {
