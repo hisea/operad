@@ -30,6 +30,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - **Report** (汇报): a message a task sends to its opener about its progress; a silent report is recorded in the task but notifies nobody (owner, 2026-12-16).
 - **Auto mode** (自动模式): Claude Code's own permission mode in which claude's classifier approves or refuses each call without asking a person. A task runs claude in it; a person sees the word only when claude did not start in it (owner, 2026-12-17).
 - **Model** (模型): the model an agent runs, named in the agents' settings and a queue's settings, and by a task that needs a model its queue allows (owner, 2026-12-17).
+- **Brief** (任务说明): the standing part of every task's first message, in a project's `.operad/brief/` folder; owner, 2026-12-17.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
@@ -84,7 +85,7 @@ There are no priority levels, no areas and no plan to be fair to. Work that must
 
 ### D9: A project's defaults
 
-A project's settings file holds what a task gets when it names nothing else: the commands that prepare a worktree, the checks (each with how a failed test is found and run again alone), the check of the merged main branch and how many tasks it covers at once (when that check fails for several tasks, each is checked alone again and only a task that fails alone goes back to work), the queues (D8), and whether a task becomes done by itself or waits to be accepted. A project may have no checks (a documents repository, a small project without tests); its tasks then merge once accepted. The owner loosened the earlier rule that a task changing code always has at least one check on 2026-12-16.
+A project's settings include its brief (D2), in `.operad/brief/` in the project, and what a task gets when it names nothing else: the commands that prepare a worktree, the checks (each with how a failed test is found and run again alone), the check of the merged main branch and how many tasks it covers at once (when that check fails for several tasks, each is checked alone again and only a task that fails alone goes back to work), the queues (D8), and whether a task becomes done by itself or waits to be accepted. A project may have no checks (a documents repository, a small project without tests); its tasks then merge once accepted. The owner loosened the earlier rule that a task changing code always has at least one check on 2026-12-16.
 
 ### D10: Clients have fixed pages
 
