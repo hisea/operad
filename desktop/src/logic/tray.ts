@@ -3,7 +3,7 @@ import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { WORDS } from "./words";
 
-/** One entry of the menu bar's menu, in the shape Electrobun's tray takes. */
+/** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu, `menuConfig` into Electrobun's. */
 export type TrayEntry =
   | { readonly type: "divider" }
   | {
@@ -16,7 +16,7 @@ export type TrayEntry =
       readonly submenu?: readonly TrayEntry[];
     };
 
-/** What the menu bar shows on; the shell passes Electrobun's tray, a test a fake. */
+/** What the menu bar shows on: the app's tray, or a fake in a test. */
 export interface TrayPort {
   setTitle(title: string): void;
   setMenu(entries: readonly TrayEntry[]): void;
@@ -78,6 +78,35 @@ export function menuConfig(entries: readonly TrayEntry[]): MenuConfig[] {
       ...rest,
       ...(data === undefined ? {} : { data: { chat: data.chat } }),
       ...(submenu === undefined ? {} : { submenu: menuConfig(submenu) }),
+    };
+  });
+}
+
+/** A menu item in the shape Native Shell's tray takes (`MenuItem` of `nsh/desktop`). */
+export type NativeMenuItem =
+  | { readonly type: "separator" }
+  | {
+      readonly label: string;
+      readonly role?: "quit";
+      readonly disabled?: boolean;
+      readonly submenu?: readonly NativeMenuItem[];
+      readonly onSelect?: () => void;
+    };
+
+/**
+ * The menu for Native Shell's tray: a chosen entry calls `choose` with its
+ * action and data, and quitting is the tray's own quit item.
+ */
+export function nativeMenu(entries: readonly TrayEntry[], choose: (action: string, data: unknown) => void): NativeMenuItem[] {
+  return entries.map((entry): NativeMenuItem => {
+    if (entry.type === "divider") return { type: "separator" };
+    const { action, data, submenu } = entry;
+    if (action === "quit") return { label: entry.label, role: "quit" };
+    return {
+      label: entry.label,
+      ...(entry.enabled === false ? { disabled: true } : {}),
+      ...(submenu === undefined ? {} : { submenu: nativeMenu(submenu, choose) }),
+      ...(action === undefined ? {} : { onSelect: () => choose(action, data) }),
     };
   });
 }
@@ -213,6 +242,12 @@ export class MenuBar {
   /** The menu opened: read both again so it shows what is current. */
   opened(): Promise<void> {
     return this.refresh();
+  }
+
+  /** The inbox was read elsewhere (the inbox page): show it without reading again. */
+  inboxRead(inbox: Inbox): void {
+    this.inbox = inbox;
+    this.show();
   }
 
   async refresh(): Promise<void> {

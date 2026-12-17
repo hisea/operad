@@ -4,7 +4,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { JSX } from "nsh/types";
-import type { Done, InboxItem, OperadClient, Question, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { Done, Inbox, InboxItem, OperadClient, Question, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
@@ -17,6 +17,7 @@ export type Route =
   | { readonly page: "bots" }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string }
+  | { readonly page: "terminal" }
   | { readonly page: "server" };
 
 export interface PageProps {
@@ -224,16 +225,16 @@ function Rows<T>(props: { readonly loaded: () => Loaded<T>; readonly rows: (valu
 }
 
 /** The inbox: pending tasks, the questions agents ask, and the server's login link. */
-export function InboxPage(props: PageProps & { readonly onCount: (count: number) => void; readonly openLogin: () => void }) {
+export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly openLogin: () => void }) {
   const { loaded, set } = load(async () => {
     const inbox = await props.client.readInbox();
-    props.onCount(inbox.items.length);
+    props.onRead(inbox);
     return inbox;
   });
   const without = (items: readonly InboxItem[], key: string): void => {
     const left = items.filter((item) => itemKey(item) !== key);
     set({ items: left });
-    props.onCount(left.length);
+    props.onRead({ items: left });
   };
   return (
     <View class="gap-3">

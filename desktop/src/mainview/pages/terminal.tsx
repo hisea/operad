@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readEvents, type OperadClient, type Terminal, type TerminalEvent } from "../../api/operad-api";
 import { messageOf } from "../../logic/host";
+import { terminalName } from "../../logic/terminals";
 import { WORDS } from "../../logic/words";
 import type { OpenScreen, TerminalScreen, TerminalSize } from "../terminalscreen";
 import { LoadedView, PageHead, useLoad, type PageProps } from "../ui";
@@ -11,13 +12,7 @@ const START_SIZE: TerminalSize = { cols: 80, rows: 24 };
 /** The xterm.js screen, loaded only when the page opens a terminal. */
 export const openXterm: OpenScreen = async (box) => (await import("../xtermscreen")).openXtermScreen(box);
 
-/** A terminal's name in the list: its command, or the login shell, and where it runs. */
-export function terminalName(terminal: Terminal): string {
-  const what = terminal.command === "" ? WORDS.shell : terminal.command;
-  const where = terminal.project ?? WORDS.home;
-  const end = terminal.state === "ended" ? ` · ${WORDS.ended}${terminal.exitCode === undefined ? "" : ` (${WORDS.exitCode} ${terminal.exitCode})`}` : "";
-  return `${what} · ${where}${end}`;
-}
+export { terminalName } from "../../logic/terminals";
 
 /**
  * One terminal on the screen: its output from the server's stream, what the
