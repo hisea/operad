@@ -68,6 +68,11 @@ interface MergeEntry {
   readonly task: Task;
 }
 
+/** A person accepted this revision although its checks failed (ADR 0002 D5). */
+function skipsChecks(task: Task): boolean {
+  return task.unchecked === task.head;
+}
+
 function contextSettings(context: MergeContext): ResolvedProjectSettings {
   return resolveProjectSettings(
     context.settings ?? loadProjectSettingsSync(context.projectPath),
@@ -368,9 +373,11 @@ async function attemptLand(
         }
       }
 
+      // A task accepted past its checks is always alone and runs none.
+      const unchecked = entries.some((entry) => skipsChecks(entry.task));
       const prepared = await runPrepareCommands({
         cwd: gate,
-        commands: resolved.prepare,
+        commands: unchecked ? [] : resolved.prepare,
         logDirectory: contextLogDirectory(context),
         logName: `${logName}-prepare`,
         timeoutSecs: resolved.commandTimeoutSecs,
@@ -391,7 +398,7 @@ async function attemptLand(
 
       const check = await runCheckCommands({
         cwd: gate,
-        commands: mergeCommands(entries, resolved),
+        commands: unchecked ? [] : mergeCommands(entries, resolved),
         logDirectory: contextLogDirectory(context),
         logName,
         timeoutSecs: resolved.commandTimeoutSecs,
@@ -647,7 +654,10 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
           continue;
         }
         entries.push(firstEntry.entry);
-        while (entries.length < batchSize && state.pending.length > 0) {
+        const alone = skipsChecks(first.task);
+        while (!alone && entries.length < batchSize && state.pending.length > 0) {
+          const following = state.pending[0];
+          if (following !== undefined && skipsChecks(following.task)) break;
           const next = state.pending.shift();
           if (next === undefined) break;
           if (next.settled) continue;
@@ -694,7 +704,8 @@ async function entryFor(
 ): Promise<{ readonly kind: "entry"; readonly entry: MergeEntry } | { readonly kind: "failed"; readonly message: string }> {
   const task = request.task;
   if (request.signal.aborted) return { kind: "failed", message: "cancelled" };
-  if (task.checked !== task.head || task.head < 1) {
+  const unchecked = skipsChecks(task);
+  if ((task.checked !== task.head && !unchecked) || task.head < 1) {
     return {
       kind: "failed",
       message: "The task cannot merge until its checks passed on the latest work.",
@@ -713,7 +724,7 @@ async function entryFor(
         message: "The task's checks did not pass on the revision to merge; run them again.",
       };
     }
-    if (!record.passed) {
+    if (!record.passed && !unchecked) {
       return {
         kind: "failed",
         message: `The task's checks did not pass on the revision to merge: ${
@@ -721,7 +732,10 @@ async function entryFor(
         }`,
       };
     }
-    sha = record.commit;
+    sha =
+      record.commit.length > 0
+        ? record.commit
+        : commitOf(context.projectPath, workBranch(task.id));
   } else {
     sha = commitOf(context.projectPath, workBranch(task.id));
   }

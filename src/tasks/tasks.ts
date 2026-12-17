@@ -49,6 +49,7 @@ import {
   type QueueSettings,
 } from "./project-settings.ts";
 import type {
+  AcceptOptions,
   OpenTaskInput,
   ProjectSettingsSource,
   RepeatSkip,
@@ -599,6 +600,8 @@ class TaskService implements Tasks {
         lastFailure: undefined,
         accepted: false,
         acceptedBy: undefined,
+        unchecked: undefined,
+        failedRevision: undefined,
         mergingRevision: undefined,
       });
       if (changed.state === "pending") {
@@ -709,6 +712,8 @@ class TaskService implements Tasks {
       lastFailure: undefined,
       accepted: false,
       acceptedBy: undefined,
+      unchecked: undefined,
+      failedRevision: undefined,
       mergingRevision: undefined,
     });
     const next =
@@ -778,6 +783,7 @@ class TaskService implements Tasks {
       result: undefined,
       accepted: false,
       acceptedBy: undefined,
+      unchecked: undefined,
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
@@ -806,7 +812,8 @@ class TaskService implements Tasks {
       });
     }
     if (options.delivered === true && task.state === "working" && task.step === "work") {
-      return saveTask(this.store, withMessage, "tasks:reply");
+      const taken = [...task.messages, { text: message, time: now, delivered: true }];
+      return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     this.abortActive(id);
     if (task.state === "working") {
@@ -966,7 +973,10 @@ class TaskService implements Tasks {
     options: StartOptions,
     reason: string | undefined,
   ): Task {
-    const merging = task.accepted && task.checked === task.head && needsMerge(task);
+    const merging =
+      task.accepted &&
+      (task.checked === task.head || task.unchecked === task.head) &&
+      needsMerge(task);
     const step = merging
       ? "merge"
       : task.step === "check" && !merging
@@ -1393,7 +1403,7 @@ class TaskService implements Tasks {
     return this.applyCheckFailed(current, result.reason ?? "checks failed");
   }
 
-  accept(id: string, by: TaskAcceptActor): Task {
+  accept(id: string, by: TaskAcceptActor, options: AcceptOptions = {}): Task {
     if (by !== "person" && by !== "opener") {
       throw new TaskRuleError('an acceptance must come from "person" or "opener"');
     }
@@ -1401,8 +1411,19 @@ class TaskService implements Tasks {
     if (task.state !== "pending") {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
-    if (task.head === 0 || task.checked !== task.head) {
-      throw new TaskStateError(`task "${id}" has not passed its checks on the latest work`);
+    const passed = task.head > 0 && task.checked === task.head;
+    const failed = !passed && task.head > 0 && task.failedRevision === task.head;
+    if (failed && by !== "person") {
+      throw new TaskAuthorisationError(
+        `the checks of task "${id}" failed; only a person can accept it without them`,
+      );
+    }
+    if (!passed && !(failed && options.pastFailedChecks === true)) {
+      throw new TaskStateError(
+        `task "${id}" has not passed its checks on the latest work${
+          failed ? "; a person can confirm to merge it without them" : ""
+        }`,
+      );
     }
     if (by === "opener" && !task.rules.openerAuthorised) {
       throw new TaskAuthorisationError(
@@ -1415,6 +1436,7 @@ class TaskService implements Tasks {
       accepted: true,
       acceptedBy: by,
       reason: undefined,
+      unchecked: passed ? undefined : task.head,
     });
     if (!needsMerge(accepted)) {
       const next = changeTask(accepted, now, {
@@ -1465,7 +1487,7 @@ class TaskService implements Tasks {
         `the merge of revision ${revision} of task "${id}" was cancelled`,
       );
     }
-    if (task.checked !== task.head) {
+    if (task.checked !== task.head && task.unchecked !== task.head) {
       throw new TaskStateError(
         `task "${id}" cannot merge until its checks pass on revision ${task.head}`,
       );
@@ -1509,6 +1531,36 @@ class TaskService implements Tasks {
       messages: [...task.messages, { text, time: now }],
     });
     return saveTask(this.store, next, "tasks:merge-conflict");
+  }
+
+  stepFailed(id: string, reason: string): Task {
+    const task = this.requireTask(id);
+    if (task.state !== "working") {
+      throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
+    }
+    this.abortActive(id);
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "pending",
+      step: undefined,
+      reason: requireText(reason, "reason"),
+      agent: undefined,
+      mergingRevision: undefined,
+      prepareCancelled: undefined,
+    });
+    const saved = saveTask(this.store, next, "tasks:step-failed");
+    this.leaveWorking(id);
+    return saved;
+  }
+
+  reviewRead(id: string, commit: string): Task {
+    const task = this.requireTask(id);
+    if (task.review === undefined) throw new TaskStateError(`task "${id}" is not a review`);
+    if (task.review.commit === commit) return task;
+    const next = changeTask(task, this.clock(), {
+      review: { of: task.review.of, commit: requireText(commit, "commit") },
+    });
+    return saveTask(this.store, next, "tasks:review-read");
   }
 
   async runMerge(id: string): Promise<Task> {
@@ -1605,6 +1657,8 @@ class TaskService implements Tasks {
     const base = changeTask(task, now, {
       fails,
       lastFailure: failure,
+      failures: (task.failures ?? 0) + 1,
+      failedRevision: task.head,
     });
     if (fails >= this.maxCheckFailures) {
       const next = changeTask(base, now, {

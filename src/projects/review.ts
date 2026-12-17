@@ -4,7 +4,7 @@
  */
 
 import { TaskStateError } from "../tasks/errors.ts";
-import type { Task, TaskAcceptActor, Tasks } from "../tasks/types.ts";
+import type { AcceptOptions, Task, TaskAcceptActor, Tasks } from "../tasks/types.ts";
 import { commitOf } from "./git.ts";
 import { workBranch } from "./worktree.ts";
 
@@ -29,6 +29,7 @@ export function acceptProjectTask(
   projectPath: string,
   taskId: string,
   by: TaskAcceptActor,
+  options: AcceptOptions = {},
 ): Task {
   const task = tasks.get(taskId);
   if (task !== undefined) {
@@ -44,5 +45,5 @@ export function acceptProjectTask(
       }
     }
   }
-  return tasks.accept(taskId, by);
+  return tasks.accept(taskId, by, options);
 }
