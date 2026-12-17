@@ -489,7 +489,7 @@ describe("the pi adapter session", () => {
     });
     expect(questions).toEqual([]);
     expect(end.reason).toBe("done");
-    expect(contexts(h)[1]).toContain("background run does not ask");
+    expect(contexts(h)[1]).toContain("a task does not ask a person");
   });
 });
 
