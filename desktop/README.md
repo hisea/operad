@@ -70,7 +70,7 @@ comes back as `chunk` events and is read with the generated `readEvents`.
 
 The window never asks the shell to open a URL. For the inbox's login link it
 names the item; the shell reads that item from the server itself and opens
-its link only if it is https (`src/bun/links.ts`). The tray does the same.
+its link only if it is https (`src/logic/links.ts`). The tray does the same.
 
 ## The server and pairing
 
@@ -114,7 +114,7 @@ the server's tests use the generated client.
 
 ## The menu bar
 
-`src/bun/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
+`src/logic/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
 many things wait in the inbox and the share left in the tightest usage window
 of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
 use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share

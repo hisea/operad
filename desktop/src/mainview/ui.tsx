@@ -11,7 +11,7 @@ import { messageOf } from "../logic/host";
 import { answerFor, confirmationFor, taskNote } from "../logic/tasks";
 import { STATE_WORDS, WORDS } from "../logic/words";
 
-/** The pages of the app. The agents' usage is in the menu bar (`src/bun/tray.ts`). */
+/** The pages of the app. The agents' usage is in the menu bar (`src/logic/tray.ts`). */
 export type Route =
   | { readonly page: "inbox" }
   | { readonly page: "projects" }
