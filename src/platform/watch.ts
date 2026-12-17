@@ -9,9 +9,9 @@
  * an injected clock so a test never waits for real time.
  */
 
-import { watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { repeatEvery } from "./support.ts";
 
 /**
@@ -37,6 +37,41 @@ export function watchDirectory(
   });
   return () => {
     watcher.close();
+  };
+}
+
+/**
+ * Calls `onChange` when the file at `path` changes or is replaced. The parent
+ * directory is watched, so a rename that replaces the file is seen too. When
+ * the parent folder does not exist yet, its own parent is watched until it
+ * appears. Returns a stop function.
+ */
+export function watchFile(path: string, onChange: () => void): () => void {
+  const directory = dirname(path);
+  const entry = basename(path);
+  let stopDirectory: () => void = () => undefined;
+  let stopParent: () => void = () => undefined;
+  const watchDirectoryPath = (): void => {
+    stopDirectory();
+    stopDirectory = watchDirectory(directory, (name) => {
+      if (name === null || name === entry) onChange();
+    });
+  };
+  if (existsSync(directory)) {
+    watchDirectoryPath();
+  } else {
+    stopParent = watchDirectory(dirname(directory), (name) => {
+      if (name !== null && name !== basename(directory)) return;
+      if (!existsSync(directory)) return;
+      stopParent();
+      stopParent = () => undefined;
+      watchDirectoryPath();
+      onChange();
+    });
+  }
+  return () => {
+    stopDirectory();
+    stopParent();
   };
 }
 

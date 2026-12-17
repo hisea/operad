@@ -1,0 +1,428 @@
+/** Settings files are watched and their valid changes apply without a server restart. */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  agentsSettingsPath,
+  homeProjectsPath,
+  openRunner,
+  openStore,
+  projectSettingsPath,
+  readAgentsSettings,
+  type AgentAdapter,
+  type AgentResumeRequest,
+  type AgentSession,
+  type AgentStartRequest,
+  type AgentsSettings,
+  type RunnerOptions,
+} from "../../src/index.ts";
+import { runDoctor } from "../../src/cli/doctor.ts";
+import type { ServiceHost } from "../../src/cli/service.ts";
+import { AwaitedAdapter, makeProject } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+interface LogWaiter {
+  readonly predicate: (line: string) => boolean;
+  readonly resolve: (line: string) => void;
+}
+
+function logCollector(): {
+  readonly lines: string[];
+  readonly log: (line: string) => void;
+  readonly next: (predicate: (line: string) => boolean) => Promise<string>;
+} {
+  const lines: string[] = [];
+  const waiters: LogWaiter[] = [];
+  const log = (line: string): void => {
+    lines.push(line);
+    for (let index = waiters.length - 1; index >= 0; index -= 1) {
+      const waiter = waiters[index];
+      if (waiter === undefined || !waiter.predicate(line)) continue;
+      waiters.splice(index, 1);
+      waiter.resolve(line);
+    }
+  };
+  const next = (predicate: (line: string) => boolean): Promise<string> => {
+    const found = lines.find(predicate);
+    if (found !== undefined) return Promise.resolve(found);
+    return new Promise((resolve) => {
+      waiters.push({ predicate, resolve });
+    });
+  };
+  return { lines, log, next };
+}
+
+const fakeAgents = (sessions = 10): AgentsSettings => ({
+  agents: { fake: { sessions, wallTimeSecs: 600, stallSecs: 600 } },
+});
+
+function writeProjectSettings(
+  folder: string,
+  value: Record<string, unknown>,
+): void {
+  writeFileSync(
+    join(folder, ".operad", "project.json"),
+    JSON.stringify({ remote: null, ...value }),
+  );
+}
+
+function openSettingsWorld(options: {
+  readonly root: string;
+  readonly home?: string | undefined;
+  readonly projects?: readonly string[] | undefined;
+  readonly agents?: AgentsSettings | undefined;
+  readonly adapters?: readonly AgentAdapter[] | undefined;
+  readonly adaptersFor?: RunnerOptions["adaptersFor"];
+  readonly clock?: (() => number) | undefined;
+}) {
+  const store = openStore({ path: join(options.root, "store.sqlite") });
+  const given = options.adapters?.[0];
+  const adapter = given instanceof AwaitedAdapter ? given : new AwaitedAdapter("fake");
+  const adapters = options.adapters ?? [adapter];
+  const collector = logCollector();
+  const names = options.projects ?? ["p"];
+  const runner = openRunner({
+    store,
+    adapters,
+    ...(options.adaptersFor === undefined ? {} : { adaptersFor: options.adaptersFor }),
+    agents: options.agents ?? fakeAgents(),
+    projects: names.map((id) => ({ id, path: join(options.root, id) })),
+    ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    log: collector.log,
+  });
+  const project = (id = names[0] ?? "p") => {
+    const found = runner.served.find((item) => item.id === id);
+    if (found === undefined) throw new Error(`no project ${id}`);
+    return found.projects;
+  };
+  const open = (title: string, rules: Record<string, unknown> = {}, id = names[0] ?? "p") =>
+    project(id).openTask({
+      id: title,
+      owner: { type: "project", id },
+      opener: { type: "session", id: "lead" },
+      title,
+      message: `do ${title}`,
+      rules,
+    });
+  return {
+    store,
+    adapter,
+    runner,
+    logged: collector.lines,
+    nextLog: collector.next,
+    project,
+    open,
+  };
+}
+
+class ModelAdapter extends AwaitedAdapter {
+  private model: string | undefined;
+  readonly models: (string | undefined)[] = [];
+
+  constructor(model: string | undefined) {
+    super("fake");
+    this.model = model;
+  }
+
+  setModel(model: string | undefined): void {
+    this.model = model;
+  }
+
+  override async start(request: AgentStartRequest): Promise<AgentSession> {
+    this.models.push(this.model);
+    return super.start(request);
+  }
+
+  override async resume(request: AgentResumeRequest): Promise<AgentSession> {
+    this.models.push(this.model);
+    return super.resume(request);
+  }
+}
+
+describe("live settings changes", () => {
+  test("raising a queue's places lets a queued task start without a restart", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      queues: { default: { agents: ["fake"], places: 1 } },
+    });
+    const w = openSettingsWorld({ root, home });
+    try {
+      const one = w.open("a");
+      const two = w.open("b");
+      await w.adapter.session();
+      expect(w.runner.tasks.get(one.id)?.state).toBe("working");
+      expect(w.runner.tasks.get(two.id)?.state).toBe("queued");
+
+      writeProjectSettings(folder, {
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places: 2 } },
+      });
+      const path = projectSettingsPath(folder);
+      const line = await w.nextLog((item) => item.includes(path));
+      expect(line).toContain(path);
+
+      await w.adapter.session();
+      expect(w.runner.tasks.get(two.id)?.state).toBe("working");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("lowering a queue's places stops no running task", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      queues: { default: { agents: ["fake"], places: 2 } },
+    });
+    const w = openSettingsWorld({ root, home });
+    try {
+      w.open("a");
+      w.open("b");
+      w.open("c");
+      const first = await w.adapter.session();
+      const second = await w.adapter.session();
+      expect(w.runner.tasks.get("a")?.state).toBe("working");
+      expect(w.runner.tasks.get("b")?.state).toBe("working");
+      expect(w.runner.tasks.get("c")?.state).toBe("queued");
+
+      writeProjectSettings(folder, {
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places: 1 } },
+      });
+      await w.nextLog((item) => item.includes(projectSettingsPath(folder)));
+
+      expect(w.project().settings().queues["default"]?.places).toBe(1);
+      expect(w.runner.tasks.get("a")?.state).toBe("working");
+      expect(w.runner.tasks.get("b")?.state).toBe("working");
+      expect(w.runner.tasks.get("c")?.state).toBe("queued");
+      expect(first.stopCalls).toBe(0);
+      expect(second.stopCalls).toBe(0);
+      expect(w.adapter.sessions).toHaveLength(2);
+      w.runner.tasks.close("b");
+      expect(w.runner.tasks.canStart("c")).toEqual({
+        ok: false,
+        reason: 'queue "default" is full',
+        blockedBy: "queue",
+      });
+      expect(w.runner.tasks.get("a")?.state).toBe("working");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a changed model is used by the next session started", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      queues: { default: { agents: ["fake"], places: 2 } },
+    });
+    const agentsPath = agentsSettingsPath(home);
+    const agents = (model: string): Record<string, unknown> => ({
+      agents: {
+        fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600, model },
+      },
+    });
+    writeFileSync(agentsPath, JSON.stringify(agents("first")));
+    const read = await readAgentsSettings(home);
+    if (!read.ok) throw new Error(read.message);
+    const adapter = new ModelAdapter("first");
+    const w = openSettingsWorld({
+      root,
+      home,
+      agents: read.settings,
+      adapters: [adapter],
+    });
+    try {
+      w.open("a");
+      const first = await w.adapter.session();
+      expect(adapter.models[0]).toBe("first");
+
+      writeFileSync(agentsPath, JSON.stringify(agents("second")));
+      const line = await w.nextLog((item) => item.includes(agentsPath));
+      expect(line).toContain(agentsPath);
+
+      w.open("b");
+      await w.adapter.session();
+      expect(adapter.models).toEqual(["first", "second"]);
+      expect(first.stopCalls).toBe(0);
+      expect(w.runner.tasks.get("a")?.state).toBe("working");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("an invalid file keeps the old settings and doctor names it", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      defaultQueue: "review",
+      queues: { review: { agents: ["fake"], places: 2 } },
+    });
+    writeFileSync(
+      homeProjectsPath(home),
+      JSON.stringify({ projects: { p: { path: folder } } }),
+    );
+    const w = openSettingsWorld({ root, home });
+    try {
+      w.open("a", { queue: "review" });
+      w.open("b", { queue: "review" });
+      w.open("c", { queue: "review" });
+      await w.adapter.session();
+      await w.adapter.session();
+      expect(w.runner.tasks.get("c")?.state).toBe("queued");
+
+      writeFileSync(projectSettingsPath(folder), "{ nope");
+      const path = projectSettingsPath(folder);
+      const line = await w.nextLog((item) => item.includes(path));
+      expect(line).toContain(path);
+      expect(line).toContain("not valid JSON");
+
+      expect(w.project().settings().queues["review"]?.places).toBe(2);
+      expect(w.runner.tasks.get("a")?.state).toBe("working");
+      expect(w.runner.tasks.get("b")?.state).toBe("working");
+      expect(w.runner.tasks.get("c")?.state).toBe("queued");
+
+      const host: ServiceHost = {
+        platform: "linux",
+        uid: 1,
+        userHome: "/nowhere",
+        run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
+        write: () => undefined,
+        remove: () => undefined,
+        exists: () => false,
+      };
+      const lines = await runDoctor({
+        home,
+        port: 8766,
+        service: {
+          platform: "linux",
+          label: "l",
+          program: ["bun", "x"],
+          home,
+          port: 8766,
+          path: "",
+        },
+        host,
+        path: "",
+        portFree: () => Promise.resolve(true),
+      });
+      const projectLine = lines.find((item) => item.check === "project p");
+      expect(projectLine?.ok).toBe(false);
+      expect(projectLine?.detail).toContain(path);
+      expect(projectLine?.detail).toContain("not valid JSON");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a new project in projects.json can take a task", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    for (const id of ["p", "q"]) {
+      makeProject(join(root, id), {
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places: 1 } },
+      });
+    }
+    const projectsPath = homeProjectsPath(home);
+    writeFileSync(
+      projectsPath,
+      JSON.stringify({ projects: { p: { path: join(root, "p") } } }),
+    );
+    const w = openSettingsWorld({ root, home });
+    try {
+      writeFileSync(
+        projectsPath,
+        JSON.stringify({
+          projects: {
+            p: { path: join(root, "p") },
+            q: { path: join(root, "q") },
+          },
+        }),
+      );
+      const line = await w.nextLog((item) => item.includes(projectsPath));
+      expect(line).toContain(projectsPath);
+      expect(w.runner.served.map((item) => item.id)).toContain("q");
+
+      const added = w.open("b", {}, "q");
+      await w.adapter.session();
+      expect(w.runner.tasks.get(added.id)?.state).toBe("working");
+      expect(w.runner.tasks.get(added.id)?.owner).toEqual({ type: "project", id: "q" });
+
+      writeFileSync(
+        projectsPath,
+        JSON.stringify({ projects: { q: { path: join(root, "q") } } }),
+      );
+      await w.nextLog(
+        (item) => item.includes(projectsPath) && w.runner.served.every((served) => served.id !== "p"),
+      );
+      expect(w.runner.served.map((item) => item.id)).toEqual(["q"]);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("raising an agent's session count lets a waiting task start", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    makeProject(folder, {
+      checks: ["true"],
+      doneBy: "accept",
+      queues: { default: { agents: ["fake"], places: 2 } },
+    });
+    const agentsPath = agentsSettingsPath(home);
+    const agentFile = (sessions: number): Record<string, unknown> => ({
+      agents: { fake: { sessions, wallTimeSecs: 600, stallSecs: 600 } },
+    });
+    writeFileSync(agentsPath, JSON.stringify(agentFile(1)));
+    const read = await readAgentsSettings(home);
+    if (!read.ok) throw new Error(read.message);
+    const w = openSettingsWorld({ root, home, agents: read.settings });
+    try {
+      w.open("a");
+      w.open("b");
+      await w.adapter.session();
+      expect(w.runner.tasks.get("b")?.state).toBe("queued");
+
+      writeFileSync(agentsPath, JSON.stringify(agentFile(2)));
+      await w.nextLog((item) => item.includes(agentsPath));
+      await w.adapter.session();
+      expect(w.runner.tasks.get("b")?.state).toBe("working");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+});

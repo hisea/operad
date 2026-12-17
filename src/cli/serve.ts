@@ -100,10 +100,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
 
     const store = openStore({ path: storePath(home) });
     undo.push(() => store.close());
-    const adapters = makeHomeAdapters(defaultAgentNames(agents.settings), agents.settings, home);
+    const adaptersFor = (names: readonly string[], settings: typeof agents.settings) =>
+      makeHomeAdapters(names, settings, home);
+    const adapters = adaptersFor(defaultAgentNames(agents.settings), agents.settings);
     const runner = openRunner({
       store,
       adapters,
+      adaptersFor,
       agents: agents.settings,
       projects: projects.projects,
       home,

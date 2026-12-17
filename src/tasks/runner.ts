@@ -9,6 +9,10 @@
 import {
   AgentLimiter,
   AgentSessions,
+  agentSettingsFor,
+  agentsSettingsPath,
+  defaultAgentNames,
+  readAgentsSettings,
   withDefaultAccess,
   type AccessProfile,
   type AgentAdapter,
@@ -18,13 +22,24 @@ import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMessage, Chats } from "../chats/types.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
+import { watchFile } from "../platform/watch.ts";
 import { commitOf, headOf } from "../projects/git.ts";
+import {
+  homeProjectsPath,
+  readHomeProjects,
+  type HomeProject,
+} from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
 import { acceptProjectTask } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
-import { loadProjectSettingsSync, type ResolvedProjectSettings } from "./project-settings.ts";
+import {
+  projectSettingsPath,
+  readProjectSettings,
+  readProjectSettingsSync,
+  type ResolvedProjectSettings,
+} from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 
@@ -50,6 +65,10 @@ export interface RunnerOptions {
   /** The projects of the home. */
   readonly projects: readonly RunnerProject[];
   readonly adapters: readonly AgentAdapter[];
+  /** Builds the adapters from new home settings when they change. */
+  readonly adaptersFor?:
+    | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
+    | undefined;
   /** The home's agent settings: one limit for each agent across all projects. */
   readonly agents?: AgentsSettings | undefined;
   readonly home?: string | undefined;
@@ -143,18 +162,44 @@ export function taskAccess(settings: ResolvedProjectSettings, review: boolean): 
   });
 }
 
+function oneLine(text: string): string {
+  return text.replace(/\r?\n/g, " ").trim();
+}
+
+function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
+  return JSON.stringify(projects.map((project) => [project.id, project.path]));
+}
+
 interface Served {
   readonly id: string;
   readonly projects: Projects;
 }
 
+interface ReloadState {
+  running: boolean;
+  again: boolean;
+}
+
 class TaskRunner implements Runner {
   readonly tasks: Tasks;
   readonly chats: Chats;
-  readonly served: readonly Served[];
+  readonly served: Served[] = [];
   private readonly store: Store;
-  private readonly adapters: readonly AgentAdapter[];
+  private readonly home: string | undefined;
+  private readonly env: Readonly<Record<string, string | undefined>> | undefined;
+  private readonly clock: (() => number) | undefined;
+  private readonly adaptersFor:
+    | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
+    | undefined;
+  private adapters: AgentAdapter[];
+  private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
+  private readonly byId = new Map<string, Served>();
+  private readonly projectUnwatches = new Map<string, () => void>();
+  private readonly homeUnwatches: (() => void)[] = [];
+  private readonly reloads = new Map<string, ReloadState>();
+  private readonly invalidLogged = new Map<string, string>();
+  private projectsKey = "";
   private readonly drivers = new Map<string, Promise<void>>();
   /** How many of a task's messages the running round has, by task. */
   private readonly rounds = new Map<string, number>();
@@ -167,19 +212,29 @@ class TaskRunner implements Runner {
 
   constructor(options: RunnerOptions) {
     this.store = options.store;
-    this.adapters = options.adapters;
+    this.home = options.home;
+    this.env = options.env;
+    this.clock = options.clock;
+    this.adaptersFor = options.adaptersFor;
+    this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
     const agents = options.agents ?? { agents: {} };
+    this.agentsSettings = agents;
     const limiter = new AgentLimiter({ settings: agents });
-    const byId = new Map<string, Served>();
     const projectOf = (task: Task): Projects => {
-      const found = byId.get(task.owner.id);
+      const found = this.byId.get(task.owner.id);
       if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
       return found.projects;
     };
+    const initial = options.projects.map((project) => {
+      const read = readProjectSettingsSync(project.path);
+      if (!read.ok) this.reportInvalid(projectSettingsPath(project.path), read.message);
+      return { project, settings: read.settings };
+    });
     const settings = Object.fromEntries(
-      options.projects.map((project) => [project.id, loadProjectSettingsSync(project.path)]),
+      initial.map(({ project, settings: projectSettings }) => [project.id, projectSettings]),
     );
+    this.projectsKey = projectsSignature(options.projects);
     this.tasks = openTasks({
       store: options.store,
       limiter,
@@ -194,23 +249,14 @@ class TaskRunner implements Runner {
         ? {}
         : { maxCheckFailures: options.maxCheckFailures }),
     });
-    for (const project of options.projects) {
-      byId.set(project.id, {
-        id: project.id,
-        projects: openProjects({
-          store: options.store,
-          projectPath: project.path,
-          tasks: this.tasks,
-          ...(options.home === undefined ? {} : { home: options.home }),
-          ...(options.env === undefined ? {} : { env: options.env }),
-          ...(options.clock === undefined ? {} : { clock: options.clock }),
-        }),
-      });
+    for (const { project, settings: projectSettings } of initial) {
+      const served = this.openServedProject(project, projectSettings);
+      this.byId.set(project.id, served);
+      this.served.push(served);
     }
-    this.served = [...byId.values()];
     this.chats = openChats({
       store: options.store,
-      adapters: options.adapters,
+      adapters: this.adapters,
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
@@ -223,6 +269,8 @@ class TaskRunner implements Runner {
       const id = fact.object.id;
       queueMicrotask(() => this.changed(id));
     });
+    this.watchHome();
+    for (const project of this.served) this.watchProject(project);
     for (const project of this.served) {
       for (const task of this.tasks.list({
         owner: { type: "project", id: project.id },
@@ -233,6 +281,182 @@ class TaskRunner implements Runner {
       }
     }
     this.schedule();
+  }
+
+  private openServedProject(project: RunnerProject, settings: ResolvedProjectSettings): Served {
+    const projects = openProjects({
+      store: this.store,
+      projectPath: project.path,
+      settings,
+      tasks: this.tasks,
+      ...(this.home === undefined ? {} : { home: this.home }),
+      ...(this.env === undefined ? {} : { env: this.env }),
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
+    });
+    return { id: project.id, projects };
+  }
+
+  private watchHome(): void {
+    if (this.home === undefined) return;
+    const home = this.home;
+    this.homeUnwatches.push(
+      watchFile(agentsSettingsPath(home), () => {
+        this.queueReload(`agents:${home}`, () => this.reloadAgents(home));
+      }),
+      watchFile(homeProjectsPath(home), () => {
+        this.queueReload(`projects:${home}`, () => this.reloadProjects(home));
+      }),
+    );
+  }
+
+  private watchProject(served: Served): void {
+    const stop = watchFile(projectSettingsPath(served.projects.projectPath), () => {
+      this.queueReload(`project:${served.id}:${served.projects.projectPath}`, () =>
+        this.reloadProject(served),
+      );
+    });
+    const previous = this.projectUnwatches.get(served.id);
+    if (previous !== undefined) previous();
+    this.projectUnwatches.set(served.id, stop);
+  }
+
+  private reportInvalid(path: string, message: string): void {
+    const text = message.includes(path) ? message : `${path}: ${message}`;
+    const line = oneLine(text);
+    if (this.invalidLogged.get(path) === line) return;
+    this.invalidLogged.set(path, line);
+    this.log(line);
+  }
+
+  private queueReload(key: string, run: () => Promise<void>): void {
+    let state = this.reloads.get(key);
+    if (state === undefined) {
+      state = { running: false, again: false };
+      this.reloads.set(key, state);
+    }
+    state.again = true;
+    if (state.running) return;
+    state.running = true;
+    queueMicrotask(() => {
+      void this.drainReload(key, state, run);
+    });
+  }
+
+  private async drainReload(
+    key: string,
+    state: ReloadState,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      while (state.again && !this.closed) {
+        state.again = false;
+        try {
+          await run();
+        } catch (error) {
+          this.log(`reading settings failed: ${oneLine(messageOf(error))}`);
+        }
+      }
+    } finally {
+      state.running = false;
+      if (this.reloads.get(key) === state && !state.again) this.reloads.delete(key);
+    }
+  }
+
+  private async reloadAgents(home: string): Promise<void> {
+    if (this.closed) return;
+    const path = agentsSettingsPath(home);
+    const read = await readAgentsSettings(home);
+    if (this.closed) return;
+    if (!read.ok) {
+      this.reportInvalid(path, read.message);
+      return;
+    }
+    this.invalidLogged.delete(path);
+    if (JSON.stringify(read.settings) === JSON.stringify(this.agentsSettings)) return;
+    this.applyAgentsSettings(read.settings);
+    this.log(`settings changed: ${path}`);
+  }
+
+  private applyAgentsSettings(settings: AgentsSettings): void {
+    this.agentsSettings = settings;
+    this.tasks.setAgentsSettings(settings);
+    this.chats.setAgentsSettings(settings);
+    if (this.adaptersFor !== undefined) {
+      const next = [...this.adaptersFor(defaultAgentNames(settings), settings)];
+      this.adapters = next;
+      this.chats.setAdapters(next);
+    } else {
+      for (const adapter of this.adapters) {
+        adapter.setModel?.(agentSettingsFor(settings, adapter.name).model);
+      }
+    }
+    this.schedule();
+  }
+
+  private async reloadProject(served: Served): Promise<void> {
+    if (this.closed) return;
+    const path = projectSettingsPath(served.projects.projectPath);
+    const read = await readProjectSettings(served.projects.projectPath);
+    if (this.closed) return;
+    if (this.byId.get(served.id) !== served || !this.served.includes(served)) return;
+    if (!read.ok) {
+      this.reportInvalid(path, read.message);
+      return;
+    }
+    this.invalidLogged.delete(path);
+    if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;
+    served.projects.applySettings(read.settings);
+    this.tasks.setProjectSettings(served.id, read.settings);
+    this.log(`settings changed: ${path}`);
+    this.schedule();
+  }
+
+  private async reloadProjects(home: string): Promise<void> {
+    if (this.closed) return;
+    const path = homeProjectsPath(home);
+    const read = await readHomeProjects(home);
+    if (this.closed) return;
+    if (!read.ok) {
+      this.reportInvalid(path, read.message);
+      return;
+    }
+    this.invalidLogged.delete(path);
+    const key = projectsSignature(read.projects);
+    if (key === this.projectsKey) return;
+    this.projectsKey = key;
+    const wanted = new Map<string, HomeProject>(
+      read.projects.map((project) => [project.id, project]),
+    );
+    for (const served of [...this.served]) {
+      const target = wanted.get(served.id);
+      if (target === undefined || target.path !== served.projects.projectPath) {
+        this.removeServed(served);
+      }
+    }
+    for (const project of read.projects) {
+      if (this.served.some((served) => served.id === project.id)) continue;
+      const settingsRead = readProjectSettingsSync(project.path);
+      if (!settingsRead.ok) {
+        this.reportInvalid(projectSettingsPath(project.path), settingsRead.message);
+      }
+      this.tasks.setProjectSettings(project.id, settingsRead.settings);
+      const served = this.openServedProject(project, settingsRead.settings);
+      this.byId.set(project.id, served);
+      this.served.push(served);
+      this.watchProject(served);
+    }
+    this.log(`settings changed: ${path}`);
+    this.schedule();
+  }
+
+  private removeServed(served: Served): void {
+    const index = this.served.indexOf(served);
+    if (index >= 0) this.served.splice(index, 1);
+    const stop = this.projectUnwatches.get(served.id);
+    if (stop !== undefined) {
+      stop();
+      this.projectUnwatches.delete(served.id);
+    }
   }
 
   async reply(taskId: string, text: string): Promise<Task> {
@@ -248,7 +472,7 @@ class TaskRunner implements Runner {
 
   done(taskId: string, options: RunnerDoneOptions): Task {
     const task = this.tasks.get(taskId);
-    const project = this.served.find((item) => item.id === task?.owner.id);
+    const project = this.byId.get(task?.owner.id ?? "");
     if (project === undefined) return this.tasks.accept(taskId, options.by, options);
     return acceptProjectTask(
       this.tasks,
@@ -270,6 +494,9 @@ class TaskRunner implements Runner {
     this.closed = true;
     this.unwatch();
     this.unwatchPlaces();
+    for (const stop of this.homeUnwatches.splice(0)) stop();
+    for (const stop of this.projectUnwatches.values()) stop();
+    this.projectUnwatches.clear();
     await Promise.all([...this.rounds.keys()].map((id) => this.chats.stop(id)));
     await Promise.allSettled([...this.drivers.values()]);
   }
@@ -316,7 +543,7 @@ class TaskRunner implements Runner {
 
   private drive(id: string): void {
     if (this.closed || this.drivers.has(id)) return;
-    const project = this.served.find((item) => item.id === this.tasks.get(id)?.owner.id);
+    const project = this.byId.get(this.tasks.get(id)?.owner.id ?? "");
     if (project === undefined) return;
     const run = this.steps(id, project.projects)
       .catch((error: unknown) => {

@@ -55,11 +55,15 @@ export interface ClaudeAdapterOptions {
 
 export class ClaudeAdapter implements AgentAdapter {
   readonly name = "claude";
-  private readonly options: ClaudeAdapterOptions;
+  private options: ClaudeAdapterOptions;
   private readonly usedGrants = new Set<string>();
 
   constructor(options: ClaudeAdapterOptions = {}) {
     this.options = options;
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {

@@ -555,6 +555,8 @@ export interface Projects {
   readonly checkRunner: TaskCheckRunner;
   readonly merger: TaskMerger;
   settings(): ResolvedProjectSettings;
+  /** Uses already validated settings for opens, prepares, checks and merges after this call. */
+  applySettings(settings: ResolvedProjectSettings): void;
   reloadSettings(): Promise<ResolvedProjectSettings>;
   openTask(input: ProjectTaskInput): Task;
   ensureWorktree(taskId: string, options?: Partial<EnsureWorktreeOptions>): WorktreeResult;
@@ -652,6 +654,10 @@ export function openProjects(options: ProjectsOptions): Projects {
     checkRunner,
     merger,
     settings: () => settings,
+    applySettings(next) {
+      settings = resolveProjectSettings(next);
+      if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
+    },
     async reloadSettings() {
       settings = resolveProjectSettings(await loadProjectSettings(projectPath));
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);

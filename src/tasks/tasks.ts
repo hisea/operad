@@ -281,7 +281,7 @@ class TaskService implements Tasks {
   private readonly merge: TaskMerger | undefined;
   private readonly queueCapacities: Readonly<Record<string, number>>;
   private readonly limiter: AgentLimiter;
-  private readonly homeAgents: AgentsSettings;
+  private homeAgents: AgentsSettings;
   private readonly agentPlaces = new Map<string, AgentPlace>();
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
   private globalProjectSettings: ProjectSettings | undefined;
@@ -710,6 +710,7 @@ class TaskService implements Tasks {
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
+    this.homeAgents = settings;
     this.limiter.setSettings(settings);
   }
 

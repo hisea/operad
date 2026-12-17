@@ -107,11 +107,15 @@ export interface PiAdapterOptions {
 
 export class PiAdapter implements AgentAdapter {
   readonly name = "pi";
-  private readonly options: PiAdapterOptions;
+  private options: PiAdapterOptions;
   private readonly usedGrants = new Set<string>();
 
   constructor(options: PiAdapterOptions = {}) {
     this.options = options;
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {

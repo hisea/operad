@@ -340,12 +340,16 @@ function envOf(extra: Readonly<Record<string, string | undefined>> | undefined):
 /** The codex adapter. */
 export class CodexAdapter implements AgentAdapter {
   readonly name = "codex";
-  private readonly options: CodexAdapterOptions;
+  private options: CodexAdapterOptions;
   private readonly grants: GrantTracker;
 
   constructor(options: CodexAdapterOptions = {}) {
     this.options = options;
     this.grants = new GrantTracker(options.useGrant);
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {

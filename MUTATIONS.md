@@ -603,3 +603,10 @@ merge.
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-p6rj-M1 | src/tasks/runner.ts | project settings reload updated the projects view but not the tasks queue settings | live settings changes > raising a queue's places lets a queued task start without a restart |
+| 261217-p6rj-M2 | src/tasks/runner.ts | project settings reload updated the tasks queue settings but not the project settings view | live settings changes > lowering a queue's places stops no running task |
+| 261217-p6rj-M3 | src/tasks/runner.ts | agents settings reload cleared the adapters' models instead of applying the new one | live settings changes > a changed model is used by the next session started |
+| 261217-p6rj-M4 | src/tasks/runner.ts | project settings reload applied an invalid file's defaults instead of keeping the last valid settings | live settings changes > an invalid file keeps the old settings and doctor names it |
+| 261217-p6rj-M5 | src/tasks/runner.ts | projects settings reload opened a new project but did not add it to the served list | live settings changes > a new project in projects.json can take a task |
+| 261217-p6rj-M6 | src/tasks/runner.ts | agents settings reload did not apply new session limits to the tasks and chats | live settings changes > raising an agent's session count lets a waiting task start |
+| 261217-p6rj-M7 | src/tasks/runner.ts | projects settings reload did not remove a project that left the file | live settings changes > a new project in projects.json can take a task |

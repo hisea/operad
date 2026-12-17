@@ -737,6 +737,31 @@ export async function readProjectSettings(projectPath: string): Promise<ProjectS
   }
 }
 
+/** Reads a project's settings synchronously, reporting an invalid file with its path. */
+export function readProjectSettingsSync(projectPath: string): ProjectSettingsRead {
+  let path: string | undefined;
+  let text = "";
+  for (const candidate of PROJECT_SETTINGS_CANDIDATES) {
+    const full = join(projectPath, candidate);
+    try {
+      text = readFileSync(full, "utf8");
+      path = full;
+      break;
+    } catch (error) {
+      if (isMissingFile(error)) continue;
+      return invalid(full, `cannot be read: ${messageOf(error)}`);
+    }
+  }
+  if (path === undefined) {
+    return { ok: true, settings: defaultProjectSettings() };
+  }
+  try {
+    return { ok: true, settings: projectSettingsFromText(text, path) };
+  } catch (error) {
+    return invalid(path, messageOf(error).replace(`${path}: `, ""));
+  }
+}
+
 /** Reads settings synchronously and throws when the file is invalid. */
 export function loadProjectSettingsSync(projectPath: string): ResolvedProjectSettings {
   for (const candidate of PROJECT_SETTINGS_CANDIDATES) {
