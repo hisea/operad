@@ -193,7 +193,10 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(model === undefined ? {} : { model }),
     },
     ...(task.review === undefined ? {} : { review: task.review }),
-    instructions: task.messages.map((message) => message.text),
+    instructions: task.messages.map((message, index) =>
+      index === 0 && task.openerText !== undefined ? task.openerText : message.text,
+    ),
+    ...(task.brief === undefined ? {} : { brief: task.brief }),
     chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
       from: message.role,
       text: message.text,

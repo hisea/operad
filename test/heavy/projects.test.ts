@@ -5,6 +5,7 @@ import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
   TaskStateError,
+  defaultBrief,
   gateWorktreePath,
   mergeInProgress,
   openProjects,
@@ -550,7 +551,7 @@ describe("projects rework fixes", () => {
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
-      expect(result.result).toBe("do t1");
+      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();
@@ -576,7 +577,7 @@ describe("projects rework fixes", () => {
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
-      expect(result.result).toBe("do t1");
+      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
     } finally {
       store.close();
     }
@@ -1170,7 +1171,9 @@ describe("projects rework fixes", () => {
       writeFileSync(join(repo, "shared.txt"), "dirty local\n");
       await expect(projects.runMerge("t1")).rejects.toThrow(/cannot move "main"/);
       expect(projects.tasks.get("t1")?.step).toBe("merge");
-      expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe("do t1");
+      expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe(
+        `do t1\n\n---\n\n${defaultBrief("work")}`,
+      );
     } finally {
       store.close();
     }
@@ -1212,7 +1215,9 @@ describe("projects rework fixes", () => {
       expect(settled.every((item) => item.status === "rejected")).toBe(true);
       expect(projects.tasks.get("a")?.step).toBe("merge");
       expect(projects.tasks.get("b")?.step).toBe("merge");
-      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe(
+        `do a\n\n---\n\n${defaultBrief("work")}`,
+      );
     } finally {
       store.close();
     }
@@ -1290,7 +1295,9 @@ describe("projects rework fixes", () => {
       }
       expect(projects.tasks.get("a")?.step).toBe("merge");
       expect(projects.tasks.get("b")?.step).toBe("merge");
-      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe(
+        `do a\n\n---\n\n${defaultBrief("work")}`,
+      );
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();

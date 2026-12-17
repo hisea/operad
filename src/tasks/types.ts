@@ -95,6 +95,10 @@ export interface TaskReview {
 export interface Task {
   readonly id: string;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text of the first message, when a brief was added after it. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
   readonly owner: TaskOwner;
@@ -181,6 +185,10 @@ export interface OpenTaskInput {
   /** Its first message: what to do. */
   readonly message: string;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text before the brief, when a brief was added. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;

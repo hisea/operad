@@ -12,6 +12,9 @@ the old system, until the switch is complete. The old system keeps its home in
   `claude`, and `doneBy: "accept"` with `openerMayAccept: true` so a lead may
   accept after a clean review. `remote: null` keeps merges on the local `main`.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
+- `.operad/brief/work.md` and `.operad/brief/review.md` for this repository:
+  the brief the server adds to each task's first message. A project with none
+  gets the server's defaults, which are then committed with the project.
 - The old `.operad/dev.json` is still there for the old system; the new server
   reads `.operad/project.json` and ignores `dev.json`.
 
