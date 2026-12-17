@@ -14,6 +14,7 @@ import {
 } from "../agents/index.ts";
 import type { Bot, Bots } from "../bots/index.ts";
 import type { Chat, ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
+import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
@@ -45,6 +46,12 @@ export interface ResourcesOptions {
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
   readonly readUsage: () => Promise<readonly SubscriptionUsage[]>;
   readonly log: (message: string) => void;
+  /** The clock a stream's heartbeat runs on; a test injects its own. */
+  readonly clock?: Clock | undefined;
+  /** How often a quiet stream is written to (`stream.ts`). */
+  readonly heartbeatMs?: number | undefined;
+  /** How much a client may leave unread before its stream is closed (`stream.ts`). */
+  readonly streamLimitBytes?: number | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -126,6 +133,12 @@ function taskNamed(options: ResourcesOptions, id: string): FoundTask {
   return found;
 }
 
+/** Oldest first; the same time is ordered by key, as the tasks module orders tasks. */
+function byTimeThenKey(leftTime: number, leftKey: string, rightTime: number, rightKey: string): number {
+  if (leftTime !== rightTime) return leftTime - rightTime;
+  return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+}
+
 function allTasks(options: ResourcesOptions): FoundTask[] {
   const found: FoundTask[] = [];
   for (const project of options.projects) {
@@ -139,7 +152,7 @@ function allTasks(options: ResourcesOptions): FoundTask[] {
       for (const task of tasks.list({ owner: { type: "bot", id: bot.id } })) found.push({ task, tasks });
     }
   }
-  return found.sort((left, right) => left.task.createdAt - right.task.createdAt);
+  return found.sort((left, right) => byTimeThenKey(left.task.createdAt, left.task.id, right.task.createdAt, right.task.id));
 }
 
 type ChatTarget =
@@ -209,21 +222,17 @@ function projectJson(project: ServedProject): Json {
   };
 }
 
-const SENDER_TYPES = new Set(["person", "session", "server"]);
-
 /** A message as a client reads it, with the text the server added and its sender when stored. */
 export function messageJson(message: ChatMessage): Json {
-  // The two fields come with message senders (task 261217-wzxp); older messages have neither.
-  const extra = message as ChatMessage & { readonly appended?: unknown; readonly sender?: unknown };
-  const sender = extra.sender;
+  const sender = message.sender;
   return {
     id: message.id,
     from: message.role,
     text: message.text,
-    ...(typeof extra.appended === "string" && extra.appended.length > 0 ? { added: extra.appended } : {}),
-    ...(isRecord(sender) && typeof sender.type === "string" && SENDER_TYPES.has(sender.type)
-      ? { sender: { type: sender.type, ...(typeof sender.id === "string" ? { id: sender.id } : {}) } }
-      : {}),
+    ...optional("added", message.appended),
+    ...(sender === undefined
+      ? {}
+      : { sender: sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type } }),
     attachments: message.attachments.map((file) => ({
       name: file.name,
       type: file.type,
@@ -357,14 +366,16 @@ async function answerQuestion(input: HandlerInput, options: ResourcesOptions): P
 }
 
 async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
-  const items: { time: number; item: Json }[] = [];
+  // The key orders items of the same time: the task or chat, then the question.
+  const items: { time: number; key: string; item: Json }[] = [];
   for (const { task, tasks } of allTasks(options)) {
     if (task.state === "pending") {
-      items.push({ time: task.updatedAt, item: { kind: "task", task: taskSummary(tasks, task) } });
+      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task) } });
     } else if (task.state === "working") {
       for (const question of (await options.chats.get(task.id))?.pending ?? []) {
         items.push({
           time: question.askedAt,
+          key: `${task.id}\u0000${question.id}`,
           item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task) },
         });
       }
@@ -372,10 +383,15 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
   }
   for (const id of ownChatIds(options)) {
     for (const question of (await options.chats.get(id))?.pending ?? []) {
-      items.push({ time: question.askedAt, item: { kind: "question", chat: id, question: questionJson(question) } });
+      items.push({
+        time: question.askedAt,
+        key: `${id}\u0000${question.id}`,
+        item: { kind: "question", chat: id, question: questionJson(question) },
+      });
     }
   }
-  return { items: items.sort((left, right) => left.time - right.time).map(({ item }) => item) };
+  items.sort((left, right) => byTimeThenKey(left.time, left.key, right.time, right.key));
+  return { items: items.map(({ item }) => item) };
 }
 
 function readTask(input: HandlerInput, options: ResourcesOptions): Json {
@@ -387,7 +403,12 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
     checks: [...task.rules.checks],
     doneBy: task.rules.doneBy,
     openerMayAccept: task.rules.openerAuthorised,
-    instructions: task.messages.filter((message) => message.note !== true).map((message) => message.text),
+    // The first message is shown as its opener wrote it; the brief added to it is named apart.
+    instructions: task.messages
+      .map((message, index) => ({ message, text: index === 0 ? (task.openerText ?? message.text) : message.text }))
+      .filter(({ message }) => message.note !== true)
+      .map(({ text }) => text),
+    ...optional("brief", task.brief),
     reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent, time: report.time })),
     ...optional("result", task.result),
     ...(check === undefined
@@ -420,7 +441,7 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   };
 }
 
-function openTask(input: HandlerInput, options: ResourcesOptions): Json {
+async function openTask(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const project = projectNamed(options, param(input, "project"));
   const given = body(input);
   const list = (value: unknown): string[] | undefined =>
@@ -431,10 +452,13 @@ function openTask(input: HandlerInput, options: ResourcesOptions): Json {
   const queue = text(given.queue);
   const done = given.done === "accept" || given.done === "checks" ? given.done : undefined;
   const model = text(given.model);
+  // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
+  const chat = projectChatId(project.id);
+  await ensureOwnChat(options, chat, { kind: "project", project });
   const task = project.projects.openTask({
     owner: { type: "project", id: project.id },
     // A person opens a task from the project's page, so the project's chat is its opener.
-    opener: { type: "chat", id: projectChatId(project.id) },
+    opener: { type: "chat", id: chat },
     title: String(given.title),
     message: String(given.text),
     ...optional("model", model),

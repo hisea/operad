@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
 import { revokeClientToken, verifyClientToken } from "../../src/index.ts";
-import { messageJson } from "../../src/connection/resources.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
 import { USAGE, chatEvent, follow, outputReaches, httpFixture, raw, toAcceptance, type HttpFixture } from "./http-support.ts";
 
@@ -19,7 +18,6 @@ async function refusedWith(promise: Promise<unknown>): Promise<{ status: number;
 }
 
 async function openOne(f: HttpFixture, title = "one"): Promise<string> {
-  f.tick(1);
   return (await f.api.openTask("alpha", { title, text: `do ${title}` })).id;
 }
 
@@ -41,13 +39,22 @@ describe("client tokens", () => {
         expect(((await response.json()) as { message: string }).message).toBe("this request has no valid token");
       }
     }
-    // A client token is not an MCP session token either.
-    const mcp = await fetch(f.server.url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${f.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
-    });
-    expect(mcp.status).toBe(401);
+    await f.stop();
+  });
+
+  test("a client token is refused on MCP, for a call and for the event stream", async () => {
+    const f = await httpFixture();
+    const call = (token: string): Promise<Response> =>
+      fetch(f.server.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+    expect((await call(f.token)).status).toBe(401);
+    const events = await fetch(f.server.url, { headers: { authorization: `Bearer ${f.token}` } });
+    expect(events.status).toBe(401);
+    // The session's own token is served there.
+    expect((await call(f.session)).status).toBe(200);
     await f.stop();
   });
 
@@ -95,8 +102,11 @@ describe("tasks", () => {
     expect(opened).toMatchObject({ title: "one", owner: { type: "project", id: "alpha" }, state: "working", step: "work", queue: "default" });
     expect(opened.chat).toBe(opened.id);
     expect(f.alpha.tasks.get(opened.id)?.opener).toEqual({ type: "chat", id: "project-alpha" });
+    // That opener is a chat that exists, on the project's agent and folder.
+    expect(await f.chats.get("project-alpha")).toMatchObject({ agent: "fake", folder: f.alpha.projectPath });
     const second = await openOne(f, "two");
-    expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([opened.id, second]);
+    // Opened at the same time on the injected clock: the server orders them by id.
+    expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([opened.id, second].sort());
     expect((await f.api.listTasks({ project: "alpha", state: "queued" })).tasks).toEqual([
       expect.objectContaining({ id: second, state: "queued", reason: 'queue "default" is full' }),
     ]);
@@ -221,25 +231,24 @@ describe("chats", () => {
     await f.stop();
   });
 
-  test("a message carries the text the server added and its sender when they are stored", () => {
-    const plain = { id: "m1", role: "person", text: "fix it", attachments: [], time: 5, seq: 9 } as const;
-    const stored = { ...plain, appended: "Work in this folder.", sender: { type: "session", id: "lead" } } as const;
-    expect(messageJson(stored)).toEqual({
-      id: "m1",
+  test("a message carries the text the server added and its sender when they are stored", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    await f.chats.post("project-alpha", { text: "fix it" }, {
+      sender: { type: "session", id: "lead" },
+      appended: "Work in this folder.",
+    });
+    await f.chats.post("project-alpha", { text: "and this" });
+    const [sent, plain] = (await f.api.readChat("project-alpha")).messages;
+    expect(sent).toMatchObject({
       from: "person",
       text: "fix it",
       added: "Work in this folder.",
       sender: { type: "session", id: "lead" },
-      attachments: [],
-      time: 5,
     });
-    expect(messageJson(plain)).toEqual({
-      id: "m1",
-      from: "person",
-      text: "fix it",
-      attachments: [],
-      time: 5,
-    });
+    expect(plain).toMatchObject({ from: "person", text: "and this", sender: { type: "person" } });
+    expect(plain?.added).toBeUndefined();
+    await f.stop();
   });
 
   test("a reply to a working task reaches its running session, and one to a queued task waits", async () => {
@@ -254,7 +263,7 @@ describe("chats", () => {
     expect(f.adapter.lastSession?.messages).toEqual(["also this"]);
     const waiting = await f.api.sendMessage(queued, { text: "change it" });
     expect(waiting).toMatchObject({ chat: queued, delivered: false, task: { state: "queued" } });
-    expect(f.alpha.tasks.get(queued)?.messages.map((message) => message.text)).toEqual(["do two", "change it"]);
+    expect((await f.api.readTask(queued)).instructions).toEqual(["do two", "change it"]);
     expect((await f.api.readChat(task)).task?.id).toBe(task);
     f.adapter.lastSession?.end();
     await round;
@@ -267,7 +276,6 @@ describe("the inbox", () => {
     const f = await httpFixture();
     const pending = await openOne(f, "one");
     toAcceptance(f, pending);
-    f.tick(10);
     const asking = await openOne(f, "two");
     expect(f.alpha.tasks.get(asking)?.state).toBe("working");
     f.chats.open({ id: asking, agent: "fake", folder: f.root });
@@ -278,16 +286,19 @@ describe("the inbox", () => {
     session.ask({ id: "q1", prompt: "May I delete it?", choices: [{ label: "allow" }, { label: "deny" }] });
     await chatEvent(f, asking, "question", 1);
 
+    // Both arrived at the same time on the injected clock: the server orders them by task id.
     const inbox = await f.api.readInbox();
-    expect(inbox.items).toEqual([
-      expect.objectContaining({ kind: "task", task: expect.objectContaining({ id: pending, state: "pending", reason: "waiting for acceptance" }) }),
-      expect.objectContaining({
-        kind: "question",
-        chat: asking,
-        question: expect.objectContaining({ id: "q1", text: "May I delete it?" }),
-        task: expect.objectContaining({ id: asking }),
-      }),
-    ]);
+    const waits = expect.objectContaining({
+      kind: "task",
+      task: expect.objectContaining({ id: pending, state: "pending", reason: "waiting for acceptance" }),
+    });
+    const asks = expect.objectContaining({
+      kind: "question",
+      chat: asking,
+      question: expect.objectContaining({ id: "q1", text: "May I delete it?" }),
+      task: expect.objectContaining({ id: asking }),
+    });
+    expect(inbox.items).toEqual(pending < asking ? [waits, asks] : [asks, waits]);
 
     expect((await refusedWith(f.api.answerQuestion(asking, "q1", { choice: "maybe" }))).status).toBe(400);
     expect(await f.api.answerQuestion(asking, "q1", { allow: true })).toEqual({ chat: asking, question: "q1" });
@@ -382,6 +393,42 @@ describe("the routes", () => {
     const wrong = await raw(f, "DELETE", "/v1/tasks", f.token);
     expect(wrong.status).toBe(405);
     expect(wrong.headers.get("allow")).toBe("GET");
+    await f.stop();
+  });
+});
+
+describe("the order of what came at the same time", () => {
+  test("tasks and the inbox are ordered by id when their times are equal", async () => {
+    const f = await httpFixture();
+    // Gathered project first, then bot; the ids order them the other way.
+    const project = f.alpha.openTask({
+      id: "zzzzzz-0001",
+      owner: { type: "project", id: "alpha" },
+      opener: { type: "chat", id: "project-alpha" },
+      message: "do it",
+      rules: {},
+    });
+    f.alpha.tasks.startQueued(undefined, { owner: { type: "project", id: "alpha" } });
+    const bot = f.alpha.tasks.open({
+      id: "000000-0001",
+      owner: { type: "bot", id: "helper" },
+      opener: { type: "chat", id: "bot-helper" },
+      message: "read the mail",
+      rules: {},
+    });
+    expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([bot.id, project.id]);
+
+    toAcceptance(f, project.id);
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    f.adapter.lastSession?.ask({ id: "q1", prompt: "Which one?", freeText: true });
+    await chatEvent(f, "bot-helper", "question", 1);
+    // The bot's chat ("bot-helper") comes before the task ("zzzzzz-0001").
+    expect((await f.api.readInbox()).items.map((item) => (item.kind === "task" ? item.task.id : item.chat))).toEqual([
+      "bot-helper",
+      project.id,
+    ]);
+    f.adapter.lastSession?.end();
     await f.stop();
   });
 });

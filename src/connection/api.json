@@ -351,7 +351,8 @@
           "checks": { "type": "array", "items": { "type": "string" } },
           "doneBy": { "$ref": "#/components/schemas/DoneRule" },
           "openerMayAccept": { "type": "boolean" },
-          "instructions": { "type": "array", "items": { "type": "string" } },
+          "instructions": { "type": "array", "items": { "type": "string" }, "description": "The task's messages that say what to do, the first as its opener wrote it." },
+          "brief": { "type": "string", "description": "The project's brief file added to the first message for the agent, relative to the project." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },
           "check": { "$ref": "#/components/schemas/CheckResult" },
@@ -581,7 +582,7 @@
       },
       "OutputEvent": {
         "type": "object",
-        "description": "The agent's reply as it comes: text goes at character from of the reply so far. The reply's message replaces it.",
+        "description": "The agent's reply while it is written, which is not stored until it ends. A client keeps the reply so far: it cuts it at character from and appends text (so from 0 replaces it all, as it comes on each connect). When the agent's message arrives (a message event from agent), the client clears the reply so far: the message replaces it. Output events have no id.",
         "properties": {
           "type": { "type": "string", "enum": ["output"] },
           "from": { "type": "integer" },
@@ -591,6 +592,7 @@
         "additionalProperties": false
       },
       "ChatEvent": {
+        "description": "One event of a chat's stream, by type: message, question, question-end, task, and output (the agent's reply while it is written; see OutputEvent).",
         "oneOf": [
           { "$ref": "#/components/schemas/MessageEvent" },
           { "$ref": "#/components/schemas/QuestionEvent" },

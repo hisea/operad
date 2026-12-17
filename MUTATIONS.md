@@ -694,3 +694,14 @@ merge.
 | 261217-wzxp-M14 | src/connection/tools.ts | dropped added from each read_task instruction entry | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M15 | src/tasks/runner.ts | did not record the server-added text on the task's message | who sent a task's chat messages > instructions keep server-added failure text out of the chat slice |
 | 261217-wzxp-M16 | src/connection/tools.ts | showed the brief in an instruction's text instead of the opener text and brief name | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-s76j-M27 | src/connection/stream.ts | let a stream grow without limit while its client did not read | a chat's stream > a client that never reads is closed once it falls behind the limit, and resumes from its last id |
+| 261217-s76j-M28 | src/connection/stream.ts | sent one heartbeat and no more | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M29 | src/connection/stream.ts | armed the heartbeat but wrote nothing on it | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M30 | src/connection/stream.ts | kept beating after the stream ended | a chat's stream > writes a comment line on each heartbeat of the injected clock |
+| 261217-s76j-M31 | src/connection/resources.ts | ordered tasks of the same time as gathered, not by id | the order of what came at the same time > tasks and the inbox are ordered by id when their times are equal |
+| 261217-s76j-M32 | src/connection/resources.ts | ordered inbox items of the same time as gathered, not by id | the order of what came at the same time > tasks and the inbox are ordered by id when their times are equal |
+| 261217-s76j-M33 | src/connection/resources.ts | dropped a stored message's added text | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M34 | src/connection/resources.ts | dropped a stored message's sender | chats > a message carries the text the server added and its sender when they are stored |
+| 261217-s76j-M35 | src/connection/resources.ts | opened a person's task with the project's chat as opener without opening that chat | tasks > opens a task from a project and lists and reads it |
+| 261217-s76j-M36 | src/connection/server.ts | served MCP to a client token | client tokens > a client token is refused on MCP, for a call and for the event stream |
+| 261217-s76j-M37 | src/connection/resources.ts | showed a task's first instruction with the brief added to it | tasks > opens a task from a project and lists and reads it |

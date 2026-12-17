@@ -102,7 +102,13 @@ export interface TaskDetail {
   readonly checks: readonly string[];
   readonly doneBy: DoneRule;
   readonly openerMayAccept: boolean;
+  /** The task's messages that say what to do, the first as its opener wrote it. */
   readonly instructions: readonly string[];
+  /**
+   * The project's brief file added to the first message for the agent, relative to the
+   * project.
+   */
+  readonly brief?: string;
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;
@@ -288,8 +294,11 @@ export interface TaskEvent {
 }
 
 /**
- * The agent's reply as it comes: text goes at character from of the reply so far. The
- * reply's message replaces it.
+ * The agent's reply while it is written, which is not stored until it ends. A client keeps
+ * the reply so far: it cuts it at character from and appends text (so from 0 replaces it
+ * all, as it comes on each connect). When the agent's message arrives (a message event from
+ * agent), the client clears the reply so far: the message replaces it. Output events have no
+ * id.
  */
 export interface OutputEvent {
   readonly type: "output";
@@ -297,6 +306,10 @@ export interface OutputEvent {
   readonly text: string;
 }
 
+/**
+ * One event of a chat's stream, by type: message, question, question-end, task, and output
+ * (the agent's reply while it is written; see OutputEvent).
+ */
 export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | TaskEvent | OutputEvent;
 
 export interface AgentSetting {

@@ -186,13 +186,17 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var checks: [String]
     public var doneBy: DoneRule
     public var openerMayAccept: Bool
+    /// The task's messages that say what to do, the first as its opener wrote it.
     public var instructions: [String]
+    /// The project's brief file added to the first message for the agent, relative to the
+    /// project.
+    public var brief: String?
     public var reports: [Report]
     public var result: String?
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], brief: String? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -209,6 +213,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.doneBy = doneBy
         self.openerMayAccept = openerMayAccept
         self.instructions = instructions
+        self.brief = brief
         self.reports = reports
         self.result = result
         self.check = check
@@ -570,8 +575,11 @@ public struct TaskEvent: Codable, Sendable, Equatable {
     }
 }
 
-/// The agent's reply as it comes: text goes at character from of the reply so far. The
-/// reply's message replaces it.
+/// The agent's reply while it is written, which is not stored until it ends. A client keeps
+/// the reply so far: it cuts it at character from and appends text (so from 0 replaces it
+/// all, as it comes on each connect). When the agent's message arrives (a message event from
+/// agent), the client clears the reply so far: the message replaces it. Output events have no
+/// id.
 public struct OutputEvent: Codable, Sendable, Equatable {
     public var type: String
     public var from: Int
@@ -584,6 +592,8 @@ public struct OutputEvent: Codable, Sendable, Equatable {
     }
 }
 
+/// One event of a chat's stream, by type: message, question, question-end, task, and output
+/// (the agent's reply while it is written; see OutputEvent).
 public enum ChatEvent: Codable, Sendable, Equatable {
     case message(MessageEvent)
     case question(QuestionEvent)

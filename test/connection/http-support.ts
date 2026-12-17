@@ -24,9 +24,10 @@ import {
   openProjects,
   openStore,
   startMcpServer,
+  type ResourcesOptions,
   type SubscriptionUsage,
 } from "../../src/index.ts";
-import { tempRoot } from "../support.ts";
+import { manualClock, tempRoot } from "../support.ts";
 import { writeSettings } from "./support.ts";
 
 const ROUTES = routesOf(API);
@@ -68,8 +69,9 @@ export async function httpFixture() {
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
   writeSettings(alphaPath, { queues: { default: { agents: ["fake"], places: 1 } } });
-  let now = 1_000;
-  const clock = (): number => now;
+  // The store's time stands still: ties in time are ordered by the server alone.
+  const clock = (): number => 1_000;
+  const beats = manualClock();
   const store = openStore({ path: join(root, "store.sqlite"), clock });
   const adapter = new FakeAdapter("fake");
   const chats = openChats({ store, adapters: [adapter], clock });
@@ -77,19 +79,19 @@ export async function httpFixture() {
   const bots = openBots({ store, home: root, clock });
   bots.create({ name: "helper", agent: "fake", model: "small" });
   const logged: string[] = [];
-  const server = startMcpServer({
-    store,
-    chats,
-    projects: [{ id: "alpha", projects: alpha }],
-    log: (line) => logged.push(line),
-    resources: {
-      tasks: alpha.tasks,
-      bots,
-      agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
-      agentNames: ["fake", "pi"],
-      readUsage: () => Promise.resolve(USAGE),
-    },
-  });
+  const projects = [{ id: "alpha", projects: alpha }];
+  const log = (line: string): void => void logged.push(line);
+  const given = {
+    tasks: alpha.tasks,
+    bots,
+    agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
+    agentNames: ["fake", "pi"],
+    readUsage: () => Promise.resolve(USAGE),
+    clock: beats,
+  };
+  const server = startMcpServer({ store, chats, projects, log, resources: given });
+  /** What the server's resources run with, for a test that calls a part directly. */
+  const resources: ResourcesOptions = { ...given, store, chats, projects, log };
   const { token } = createClientToken(store, { client: "desktop" });
   const session = createSessionToken(store, { session: "lead", projects: ["alpha"] }).token;
   const checked: Promise<void>[] = [];
@@ -116,9 +118,8 @@ export async function httpFixture() {
     logged,
     api: client(),
     client,
-    tick(ms: number): void {
-      now += ms;
-    },
+    beats,
+    resources,
     async stop(): Promise<void> {
       await Promise.all(checked);
       await server.stop();
