@@ -282,12 +282,14 @@ test("DoneIsLatest: a done task's last instruction is what reached main", async 
     const firstMerge = tasks.runMerge("a");
     expect(calls).toBe(1);
     const replied = tasks.reply("a", "change it before merging");
-    expect(replied.step).toBe("work");
+    expect(replied.state).toBe("queued");
+    expect(replied.step).toBeUndefined();
     releases[0]?.({ ok: true });
     await firstMerge;
-    expect(tasks.get("a")?.state).toBe("working");
+    expect(tasks.get("a")?.state).toBe("queued");
     expect(tasks.get("a")?.merged).toBe(-1);
 
+    tasks.start("a");
     tasks.finishWork("a");
     await tasks.runChecks("a");
     const secondMerge = tasks.runMerge("a");

@@ -412,7 +412,7 @@ describe("the five states and the rules from the TLA+ pass", () => {
     }
   });
 
-  test("a reply before the merge wrote main stops the merge and sends the task back to working", async () => {
+  test("a reply before the merge wrote main stops the merge and returns the task to its queue", async () => {
     let release: ((result: MergeRunResult) => void) | undefined;
     let sawAbort = false;
     const merger: TaskMerger = {
@@ -436,19 +436,21 @@ describe("the five states and the rules from the TLA+ pass", () => {
       const running = tasks.runMerge("a");
       expect(release).toBeDefined();
       const replied = tasks.reply("a", "change the wording first");
-      expect(replied.state).toBe("working");
-      expect(replied.step).toBe("work");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+      expect(replied.reason).toBe('waiting for a place in queue "default"');
       expect(replied.mergingRevision).toBeUndefined();
       expect(replied.merged).toBe(-1);
       expect(sawAbort).toBe(true);
 
       release?.({ ok: true });
       const afterMerge = await running;
-      expect(afterMerge.state).toBe("working");
-      expect(afterMerge.step).toBe("work");
+      expect(afterMerge.state).toBe("queued");
+      expect(afterMerge.step).toBeUndefined();
       expect(afterMerge.merged).toBe(-1);
-      expect(tasks.get("a")?.state).toBe("working");
+      expect(tasks.get("a")?.state).toBe("queued");
 
+      tasks.start("a");
       tasks.finishWork("a");
       expect(tasks.get("a")?.head).toBe(2);
       tasks.checkPassed("a");
@@ -602,10 +604,11 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
       openBasic(tasks, "a");
       driveToMerge(tasks, "a");
       const replied = tasks.reply("a", "new instruction");
-      expect(replied.step).toBe("work");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
       expect(() => tasks.completeMerge("a", 1)).toThrow(TaskStateError);
       expect(() => tasks.completeMerge("a")).toThrow(TaskStateError);
-      expect(tasks.get("a")?.state).toBe("working");
+      expect(tasks.get("a")?.state).toBe("queued");
     } finally {
       store.close();
     }

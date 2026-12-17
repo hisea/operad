@@ -870,6 +870,23 @@ class TaskService implements Tasks {
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     this.abortActive(id);
+    if (task.state === "working" && task.step === "merge") {
+      // A merge holds no place: a reply stops it and returns the task to its queue.
+      const preparing = task.prepareAgain === true;
+      const map = taskMap(this.store);
+      const queued = changeTask(withMessage, now, {
+        state: "queued",
+        step: preparing ? "prepare" : undefined,
+        reason: undefined,
+        agent: undefined,
+        mergingRevision: undefined,
+        prepareCancelled: undefined,
+      });
+      const next = this.refreshDependencyState(queued, map, now);
+      const saved = saveTask(this.store, next, "tasks:reply");
+      this.leaveWorking(id);
+      return saved;
+    }
     if (task.state === "working") {
       this.stopTaskSession(id);
       const preparing = task.step === "prepare" || task.prepareAgain === true;

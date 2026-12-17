@@ -670,8 +670,11 @@ describe("projects rework fixes", () => {
       projects.tasks.finishWork("t1");
       const first = await projects.runChecks("t1");
       expect(first.step).toBe("merge");
-      projects.tasks.reply("t1", "second round");
+      const replied = projects.tasks.reply("t1", "second round");
+      expect(replied.state).toBe("queued");
+      expect(replied.reason).toBe('waiting for a place in queue "default"');
       git(repo, ["merge", "--ff-only", commit]);
+      projects.tasks.start("t1");
       projects.tasks.finishWork("t1");
       const result = await projects.runChecks("t1");
       expect(result.state).toBe("done");

@@ -608,3 +608,4 @@ merge.
 | 261217-vfrf-M5 | src/tasks/runner.ts | did not schedule the queue when a merge ended | a started task > two accepted tasks merge one after the other with no running task or other event |
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-vfrf-M6 | src/tasks/tasks.ts | sent a reply to a merging task straight back to working instead of its queue | a task's merge takes no queue place or agent > a reply to a merging task goes to the queue and it starts only when a place is free |

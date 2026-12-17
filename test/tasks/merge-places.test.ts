@@ -260,4 +260,67 @@ describe("a task's merge takes no queue place or agent", () => {
       }
     }
   });
+
+  test("a reply to a merging task goes to the queue and it starts only when a place is free", async () => {
+    let release: ((result: MergeRunResult) => void) | undefined;
+    let sawAbort = false;
+    const merger: TaskMerger = {
+      merge(_task, signal) {
+        signal.addEventListener("abort", () => {
+          sawAbort = true;
+        });
+        return new Promise<MergeRunResult>((resolve) => {
+          release = resolve;
+        });
+      },
+    };
+    const { tasks, store, limiter } = await setup({ merge: merger });
+    try {
+      openTask(tasks, "a");
+      openTask(tasks, "b");
+      driveToPending(tasks, "b");
+      tasks.start("a");
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      expect(tasks.accept("b", "person").step).toBe("merge");
+      expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+
+      const running = tasks.runMerge("b");
+      if (release === undefined) throw new Error("the merge did not start");
+      const replied = tasks.reply("b", "change it before merging");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+      expect(replied.reason).toBe('waiting for a place in queue "q"');
+      expect(replied.agent).toBeUndefined();
+      expect(replied.mergingRevision).toBeUndefined();
+      expect(replied.accepted).toBe(false);
+      expect(replied.merged).toBe(-1);
+      expect(sawAbort).toBe(true);
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+      expect(tasks.tick().started).toEqual([]);
+
+      release({ ok: true });
+      const afterMerge = await running;
+      expect(afterMerge.state).toBe("queued");
+      expect(afterMerge.merged).toBe(-1);
+      expect(tasks.get("b")?.state).toBe("queued");
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+
+      tasks.close("a");
+      expect(tasks.queuePlacesUsed("q")).toBe(0);
+      const started = tasks.tick().started;
+      expect(started.map((task) => task.id)).toEqual(["b"]);
+      expect(tasks.get("b")).toMatchObject({
+        state: "working",
+        step: "work",
+        agent: "fake",
+      });
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
+      expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
+      expect(limiter.used("fake")).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
 });
