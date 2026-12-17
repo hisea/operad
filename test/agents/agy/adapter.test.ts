@@ -1,8 +1,8 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgyAdapter } from "../../../src/agents/agy/index.ts";
+import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
   cleanupTempRoots,
@@ -48,6 +48,7 @@ async function setup(
     readonly model?: string;
     readonly effort?: string;
     readonly vars?: Record<string, string>;
+    readonly readOnlyTools?: readonly string[];
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -64,6 +65,7 @@ async function setup(
     geminiDir: join(root, "gemini-home"),
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.effort === undefined ? {} : { effort: options.effort }),
+    ...(options.readOnlyTools === undefined ? {} : { readOnlyTools: options.readOnlyTools }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -203,20 +205,116 @@ describe("the agy adapter", () => {
     expect(permissions.deny).toContain(`write_file(${readable})`);
   });
 
-  test("a level below full or a read-only directory is refused before agy starts", async () => {
+  test("a level below full is refused before agy starts, and so is continuing a read-only session", async () => {
     const levelEnv = await setup("done");
     const level = await runSession(await levelEnv.adapter.start(request(levelEnv, { level: "edits" })));
     expect(level.end.reason).toBe("failed");
     expect(level.end.message).toContain("full access level");
     expect(levelEnv.sent()).toEqual([]);
 
-    const readOnlyEnv = await setup("done");
-    const readOnly = await runSession(
-      await readOnlyEnv.adapter.start(request(readOnlyEnv, { readOnly: true })),
+    const resumeEnv = await setup("done");
+    const resumed = await runSession(
+      await resumeEnv.adapter.resume({ ...request(resumeEnv, { readOnly: true }), sessionId: "session-7" }),
     );
-    expect(readOnly.end.reason).toBe("failed");
-    expect(readOnly.end.message).toContain("readOnly");
-    expect(readOnlyEnv.sent()).toEqual([]);
+    expect(resumed.end.reason).toBe("failed");
+    expect(resumed.end.message).toContain("readOnly");
+    expect(resumeEnv.sent()).toEqual([]);
+  });
+
+  test("a read-only run starts its own agent, whose tools all read or ask, and denies every write", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(
+      await env.adapter.start(request(env, { readOnly: true, level: "edits" })),
+    );
+    expect(end.reason).toBe("done");
+    const start = env.sent().find((line) => line["type"] === "start");
+    const agent = String(start?.["agent"]);
+    expect(agent).toMatch(/^operad-read-only-[0-9a-f]{16}$/);
+    const argv = start?.["argv"] as string[];
+    expect(argv.slice(argv.indexOf("--agent"), argv.indexOf("--agent") + 2)).toEqual(["--agent", agent]);
+    const file = String(start?.["agentFile"]);
+    expect(file).toContain("tools: [read_file, run_command, search_web]\n");
+    expect(file).toContain("inheritCustomizations: false\n");
+    expect(file).toContain(`description: ${JSON.stringify(AGY_TOOL_TABLE.readOnlyAgent.description)}\n`);
+    expect(file).toContain(`\n${AGY_TOOL_TABLE.readOnlyAgent.instructions}\n`);
+    expect(file).toContain(`/operad-read-only/${agent}-marker"]`);
+    const permissions = start?.["permissions"] as { deny?: string[] };
+    expect(permissions.deny).toContain("write_file(/)");
+    expect(permissions.deny).toContain("edit_file(/)");
+    expect(promptTextOf(env)).toContain("hello");
+  });
+
+  test("a person's read-only list naming a tool agy runs without asking fails before agy starts", async () => {
+    const env = await setup("done", { readOnlyTools: ["read_file", "swarm"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toBe(
+      "agents.agy.readOnlyTools names swarm, which agy runs without asking, so a read-only run cannot have it",
+    );
+    expect(env.sent()).toEqual([]);
+  });
+
+  test("a person's narrower read-only list is the agent's tool list", async () => {
+    const env = await setup("done", { readOnlyTools: ["read_file"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("done");
+    const file = String(env.sent().find((line) => line["type"] === "start")?.["agentFile"]);
+    expect(file).toContain("tools: [read_file]\n");
+    expect(file).toContain("inheritCustomizations: false\n");
+  });
+
+  test("a full run ignores the person's read-only list", async () => {
+    const env = await setup("done", { readOnlyTools: ["swarm"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+    expect(end.reason).toBe("done");
+  });
+
+  test("a read-only run's agent is named anew each time", async () => {
+    const first = await setup("done");
+    await runSession(await first.adapter.start(request(first, { readOnly: true })));
+    const second = await setup("done");
+    await runSession(await second.adapter.start(request(second, { readOnly: true })));
+    const agentOf = (env: TestEnv): unknown => env.sent().find((line) => line["type"] === "start")?.["agent"];
+    expect(agentOf(first)).not.toEqual(agentOf(second));
+  });
+
+  test("a full run starts agy's default agent and adds no write deny", async () => {
+    const env = await setup("done");
+    await runSession(await env.adapter.start(request(env, { level: "full" })));
+    const start = env.sent().find((line) => line["type"] === "start");
+    expect(start?.["agent"]).toBeNull();
+    const permissions = start?.["permissions"] as { deny?: string[] };
+    expect(permissions.deny).not.toContain("write_file(/)");
+  });
+
+  test("a read-only run whose agent agy did not start is refused before the prompt", async () => {
+    const env = await setup("done", { vars: { FAKE_AGY_AGENT: "fallback" } });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("marker");
+    expect(env.methods()).not.toContain("session/prompt");
+  });
+
+  test("a read-only run takes the command list sent before the session's answer", async () => {
+    const env = await setup("done", { vars: { FAKE_AGY_AGENT: "early" } });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("done");
+    expect(env.methods()).toContain("session/prompt");
+  });
+
+  test("a read-only run keeps its own agent files out of the user's Gemini directory", async () => {
+    const env = await setup("done");
+    const home = join(env.root, "gemini-home");
+    mkdirSync(join(home, "config", "agents"), { recursive: true });
+    writeFileSync(join(home, "config", "agents", "mine.md"), "mine");
+    writeFileSync(join(home, "config", "config.json"), "{}");
+    await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    const start = env.sent().find((line) => line["type"] === "start");
+    const dir = String(start?.["geminiDir"]);
+    expect(start?.["configAgents"]).toEqual(["mine.md", `${String(start?.["agent"])}.md`]);
+    expect(readdirSync(join(home, "config", "agents"))).toEqual(["mine.md"]);
+    expect(readdirSync(home).sort()).toEqual(["config"]);
+    expect(existsSync(dir)).toBe(false);
   });
 
   test("a denied command is refused and a logged denial continues the turn", async () => {

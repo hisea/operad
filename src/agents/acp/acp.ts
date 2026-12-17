@@ -93,6 +93,13 @@ export interface AcpClientOptions {
   readonly mcpServers?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly clientName: string;
   readonly clientVersion?: string | undefined;
+  /**
+   * A command the agent must offer before the prompt is sent. The prompt waits
+   * for the agent's first `available_commands_update`; when that update does
+   * not name this command, the run ends with an error at the session stage and
+   * the prompt is never sent.
+   */
+  readonly requireCommand?: string | undefined;
   /** The session is open (or loaded) and the settings are about to be sent. */
   readonly onReady?: ((sessionId: string) => void) | undefined;
   /** Each `session/update` of the running prompt, in order. */
@@ -165,6 +172,10 @@ export class AcpClient {
   private steers = false;
   private cancelling = false;
   private promptSent = false;
+  /** Whether the agent's first command list named `requireCommand`; undefined until one arrived. */
+  private offered: boolean | undefined;
+  /** The settings are applied and the prompt waits for the agent's command list. */
+  private awaitingCommands = false;
 
   constructor(options: AcpClientOptions) {
     this.options = options;
@@ -287,6 +298,18 @@ export class AcpClient {
 
   private handleNotification(method: string, params: unknown): void {
     if (method !== "session/update" || !isRecord(params)) return;
+    const required = this.options.requireCommand;
+    if (
+      required !== undefined &&
+      this.offered === undefined &&
+      !this.promptSent &&
+      isRecord(params.update) &&
+      params.update.sessionUpdate === "available_commands_update"
+    ) {
+      this.offered = commandNames(params.update.availableCommands).includes(required);
+      if (this.awaitingCommands) this.sendPrompt();
+      return;
+    }
     // Until the prompt is sent, an update is what `session/load` replays.
     if (this.phase !== "prompt" || !this.promptSent) return;
     const update = params.update;
@@ -423,8 +446,35 @@ export class AcpClient {
       );
       return;
     }
+    this.sendPrompt();
+  }
+
+  /** Sends the prompt, once the agent offered the command the run requires. */
+  private sendPrompt(): void {
+    const session = this.session;
+    if (session === null || this.phase === "done") return;
+    const required = this.options.requireCommand;
+    if (required !== undefined) {
+      if (this.offered === undefined) {
+        this.awaitingCommands = true;
+        return;
+      }
+      if (!this.offered) {
+        this.fail("session", {
+          code: -32603,
+          message: `the agent did not offer the command ${required}, so it is not running the agent it was given`,
+        });
+        return;
+      }
+    }
     this.phase = "prompt";
     this.promptSent = true;
     this.send(this.request("session/prompt", { sessionId: session, prompt: this.options.prompt }, "prompt"));
   }
+}
+
+/** The names in an `available_commands_update` list. */
+function commandNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => (isRecord(item) && typeof item.name === "string" ? [item.name] : []));
 }

@@ -13,9 +13,10 @@
 
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, parse, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import type { AccessProfile } from "../access/index.ts";
+import { AGY_TOOL_TABLE, readOnlyToolsProblem } from "./tools.ts";
 
 /** The file tools whose paths a deny rule covers. */
 const FILE_TOOLS = ["read_file", "write_file", "edit_file"] as const;
@@ -235,6 +236,12 @@ export async function agyPermissionRules(
   // A write under a read path asks at every level, `full` included; the
   // profile's own `askPaths` do not ask at `full` (ADR 0025 D8).
   for (const path of readable) for (const tool of WRITE_TOOLS) ask.add(`${tool}(${path})`);
+  if (profile.readOnly === true) {
+    // A read-only run writes no file anywhere: the deny covers every path,
+    // the artifact writes that do not ask the ACP client included.
+    const root = parse(resolve(cwd)).root;
+    for (const tool of WRITE_TOOLS) deny.add(`${tool}(${root})`);
+  }
   if (profile.level !== "full") {
     for (const written of profile.askPaths ?? []) {
       const path = absolutePath(written, cwd);
@@ -315,6 +322,72 @@ async function readSettings(path: string): Promise<unknown> {
   }
 }
 
+/**
+ * The file in the temporary directory that names its layout: the directories
+ * the step made as real ones mirroring the user's own (`mirrored`), and the
+ * entries the step wrote for the run alone (`own`), each relative to the
+ * directory. The end of the run copies back from inside a mirrored directory
+ * and never copies an own entry.
+ */
+const LAYOUT_MANIFEST = ".operad-layout.json";
+
+/** The directory, in the temporary one, that holds the read-only agent's marker skill. */
+const READ_ONLY_DIR = "operad-read-only";
+
+/** The command a read-only agent's marker skill offers, which the run checks before its prompt. */
+export function agyReadOnlyMarker(agent: string): string {
+  return `${agent}-marker`;
+}
+
+/** The read-only agent one run writes: its random name, and what `agy-tools.json` (narrowed by the person) gives it. */
+export interface AgyReadOnlyAgent {
+  readonly name: string;
+  readonly description: string;
+  readonly instructions: string;
+  readonly tools: readonly string[];
+}
+
+/**
+ * The Markdown file of a read-only run's own agent. Its description,
+ * instructions and tools come from `agy-tools.json`, narrowed by the person's
+ * settings. The rest is fixed here, because it is what makes the run safe
+ * whatever a file says: the tool list is checked again so no `unheld` or
+ * unknown tool gets in; `inheritCustomizations: false` keeps out the user's
+ * and the project's skills, plugins and subagent types; the agent is a main
+ * agent and never a subagent; and its marker skill offers the command the ACP
+ * client waits for, since agy falls back to its default agent, with every
+ * tool, when the agent `--agent` names is not found.
+ */
+export function agyReadOnlyAgentFile(agent: AgyReadOnlyAgent, skillDir: string): string {
+  const problem = readOnlyToolsProblem(agent.tools, AGY_TOOL_TABLE, "the read-only agent's tool list");
+  if (problem !== undefined) throw new Error(problem);
+  return [
+    "---",
+    `name: ${agent.name}`,
+    `description: ${JSON.stringify(agent.description)}`,
+    "mainAgent: true",
+    "subagent: false",
+    "inheritCustomizations: false",
+    `skills: [${JSON.stringify(skillDir)}]`,
+    `tools: [${agent.tools.join(", ")}]`,
+    "---",
+    `# ${agent.name}`,
+    agent.instructions,
+    "",
+  ].join("\n");
+}
+
+function markerSkillFile(agent: string): string {
+  return [
+    "---",
+    `name: ${agyReadOnlyMarker(agent)}`,
+    "description: Marks the agent of this run. It does nothing; do not use it.",
+    "---",
+    "Do nothing.",
+    "",
+  ].join("\n");
+}
+
 /** What a temporary settings directory needs to read the user's own directory. */
 export interface AgySettingsOptions {
   /** The user's Gemini directory; defaults to `defaultGeminiDir()`. A test names its own. */
@@ -325,12 +398,35 @@ export interface AgySettingsOptions {
   readonly signal?: AbortSignal | undefined;
   /** The most directories the nested `.git` walk visits; `MAX_GIT_WALK_DIRS` unless a test names another. */
   readonly maxGitDirs?: number | undefined;
+  /**
+   * The read-only agent to write for this run, which `--agent` selects by
+   * name; unset writes none. The name must be one a project cannot guess:
+   * a project's own agent of the same name takes its place.
+   */
+  readonly readOnlyAgent?: AgyReadOnlyAgent | undefined;
+}
+
+/** Mirrors every entry of `source` into `target`, except the names in `except`. */
+async function mirrorEntries(
+  source: string,
+  target: string,
+  at: string,
+  except: readonly string[],
+  copies: string[],
+): Promise<void> {
+  if (!(await exists(source))) return;
+  for (const entry of await readdir(source)) {
+    if (except.includes(entry)) continue;
+    await mirror(join(source, entry), join(target, entry), at.length === 0 ? entry : join(at, entry), copies);
+  }
 }
 
 /**
  * Makes a temporary Gemini directory for one run: every entry of the user's
  * own directory is linked beside a settings file whose `permissions` also
- * carry `profile`'s path rules.
+ * carry `profile`'s path rules. With `readOnlyAgent`, its `config` and
+ * `config/agents` are real directories mirroring the user's, and the agent's
+ * file is added to `config/agents`.
  */
 export async function createAgySettingsDir(
   profile: AccessProfile,
@@ -345,21 +441,34 @@ export async function createAgySettingsDir(
       ...(options.maxGitDirs === undefined ? {} : { maxGitDirs: options.maxGitDirs }),
     });
     const copies: string[] = [];
+    const mirrored = ["antigravity-cli"];
+    const own: string[] = [];
+    const agent = options.readOnlyAgent?.name;
+    const readOnlyAgent = options.readOnlyAgent;
     await mkdir(app, { recursive: true });
-    if (await exists(base)) {
-      for (const entry of await readdir(base)) {
-        if (entry === "settings.json" || entry === "antigravity-cli") continue;
-        await mirror(join(base, entry), join(dir, entry), entry, copies);
-      }
-      const baseApp = join(base, "antigravity-cli");
-      if (await exists(baseApp)) {
-        for (const entry of await readdir(baseApp)) {
-          if (entry === "settings.json") continue;
-          await mirror(join(baseApp, entry), join(app, entry), `${join("antigravity-cli", entry)}`, copies);
-        }
-      }
+    await mirrorEntries(
+      base,
+      dir,
+      "",
+      ["settings.json", "antigravity-cli", ...(agent === undefined ? [] : ["config"])],
+      copies,
+    );
+    await mirrorEntries(join(base, "antigravity-cli"), app, "antigravity-cli", ["settings.json"], copies);
+    if (agent !== undefined) {
+      const config = join(dir, "config");
+      const agents = join(config, "agents");
+      await mkdir(agents, { recursive: true });
+      mirrored.push("config", join("config", "agents"));
+      await mirrorEntries(join(base, "config"), config, "config", ["agents"], copies);
+      await mirrorEntries(join(base, "config", "agents"), agents, join("config", "agents"), [`${agent}.md`], copies);
+      const skillDir = join(dir, READ_ONLY_DIR, agyReadOnlyMarker(agent));
+      await mkdir(skillDir, { recursive: true });
+      await writeFile(join(skillDir, "SKILL.md"), markerSkillFile(agent));
+      if (readOnlyAgent !== undefined) await writeFile(join(agents, `${agent}.md`), agyReadOnlyAgentFile(readOnlyAgent, skillDir));
+      own.push(READ_ONLY_DIR, join("config", "agents", `${agent}.md`));
     }
     await writeFile(join(dir, COPY_MANIFEST), `${JSON.stringify(copies)}\n`);
+    await writeFile(join(dir, LAYOUT_MANIFEST), `${JSON.stringify({ mirrored, own })}\n`);
     // Both settings files carry the run's rules, so a permission the user
     // pre-approved in either one still reaches the profile.
     if (await exists(join(base, "settings.json"))) {
@@ -379,44 +488,59 @@ export async function createAgySettingsDir(
   }
 }
 
-/** Whether a directory entry is one of the run's own files rather than a link to the user's. */
-function ownFile(entry: { readonly name: string; isSymbolicLink(): boolean }, skip: readonly string[]): boolean {
-  return !skip.includes(entry.name) && !entry.isSymbolicLink();
+/** The step's own files, which are never the user's: their own settings are left as they were. */
+const STEP_FILES = ["settings.json", COPY_MANIFEST, LAYOUT_MANIFEST, join("antigravity-cli", "settings.json")];
+
+/** What the end of a run reads of a temporary directory's layout. */
+interface Layout {
+  readonly mirrored: ReadonlySet<string>;
+  readonly skip: ReadonlySet<string>;
+  readonly copies: ReadonlySet<string>;
 }
 
 /**
  * Copies back what the agent created inside the temporary directory: a file or
- * a directory that is not one of the links to the user's own entries, and not a
- * copy the step itself took, was made or replaced by the agent, so removing the
- * directory whole would lose it.
+ * a directory that is not one of the links to the user's own entries, not a
+ * copy the step itself took and not one of the step's own files, was made or
+ * replaced by the agent, so removing the directory whole would lose it. A
+ * directory the step made as a mirror of the user's is entered, not copied.
  */
-async function copyBack(
-  from: string,
-  to: string,
-  skip: readonly string[],
-  copies: ReadonlySet<string>,
-  at = "",
-): Promise<void> {
+async function copyBack(from: string, to: string, layout: Layout, at = ""): Promise<void> {
   if (!(await exists(from))) return;
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const relative = at.length === 0 ? entry.name : join(at, entry.name);
-    if (!ownFile(entry, skip)) continue;
+    if (layout.skip.has(relative) || entry.isSymbolicLink()) continue;
     // A copy the step took holds what the user's file held at the start; the
     // user's own may have changed since, so it stays the one in force.
-    if (copies.has(relative)) continue;
+    if (layout.copies.has(relative)) continue;
+    if (layout.mirrored.has(relative) && entry.isDirectory()) {
+      await copyBack(join(from, entry.name), join(to, entry.name), layout, relative);
+      continue;
+    }
     await mkdir(to, { recursive: true });
     await cp(join(from, entry.name), join(to, entry.name), { recursive: true, force: true });
   }
 }
 
-/** The entries the step mirrored by a copy rather than a link, as the run recorded them. */
-async function copiesIn(dir: string): Promise<Set<string>> {
+/** The strings of a manifest, or of one key of it; none when it cannot be read. */
+async function manifestList(path: string, key?: string): Promise<string[]> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(join(dir, COPY_MANIFEST), "utf8"));
-    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return stringList(key === undefined ? parsed : isRecord(parsed) ? parsed[key] : undefined);
   } catch {
-    return new Set();
+    return [];
   }
+}
+
+/** The layout of a temporary directory, as the run recorded it. */
+async function layoutOf(dir: string): Promise<Layout> {
+  const mirrored = await manifestList(join(dir, LAYOUT_MANIFEST), "mirrored");
+  return {
+    // A directory without a recorded layout mirrors only `antigravity-cli`.
+    mirrored: new Set(mirrored.length === 0 ? ["antigravity-cli"] : mirrored),
+    skip: new Set([...STEP_FILES, ...(await manifestList(join(dir, LAYOUT_MANIFEST), "own"))]),
+    copies: new Set(await manifestList(join(dir, COPY_MANIFEST))),
+  };
 }
 
 /**
@@ -425,11 +549,8 @@ async function copiesIn(dir: string): Promise<Set<string>> {
  */
 export async function removeAgySettingsDir(dir: string, geminiDir?: string): Promise<void> {
   const base = geminiDir ?? defaultGeminiDir();
-  const copies = await copiesIn(dir);
   try {
-    await copyBack(dir, base, ["antigravity-cli", "settings.json", COPY_MANIFEST], copies);
-    // The run's own settings file is not the user's: their own is left as it was.
-    await copyBack(join(dir, "antigravity-cli"), join(base, "antigravity-cli"), ["settings.json"], copies, "antigravity-cli");
+    await copyBack(dir, base, await layoutOf(dir));
   } catch {
     // The platform may hold a file open; a later temp cleanup takes it.
   }
