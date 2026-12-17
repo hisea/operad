@@ -1,13 +1,11 @@
-#!/usr/bin/env bun
 /**
- * The `operad` command. Only `mcp` is here yet:
  * `operad mcp --url <endpoint> [--token-file <path>]`. The token comes from
  * `OPERAD_TOKEN` or a file, never from the arguments, which other processes see.
  */
 
 import { readFileSync } from "node:fs";
 import { messageOf } from "../platform/support.ts";
-import { runBridge } from "./bridge.ts";
+import { runBridge } from "../connection/bridge.ts";
 
 function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -29,16 +27,12 @@ export function bridgeTarget(
   return { url, token };
 }
 
-if (import.meta.main) {
-  try {
-    await runBridge({
-      ...bridgeTarget(process.argv.slice(2), process.env),
-      input: Bun.stdin.stream(),
-      write: (line) => void process.stdout.write(`${line}\n`),
-      error: (line) => void process.stderr.write(`${line}\n`),
-    });
-  } catch (error) {
-    process.stderr.write(`operad mcp: ${messageOf(error)}\n`);
-    process.exitCode = 1;
-  }
+/** Runs the bridge until the input ends. */
+export async function runMcp(args: readonly string[], env: Readonly<Record<string, string | undefined>>): Promise<void> {
+  await runBridge({
+    ...bridgeTarget(args, env),
+    input: Bun.stdin.stream(),
+    write: (line) => void process.stdout.write(`${line}\n`),
+    error: (line) => void process.stderr.write(`${line}\n`),
+  });
 }

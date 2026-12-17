@@ -106,7 +106,7 @@ describe("MCP over a git project", () => {
   test("operad mcp forwards stdio to the server with a token from the environment", async () => {
     const f = await fixture();
     const child = Bun.spawn({
-      cmd: [process.execPath, join(import.meta.dir, "../../src/connection/cli.ts"), "mcp", "--url", f.server.url],
+      cmd: [process.execPath, join(import.meta.dir, "../../bin/operad.ts"), "mcp", "--url", f.server.url],
       env: { ...process.env, OPERAD_TOKEN: f.token },
       stdin: "pipe",
       stdout: "pipe",

@@ -1,0 +1,137 @@
+/**
+ * The server process: opens the store, starts the agents, the tasks runner and
+ * the MCP endpoint, and holds the home's lock so only one serve runs per home.
+ */
+
+import { mkdirSync, rmSync } from "node:fs";
+import { defaultAgentNames, readAgentsSettings } from "../agents/index.ts";
+import { startMcpServer } from "../connection/index.ts";
+import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
+import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
+import { messageOf, repeatEvery } from "../platform/support.ts";
+import { openStore } from "../store/index.ts";
+import { openRunner } from "../tasks/runner.ts";
+import { makeAdapter } from "./adapters.ts";
+import { readHomeProjects } from "./home-projects.ts";
+import { lockPath, runFilePath, storePath } from "./home.ts";
+
+/** How often the runner is asked to open due repeat runs. */
+const TICK_MS = 60_000;
+
+export interface ServeOptions {
+  readonly home: string;
+  readonly port: number;
+  readonly log?: ((message: string) => void) | undefined;
+}
+
+export interface RunningServe {
+  readonly url: string;
+  readonly port: number;
+  /** Stops the sessions, the endpoint and the store, and gives the lock back. */
+  stop(): Promise<void>;
+}
+
+/** What `serve.json` holds while a serve runs. */
+export interface RunFile {
+  readonly pid: number;
+  readonly port: number;
+  readonly url: string;
+}
+
+/** The running serve of a home as its run file says; the file may be stale. */
+export function readRunFile(text: string): RunFile | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null) return undefined;
+    const { pid, port, url } = value as Record<string, unknown>;
+    if (typeof pid !== "number" || typeof port !== "number" || typeof url !== "string") return undefined;
+    return { pid, port, url };
+  } catch {
+    return undefined;
+  }
+}
+
+export class ServeAlreadyRunning extends Error {
+  constructor(home: string) {
+    super(`a server already runs on ${home}`);
+    this.name = "ServeAlreadyRunning";
+  }
+}
+
+/** Starts the server on a home. Rejects when another serve holds the home. */
+export async function startServe(options: ServeOptions): Promise<RunningServe> {
+  const { home } = options;
+  const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
+  mkdirSync(home, { recursive: true });
+
+  const held = Promise.withResolvers<void>();
+  const acquired = Promise.withResolvers<void>();
+  const lockRun = withLockFile(
+    lockPath(home),
+    () => {
+      acquired.resolve();
+      return held.promise;
+    },
+    { timeoutMs: 0, label: "serve", onLog: log },
+  );
+  lockRun.catch((error: unknown) => {
+    acquired.reject(error instanceof LockTimeoutError ? new ServeAlreadyRunning(home) : error);
+  });
+  await acquired.promise;
+
+  const undo: (() => void | Promise<void>)[] = [];
+  const unwind = async (): Promise<void> => {
+    for (const step of undo.splice(0).reverse()) {
+      try {
+        await step();
+      } catch (error) {
+        log(`stopping: ${messageOf(error)}`);
+      }
+    }
+    held.resolve();
+    await lockRun;
+  };
+
+  try {
+    const agents = await readAgentsSettings(home);
+    if (!agents.ok) throw new Error(agents.message);
+    const projects = await readHomeProjects(home);
+    if (!projects.ok) throw new Error(projects.message);
+
+    const store = openStore({ path: storePath(home) });
+    undo.push(() => store.close());
+    const adapters = defaultAgentNames(agents.settings).map(makeAdapter);
+    const runner = openRunner({
+      store,
+      adapters,
+      agents: agents.settings,
+      projects: projects.projects,
+      home,
+      log,
+    });
+    undo.push(() => runner.stop());
+    undo.push(repeatEvery(TICK_MS, () => runner.tick()));
+    const mcp = startMcpServer({
+      store,
+      chats: runner.chats,
+      projects: runner.served,
+      port: options.port,
+      log,
+    });
+    undo.push(() => mcp.stop());
+    const port = Number(new URL(mcp.url).port);
+    const run: RunFile = { pid: process.pid, port, url: mcp.url };
+    writeJsonAtomicSync(runFilePath(home), run);
+    undo.push(() => rmSync(runFilePath(home), { force: true }));
+
+    let stopping: Promise<void> | undefined;
+    return {
+      url: mcp.url,
+      port,
+      stop: () => (stopping ??= unwind()),
+    };
+  } catch (error) {
+    await unwind();
+    throw error;
+  }
+}

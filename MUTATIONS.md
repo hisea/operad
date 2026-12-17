@@ -375,7 +375,7 @@ merge.
 | T-0016-M27 | src/connection/bridge.ts | never opened the event stream | the stdio bridge > forwards requests and writes the server's channel messages |
 | T-0016-M28 | src/connection/bridge.ts | did not open the event stream again after it ended | the stdio bridge > opens the event stream again when it ends |
 | T-0016-M29 | src/connection/bridge.ts | did not answer a request the server refused | the stdio bridge > answers each request with an error when the token is refused |
-| T-0016-M30 | src/connection/cli.ts | ignored the token file | the stdio bridge > reads the token from the environment or a file, never an argument |
+| T-0016-M30 | src/cli/mcp.ts | ignored the token file | the stdio bridge > reads the token from the environment or a file, never an argument |
 | T-0016-M31 | src/projects/review.ts | accepted a task whose latest review read an older commit | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
 | T-0016-M32 | src/projects/review.ts | counted a closed review | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
 | T-0016-M33 | src/projects/projects.ts | left a review waiting to be accepted | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
@@ -459,3 +459,16 @@ merge.
 | T-0015-M26 | src/tasks/tasks.ts | checked the older work again when its rules changed after a reply | a reply no round has worked on > keeps the old work from being accepted or checked again |
 | T-0015-M27 | src/chats/chats.ts | made the drain only after an await in run(), as before the fix | a task's chat > a stop right after run keeps the session from starting |
 | T-0015-M28 | src/tasks/runner.ts | did not schedule when an agent place was given back, as before the fix | a started task > starts a waiting task when the agent place frees after the last task change |
+| T-0017-M1 | src/cli/serve.ts | took a different lock file for each start, so two serves ran on one home | startServe > one serve for each home: a second is refused, and a stopped one gives the home back |
+| T-0017-M2 | src/cli/serve.ts | did not undo the start steps when the start failed, so the lock stayed held | startServe > a broken settings file stops the start and leaves the home free |
+| T-0017-M3 | src/cli/serve.ts | did not remove the run file on stop | startServe > one serve for each home: a second is refused, and a stopped one gives the home back |
+| T-0017-M4 | src/cli/service.ts | wrote KeepAlive false in the LaunchAgent | service files > the LaunchAgent text |
+| T-0017-M5 | src/cli/service.ts | wrote Restart=on-failure in the systemd unit | service files > the systemd unit text, quoting a path with a space |
+| T-0017-M6 | src/cli/service.ts | stopped the macOS service with a kill signal that KeepAlive undoes, not an unload | install and uninstall against a service manager > stop and restart go through the manager; on macOS a stop unloads so KeepAlive does not restart |
+| T-0017-M7 | src/cli/service.ts | made the Windows task start at boot, not at logon | service files > the Windows task starts at logon and again when it is not running |
+| T-0017-M8 | src/cli/service.ts | did not enable the Linux unit at install | install and uninstall against a service manager > Linux writes the unit, enables it and starts it |
+| T-0017-M9 | src/cli/home.ts | made the default home the old system's `~/.operad` | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
+| T-0017-M10 | src/cli/doctor.ts | did not read the run file, so a port held by this serve showed as held by another program | doctor > the port is free, held by this serve, or held by another program |
+| T-0017-M11 | src/cli/main.ts | printed the token to stderr, not stdout | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |
+| T-0017-M12 | src/cli/main.ts | did not stop on SIGTERM | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |
+| T-0017-M13 | src/cli/home-projects.ts | accepted any project name | home and port > projects.json is validated |

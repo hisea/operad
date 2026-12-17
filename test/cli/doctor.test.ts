@@ -1,0 +1,155 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runDoctor, formatDoctorLine, type DoctorOptions } from "../../src/cli/doctor.ts";
+import { readHomeProjects } from "../../src/cli/home-projects.ts";
+import { homeOf, portOf, DEFAULT_PORT } from "../../src/cli/home.ts";
+import { settingsOf } from "../../src/cli/main.ts";
+import type { ServiceHost } from "../../src/cli/service.ts";
+import { openStore } from "../../src/index.ts";
+import { makeProject } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+const host = (running: boolean, installed = true): ServiceHost => ({
+  platform: "linux",
+  uid: 1,
+  userHome: "/nowhere",
+  run: () => Promise.resolve({ code: running ? 0 : 3, out: running ? "active\n" : "inactive\n" }),
+  write: () => undefined,
+  remove: () => undefined,
+  exists: () => installed,
+});
+
+async function lines(home: string, extra: Partial<DoctorOptions> = {}) {
+  const found = await runDoctor({
+    home,
+    port: 8766,
+    service: { platform: "linux", label: "l", program: ["bun", "x"], home, port: 8766, path: "" },
+    host: host(false, false),
+    path: "",
+    portFree: () => Promise.resolve(true),
+    ...extra,
+  });
+  return new Map(found.map((line) => [line.check, line]));
+}
+
+describe("home and port", () => {
+  test("the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766", () => {
+    expect(homeOf({})).toMatch(/\/\.operad-next$/);
+    expect(homeOf({ OPERAD_HOME: "/tmp/h" })).toBe("/tmp/h");
+    expect(portOf({})).toBe(DEFAULT_PORT);
+    expect(portOf({ OPERAD_PORT: "9000" })).toBe(9000);
+    expect(() => portOf({ OPERAD_PORT: "x" })).toThrow("OPERAD_PORT");
+    expect(settingsOf(["serve", "--home", "/tmp/a", "--port", "1234"], { OPERAD_HOME: "/tmp/b" })).toEqual({
+      home: "/tmp/a",
+      port: 1234,
+    });
+  });
+
+  test("projects.json is validated", async () => {
+    const root = await tempRoot();
+    expect(await readHomeProjects(root)).toEqual({ ok: true, projects: [] });
+    writeFileSync(join(root, "projects.json"), JSON.stringify({ projects: { a: { path: "repo" } } }));
+    expect(await readHomeProjects(root)).toEqual({ ok: true, projects: [{ id: "a", path: join(root, "repo") }] });
+    for (const bad of [{ projects: { a: {} } }, { projects: { "a b": { path: "x" } } }, { projects: { a: { path: "x", more: 1 } } }, { other: 1 }]) {
+      writeFileSync(join(root, "projects.json"), JSON.stringify(bad));
+      expect((await readHomeProjects(root)).ok).toBe(false);
+    }
+  });
+});
+
+describe("doctor", () => {
+  test("an empty home: every check passes and the service is not installed", async () => {
+    const root = await tempRoot();
+    const home = join(root, "none");
+    mkdirSync(join(root, "other"));
+    writeFileSync(join(root, "other", "agents.json"), JSON.stringify({ agents: { fake: {} } }));
+    const found = await lines(home);
+    // The default agents are not installed here, so only they fail.
+    expect([...found.values()].filter((line) => !line.ok).map((line) => line.check).sort()).toEqual(["agent claude", "agent codex"]);
+    expect([...(await lines(join(root, "other"))).values()].every((line) => line.ok)).toBe(true);
+    expect(found.get("home")?.detail).toContain("does not exist yet");
+    expect(found.get("store")?.detail).toContain("none yet");
+    expect(found.get("service")?.detail).toBe("not installed, not running");
+  });
+
+  test("an agent whose program is not on the path fails; pi runs inside the server", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { claude: {}, pi: {}, fake: {} } }));
+    const found = await lines(root);
+    expect(found.get("agent claude")).toMatchObject({ ok: false, detail: "claude is not on the PATH" });
+    expect(found.get("agent pi")?.ok).toBe(true);
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    expect((await lines(root, { path: bin })).get("agent claude")?.detail).toBe(join(bin, "claude"));
+  });
+
+  test("a broken agents file and an unknown agent name are reported", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "agents.json"), "{");
+    expect((await lines(root)).get("agents settings")?.ok).toBe(false);
+    writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { nobody: {} } }));
+    expect((await lines(root)).get("agent nobody")?.ok).toBe(false);
+  });
+
+  test("projects: a missing folder, a folder with no repository, a bad settings file, a good one", async () => {
+    const root = await tempRoot();
+    mkdirSync(join(root, "plain"));
+    makeProject(join(root, "bad"), {});
+    writeFileSync(join(root, "bad", ".operad", "project.json"), "{ nope");
+    makeProject(join(root, "good"), {});
+    writeFileSync(
+      join(root, "projects.json"),
+      JSON.stringify({
+        projects: { gone: { path: "gone" }, plain: { path: "plain" }, bad: { path: "bad" }, good: { path: "good" } },
+      }),
+    );
+    const found = await lines(root);
+    expect(found.get("project gone")).toMatchObject({ ok: false, detail: expect.stringContaining("is not a folder") });
+    expect(found.get("project plain")).toMatchObject({ ok: false, detail: expect.stringContaining("not a git repository") });
+    expect(found.get("project bad")?.ok).toBe(false);
+    expect(found.get("project good")).toMatchObject({ ok: true });
+  });
+
+  test("the store schema: a new store passes, a newer one fails", async () => {
+    const root = await tempRoot();
+    openStore({ path: join(root, "store.sqlite") }).close();
+    expect((await lines(root)).get("store")).toMatchObject({ ok: true, detail: expect.stringContaining("schema") });
+    const { Database } = await import("bun:sqlite");
+    const database = new Database(join(root, "store.sqlite"));
+    database.run("UPDATE schema_version SET version = 99 WHERE id = 1");
+    database.close();
+    expect((await lines(root)).get("store")?.ok).toBe(false);
+  });
+
+  test("the port is free, held by this serve, or held by another program", async () => {
+    const root = await tempRoot();
+    expect((await lines(root)).get("port")?.detail).toBe("8766 is free");
+    expect((await lines(root, { portFree: () => Promise.resolve(false) })).get("port")).toMatchObject({
+      ok: false,
+      detail: "8766 is held by another program",
+    });
+    writeFileSync(
+      join(root, "serve.json"),
+      JSON.stringify({ pid: process.pid, port: 8766, url: "http://127.0.0.1:8766/mcp" }),
+    );
+    const mine = await lines(root, { portFree: () => Promise.resolve(false), serveAnswers: () => Promise.resolve(true) });
+    expect(mine.get("port")).toMatchObject({ ok: true, detail: `8766 is held by this serve (pid ${process.pid})` });
+    const silent = await lines(root, { portFree: () => Promise.resolve(false), serveAnswers: () => Promise.resolve(false) });
+    expect(silent.get("port")?.ok).toBe(false);
+  });
+
+  test("the service is installed and running, or installed and not", async () => {
+    const root = await tempRoot();
+    expect((await lines(root, { host: host(true) })).get("service")).toMatchObject({ ok: true, detail: "installed, running" });
+    expect((await lines(root, { host: host(false) })).get("service")).toMatchObject({ ok: false, detail: "installed, not running" });
+  });
+
+  test("a line reads ok or FAIL, the check and the detail", () => {
+    expect(formatDoctorLine({ ok: false, check: "port", detail: "taken" })).toBe("FAIL port: taken");
+    expect(formatDoctorLine({ ok: true, check: "port", detail: "free" })).toBe("ok   port: free");
+  });
+});
