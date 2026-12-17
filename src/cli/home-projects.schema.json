@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/home-projects.schema.json",
+  "title": "operad projects of a home",
+  "description": "The projects in $OPERAD_HOME/projects.json: each names a repository folder. The project's own settings are in .operad/project.json inside that folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "projects": {
+      "type": "object",
+      "default": {},
+      "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The repository folder; absolute, or relative to the home."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,159 @@
+/** `operad doctor`: one line per check, saying why the server does not start or answer. */
+
+import { Database } from "bun:sqlite";
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
+import { findProgramPath } from "../platform/command-program.ts";
+import { isAlive } from "../platform/file-lock.ts";
+import { readSchemaVersion } from "../platform/sqlite-schema.ts";
+import { messageOf } from "../platform/support.ts";
+import { SCHEMA_VERSION } from "../store/index.ts";
+import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
+import { AGENT_PROGRAMS } from "./adapters.ts";
+import { readHomeProjects } from "./home-projects.ts";
+import { runFilePath, storePath } from "./home.ts";
+import { readRunFile } from "./serve.ts";
+import { serviceStatus, type ServiceHost, type ServiceSpec } from "./service.ts";
+
+export interface DoctorLine {
+  readonly ok: boolean;
+  readonly check: string;
+  readonly detail: string;
+}
+
+export interface DoctorOptions {
+  readonly home: string;
+  readonly port: number;
+  readonly service: ServiceSpec;
+  readonly host: ServiceHost;
+  /** The PATH agent programs are looked up on. */
+  readonly path?: string | undefined;
+  /** Replaces the check that the port can be listened on. */
+  readonly portFree?: ((port: number) => Promise<boolean>) | undefined;
+  /** Replaces the question whether this home's serve answers. */
+  readonly serveAnswers?: ((url: string) => Promise<boolean>) | undefined;
+}
+
+export function formatDoctorLine(line: DoctorLine): string {
+  return `${line.ok ? "ok  " : "FAIL"} ${line.check}: ${line.detail}`;
+}
+
+function canListen(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
+/** True when something answers the MCP url, even with a refusal for a missing token. */
+async function answers(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(2000) });
+    return response.status === 401;
+  } catch {
+    return false;
+  }
+}
+
+function checkStore(home: string): DoctorLine {
+  const path = storePath(home);
+  if (!existsSync(path)) return { ok: true, check: "store", detail: "none yet; the first serve makes it" };
+  let database: Database | undefined;
+  try {
+    database = new Database(path, { readonly: true });
+    const version = readSchemaVersion(database);
+    if (version === undefined) return { ok: false, check: "store", detail: `${path} has no schema version` };
+    if (version !== SCHEMA_VERSION) {
+      return {
+        ok: version < SCHEMA_VERSION,
+        check: "store",
+        detail:
+          version < SCHEMA_VERSION
+            ? `schema ${version}, the next serve moves it to ${SCHEMA_VERSION}`
+            : `schema ${version} is newer than this build's ${SCHEMA_VERSION}`,
+      };
+    }
+    return { ok: true, check: "store", detail: `schema ${version}` };
+  } catch (error) {
+    return { ok: false, check: "store", detail: `${path} cannot be opened: ${messageOf(error)}` };
+  } finally {
+    database?.close();
+  }
+}
+
+export async function runDoctor(options: DoctorOptions): Promise<readonly DoctorLine[]> {
+  const { home } = options;
+  const lines: DoctorLine[] = [];
+  const add = (ok: boolean, check: string, detail: string): void => void lines.push({ ok, check, detail });
+
+  const isFolder = existsSync(home) && statSync(home).isDirectory();
+  add(true, "home", isFolder ? home : `${home} does not exist yet; serve makes it`);
+
+  lines.push(checkStore(home));
+
+  const agents = await readAgentsSettings(home);
+  add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);
+  const projects = await readHomeProjects(home);
+  add(projects.ok, "projects settings", projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message);
+
+  for (const name of defaultAgentNames(agents.settings)) {
+    if (!(name in AGENT_PROGRAMS)) {
+      add(false, `agent ${name}`, "no agent has this name");
+      continue;
+    }
+    const program = AGENT_PROGRAMS[name];
+    if (program === undefined) {
+      add(true, `agent ${name}`, "runs inside the server");
+      continue;
+    }
+    const found = findProgramPath(program, options.path === undefined ? {} : { path: options.path });
+    add(found !== undefined, `agent ${name}`, found ?? `${program} is not on the PATH`);
+  }
+
+  for (const project of projects.projects) {
+    const check = `project ${project.id}`;
+    if (!existsSync(project.path) || !statSync(project.path).isDirectory()) {
+      add(false, check, `${project.path} is not a folder`);
+      continue;
+    }
+    if (!existsSync(`${project.path}/.git`)) {
+      add(false, check, `${project.path} is not a git repository`);
+      continue;
+    }
+    const settings = await readProjectSettings(project.path);
+    add(
+      settings.ok,
+      check,
+      settings.ok
+        ? `${project.path}, settings ${existsSync(projectSettingsPath(project.path)) ? projectSettingsPath(project.path) : "default"}`
+        : settings.message,
+    );
+  }
+
+  let mine: { readonly url: string; readonly pid: number } | undefined;
+  try {
+    const run = readRunFile(await readFile(runFilePath(home), "utf8"));
+    if (run !== undefined && isAlive(run.pid)) mine = run;
+  } catch {
+    // No run file: no serve.
+  }
+  const heldBySelf = mine !== undefined && (await (options.serveAnswers ?? answers)(mine.url));
+  if (heldBySelf && mine !== undefined) {
+    add(true, "port", `${options.port} is held by this serve (pid ${mine.pid})`);
+  } else {
+    const free = await (options.portFree ?? canListen)(options.port);
+    add(free, "port", free ? `${options.port} is free` : `${options.port} is held by another program`);
+  }
+
+  const status = await serviceStatus(options.service, options.host);
+  add(
+    !status.installed || status.running,
+    "service",
+    `${status.installed ? "installed" : "not installed"}, ${status.running ? "running" : "not running"}`,
+  );
+
+  return lines;
+}

@@ -375,7 +375,7 @@ merge.
 | T-0016-M27 | src/connection/bridge.ts | never opened the event stream | the stdio bridge > forwards requests and writes the server's channel messages |
 | T-0016-M28 | src/connection/bridge.ts | did not open the event stream again after it ended | the stdio bridge > opens the event stream again when it ends |
 | T-0016-M29 | src/connection/bridge.ts | did not answer a request the server refused | the stdio bridge > answers each request with an error when the token is refused |
-| T-0016-M30 | src/connection/cli.ts | ignored the token file | the stdio bridge > reads the token from the environment or a file, never an argument |
+| T-0016-M30 | src/cli/mcp.ts | ignored the token file | the stdio bridge > reads the token from the environment or a file, never an argument |
 | T-0016-M31 | src/projects/review.ts | accepted a task whose latest review read an older commit | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
 | T-0016-M32 | src/projects/review.ts | counted a closed review | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |
 | T-0016-M33 | src/projects/projects.ts | left a review waiting to be accepted | MCP over a git project > a task reads back its check log and diff, and a stale review blocks accepting |

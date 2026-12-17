@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bridgeTarget } from "../../src/connection/cli.ts";
+import { bridgeTarget } from "../../src/cli/mcp.ts";
 import { runBridge } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, listen, open } from "./support.ts";

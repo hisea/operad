@@ -6,7 +6,7 @@
   "description": "operad: bots, tasks in a project, any agent, desktop and phone",
   "license": "MIT",
   "bin": {
-    "operad": "./src/connection/cli.ts"
+    "operad": "./bin/operad.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsc -b",
-    "lint": "oxlint src test scripts",
+    "lint": "oxlint src test scripts bin",
     "test": "bun test",
     "verify": "bash scripts/verify.sh"
   },
