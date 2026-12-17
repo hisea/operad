@@ -68,6 +68,9 @@ interface ActiveRun {
   readonly questions: Map<string, PendingQuestion>;
   readonly agentClosed: Set<string>;
   readonly abort: AbortController;
+  /** Resolves if the round has to wait for a free agent place. */
+  readonly queued: Promise<undefined>;
+  readonly markQueued: () => void;
   ended: boolean;
 }
 
@@ -323,7 +326,8 @@ class ChatService implements Chats {
     const active = this.active.get(id);
     if (active === undefined || active.ended) return false;
     const attempt = (async (): Promise<boolean> => {
-      const session = active.session ?? (await active.sessionReady);
+      // A round waiting for a place takes nothing; the caller must not wait with it.
+      const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
       if (session === undefined || active.ended) return false;
       try {
         if (!(await session.sendMessage(message))) return false;
@@ -699,6 +703,10 @@ class ChatService implements Chats {
     const sessionReady = new Promise<AgentSession | undefined>((resolve) => {
       resolveSession = resolve;
     });
+    let markQueued: () => void = () => undefined;
+    const queued = new Promise<undefined>((resolve) => {
+      markQueued = () => resolve(undefined);
+    });
     const active: ActiveRun = {
       chatId,
       session: undefined,
@@ -709,6 +717,8 @@ class ChatService implements Chats {
       questions: new Map(),
       agentClosed: new Set(),
       abort: new AbortController(),
+      queued,
+      markQueued,
       ended: false,
     };
     this.active.set(chatId, active);
@@ -737,6 +747,7 @@ class ChatService implements Chats {
       const options = {
         holder: chatId,
         signal: active.abort.signal,
+        onWait: () => active.markQueued(),
         ...(held !== undefined && held.agent === adapter.name && !agentPlaceClaimed(held)
           ? { place: held }
           : {}),

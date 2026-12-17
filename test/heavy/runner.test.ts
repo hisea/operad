@@ -141,6 +141,18 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
+  test("stops a later round too for a reply the session does not take", async () => {
+    const w = await world({ checks: ["test -f feature.txt"] });
+    const task = w.open("one");
+    (await w.adapter.session()).end("done");
+    const second = await w.adapter.session();
+    w.runner.tasks.reply(task.id, "name it feature.txt");
+    const third = await w.adapter.session();
+    expect(second.stopCalls).toBe(1);
+    expect(third.request.prompt).toContain("name it feature.txt");
+    await w.runner.stop();
+  });
+
   test("goes back to work with a merge conflict as the message", async () => {
     const w = await world({ checks: ["true"] });
     const task = w.open("one");

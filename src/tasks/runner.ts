@@ -376,7 +376,8 @@ class TaskRunner implements Runner {
   private async work(task: Task, project: Projects): Promise<void> {
     const id = task.id;
     const worktree = project.ensureWorktree(task.review?.of ?? id, {
-      fetch: false,
+      // A first round with no prepare step makes the worktree from the latest main.
+      fetch: task.review === undefined && task.head === 0,
       mergeMain: false,
     });
     if (worktree.kind !== "ready") throw new Error(worktree.message);
