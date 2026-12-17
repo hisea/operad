@@ -7,6 +7,7 @@
 
 import { MCP_TOOL, match, type AccessProfile, type ToolCall, type Verdict } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
+import { AGY_TOOL_TABLE } from "./tools.ts";
 
 /** The first string among `names`, as Antigravity writes its argument keys. */
 function field(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
@@ -46,54 +47,6 @@ function commandInput(args: Record<string, unknown>): Record<string, unknown> {
   const command = field(args, "CommandLine", "command", "Command", "cmd");
   return command === undefined ? args : { ...args, command };
 }
-
-/**
- * How each tool of Antigravity 1.6.0's default agent is held, as read from the
- * real `agy`:
- * - `asks`: the call asks the ACP client, so the profile judges it;
- * - `settings`: the call does not ask, but the settings' deny rules stop it;
- * - `unheld`: nothing operad controls stops it. `invoke_subagent` with a
- *   `share` or `branch` workspace and `swarm` with a `share` workspace run
- *   `git worktree add` in the project's repository and never ask;
- * - `inert`: it neither runs a command nor changes a file.
- */
-export type AgyToolHold = "asks" | "settings" | "unheld" | "inert";
-
-/** Every tool Antigravity 1.6.0 offers its default agent, and how it is held. */
-export const AGY_TOOLS: Readonly<Record<string, AgyToolHold>> = {
-  read_file: "settings",
-  write_file: "asks",
-  edit_file: "asks",
-  run_command: "asks",
-  run_workflow: "asks",
-  invoke_subagent: "unheld",
-  swarm: "unheld",
-  define_subagent: "unheld",
-  manage_task: "unheld",
-  schedule: "unheld",
-  search_web: "inert",
-  send_message: "inert",
-  update_steps: "inert",
-  ask_question: "inert",
-  manage_subagents: "inert",
-  read_board: "inert",
-};
-
-/**
- * The tools a read-only run's agent is given: each one reads, asks before it
- * runs, or is inert. Every `unheld` tool is left out, and so are the writing
- * tools, which the settings deny as well.
- *
- * Antigravity adds `manage_task` to any agent that has `run_command`, whatever
- * its list says (`excludeDefaultComponents` does not remove it). It lists,
- * kills and sends input to the commands `run_command` started, each one asked
- * for and judged; Antigravity runs them with `PAGER=cat` and `GIT_PAGER=cat`,
- * so no pager reads that input as a command.
- */
-export const AGY_READ_ONLY_TOOLS = ["read_file", "run_command", "search_web"] as const;
-
-/** The tools Antigravity adds to an agent beside its list (see `AGY_READ_ONLY_TOOLS`). */
-export const AGY_ADDED_TOOLS = ["manage_task"] as const;
 
 /**
  * The tools that neither run a command nor name a file, so no deny rule can
@@ -185,7 +138,8 @@ export function agyVerdict(
   const mapped = mapAgyCall(toolName, record);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
   if (operadMcp(toolName, record)) return { call, verdict: { allow: true } };
-  if (profile.readOnly === true && AGY_TOOLS[lower] === "unheld") {
+  // In code whatever `agy-tools.json` says: under readOnly an unheld tool is refused.
+  if (profile.readOnly === true && AGY_TOOL_TABLE.tools[lower]?.hold === "unheld") {
     return {
       call,
       verdict: DENIED(`is refused: Antigravity's tool "${toolName}" is not given to a read-only run`, "readOnly"),

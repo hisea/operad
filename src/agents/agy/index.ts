@@ -31,10 +31,12 @@ import {
 } from "../acp/session.ts";
 import type { AcpEnd, AcpPermissionRequest } from "../acp/acp.ts";
 import { mapAgyCall, agyVerdict } from "./refusal.ts";
-import { agyReadOnlyMarker, createAgySettingsDir, removeAgySettingsDir } from "./settings.ts";
+import { agyReadOnlyMarker, createAgySettingsDir, removeAgySettingsDir, type AgyReadOnlyAgent } from "./settings.ts";
+import { AGY_TOOL_TABLE, readOnlyToolsProblem } from "./tools.ts";
 
 export * from "./settings.ts";
 export * from "./refusal.ts";
+export * from "./tools.ts";
 
 /** The oldest Antigravity this adapter's ACP shapes were read from. */
 export const AGY_FLOOR = "1.5.30";
@@ -67,6 +69,12 @@ export interface AgyAdapterOptions {
   readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
   /** Tells the caller that a one-time permission was used; a false answer refuses it. */
   readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+  /**
+   * The person's narrower tool list for a read-only run (`agents.agy.readOnlyTools`
+   * in `agents.json`); unset uses the list in `agy-tools.json`. A list naming an
+   * unheld or unknown tool fails the run before agy starts.
+   */
+  readonly readOnlyTools?: readonly string[] | undefined;
 }
 
 function commandOf(setting: unknown): readonly string[] {
@@ -173,8 +181,27 @@ export class AgyAdapter implements AgentAdapter {
       });
       return;
     }
-    // A name a project cannot guess, so no agent of its own takes its place.
-    const readOnlyAgent = readOnly ? `operad-read-only-${randomBytes(8).toString("hex")}` : undefined;
+    let readOnlyAgent: AgyReadOnlyAgent | undefined;
+    if (readOnly) {
+      const table = AGY_TOOL_TABLE;
+      const tools = this.options.readOnlyTools ?? table.readOnlyAgent.tools;
+      if (this.options.readOnlyTools !== undefined) {
+        // The person's list narrows the shipped one; an unheld or unknown tool is refused.
+        const problem = readOnlyToolsProblem(tools, table, "agents.agy.readOnlyTools");
+        if (problem !== undefined) {
+          runtime.end("failed", { sessionId: null, message: problem });
+          return;
+        }
+      }
+      readOnlyAgent = {
+        // A name a project cannot guess, so no agent of its own takes its place.
+        name: `operad-read-only-${randomBytes(8).toString("hex")}`,
+        description: table.readOnlyAgent.description,
+        instructions: table.readOnlyAgent.instructions,
+        tools,
+      };
+    }
+    const agentName = readOnlyAgent?.name;
     let command: readonly string[];
     try {
       command = commandOf(this.options.command);
@@ -255,9 +282,9 @@ export class AgyAdapter implements AgentAdapter {
         "--disable-telemetry",
         "--gemini-dir",
         settingsDir,
-        ...(readOnlyAgent === undefined ? [] : ["--agent", readOnlyAgent]),
+        ...(agentName === undefined ? [] : ["--agent", agentName]),
       ],
-      ...(readOnlyAgent === undefined ? {} : { requireCommand: agyReadOnlyMarker(readOnlyAgent) }),
+      ...(agentName === undefined ? {} : { requireCommand: agyReadOnlyMarker(agentName) }),
       ...(this.options.env === undefined ? {} : { env: this.options.env }),
       ...(sequence.length === 0 ? {} : { config: sequence }),
       ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),

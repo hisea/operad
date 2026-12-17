@@ -16,7 +16,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import type { AccessProfile } from "../access/index.ts";
-import { AGY_READ_ONLY_TOOLS } from "./refusal.ts";
+import { AGY_TOOL_TABLE, readOnlyToolsProblem } from "./tools.ts";
 
 /** The file tools whose paths a deny rule covers. */
 const FILE_TOOLS = ["read_file", "write_file", "edit_file"] as const;
@@ -339,26 +339,40 @@ export function agyReadOnlyMarker(agent: string): string {
   return `${agent}-marker`;
 }
 
+/** The read-only agent one run writes: its random name, and what `agy-tools.json` (narrowed by the person) gives it. */
+export interface AgyReadOnlyAgent {
+  readonly name: string;
+  readonly description: string;
+  readonly instructions: string;
+  readonly tools: readonly string[];
+}
+
 /**
- * The Markdown file of a read-only run's own agent. It is given only the
- * tools of `AGY_READ_ONLY_TOOLS`, adopts none of the user's or the project's
- * customizations, and carries a marker skill whose command the ACP client
- * waits for: Antigravity falls back to its default agent, with every tool,
- * when the agent `--agent` names is not found.
+ * The Markdown file of a read-only run's own agent. Its description,
+ * instructions and tools come from `agy-tools.json`, narrowed by the person's
+ * settings. The rest is fixed here, because it is what makes the run safe
+ * whatever a file says: the tool list is checked again so no `unheld` or
+ * unknown tool gets in; `inheritCustomizations: false` keeps out the user's
+ * and the project's skills, plugins and subagent types; the agent is a main
+ * agent and never a subagent; and its marker skill offers the command the ACP
+ * client waits for, since agy falls back to its default agent, with every
+ * tool, when the agent `--agent` names is not found.
  */
-export function agyReadOnlyAgentFile(agent: string, skillDir: string): string {
+export function agyReadOnlyAgentFile(agent: AgyReadOnlyAgent, skillDir: string): string {
+  const problem = readOnlyToolsProblem(agent.tools, AGY_TOOL_TABLE, "the read-only agent's tool list");
+  if (problem !== undefined) throw new Error(problem);
   return [
     "---",
-    `name: ${agent}`,
-    "description: Reads and reviews; it changes no file and starts no other agent.",
+    `name: ${agent.name}`,
+    `description: ${JSON.stringify(agent.description)}`,
     "mainAgent: true",
     "subagent: false",
     "inheritCustomizations: false",
     `skills: [${JSON.stringify(skillDir)}]`,
-    `tools: [${AGY_READ_ONLY_TOOLS.join(", ")}]`,
+    `tools: [${agent.tools.join(", ")}]`,
     "---",
-    `# ${agent}`,
-    "You are a coding agent in a read-only run: read files, run read-only commands, and change no file.",
+    `# ${agent.name}`,
+    agent.instructions,
     "",
   ].join("\n");
 }
@@ -385,11 +399,11 @@ export interface AgySettingsOptions {
   /** The most directories the nested `.git` walk visits; `MAX_GIT_WALK_DIRS` unless a test names another. */
   readonly maxGitDirs?: number | undefined;
   /**
-   * The name of the read-only agent to write for this run, which `--agent`
-   * selects; unset writes none. The name must be one a project cannot guess:
+   * The read-only agent to write for this run, which `--agent` selects by
+   * name; unset writes none. The name must be one a project cannot guess:
    * a project's own agent of the same name takes its place.
    */
-  readonly readOnlyAgent?: string | undefined;
+  readonly readOnlyAgent?: AgyReadOnlyAgent | undefined;
 }
 
 /** Mirrors every entry of `source` into `target`, except the names in `except`. */
@@ -429,7 +443,8 @@ export async function createAgySettingsDir(
     const copies: string[] = [];
     const mirrored = ["antigravity-cli"];
     const own: string[] = [];
-    const agent = options.readOnlyAgent;
+    const agent = options.readOnlyAgent?.name;
+    const readOnlyAgent = options.readOnlyAgent;
     await mkdir(app, { recursive: true });
     await mirrorEntries(
       base,
@@ -449,7 +464,7 @@ export async function createAgySettingsDir(
       const skillDir = join(dir, READ_ONLY_DIR, agyReadOnlyMarker(agent));
       await mkdir(skillDir, { recursive: true });
       await writeFile(join(skillDir, "SKILL.md"), markerSkillFile(agent));
-      await writeFile(join(agents, `${agent}.md`), agyReadOnlyAgentFile(agent, skillDir));
+      if (readOnlyAgent !== undefined) await writeFile(join(agents, `${agent}.md`), agyReadOnlyAgentFile(readOnlyAgent, skillDir));
       own.push(READ_ONLY_DIR, join("config", "agents", `${agent}.md`));
     }
     await writeFile(join(dir, COPY_MANIFEST), `${JSON.stringify(copies)}\n`);

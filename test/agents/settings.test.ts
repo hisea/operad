@@ -60,6 +60,13 @@ describe("reading the home's agents settings", () => {
     });
   });
 
+  test("agy's read-only tool list is kept as written", async () => {
+    const home = await homeWith(JSON.stringify({ agents: { agy: { readOnlyTools: ["read_file"] } } }));
+    const read = await readAgentsSettings(home);
+    expect(read.ok).toBe(true);
+    expect(agentSettingsFor(read.settings, "agy").readOnlyTools).toEqual(["read_file"]);
+  });
+
   test("an empty object is valid empty settings", async () => {
     const home = await homeWith("{}");
     expect(await readAgentsSettings(home)).toEqual({ ok: true, settings: { agents: {} } });
@@ -83,6 +90,9 @@ describe("reading the home's agents settings", () => {
     ["model empty", '{"agents":{"claude":{"model":""}}}', "model must be a non-empty string"],
     ["model blank", '{"agents":{"claude":{"model":"   "}}}', "model must be a non-empty string"],
     ["model not a string", '{"agents":{"claude":{"model":5}}}', "model must be a non-empty string"],
+    ["read-only tools for another agent", '{"agents":{"claude":{"readOnlyTools":["read_file"]}}}', "agents.claude.readOnlyTools is read only for agy"],
+    ["read-only tools empty", '{"agents":{"agy":{"readOnlyTools":[]}}}', "readOnlyTools must be a non-empty list of tool names"],
+    ["read-only tools not names", '{"agents":{"agy":{"readOnlyTools":["read_file",5]}}}', "readOnlyTools must be a non-empty list of tool names"],
   ];
 
   for (const [title, text, detail] of bad) {
@@ -119,5 +129,6 @@ describe("the JSON Schema beside the reader", () => {
     });
     expect(fields?.["stallSecs"]).toMatchObject({ minimum: 1, default: DEFAULT_AGENT_STALL_SECS });
     expect(fields?.["model"]).toMatchObject({ type: "string", minLength: 1 });
+    expect(fields?.["readOnlyTools"]).toMatchObject({ type: "array", minItems: 1 });
   });
 });

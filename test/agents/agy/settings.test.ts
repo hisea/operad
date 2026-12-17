@@ -387,7 +387,7 @@ describe("agy's per-run settings", () => {
     writeFileSync(join(gemini, "config", "config.json"), "{}\n");
     const dir = await createAgySettingsDir(
       { readOnly: true },
-      { geminiDir: gemini, cwd: root, readOnlyAgent: "operad-read-only-0123456789abcdef" },
+      { geminiDir: gemini, cwd: root, readOnlyAgent: { name: "operad-read-only-0123456789abcdef", description: "d", instructions: "i", tools: ["read_file", "run_command", "search_web"] } },
     );
     expect(readFileSync(join(dir, "config", "agents", "mine.md"), "utf8")).toBe("mine");
     expect(readFileSync(join(dir, "config", "config.json"), "utf8")).toBe("{}\n");

@@ -48,6 +48,7 @@ async function setup(
     readonly model?: string;
     readonly effort?: string;
     readonly vars?: Record<string, string>;
+    readonly readOnlyTools?: readonly string[];
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -64,6 +65,7 @@ async function setup(
     geminiDir: join(root, "gemini-home"),
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.effort === undefined ? {} : { effort: options.effort }),
+    ...(options.readOnlyTools === undefined ? {} : { readOnlyTools: options.readOnlyTools }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -238,6 +240,31 @@ describe("the agy adapter", () => {
     expect(permissions.deny).toContain("write_file(/)");
     expect(permissions.deny).toContain("edit_file(/)");
     expect(promptTextOf(env)).toContain("hello");
+  });
+
+  test("a person's read-only list naming a tool agy runs without asking fails before agy starts", async () => {
+    const env = await setup("done", { readOnlyTools: ["read_file", "swarm"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toBe(
+      "agents.agy.readOnlyTools names swarm, which agy runs without asking, so a read-only run cannot have it",
+    );
+    expect(env.sent()).toEqual([]);
+  });
+
+  test("a person's narrower read-only list is the agent's tool list", async () => {
+    const env = await setup("done", { readOnlyTools: ["read_file"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { readOnly: true })));
+    expect(end.reason).toBe("done");
+    const file = String(env.sent().find((line) => line["type"] === "start")?.["agentFile"]);
+    expect(file).toContain("tools: [read_file]\n");
+    expect(file).toContain("inheritCustomizations: false\n");
+  });
+
+  test("a full run ignores the person's read-only list", async () => {
+    const env = await setup("done", { readOnlyTools: ["swarm"] });
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+    expect(end.reason).toBe("done");
   });
 
   test("a read-only run's agent is named anew each time", async () => {

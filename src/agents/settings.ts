@@ -30,6 +30,11 @@ export interface AgentSettings {
   readonly stallSecs: number;
   /** The model every session of this agent uses; unset uses the agent's own default. */
   readonly model?: string | undefined;
+  /**
+   * agy only: the tools a read-only run's agent gets, narrowing the list agy's
+   * adapter ships. The adapter refuses a tool agy runs without asking.
+   */
+  readonly readOnlyTools?: readonly string[] | undefined;
 }
 
 /** The validated home settings: the agents named in the file, each with its limits. */
@@ -97,7 +102,8 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
       key !== "sessions" &&
       key !== "wallTimeSecs" &&
       key !== "stallSecs" &&
-      key !== "model"
+      key !== "model" &&
+      key !== "readOnlyTools"
     ) {
       return `${at}.${key} is not an agent setting`;
     }
@@ -134,11 +140,25 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
     }
     model = found;
   }
+  let readOnlyTools: string[] | undefined;
+  if (value["readOnlyTools"] !== undefined) {
+    if (name !== "agy") return `${at}.readOnlyTools is read only for agy`;
+    const found = value["readOnlyTools"];
+    if (
+      !Array.isArray(found) ||
+      found.length === 0 ||
+      !found.every((item): item is string => typeof item === "string" && item.length > 0)
+    ) {
+      return `${at}.readOnlyTools must be a non-empty list of tool names`;
+    }
+    readOnlyTools = found;
+  }
   return {
     sessions,
     wallTimeSecs,
     stallSecs,
     ...(model === undefined ? {} : { model }),
+    ...(readOnlyTools === undefined ? {} : { readOnlyTools }),
   };
 }
 

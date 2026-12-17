@@ -45,6 +45,14 @@
             "minLength": 1,
             "title": "Model",
             "description": "The model every session of this agent uses, such as opencode-go/deepseek-v4.1-flash for pi or sonnet for claude. Unset uses the agent's own default."
+          },
+          "readOnlyTools": {
+            "type": "array",
+            "title": "Read-only tools",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "agy only: the tools a read-only run's agent gets, narrowing the list shipped in src/agents/agy/agy-tools.json. Each must be held asks, settings or inert there; a tool agy runs without asking (unheld), or one the table does not know, fails the run before agy starts. Unset uses the shipped list."
           }
         }
       }

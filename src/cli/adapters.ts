@@ -30,6 +30,8 @@ export interface AdapterConfig {
   readonly home?: string | undefined;
   /** The model sessions use; unset uses the agent's own default. */
   readonly model?: string | undefined;
+  /** agy only: the person's narrower tool list for read-only runs. */
+  readonly readOnlyTools?: readonly string[] | undefined;
 }
 
 /** Makes the adapter of a name; throws for a name no adapter has. */
@@ -43,7 +45,10 @@ export function makeAdapter(name: string, config: AdapterConfig = {}): AgentAdap
     case "grok":
       return createGrokAdapter(model);
     case "agy":
-      return createAgyAdapter(model);
+      return createAgyAdapter({
+        ...model,
+        ...(config.readOnlyTools === undefined ? {} : { readOnlyTools: config.readOnlyTools }),
+      });
     case "radian":
       return createRadianAdapter(model);
     case "pi":
@@ -70,6 +75,7 @@ export function makeHomeAdapters(
     return makeAdapter(name, {
       home,
       ...(configured.model === undefined ? {} : { model: configured.model }),
+      ...(configured.readOnlyTools === undefined ? {} : { readOnlyTools: configured.readOnlyTools }),
     });
   });
 }

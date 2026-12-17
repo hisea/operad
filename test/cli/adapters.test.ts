@@ -23,6 +23,11 @@ describe("making an agent adapter", () => {
     expect((adapter as unknown as Configured).options.model).toBeUndefined();
   });
 
+  test("passes agy the person's read-only tool list", () => {
+    const adapter = makeAdapter("agy", { readOnlyTools: ["read_file"] });
+    expect(Reflect.get((adapter as unknown as Configured).options, "readOnlyTools")).toEqual(["read_file"]);
+  });
+
   test("refuses an agent name no adapter has", () => {
     expect(() => makeAdapter("nobody")).toThrow('no agent is named "nobody"');
   });
