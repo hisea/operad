@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback, HookInput, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeAdapter } from "../../../src/agents/claude/index.ts";
 import { runWorker, type WorkerHooks, type WorkerIo } from "../../../src/agents/claude/worker.ts";
 import type { AccessProfile } from "../../../src/agents/access/index.ts";
 import type { AgentEvent, AgentQuestion, AgentSession } from "../../../src/agents/index.ts";
+import { defaultProjectSettings } from "../../../src/tasks/project-settings.ts";
+import { taskAccess } from "../../../src/tasks/runner.ts";
 import { assistant, fakeSpawn, result, SESSION, systemInit } from "./fake-claude.ts";
 
 const roots: string[] = [];
@@ -19,6 +21,8 @@ function tempDir(): string {
   roots.push(dir);
   return dir;
 }
+
+const autoInit = (): Record<string, unknown> => systemInit(SESSION, undefined, "auto");
 
 function fakeQuery(captured: Options[]): NonNullable<WorkerHooks["query"]> {
   const fake = (params: { readonly options?: Options }) => {
@@ -51,13 +55,18 @@ function fakeQuery(captured: Options[]): NonNullable<WorkerHooks["query"]> {
   return fake as unknown as NonNullable<WorkerHooks["query"]>;
 }
 
-function harness(root: string, script: Parameters<typeof fakeSpawn>[0]) {
+function harness(
+  root: string,
+  script: Parameters<typeof fakeSpawn>[0],
+  options: { readonly useGrant?: (waitId: string) => boolean | Promise<boolean> } = {},
+) {
   const work = join(root, "work");
   mkdirSync(work, { recursive: true });
   const record = join(root, "record.jsonl");
   const adapter = new ClaudeAdapter({
     env: { ...process.env },
     spawnClaudeCodeProcess: fakeSpawn(script, record, () => undefined),
+    ...(options.useGrant === undefined ? {} : { useGrant: options.useGrant }),
   });
   const lines = (): Array<Record<string, unknown>> =>
     existsSync(record)
@@ -69,11 +78,10 @@ function harness(root: string, script: Parameters<typeof fakeSpawn>[0]) {
   return { adapter, work, lines };
 }
 
-function hookDecision(lines: Array<Record<string, unknown>>): {
+function decisionOfReply(reply: Record<string, unknown> | undefined): {
   readonly decision?: unknown;
   readonly reason?: unknown;
 } {
-  const reply = lines.find((entry) => entry["hookReply"] === "PreToolUse");
   const response = reply?.["response"];
   const output =
     typeof response === "object" && response !== null
@@ -87,6 +95,74 @@ function hookDecision(lines: Array<Record<string, unknown>>): {
       ? {}
       : { reason: record["permissionDecisionReason"] }),
   };
+}
+
+function hookDecision(lines: Array<Record<string, unknown>>): {
+  readonly decision?: unknown;
+  readonly reason?: unknown;
+} {
+  return decisionOfReply(lines.find((entry) => entry["hookReply"] === "PreToolUse"));
+}
+
+function preToolUseEvent(toolInput: unknown): HookInput {
+  return {
+    hook_event_name: "PreToolUse",
+    session_id: "fake",
+    transcript_path: "/dev/null",
+    cwd: "/work",
+    tool_name: "Bash",
+    tool_input: toolInput,
+    tool_use_id: "t-1",
+  };
+}
+
+async function callHookWhileRunning(
+  input: Parameters<typeof runWorker>[0],
+  call: (hook: HookCallback) => Promise<unknown>,
+): Promise<{ readonly reply: unknown; readonly code: number; readonly logs: string[] }> {
+  const captured: Options[] = [];
+  const logs: string[] = [];
+  let markReady: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  let releaseGate: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  const query = ((params: { readonly options?: Options }) => {
+    if (params.options !== undefined) captured.push(params.options);
+    const stream = (async function* () {
+      await gate;
+      yield result() as unknown as SDKMessage;
+    })();
+    const wrapped = Object.assign(stream, {
+      initializationResult: async () => ({ account: {} }),
+      streamInput: async () => undefined,
+      close: () => undefined,
+    });
+    markReady();
+    return wrapped;
+  }) as unknown as NonNullable<WorkerHooks["query"]>;
+  const io: WorkerIo = {
+    line: () => undefined,
+    log: (text) => {
+      logs.push(text);
+    },
+  };
+  const running = runWorker(input, io, new AbortController().signal, {
+    query,
+    spawnClaudeCodeProcess: (() => {
+      throw new Error("the fake query must not spawn claude");
+    }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+  });
+  await ready;
+  const hook = captured[0]?.hooks?.PreToolUse?.[0]?.hooks[0];
+  if (hook === undefined) throw new Error("the PreToolUse hook was not registered");
+  const reply = await call(hook);
+  releaseGate();
+  const code = await running;
+  return { reply, code, logs };
 }
 
 function askAnswer(lines: Array<Record<string, unknown>>): {
@@ -160,7 +236,7 @@ describe("claude background runs", () => {
       const input = item.input(work);
       const script = {
         steps: [
-          { say: systemInit() },
+          { say: autoInit() },
           { hook: "PreToolUse" as const, toolName: item.tool, toolUseId: id, input },
           { ask: { toolName: item.tool, toolUseId: id, input } },
           { say: assistant("m1", "went on") },
@@ -191,7 +267,7 @@ describe("claude background runs", () => {
     const root = tempDir();
     const h = harness(root, {
       steps: [
-        { say: systemInit() },
+        { say: autoInit() },
         {
           hook: "PreToolUse",
           toolName: "Bash",
@@ -230,7 +306,7 @@ describe("claude background runs", () => {
   test("a call auto mode would not settle is refused with a one-line reason", async () => {
     const h = harness(tempDir(), {
       steps: [
-        { say: systemInit() },
+        { say: autoInit() },
         { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "ls -la" } } },
         { say: result() },
       ],
@@ -261,7 +337,7 @@ describe("claude background runs", () => {
     };
     const h = harness(tempDir(), {
       steps: [
-        { say: systemInit() },
+        { say: autoInit() },
         {
           hook: "PreToolUse",
           toolName: "AskUserQuestion",
@@ -292,7 +368,7 @@ describe("claude background runs", () => {
     for (const item of loop) {
       const h = harness(tempDir(), {
         steps: [
-          { say: systemInit() },
+          { say: autoInit() },
           {
             hook: "PreToolUse",
             toolName: item.tool,
@@ -315,7 +391,7 @@ describe("claude background runs", () => {
   test("a chat's call that would ask still asks a person", async () => {
     const h = harness(tempDir(), {
       steps: [
-        { say: systemInit() },
+        { say: autoInit() },
         {
           hook: "PreToolUse",
           toolName: "Bash",
@@ -357,7 +433,7 @@ describe("claude background runs", () => {
       "grep -n need src/a.ts | head -20; git show 0123456789abcdef -- src/a.ts; git log --oneline -3";
     const h = harness(tempDir(), {
       steps: [
-        { say: systemInit() },
+        { say: autoInit() },
         {
           hook: "PreToolUse",
           toolName: "Bash",
@@ -378,6 +454,230 @@ describe("claude background runs", () => {
     expect(hookDecision(h.lines()).decision).not.toBe("deny");
     expect(questions).toEqual([]);
     expect(end.reason).toBe("done");
+  });
+
+  test("a background grant is spent in the hook once whatever auto mode does", async () => {
+    const used: string[] = [];
+    const h = harness(
+      tempDir(),
+      {
+        steps: [
+          { say: autoInit() },
+          { hook: "PreToolUse", toolName: "Bash", toolUseId: "g-1", input: { command: "rm -rf build" } },
+          { hook: "PreToolUse", toolName: "Bash", toolUseId: "g-2", input: { command: "rm -rf build" } },
+          { say: result() },
+        ],
+      },
+      {
+        useGrant: (waitId) => {
+          used.push(waitId);
+          return true;
+        },
+      },
+    );
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: {
+        background: true,
+        denyCommands: ["rm"],
+        grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
+      },
+    });
+    const { end } = await runSessionWith(session, []);
+    const replies = h.lines().filter((entry) => entry["hookReply"] === "PreToolUse");
+    expect(replies).toHaveLength(2);
+    expect(decisionOfReply(replies[0]).decision).toBe("allow");
+    expect(decisionOfReply(replies[1]).decision).toBe("deny");
+    expect(String(decisionOfReply(replies[1]).reason)).toContain('denyCommands rule "rm"');
+    expect(String(decisionOfReply(replies[1]).reason)).not.toContain("\n");
+    expect(used).toEqual(["w1"]);
+    expect(end.reason).toBe("done");
+  });
+
+  test("a background grant the host does not use is refused with the reason", async () => {
+    const used: string[] = [];
+    const h = harness(
+      tempDir(),
+      {
+        steps: [
+          { say: autoInit() },
+          { hook: "PreToolUse", toolName: "Bash", toolUseId: "g-1", input: { command: "rm -rf build" } },
+          { say: result() },
+        ],
+      },
+      {
+        useGrant: (waitId) => {
+          used.push(waitId);
+          return false;
+        },
+      },
+    );
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: {
+        background: true,
+        denyCommands: ["rm"],
+        grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
+      },
+    });
+    await runSessionWith(session, []);
+    const hook = hookDecision(h.lines());
+    expect(hook.decision).toBe("deny");
+    expect(String(hook.reason)).toContain('denyCommands rule "rm"');
+    expect(String(hook.reason)).not.toContain("\n");
+    expect(used).toEqual(["w1"]);
+  });
+
+  test("the hook fails closed where operad judges the call and keeps a plain chat's behaviour", async () => {
+    const seen: Options[] = [];
+    const io: WorkerIo = { line: () => undefined, log: () => undefined };
+    const hooks: WorkerHooks = {
+      query: fakeQuery(seen),
+      spawnClaudeCodeProcess: (() => {
+        throw new Error("the fake query must not spawn claude");
+      }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+    };
+    const cancelled = new AbortController();
+    await runWorker(
+      { prompt: "hello", cwd: tempDir(), access: { background: true } },
+      io,
+      cancelled.signal,
+      hooks,
+    );
+    await runWorker(
+      { prompt: "hello", cwd: tempDir(), access: {}, useOwnSettings: true },
+      io,
+      cancelled.signal,
+      hooks,
+    );
+    await runWorker({ prompt: "hello", cwd: tempDir(), access: {} }, io, cancelled.signal, hooks);
+    expect(seen.map((options) => options.hooks?.PreToolUse?.[0]?.onFailure)).toEqual([
+      "block",
+      "block",
+      undefined,
+    ]);
+
+    const throwingInput = (): Record<string, unknown> => {
+      let reads = 0;
+      return Object.defineProperty({}, "command", {
+        enumerable: true,
+        get() {
+          reads += 1;
+          if (reads >= 6) throw new Error("the check broke\nsecond line");
+          return "ls";
+        },
+      });
+    };
+    for (const input of [
+      { prompt: "hello", cwd: tempDir(), access: { background: true } },
+      { prompt: "hello", cwd: tempDir(), access: {}, useOwnSettings: true },
+    ]) {
+      const { reply, code } = await callHookWhileRunning(input, (hook) =>
+        hook(preToolUseEvent(throwingInput()), undefined, { signal: new AbortController().signal }),
+      );
+      expect(code).toBe(0);
+      const output = (reply as { readonly hookSpecificOutput?: Record<string, unknown> }).hookSpecificOutput;
+      expect(output?.["permissionDecision"]).toBe("deny");
+      expect(String(output?.["permissionDecisionReason"])).toContain("the check broke");
+      expect(String(output?.["permissionDecisionReason"])).not.toContain("\n");
+    }
+    const plain = await callHookWhileRunning(
+      { prompt: "hello", cwd: tempDir(), access: {} },
+      (hook) => hook(preToolUseEvent(throwingInput()), undefined, { signal: new AbortController().signal }),
+    );
+    expect(plain.code).toBe(0);
+    expect(plain.reply).toEqual({});
+  });
+
+  test("a background init in a mode other than auto is logged once and fails the run", async () => {
+    const logs: string[] = [];
+    const query = ((params: { readonly options?: Options }) => {
+      void params;
+      const stream = (async function* () {
+        yield systemInit(SESSION, undefined, "default") as unknown as SDKMessage;
+      })();
+      return Object.assign(stream, {
+        initializationResult: async () => ({ account: {} }),
+        streamInput: async () => undefined,
+        close: () => undefined,
+      });
+    }) as unknown as NonNullable<WorkerHooks["query"]>;
+    const output: Array<Record<string, unknown>> = [];
+    const io: WorkerIo = {
+      line: (line) => {
+        output.push(line as unknown as Record<string, unknown>);
+      },
+      log: (text) => {
+        logs.push(text);
+      },
+    };
+    const code = await runWorker(
+      { prompt: "hello", cwd: tempDir(), access: { background: true } },
+      io,
+      new AbortController().signal,
+      {
+        query,
+        spawnClaudeCodeProcess: (() => {
+          throw new Error("the fake query must not spawn claude");
+        }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+      },
+    );
+    expect(code).toBe(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("auto");
+    expect(logs[0]).toContain("default");
+    expect(logs[0]).not.toContain("\n");
+    const logLines = output.filter((line) => line["type"] === "log");
+    expect(logLines).toHaveLength(1);
+    const failed = output.find((line) => line["type"] === "result");
+    expect(failed).toMatchObject({ result: "failed" });
+    expect(String(failed?.["message"])).toContain("default");
+    expect(String(failed?.["message"])).not.toContain("\n");
+  });
+
+  test("a review runs read-only grep, git show and git log without a question", async () => {
+    const command =
+      "grep -n need src/a.ts | head -20; git show 0123456789abcdef -- src/a.ts; git log --oneline -3";
+    const reviewAccess = taskAccess(defaultProjectSettings(), true);
+    expect(reviewAccess.denyPaths).toContain("~/.ssh");
+    expect(reviewAccess.denyCommands).toContain("sudo");
+    const cases: readonly { readonly name: string; readonly access: AccessProfile }[] = [
+      { name: "read-only background", access: { background: true, readOnly: true } },
+      { name: "task review profile", access: reviewAccess },
+    ];
+    for (const item of cases) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: autoInit() },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command },
+          },
+          { say: assistant("m1", "no findings") },
+          { say: result() },
+        ],
+      });
+      const questions: AgentQuestion[] = [];
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "review",
+        access: item.access,
+      });
+      const { end } = await runSessionWith(session, questions);
+      const lines = h.lines();
+      const reply = lines.find((entry) => entry["hookReply"] === "PreToolUse");
+      expect(reply).toBeDefined();
+      expect(reply?.["subtype"]).toBe("success");
+      expect(typeof reply?.["response"]).toBe("object");
+      expect(reply?.["response"]).not.toBeNull();
+      expect(hookDecision(lines).decision).not.toBe("deny");
+      expect(questions).toEqual([]);
+      expect(end.reason).toBe("done");
+    }
   });
 });
 

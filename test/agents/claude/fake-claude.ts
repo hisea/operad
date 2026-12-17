@@ -146,6 +146,8 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
               models: [],
               account: this.script.account ?? {},
               claude_code_version: "2.1.319",
+              hooks_applied: true,
+              hook_on_failure_supported: true,
             },
           },
         });
@@ -293,7 +295,11 @@ export const SESSION = "11111111-2222-4333-8444-555555555555";
 
 export const MISSING_SESSION = "No conversation found with session ID: 00000000-0000-4000-8000-000000000000";
 
-export function systemInit(session = SESSION, capabilities?: readonly string[]): Json {
+export function systemInit(
+  session = SESSION,
+  capabilities?: readonly string[],
+  permissionMode = "default",
+): Json {
   return {
     type: "system",
     subtype: "init",
@@ -304,7 +310,7 @@ export function systemInit(session = SESSION, capabilities?: readonly string[]):
     tools: [],
     mcp_servers: [],
     model: "fake",
-    permissionMode: "default",
+    permissionMode,
     slash_commands: [],
     apiKeySource: "none",
     output_style: "default",
