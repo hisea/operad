@@ -38,6 +38,7 @@ describe("a started task", () => {
     const session = await w.adapter.session();
     expect(session.request.cwd).toBe(w.project().worktreePath(task.id));
     expect(session.request.prompt).toContain("do one");
+    expect(session.request.access.background).toBe(true);
     expect(session.request.access.readOnly).toBeUndefined();
     expect(session.request.access.denyPaths).toContain("~/.ssh");
     commitFile(session.request.cwd, "feature.txt");
@@ -282,6 +283,7 @@ describe("a review", () => {
     });
     const reader = await w.adapter.session();
     expect(reader.request.cwd).toBe(session.request.cwd);
+    expect(reader.request.access.background).toBe(true);
     expect(reader.request.access.readOnly).toBe(true);
     reader.text("No races.");
     reader.end("done");

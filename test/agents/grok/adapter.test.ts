@@ -273,6 +273,16 @@ describe("the grok adapter", () => {
     expect(env.decisions()).toEqual(["allow-once"]);
   });
 
+  test("a background permission the profile asks about is refused without a question", async () => {
+    const env = await setup("mcp-permission");
+    const session = await env.adapter.start(
+      request(env, { allowMcp: [], background: true }),
+    );
+    const questions = await answerQuestions(session, ["allow_once"]);
+    expect(questions).toEqual([]);
+    expect(env.decisions()).toEqual(["reject-once"]);
+  });
+
   test("operad's own MCP tools run without a question", async () => {
     const env = await setup("mcp-permission", { vars: { FAKE_GROK_MCP_SERVER: "operad" } });
     const questions = await answerQuestions(

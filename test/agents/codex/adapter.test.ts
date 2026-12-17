@@ -267,20 +267,32 @@ describe("the codex adapter", () => {
     expect(permissionOutcome(env)).toBe("accept");
   });
 
-  test("a background outward command asks with send_once and reject_once", async () => {
+  test("a background outward command is refused without a question", async () => {
     const env = await setup("permission");
     const session = await env.adapter.start(
       accessOf(env, { outwardCommands: ["rm -rf"], background: true }),
     );
-    let question: AgentQuestion | undefined;
+    const asked: AgentQuestion[] = [];
     await runSession(session, async (event) => {
-      if (event.type !== "question" || question !== undefined) return;
-      question = event.question;
-      expect(await session.answerQuestion(event.question.id, { choices: ["send_once"] })).toBe(true);
+      if (event.type !== "question") return;
+      asked.push(event.question);
+      expect(await session.answerQuestion(event.question.id, { choices: ["reject_once"] })).toBe(true);
     });
-    expect(question?.prompt).toContain("rm -rf build");
-    expect(question?.choices?.map((choice) => choice.label)).toEqual(["send_once", "reject_once"]);
-    expect(permissionOutcome(env)).toBe("accept");
+    expect(asked).toEqual([]);
+    expect(permissionOutcome(env)).toBe("decline");
+  });
+
+  test("a background question is answered empty without asking a person", async () => {
+    const env = await setup("question");
+    const session = await env.adapter.start(accessOf(env, { background: true }));
+    const asked: AgentQuestion[] = [];
+    await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      asked.push(event.question);
+      expect(await session.answerQuestion(event.question.id, { choices: ["Built-in"] })).toBe(true);
+    });
+    expect(asked).toEqual([]);
+    expect(questionResponse(env)).toEqual({ answers: { loader: { answers: [] } } });
   });
 
   test("a refused question leaves the call rejected", async () => {

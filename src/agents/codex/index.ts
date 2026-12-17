@@ -501,6 +501,10 @@ export class CodexAdapter implements AgentAdapter {
           for (const question of qrequest.questions) {
             if (question.isSecret === true) answers[question.id] = [];
           }
+          if (liveAccess(startProfile).background === true) {
+            for (const question of qrequest.questions) answers[question.id] = [];
+            return answers;
+          }
           const asked = personQuestions(qrequest);
           const quoted = asked.flatMap((question) => [
             question.id,

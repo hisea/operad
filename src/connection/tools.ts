@@ -391,6 +391,12 @@ async function answerQuestion(args: Record<string, unknown>, context: ToolContex
   return { ...receipt(project, task.id), question: questionId, answered: true };
 }
 
+function renameTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  const renamed = project.projects.tasks.rename(task.id, text(args.title));
+  return { task: renamed.id, title: renamed.title ?? "" };
+}
+
 function report(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
   const silent = args.silent === true;
@@ -564,6 +570,12 @@ export const TOOLS: readonly ToolDefinition[] = [
       ["task", "question"],
     ),
     run: answerQuestion,
+  },
+  {
+    name: "rename_task",
+    description: "Change a task's title without changing its state, rules or chat.",
+    inputSchema: schema({ ...TASK, title: string("The new title.") }, ["task", "title"]),
+    run: renameTask,
   },
   {
     name: "report_on_task",

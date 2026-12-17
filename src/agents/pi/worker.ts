@@ -479,9 +479,10 @@ export async function runWorker(
         if (used) return undefined;
       }
       // A call the profile says must ask goes to a person. A deny wins over an
-      // ask, so a call that was denied never gets here with `ask`.
+      // ask, so a call that was denied never gets here with `ask`. In a
+      // background run nobody is there to answer, so it is refused instead.
       let reason = verdict.reason;
-      if (verdict.ask === true && io.ask !== undefined) {
+      if (verdict.ask === true && profile.background !== true && io.ask !== undefined) {
         let answer: CallAnswer;
         if ((input.secretValues ?? []).some((secret) => secret.length > 0 && verdict.value.includes(secret))) {
           // A value that holds a secret is never asked about: no fact may hold it.
@@ -620,6 +621,9 @@ export async function runWorker(
             parameters: { ...ASK_TOOL_SCHEMA },
             async execute(id: string, params: Record<string, unknown>) {
               if (quiet) throw new Error("nobody can be asked during this turn");
+              if (currentProfile().background === true) {
+                throw new Error("a background run does not ask a person; continue without an answer");
+              }
               const questions = askToolForm(params);
               if (questions.length === 0) throw new Error("the call named no question a person can answer");
               // The raw input, before a text is cut or JSON-escaped.
