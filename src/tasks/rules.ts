@@ -12,6 +12,14 @@ export function assertName(value: unknown, label: string): asserts value is stri
   }
 }
 
+/** A task's title: trimmed and not empty. */
+export function normalizeTitle(value: unknown): string {
+  if (typeof value !== "string") throw new TaskRuleError("title must be a non-empty string");
+  const title = value.trim();
+  if (title.length === 0) throw new TaskRuleError("title must be a non-empty string");
+  return title;
+}
+
 export function assertOwner(value: unknown): asserts value is TaskOwner {
   if (!isRecord(value)) throw new TaskRuleError("owner must be an object");
   const type = value.type;

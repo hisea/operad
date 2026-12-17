@@ -475,6 +475,13 @@ merge.
 | T-0018-M1 | src/agents/settings.ts | dropped the model from an agent's settings | reading the home's agents settings > a valid file keeps every field and fills omitted ones with the defaults |
 | T-0018-M2 | src/cli/adapters.ts | ignored the configured model when making an adapter | making an agent adapter > passes the configured model to each adapter and the home to pi |
 | T-0018-M3 | src/projects/project.schema.json | dropped openerMayAccept from the project schema | project settings > the shipped schema is valid JSON and names the settings file |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M1 | src/tasks/tasks.ts | saved the rename without changing the title | renaming a task > changes the title seen by list_tasks and read_task |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M2 | src/tasks/rules.ts | did not refuse an empty title | renaming a task in the tasks module > refuses an empty title and allows any state |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M3 | src/tasks/rules.ts | did not trim the title | renaming a task in the tasks module > trims the title, uses the injected clock and changes nothing else |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M4 | src/tasks/tasks.ts | refused to rename a done task | renaming a task > a done task can be renamed |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M5 | src/tasks/tasks.ts | changed the task's rules with its title | renaming a task > state, rules and chat are unchanged and the running session is not reached |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M6 | src/connection/tools.ts | dropped title from the tool schema's required arguments | renaming a task > the MCP server lists the tool with its schema |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M7 | src/connection/tools.ts | returned only the task id, not the new title | renaming a task > changes the title seen by list_tasks and read_task |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M1 | src/tasks/tasks.ts | used `Date.now()` instead of the injected clock for the id date | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M2 | src/tasks/tasks.ts | generated the old `task-<uuid>` id instead of `YYMMDD-xxxx` | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
 | task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M3 | src/tasks/tasks.ts | used an id that already exists instead of generating another | task ids > a collision with an existing id generates another id |
@@ -494,3 +501,5 @@ merge.
 | task-66c94423-46ae-4406-9fd8-d17a5f41a1e6-M12 | src/agents/codex/index.ts | put a background codex question to a person | the codex adapter > a background question is answered empty without asking a person |
 | task-66c94423-46ae-4406-9fd8-d17a5f41a1e6-M13 | src/agents/acp/session.ts | asked a person about a background ACP permission instead of refusing it | the grok adapter > a background permission the profile asks about is refused without a question |
 | task-66c94423-46ae-4406-9fd8-d17a5f41a1e6-M14 | src/agents/radian/index.ts | put a background radian ask_user question to a person | the radian adapter > a background ask_user question is refused without asking a person |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M8 | src/tasks/rules.ts | reintroduced a 120-character upper bound on titles | renaming a task > a title longer than 120 characters is accepted and can be renamed |
+| task-9ae5330e-75e7-4453-b5b0-18daf8aab032-M9 | src/connection/tools.ts | rejected a rename from a session that is not the opener | renaming a task > another session in the project may rename a task |

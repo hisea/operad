@@ -41,6 +41,7 @@ import {
   isStartDue,
   nextRepeatTime,
   normalizeAfter,
+  normalizeTitle,
   startDueAt,
 } from "./rules.ts";
 import {
@@ -462,7 +463,7 @@ class TaskService implements Tasks {
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
     const task: Task = {
       id,
-      ...(input.title === undefined ? {} : { title: requireText(input.title, "title") }),
+      ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
       ...(input.review === undefined
         ? {}
         : {
@@ -710,6 +711,13 @@ class TaskService implements Tasks {
 
   setAgentsSettings(settings: AgentsSettings): void {
     this.limiter.setSettings(settings);
+  }
+
+  rename(id: string, title: string): Task {
+    const task = this.requireTask(id);
+    const now = this.clock();
+    const renamed = changeTask(task, now, { title: normalizeTitle(title) });
+    return saveTask(this.store, renamed, "tasks:rename");
   }
 
   report(id: string, text: string, options: { readonly silent?: boolean | undefined } = {}): Task {
