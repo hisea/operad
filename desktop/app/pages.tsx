@@ -4,7 +4,7 @@
 // where its state allows them (D2). Every request is the generated client's.
 // The one chat page is ./chat.tsx (task 261217-5fb8, restyled in its own
 // task); the exports at the end keep the names it imports.
-import { signal, Text, token, View, windowSize } from "nsh";
+import { Scroll, signal, Text, token, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { Done, Inbox, InboxItem, OperadClient, Question, TaskState, TaskSummary } from "../src/api/operad-api";
@@ -13,7 +13,7 @@ import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
 import { ago, groupByState } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, type TaskAction } from "../src/logic/tasks";
-import { NEW_WORDS, STATE_WORDS, WORDS } from "../src/logic/words";
+import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { Button as UiButton, Column, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak, type ButtonKind } from "./ui";
 
 export type Route =
@@ -71,13 +71,15 @@ function Rows<T>(props: { readonly loaded: () => Loaded<T>; readonly rows: (valu
 /** The list column on the ground: its heading, then its rows. */
 function ListColumn(props: { readonly heading: string; readonly children?: JSX.Element; readonly testID?: string }) {
   return (
-    <View testID={props.testID ?? "list"} class={`gap-0.5 pr-2.5 pl-1.5 ${isNarrow() ? "flex-1" : "w-(--size-list-column) shrink-0"}`}>
+    <View testID={props.testID ?? "list"} class={`min-h-0 gap-0.5 pr-2.5 pl-1.5 ${isNarrow() ? "flex-1" : "w-(--size-list-column) shrink-0"}`}>
       <View class="h-[52px] shrink-0 justify-center px-3.5">
         <Text role="header" class="text-[15px] leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
       </View>
-      {props.children}
+      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full pb-3">
+        {props.children}
+      </Scroll>
     </View>
   );
 }
@@ -100,7 +102,7 @@ function ListAndSheet(props: { readonly list: () => JSX.Element; readonly sheet:
         }
         if (!props.open()) return props.list();
         return props.sheet(
-          <View role="button" testID="back" accessibilityLabel={NEW_WORDS.back} onPress={props.onBack} class="size-(--size-control) items-center justify-center rounded-(--radius-8) hover:bg-hov">
+          <View role="button" testID="back" accessibilityLabel={WORDS.back} onPress={props.onBack} class="size-(--size-control) items-center justify-center rounded-(--radius-8) hover:bg-hov">
             <Icon name="left" color={token("weak")} />
           </View>,
         );
@@ -161,7 +163,7 @@ function useTaskActions(task: TaskSummary, client: OperadClient, onChange: (task
         if (body === undefined) return <Problem text={line} />;
         return (
           <Notice text={line} risk>
-            <UiButton label={NEW_WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => refusal.set(undefined)} />
+            <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => refusal.set(undefined)} />
             <UiButton label={WORDS.confirmDone} kind="dng" testID={`confirm:${task.id}`} onPress={() => done(body)} />
           </Notice>
         );
@@ -349,41 +351,45 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
         const key = itemKey(item);
         if (item.kind === "login") {
           return (
-            <View>
+            <View class="flex-1 min-h-0">
               <Toolbar>{backButton}</Toolbar>
-              <Column>
-                <View class="gap-4">
-                  <Title text={item.prompt} />
-                  {httpsLink(item.url) === undefined ? null : (
-                    <View class="flex-row">
-                      <UiButton label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
-                    </View>
-                  )}
-                </View>
-              </Column>
+              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full">
+                <Column>
+                  <View class="gap-4">
+                    <Title text={item.prompt} />
+                    {httpsLink(item.url) === undefined ? null : (
+                      <View class="flex-row">
+                        <UiButton label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
+                      </View>
+                    )}
+                  </View>
+                </Column>
+              </Scroll>
             </View>
           );
         }
         const task = item.task;
         const actions = task === undefined ? undefined : useTaskActions(task, props.client, (changed) => (changed.state === "pending" ? replace(key, changed) : without(key)));
         return (
-          <View>
+          <View class="flex-1 min-h-0">
             <Toolbar actions={actions?.buttons(false)}>
               {backButton}
               {task === undefined ? null : <Text class="text-[13px] text-weak">{task.owner.id}</Text>}
             </Toolbar>
-            <Column>
-              <View class="gap-[26px]">
-                <View class="gap-2.5">
-                  <View role="link" onPress={() => props.go({ page: "chat", chat: item.kind === "question" ? item.chat : (task?.chat ?? "") })}>
-                    <Title text={itemTitle(item)} />
+            <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full">
+              <Column>
+                <View class="gap-[26px]">
+                  <View class="gap-2.5">
+                    <View role="link" onPress={() => props.go({ page: "chat", chat: item.kind === "question" ? item.chat : (task?.chat ?? "") })}>
+                      <Title text={itemTitle(item)} />
+                    </View>
+                    {task === undefined ? null : <StateLine task={task} />}
                   </View>
-                  {task === undefined ? null : <StateLine task={task} />}
+                  {actions?.outcome()}
+                  {item.kind === "question" ? <QuestionCard chat={item.chat} question={item.question} client={props.client} onAnswered={() => without(key)} /> : null}
                 </View>
-                {actions?.outcome()}
-                {item.kind === "question" ? <QuestionCard chat={item.chat} question={item.question} client={props.client} onAnswered={() => without(key)} /> : null}
-              </View>
-            </Column>
+              </Column>
+            </Scroll>
           </View>
         );
       }}
@@ -456,25 +462,27 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
           }}
         />
       </Toolbar>
-      <Column wide>
-        <Rows loaded={loaded} rows={(list) => list.tasks}>
-          {({ tasks }) => (
-            <View>
-              {groupByState(tasks).map((group) => (
-                <View testID={`group:${group.state}`}>
-                  <View class="flex-row items-center gap-2 pt-[22px] pb-1.5">
-                    <Text class="text-xs font-medium text-ink">{STATE_WORDS[group.state]}</Text>
-                    <Text class="text-xs tabular-nums text-weak">{String(group.tasks.length)}</Text>
+      <Scroll testID="tasks-scroll" class="flex-1 min-h-0" contentClass="w-full">
+        <Column wide>
+          <Rows loaded={loaded} rows={(list) => list.tasks}>
+            {({ tasks }) => (
+              <View>
+                {groupByState(tasks).map((group) => (
+                  <View testID={`group:${group.state}`}>
+                    <View class="flex-row items-center gap-2 pt-[22px] pb-1.5">
+                      <Text class="text-xs font-medium text-ink">{STATE_WORDS[group.state]}</Text>
+                      <Text class="text-xs tabular-nums text-weak">{String(group.tasks.length)}</Text>
+                    </View>
+                    {group.tasks.map((task) => (
+                      <TableRow task={task} client={props.client} go={props.go} onChange={(changed) => set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })} />
+                    ))}
                   </View>
-                  {group.tasks.map((task) => (
-                    <TableRow task={task} client={props.client} go={props.go} onChange={(changed) => set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })} />
-                  ))}
-                </View>
-              ))}
-            </View>
-          )}
-        </Rows>
-      </Column>
+                ))}
+              </View>
+            )}
+          </Rows>
+        </Column>
+      </Scroll>
     </Sheet>
   );
 }

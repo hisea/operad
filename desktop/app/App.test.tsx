@@ -35,6 +35,8 @@ interface World {
   usageReads: number;
   /** The terminals the server lists, what each stream sends, and the bodies sent to each route. */
   terminals: unknown[] | { status: number; body: unknown };
+  /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
+  tasks: unknown[] | undefined;
   readonly streams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
@@ -62,6 +64,7 @@ function world(): World {
     usage: [],
     usageReads: 0,
     terminals: [],
+    tasks: undefined,
     streams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
@@ -120,7 +123,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/bots`]: guard(() => ({ body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
     [`GET ${origin}/v1/inbox`]: guard(() => ({ body: { items: w.inbox } })),
     [`GET ${origin}/v1/tasks*`]: guard(() => ({
-      body: { tasks: [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")] },
+      body: { tasks: w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")] },
     })),
     [`GET ${origin}/v1/chats/chat-p1`]: guard(() => ({
       body: {
@@ -634,4 +637,40 @@ test("the Terminal page sits on the sheet and its screen takes the theme's color
   await app.press("id:nav:terminal");
   await app.waitFor("id:screen:x1");
   expect(app.viewStyle("id:screen:x1")?.backgroundColor).toBe("#fbf8f2ff");
+});
+
+test("a long Inbox list and a long Tasks list scroll to their last row", async () => {
+  const w = running();
+  const many = Array.from({ length: 40 }, (_, index) => task(`t${index + 1}`, "pending", { title: `task t${index + 1}` }));
+  w.inbox = many.map((entry) => ({ kind: "task", task: entry }));
+  w.tasks = many;
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t40");
+  expect(app.layout("id:row:task:t40")?.clipped).toBe(true);
+  await app.scroll("id:list-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:row:task:t40")?.clipped === false);
+
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t40");
+  expect(app.layout("id:task:t40")?.clipped).toBe(true);
+  await app.scroll("id:tasks-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:task:t40")?.clipped === false);
+});
+
+test("project and bot pages list their tasks and offer their actions", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:tasks:p1")).toBe(true);
+  expect(app.shows("id:chat:p1")).toBe(true);
+  await app.press("id:tasks:p1");
+  await app.waitFor("id:group:pending");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:tasks:b1")).toBe(true);
+  expect(app.shows("id:chat:b1")).toBe(true);
+  await app.press("id:tasks:b1");
+  await app.waitFor("id:group:pending");
 });

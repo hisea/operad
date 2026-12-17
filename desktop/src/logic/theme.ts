@@ -9,6 +9,7 @@
  * fails any of these is refused with one line, and the built-in theme stays.
  * `desktop.json` chooses one theme for light and one for dark.
  */
+import { THEME_REFUSAL_WORDS } from "./words";
 
 /** The 29 semantic colors: the only color names components use and a theme may set. */
 export const COLOR_TOKENS = [
@@ -168,55 +169,55 @@ function shown(value: unknown): string {
  * `$type` its own. `id` is the file's name without `.tokens`.
  */
 export function parseThemeFile(id: string, text: string): Checked<ThemeFile> {
-  if (!ID_PATTERN.test(id)) return refuse(`the name ${shown(id)} is not lowercase letters, digits and dashes`);
+  if (!ID_PATTERN.test(id)) return refuse(THEME_REFUSAL_WORDS.nameNotLowercase(shown(id)));
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return refuse("it is not JSON");
+    return refuse(THEME_REFUSAL_WORDS.notJson);
   }
-  if (!isRecord(data)) return refuse("it is not a JSON object");
+  if (!isRecord(data)) return refuse(THEME_REFUSAL_WORDS.notObject);
   let name: string | undefined;
   let base: BuiltInId | undefined;
   const values = new Map<string, unknown>();
   for (const [key, entry] of Object.entries(data)) {
     if (key === "$schema" || key === "$description") {
-      if (typeof entry !== "string") return refuse(`${key} is not a string`);
+      if (typeof entry !== "string") return refuse(THEME_REFUSAL_WORDS.notString(key));
       continue;
     }
     if (key === "$extensions") {
-      if (!isRecord(entry)) return refuse("$extensions is not an object");
+      if (!isRecord(entry)) return refuse(THEME_REFUSAL_WORDS.extensionsNotObject);
       const own = entry[EXTENSION];
       if (own === undefined) continue;
-      if (!isRecord(own)) return refuse(`$extensions.${EXTENSION} is not an object`);
+      if (!isRecord(own)) return refuse(THEME_REFUSAL_WORDS.ownExtensionsNotObject(EXTENSION));
       for (const [field, value] of Object.entries(own)) {
         if (field === "name" && typeof value === "string" && value.trim() !== "") name = value;
         else if (field === "extends" && typeof value === "string" && isBuiltIn(value)) base = value;
-        else if (field === "extends") return refuse(`extends ${shown(value)} is not ${BUILT_IN_IDS.join(", ")}`);
-        else return refuse(`$extensions.${EXTENSION}.${field} is not allowed`);
+        else if (field === "extends") return refuse(THEME_REFUSAL_WORDS.extendsNotBuiltIn(shown(value), BUILT_IN_IDS.join(", ")));
+        else return refuse(THEME_REFUSAL_WORDS.notAllowed(`$extensions.${EXTENSION}.${field}`));
       }
       continue;
     }
-    if (!(GROUP_NAMES as readonly string[]).includes(key)) return refuse(`${key} is not a group of the theme`);
+    if (!(GROUP_NAMES as readonly string[]).includes(key)) return refuse(THEME_REFUSAL_WORDS.notGroup(key));
     const group = key as Group;
-    if (!isRecord(entry)) return refuse(`${group} is not an object`);
+    if (!isRecord(entry)) return refuse(THEME_REFUSAL_WORDS.notObjectAt(group));
     const spec = GROUPS[group];
     for (const [tokenName, token] of Object.entries(entry)) {
       if (tokenName === "$type") {
-        if (token !== spec.type) return refuse(`${group}.$type is not ${spec.type}`);
+        if (token !== spec.type) return refuse(THEME_REFUSAL_WORDS.typeNot(group, spec.type));
         continue;
       }
       if (tokenName === "$description" || tokenName === "$extensions") continue;
       const path = `${group}.${tokenName}`;
-      if (!(spec.names as readonly string[]).includes(tokenName)) return refuse(`${path} is not a token of the theme`);
-      if (!isRecord(token) || !("$value" in token)) return refuse(`${path} has no $value`);
+      if (!(spec.names as readonly string[]).includes(tokenName)) return refuse(THEME_REFUSAL_WORDS.notToken(path));
+      if (!isRecord(token) || !("$value" in token)) return refuse(THEME_REFUSAL_WORDS.noValueMarker(path));
       for (const field of Object.keys(token)) {
-        if (!["$value", "$type", "$description", "$extensions"].includes(field)) return refuse(`${path}.${field} is not allowed`);
+        if (!["$value", "$type", "$description", "$extensions"].includes(field)) return refuse(THEME_REFUSAL_WORDS.notAllowed(`${path}.${field}`));
       }
-      if (token.$type !== undefined && token.$type !== spec.type) return refuse(`${path}.$type is not ${spec.type}`);
+      if (token.$type !== undefined && token.$type !== spec.type) return refuse(THEME_REFUSAL_WORDS.typeNot(path, spec.type));
       const value = token.$value;
       if (!validValue(group, value)) {
-        return refuse(group === "color" ? `${path}: ${shown(value)} is not a color` : `${path}: ${shown(value)} is not a ${spec.type}`);
+        return refuse(THEME_REFUSAL_WORDS.invalidValue(path, shown(value), spec.type));
       }
       values.set(path, value);
     }
@@ -235,12 +236,12 @@ function allPaths(): string[] {
 /** Follows aliases (`{color.now}`) to a value, refusing a missing target or a loop. */
 function resolveValue(path: string, values: ReadonlyMap<string, unknown>, seen: readonly string[] = []): Checked<unknown> {
   const value = values.get(path);
-  if (value === undefined) return refuse(`${path} has no value`);
+  if (value === undefined) return refuse(THEME_REFUSAL_WORDS.noValue(path));
   if (typeof value !== "string" || !ALIAS_RE.test(value)) return { ok: true, value };
   const target = value.slice(1, -1);
-  if (seen.includes(target) || target === path) return refuse(`${[...seen, path, target].join(" → ")} is a loop`);
-  if (!values.has(target)) return refuse(`${path}: ${value} names no token`);
-  if (target.split(".")[0] !== path.split(".")[0]) return refuse(`${path}: ${value} is of another group`);
+  if (seen.includes(target) || target === path) return refuse(THEME_REFUSAL_WORDS.loop([...seen, path, target].join(" → ")));
+  if (!values.has(target)) return refuse(THEME_REFUSAL_WORDS.namesNoToken(path, value));
+  if (target.split(".")[0] !== path.split(".")[0]) return refuse(THEME_REFUSAL_WORDS.otherGroup(path, value));
   return resolveValue(target, values, [...seen, path]);
 }
 
@@ -258,7 +259,7 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
   const values = new Map<string, unknown>([...(base?.values ?? []), ...file.values]);
   const out: Record<string, Record<string, unknown>> = {};
   for (const path of allPaths()) {
-    if (!values.has(path)) return refuse(`${path} is missing`);
+    if (!values.has(path)) return refuse(THEME_REFUSAL_WORDS.missing(path));
     const resolved = resolveValue(path, values);
     if (!resolved.ok) return resolved;
     const [group = "", name = ""] = path.split(".");
@@ -390,7 +391,7 @@ export function pairRatio(theme: ResolvedTheme, pair: ContrastPair): number {
 export function contrastFailure(theme: ResolvedTheme): string | undefined {
   for (const pair of CONTRAST_PAIRS) {
     const ratio = pairRatio(theme, pair);
-    if (ratio < pair.min) return `${pair.text} on ${pair.on} is ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1, below ${pair.min}:1`;
+    if (ratio < pair.min) return THEME_REFUSAL_WORDS.contrast(pair.text, pair.on, (Math.floor(ratio * 100) / 100).toFixed(2), pair.min);
   }
   return undefined;
 }
@@ -472,7 +473,7 @@ export function themeFor(scheme: "light" | "dark", choice: ThemeChoice, set: The
   const fallback = set.themes.get(scheme);
   if (fallback === undefined) throw new Error(`no built-in ${scheme} theme`);
   const refusal = set.refused.find((line) => line.startsWith(`${id}${THEME_FILE_SUFFIX}:`));
-  return { theme: fallback, problem: refusal ?? `${id}${THEME_FILE_SUFFIX}: there is no such theme` };
+  return { theme: fallback, problem: refusal ?? THEME_REFUSAL_WORDS.noSuchTheme(id, THEME_FILE_SUFFIX) };
 }
 
 // --- Native Shell ---------------------------------------------------------

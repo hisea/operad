@@ -1113,3 +1113,8 @@ merge.
 | 261217-6uz7-M11 | desktop/app/pages.tsx | the Tasks table's groups were not named by their state | App.test.tsx › light: Tasks is a table grouped by state with four step bars (nsh test) |
 | 261217-6uz7-M12 | desktop/app/ports.ts | first open asked with the old words (Server) | App.test.tsx › first open asks in the board's words (nsh test) |
 | 261217-6uz7-M13 | desktop/src/logic/tray.ts | Quit operad lost the ⌘Q the MenuBar board shows | tray.test.ts › the menu's parts > the menu goes to Native Shell's tray: a chosen entry names its action, lines only say, quit is the tray's own |
+| 261217-6uz7-M14 | desktop/src/logic/theme.ts | `terminalPalette` gave the ground as the terminal's background instead of the sheet | theme.test.ts › nsh's tokens > name every color, font and size, and shadcn's tokens |
+| 261217-6uz7-M15 | desktop/src/logic/icons.ts | `iconSvg` left `currentColor` in the SVG instead of filling in the icon's color | icons.test.ts › the six sidebar icons have one marked stroke, colored now on the current page |
+| 261217-6uz7-M16 | desktop/src/logic/steps.ts | `ago` wrote minutes as `min` instead of `m` | steps.test.ts › times are short |
+| 261217-6uz7-M17 | desktop/app/pages.tsx | the empty Inbox's working list showed only done tasks | App.test.tsx › the Inbox with nothing waiting says so and lists the working tasks (nsh test) |
+| 261217-6uz7-M18 | desktop/app/pages.tsx | the project and bot page list showed only working tasks, hiding its pending rows | App.test.tsx › project and bot pages list their tasks and offer their actions (nsh test) |

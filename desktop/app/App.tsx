@@ -12,7 +12,7 @@ import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
 import { Terminals } from "../src/logic/terminals";
-import { NEW_WORDS, WORDS } from "../src/logic/words";
+import { WORDS } from "../src/logic/words";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type Route } from "./pages";
@@ -83,9 +83,9 @@ function ServerPage() {
           operad
         </Text>
         <Text class="text-[13px] leading-[18px] text-mid">
-          {`${NEW_WORDS.pairRun} `}
-          <Text class="font-mono text-xs text-ink">{NEW_WORDS.pairCommand}</Text>
-          {` ${NEW_WORDS.pairHint}`}
+          {`${WORDS.pairRun} `}
+          <Text class="font-mono text-xs text-ink">{WORDS.pairCommand}</Text>
+          {` ${WORDS.pairHint}`}
         </Text>
         <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} placeholder="operad://pair?url=…" />
         <View class="flex-row justify-end">

@@ -234,7 +234,7 @@ export function QuestionText(props: { readonly text: string }) {
 /** The one open thing: 8 points from the window's edge, radius 14, a 1-point edge, no shadow. */
 export function Sheet(props: { readonly children?: JSX.Element; readonly testID?: string }) {
   return (
-    <View testID={props.testID ?? "sheet"} class="my-2 mr-2 flex-1 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet">
+    <View testID={props.testID ?? "sheet"} class="my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet">
       {props.children}
     </View>
   );
