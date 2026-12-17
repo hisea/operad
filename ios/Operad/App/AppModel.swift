@@ -50,25 +50,44 @@ final class AppModel {
         AppModel(tailnet: TailnetNodeManager(network: NetworkPathMonitor.shared))
     }
 
+    /// True while a pairing waits for the server's answer.
+    private(set) var isPairing = false
+
     /// Pairs from a scanned payload. Returns whether the app is now paired.
     @discardableResult
-    func pair(scanned payload: String) -> Bool {
-        pair(PairingCode.parse(payload))
+    func pair(scanned payload: String) async -> Bool {
+        await pair(PairingCode.parse(payload))
     }
 
     /// Pairs from a typed address and token, with the same rules.
     @discardableResult
-    func pair(urlText: String, token: String) -> Bool {
-        pair(PairingCode.parse(urlText: urlText, token: token))
+    func pair(urlText: String, token: String) async -> Bool {
+        await pair(PairingCode.parse(urlText: urlText, token: token))
     }
 
-    private func pair(_ result: Result<PairingCode, PairingCodeError>) -> Bool {
+    /// Keeps nothing until one request with the new address and token (the
+    /// projects) answers: a wrong token or an address that does not answer
+    /// leaves the stored pair as it was, and says why.
+    private func pair(_ result: Result<PairingCode, PairingCodeError>) async -> Bool {
+        // The camera reports a code on every frame; one pairing at a time.
+        guard !isPairing else { return false }
         switch result {
         case let .failure(error):
             pairingMessage = error.localizedDescription
             return false
         case let .success(code):
+            isPairing = true
+            defer { isPairing = false }
             let credentials = Credentials(url: code.url, token: code.token)
+            do {
+                _ = try await makeServer(credentials, self).listProjects()
+            } catch let refusal as OperadAPIError where refusal.status == 401 {
+                pairingMessage = Words.tokenRefused
+                return false
+            } catch {
+                pairingMessage = error.localizedDescription
+                return false
+            }
             do {
                 try store.write(credentials)
             } catch {

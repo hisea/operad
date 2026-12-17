@@ -128,4 +128,11 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(server.calls, [.answerQuestion(chat: "c1", question: "q1", Answer(text: "tomorrow"))])
         XCTAssertEqual(model.questions, [])
     }
+
+    func testALinkInAnAgentsMessageIsNotALink() {
+        let shown = ChatText.render("See [the fix](https://example.com/x) and <https://example.org/y>, **done**.")
+
+        XCTAssertTrue(shown.runs.allSatisfy { $0.link == nil })
+        XCTAssertEqual(String(shown.characters), "See the fix (https://example.com/x) and https://example.org/y, done.")
+    }
 }

@@ -19,17 +19,33 @@ final class PairingTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    /// The fake every server the model makes is, and the pairs it was made for.
+    private var fake: FakeServer!
+    private var madeFor: [Credentials] = []
+
     private func makeModel() -> AppModel {
-        AppModel(store: PairingStore(defaults: defaults, tokens: tokens)) { _, _ in FakeServer() }
+        if fake == nil {
+            fake = FakeServer()
+            fake.answer("listProjects", with: ProjectList(projects: []))
+        }
+        return AppModel(store: PairingStore(defaults: defaults, tokens: tokens)) { [unowned self] credentials, _ in
+            madeFor.append(credentials)
+            return fake
+        }
     }
 
     /// The link `pairLink` in src/connection/link.ts makes.
     private let scanned = "operad://pair?url=http%3A%2F%2F192.168.1.5%3A4242&token=tok_secret%2B1"
 
-    func testAScannedPairingStoresTheTokenInTheKeychain() throws {
+    func testAScannedPairingStoresTheTokenInTheKeychain() async throws {
         let model = makeModel()
 
-        XCTAssertTrue(model.pair(scanned: scanned))
+        let paired = await model.pair(scanned: scanned)
+
+        XCTAssertTrue(paired)
+        // One request with the new address and token answered first.
+        XCTAssertEqual(fake.calls, [.listProjects])
+        XCTAssertEqual(madeFor.first, Credentials(url: URL(string: "http://192.168.1.5:4242")!, token: "tok_secret+1"))
 
         XCTAssertEqual(tokens.get(), "tok_secret+1")
         XCTAssertEqual(defaults.string(forKey: PairingStore.urlKey), "http://192.168.1.5:4242")
@@ -40,28 +56,67 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(makeModel().credentials?.token, "tok_secret+1")
     }
 
-    func testAPayloadThatIsNotAPairingStoresNothing() {
+    func testAPayloadThatIsNotAPairingStoresNothing() async {
         let model = makeModel()
 
-        XCTAssertFalse(model.pair(scanned: "https://example.com/pair?token=x"))
+        let paired = await model.pair(scanned: "https://example.com/pair?token=x")
+
+        XCTAssertFalse(paired)
+        XCTAssertEqual(fake.calls, [])
 
         XCTAssertEqual(model.pairingMessage, Words.wrongScheme)
         XCTAssertNil(tokens.get())
         XCTAssertNil(model.server)
     }
 
-    func testPlainHTTPToATailnetNameIsRefusedBeforeStoring() {
+    func testPlainHTTPToATailnetNameIsRefusedBeforeStoring() async {
         let model = makeModel()
 
-        XCTAssertFalse(model.pair(scanned: "operad://pair?url=http%3A%2F%2Fmac.tail1.ts.net%3A4242&token=t"))
+        let paired = await model.pair(scanned: "operad://pair?url=http%3A%2F%2Fmac.tail1.ts.net%3A4242&token=t")
+
+        XCTAssertFalse(paired)
 
         XCTAssertEqual(model.pairingMessage, Words.plainHTTPNeedsHTTPS)
         XCTAssertNil(tokens.get())
     }
 
+    func testATokenTheServerRefusesIsNotKept() async {
+        let model = makeModel()
+        fake.refuse("listProjects", with: OperadAPIError(status: 401, message: "the token is not valid"))
+
+        let paired = await model.pair(scanned: scanned)
+
+        XCTAssertFalse(paired)
+        XCTAssertEqual(model.pairingMessage, Words.tokenRefused)
+        XCTAssertNil(tokens.get())
+        XCTAssertNil(defaults.string(forKey: PairingStore.urlKey))
+        XCTAssertNil(model.server)
+    }
+
+    func testAnAddressThatDoesNotAnswerKeepsTheOldPair() async throws {
+        let model = makeModel()
+        let first = await model.pair(scanned: scanned)
+        XCTAssertTrue(first)
+        fake.refuse("listProjects", with: URLError(.cannotConnectToHost))
+
+        let paired = await model.pair(scanned: "operad://pair?url=http%3A%2F%2F192.168.1.9%3A4242&token=other")
+
+        XCTAssertFalse(paired)
+        XCTAssertEqual(model.pairingMessage, URLError(.cannotConnectToHost).localizedDescription)
+        XCTAssertEqual(tokens.get(), "tok_secret+1")
+        XCTAssertEqual(model.credentials?.url, URL(string: "http://192.168.1.5:4242"))
+    }
+
+    func testTheAppTakesNoPairingLinkFromOutside() {
+        // Pairing comes only from the scanner or the typed fields: the app
+        // registers no URL scheme, so no link opened elsewhere reaches it.
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes"))
+    }
+
     func testARefusedTokenUnpairsAndSaysWhy() async throws {
         let model = makeModel()
-        XCTAssertTrue(model.pair(scanned: scanned))
+        let paired = await model.pair(scanned: scanned)
+        XCTAssertTrue(paired)
         let credentials = try XCTUnwrap(model.credentials)
 
         model.tokenRefused(credentials)

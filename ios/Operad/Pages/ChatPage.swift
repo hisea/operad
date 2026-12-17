@@ -109,15 +109,34 @@ struct MessageBubble: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.tint))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .agent:
-            Text(markdown(message.text))
+            Text(ChatText.render(message.text))
                 .foregroundStyle(message.failed == true ? Color.err : Color.ink)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+}
 
-    private func markdown(_ text: String) -> AttributedString {
+/// An agent's message as text a person reads: inline Markdown (emphasis,
+/// code) with every link taken out, so nothing in a message opens a URL when
+/// tapped. A link keeps its words and shows its address beside them.
+enum ChatText {
+    static func render(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        guard let parsed = try? AttributedString(markdown: text, options: options) else {
+            return AttributedString(text)
+        }
+        var shown = AttributedString()
+        for run in parsed.runs {
+            var piece = AttributedString(parsed[run.range])
+            let address = run.link?.absoluteString
+            piece.link = nil
+            let words = String(piece.characters)
+            shown.append(piece)
+            if let address, !address.isEmpty, words != address {
+                shown.append(AttributedString(" (\(address))"))
+            }
+        }
+        return shown
     }
 }

@@ -16,9 +16,6 @@ struct RootView: View {
             }
         }
         .tint(Color.accText)
-        .onOpenURL { url in
-            model.pair(scanned: url.absoluteString)
-        }
         .onChange(of: scenePhase) { _, phase in
             guard let tailnet = model.tailnet else { return }
             _Concurrency.Task {

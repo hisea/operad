@@ -12,7 +12,7 @@ struct PairingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 QRScannerView { payload in
-                    model.pair(scanned: payload)
+                    _Concurrency.Task { await model.pair(scanned: payload) }
                 }
                 .frame(height: 280)
                 .background(Color.tint)
@@ -35,11 +35,21 @@ struct PairingView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
-                Button(Words.pair) {
-                    model.pair(urlText: address, token: token)
+                HStack(spacing: 12) {
+                    Button(Words.pair) {
+                        _Concurrency.Task { await model.pair(urlText: address, token: token) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.acc)
+                    .disabled(model.isPairing)
+                    if model.isPairing { ProgressView() }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.acc)
+                // A tailnet address answers only through the node, so the
+                // node can be turned on before the first pairing.
+                if let tailnet = model.tailnet {
+                    TailnetSettingsRow(manager: tailnet)
+                        .padding(.top, 8)
+                }
             }
             .padding(ThemeSpacing.edge)
         }

@@ -989,3 +989,6 @@ merge.
 | 261217-84y6-M19 | src/connection/terminals.ts | stopping the terminals hung up none of them | terminals > stop hangs up every terminal |
 | 261217-84y6-M20 | src/connection/terminals.ts | the shell was given the server's whole environment | a real terminal > a variable of the server's environment outside the list does not reach the shell |
 | 261217-84y6-M21 | desktop/src/mainview/pages/terminal.tsx | an ended terminal the server dropped vanished from the page with its screen | the Terminal page > follows the box's size; an ended terminal stays until it is closed, though the server dropped it |
+| 261217-ujhf-M20 | ios/Operad/App/AppModel.swift | pairing stored the pair without a request answering first | PairingTests.testAnAddressThatDoesNotAnswerKeepsTheOldPair |
+| 261217-ujhf-M21 | ios/Config/Info.plist | registered the operad:// URL scheme again | PairingTests.testTheAppTakesNoPairingLinkFromOutside |
+| 261217-ujhf-M22 | ios/Operad/Pages/ChatPage.swift | an agent's message kept its links | ChatTests.testALinkInAnAgentsMessageIsNotALink |

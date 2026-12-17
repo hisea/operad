@@ -10,7 +10,7 @@ the event stream's line parser, and the colours of its palette.
 
 - `project.yml`: the Xcode project, generated with XcodeGen
   (`xcodegen generate` in this folder); the generated project is not
-  committed. iOS 17, bundle id `io.operad.ios`, URL scheme `operad`.
+  committed. iOS 17, bundle id `io.operad.ios`; no URL scheme: pairing comes only from the camera or the typed fields.
 - `Operad/API/OperadAPI.swift`: the API generated from
   `src/connection/api.json` by `bun scripts/generate-api.ts`. Only it talks to
   the server: `Operad/Server/OperadServer.swift` is a protocol with the same
