@@ -24,7 +24,7 @@ mkdir -p ~/.operad-next
 cat > ~/.operad-next/projects.json <<'JSON'
 {
   "projects": {
-    "operad-next": { "path": "/Users/hai/Code/operad-next" }
+    "operad-next": { "path": "<path to this repository>" }
   }
 }
 JSON
@@ -115,7 +115,7 @@ token in a file outside the repository with mode 600, never in the arguments:
 printf '%s\n' "$TOKEN" > ~/.operad-next/lead.token
 chmod 600 ~/.operad-next/lead.token
 claude mcp add operad -- \
-  bun /Users/hai/Code/operad-next/bin/operad.ts mcp \
+  bun "$PWD/bin/operad.ts" mcp \
   --url http://127.0.0.1:8766/mcp --token-file ~/.operad-next/lead.token
 ```
 
@@ -124,7 +124,7 @@ repository's skill into the session's skills folder:
 
 ```sh
 mkdir -p ~/.claude/skills
-ln -sfn /Users/hai/Code/operad-next/skills/lead ~/.claude/skills/lead
+ln -sfn "$PWD/skills/lead" ~/.claude/skills/lead
 ```
 
 Then start a Claude Code session in `~/Code/operad-next`. Ask it to use the
