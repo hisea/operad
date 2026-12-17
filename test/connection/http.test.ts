@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
-import { revokeClientToken, verifyClientToken } from "../../src/index.ts";
+import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { writeSettings } from "./support.ts";
 import { USAGE, chatEvent, follow, outputReaches, httpFixture, raw, toAcceptance, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -118,6 +119,7 @@ describe("tasks", () => {
       doneBy: "accept",
       openerMayAccept: false,
       instructions: ["do one"],
+      brief: BRIEF_WORK_PATH,
       reports: [{ text: "half way", silent: false }],
     });
     expect((await refusedWith(f.api.readTask("nope"))).status).toBe(404);
@@ -127,6 +129,17 @@ describe("tasks", () => {
     const empty = await raw(f, "POST", "/v1/projects/alpha/tasks", f.token, JSON.stringify({ title: "x" }));
     expect(empty.status).toBe(400);
     expect(((await empty.json()) as { message: string }).message).toBe('the body needs "text"');
+    await f.stop();
+  });
+
+  test("a project whose chat cannot be opened opens no task", async () => {
+    const f = await httpFixture();
+    writeSettings(f.alpha.projectPath, { queues: { default: { agents: ["ghost"], places: 1 } } });
+    await f.alpha.reloadSettings();
+    const refused = await refusedWith(f.api.openTask("alpha", { title: "one", text: "do one" }));
+    expect(refused.status).toBe(409);
+    expect((await f.api.listTasks()).tasks).toEqual([]);
+    expect(await f.chats.get("project-alpha")).toBeUndefined();
     await f.stop();
   });
 

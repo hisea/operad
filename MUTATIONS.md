@@ -734,3 +734,9 @@ merge.
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-s76j-M38 | src/connection/stream.ts | left the store watcher registered when the stream closed during its replay | a chat's stream > a resume whose backlog is over the limit closes during the replay and releases both watchers |
+| 261217-s76j-M39 | src/connection/stream.ts | closed a stream as soon as one event took it past the limit, though its client reads | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
+| 261217-s76j-M40 | src/connection/stream.ts | sent the agent's output as one event whatever its size | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
+| 261217-s76j-M41 | src/connection/stream.ts | closed a stream after a number of writes, read or not | a chat's stream > a client that reads drains a few hundred heartbeats and stays open |
+| 261217-s76j-M42 | src/connection/resources.ts | opened the task before the project's chat, so a failed chat left a task | tasks > a project whose chat cannot be opened opens no task |
+| 261217-s76j-M43 | src/connection/resources.ts | left the brief out of the task resource | tasks > opens a task from a project and lists and reads it |

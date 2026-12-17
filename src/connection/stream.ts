@@ -7,9 +7,11 @@
  * The output is not stored until the reply ends; each connect sends it again
  * from the start of the reply.
  *
- * A stream holds at most `streamLimitBytes` its client has not read: one that
- * falls further behind is closed, and its client resumes with
- * `Last-Event-ID`. A comment line every `heartbeatMs` of the injected clock
+ * A stream holds at most `streamLimitBytes` its client has not read: before
+ * each event the unread backlog is looked at, and a stream further behind is
+ * closed; its client resumes with `Last-Event-ID`. One event may be larger
+ * than the limit, so a client that reads is never closed for it, and the
+ * agent's output goes out in pieces below the limit. A comment line every `heartbeatMs` of the injected clock
  * keeps a quiet stream written to, so a dead socket stops draining, falls
  * behind and is closed too.
  */
@@ -81,16 +83,23 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
           end();
           controller.close();
         };
-        const write = (text: string): void => {
+        /** Writes one event's lines, unless the client left more than the limit unread before it. */
+        const write = (...texts: readonly string[]): void => {
           if (!open) return;
-          controller.enqueue(encoder.encode(text));
           // Unread bytes past the limit: the client is behind or gone.
-          if ((controller.desiredSize ?? 0) < 0) close();
+          if ((controller.desiredSize ?? 0) < 0) {
+            close();
+            return;
+          }
+          for (const text of texts) controller.enqueue(encoder.encode(text));
         };
-        const send = (event: Record<string, unknown>, id?: number): void => {
+        const frame = (event: Record<string, unknown>, id?: number): string => {
           const head = id === undefined ? "" : `id: ${id}\n`;
-          write(`${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`);
+          return `${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
         };
+        const send = (event: Record<string, unknown>, id?: number): void => write(frame(event, id));
+        // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
+        const piece = Math.max(1, Math.floor(limit / 8));
         const heartbeat = (): void => {
           beat = undefined;
           write(HEARTBEAT);
@@ -99,11 +108,20 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         forget = input.track({ close });
         write(": open\n\n");
         beat = clock.setTimeout(heartbeat, heartbeatMs);
-        stopOutput = options.chats.watchOutput(chat, (output) => {
-          send({ type: "output", from: output.from, text: output.text });
+        const stopOutputNow = options.chats.watchOutput(chat, (output) => {
+          const frames: string[] = [];
+          for (let at = 0; at < output.text.length || at === 0; at += piece) {
+            frames.push(frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + piece) }));
+          }
+          write(...frames);
         });
-        stopWatch = options.store.watch(
+        // A close during the replay inside the call ran before the stop was known.
+        if (open) stopOutput = stopOutputNow;
+        else stopOutputNow();
+        const stopWatchNow = options.store.watch(
           (fact) => {
+            // The rest of a replay after a close is not sent.
+            if (!open) return;
             try {
               const object = fact.object;
               if (object === undefined) return;
@@ -145,6 +163,8 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
             },
           },
         );
+        if (open) stopWatch = stopWatchNow;
+        else stopWatchNow();
       },
       cancel() {
         end();

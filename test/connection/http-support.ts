@@ -75,7 +75,7 @@ export async function httpFixture() {
   const store = openStore({ path: join(root, "store.sqlite"), clock });
   const adapter = new FakeAdapter("fake");
   const chats = openChats({ store, adapters: [adapter], clock });
-  const alpha = openProjects({ store, projectPath: alphaPath, clock });
+  const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
   const bots = openBots({ store, home: root, clock });
   bots.create({ name: "helper", agent: "fake", model: "small" });
   const logged: string[] = [];
