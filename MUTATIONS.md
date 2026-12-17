@@ -1017,3 +1017,7 @@ merge.
 | 261217-brm9-M4 | src/projects/merge.ts | did not pass the stop signal to the merge gate's check command | after the server is stopped > a merge cut off by the stop is redone once after a restart |
 | 261217-brm9-M5 | src/projects/merge.ts | did not treat a merged work commit that is an ancestor of main as already in main | after the server is stopped > a merge whose main was already written finishes on restart without applying it again |
 | 261217-brm9-M6 | src/cli/main.ts | added the old command timeout back to the serve stop bound | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-k5ny-M2 | src/projects/review.ts | omitted the previous-review commit line | the brief in a task's first message > a second open_review names the previous commit and the whole range |
+| 261217-k5ny-M3 | src/connection/tools.ts | open_review's message did not add the range line | the brief in a task's first message > open_review adds the project's review brief after the opener's text; read_task names it |
+| 261217-k5ny-M4 | src/projects/review.ts | a failed merge-base was reported as no commit | the brief in a task's first message > open_review refuses with its own reason when the task has no merge base with main |
+| 261217-k5ny-M5 | src/tasks/runner.ts | automatic review skipped silently when merge-base failed | automatic review > a task with no merge base logs one line and opens no review |

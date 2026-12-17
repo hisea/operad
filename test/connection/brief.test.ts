@@ -8,9 +8,15 @@ import {
 } from "../../src/index.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { fixture, ok, type Fixture } from "./support.ts";
+import { fixture, ok, refused, type Fixture } from "./support.ts";
 
 afterAll(cleanupTempRoots);
+
+function unrelatedTaskBranch(folder: string, taskId: string): void {
+  const tree = git(folder, ["rev-parse", "main^{tree}"]);
+  const commit = git(folder, ["commit-tree", tree, "-m", "unrelated"]);
+  git(folder, ["update-ref", `refs/heads/work/${taskId}`, commit]);
+}
 
 describe("the brief in a task's first message", () => {
   test("open_task adds the project's work brief after the opener's text; read_task names it", async () => {
@@ -110,6 +116,90 @@ describe("the brief in a task's first message", () => {
       const reader = await w.adapter.session();
       reader.end("done");
       await w.reach(reviewTask, (found) => found.state === "done");
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a second open_review names the previous commit and the whole range", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, { checks: ["true"], openerMayAccept: true });
+    const w = openWorld({ root });
+    const server = startMcpServer({
+      store: w.store,
+      chats: w.runner.chats,
+      projects: w.runner.served,
+    });
+    const { token } = createSessionToken(w.store, { session: "lead", projects: ["p"] });
+    const client = { server, token } as unknown as Fixture;
+    try {
+      const task = String(
+        (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
+      );
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await w.reach(task, (found) => found.state === "pending");
+
+      const first = await ok(client, "open_review", { task, text: "first look" });
+      const firstTask = String(first.task);
+      const firstCommit = String(first.commit);
+      const firstReader = await w.adapter.session();
+      firstReader.end("done");
+      await w.reach(firstTask, (found) => found.state === "done");
+
+      commitFile(w.project().worktreePath(task), "second.txt");
+      const second = await ok(client, "open_review", { task, text: "second look" });
+      const secondTask = String(second.task);
+      const secondCommit = String(second.commit);
+      expect(secondCommit).not.toBe(firstCommit);
+      const base = git(folder, ["merge-base", "main", secondCommit]);
+      const message = w.project().tasks.get(secondTask)?.messages[0]?.text ?? "";
+      expect(message).toContain(`merge base ${base}`);
+      expect(message).toContain(`to commit ${secondCommit}`);
+      expect(message).toContain(`git diff ${base}...${secondCommit}`);
+      expect(message).toContain(`git log ${base}..${secondCommit}`);
+      expect(message).toContain(`previous review read commit ${firstCommit}`);
+      expect(message).toContain("second look");
+
+      const secondReader = await w.adapter.session();
+      secondReader.end("done");
+      await w.reach(secondTask, (found) => found.state === "done");
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("open_review refuses with its own reason when the task has no merge base with main", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, { checks: ["true"], openerMayAccept: true });
+    const w = openWorld({ root });
+    const server = startMcpServer({
+      store: w.store,
+      chats: w.runner.chats,
+      projects: w.runner.served,
+    });
+    const { token } = createSessionToken(w.store, { session: "lead", projects: ["p"] });
+    const client = { server, token } as unknown as Fixture;
+    try {
+      const task = String(
+        (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
+      );
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await w.reach(task, (found) => found.state === "pending");
+
+      unrelatedTaskBranch(folder, task);
+      const reason = await refused(client, "open_review", { task, text: "look" });
+      expect(reason).toContain("has no merge base with main");
+      expect(reason).not.toContain("no commit to review yet");
     } finally {
       await server.stop();
       await w.runner.stop();

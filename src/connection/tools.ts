@@ -327,10 +327,16 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
 
 function openReview(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
-  const range = taskReviewRange(project.projects.projectPath, project.projects.settings(), task.id);
-  if (range === undefined) {
+  const rangeResult = taskReviewRange(project.projects.projectPath, project.projects.settings(), task.id);
+  if (rangeResult.kind === "no-commit") {
     throw new ToolRefused(`task "${task.id}" has no commit to review yet`);
   }
+  if (rangeResult.kind === "no-merge-base") {
+    throw new ToolRefused(
+      `task "${task.id}" has no merge base with ${project.projects.settings().mainBranch}: ${rangeResult.detail}`,
+    );
+  }
+  const range = rangeResult.range;
   const commit = range.commit;
   const previous = latestReview(project.projects.tasks, task)?.review?.commit;
   const queue = optionalText(args.queue);

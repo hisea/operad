@@ -25,18 +25,30 @@ export interface TaskReviewRange {
   readonly commit: string;
 }
 
-/** Where a task left main and the commit to review, or undefined without both. */
+/** What a task's review range is, or why it has none. */
+export type TaskReviewRangeResult =
+  | { readonly kind: "ready"; readonly range: TaskReviewRange }
+  | { readonly kind: "no-commit" }
+  | { readonly kind: "no-merge-base"; readonly detail: string };
+
+/** Where a task left main and the commit to review, or why it has none. */
 export function taskReviewRange(
   projectPath: string,
   settings: ProjectSettings,
   taskId: string,
-): TaskReviewRange | undefined {
+): TaskReviewRangeResult {
   const commit = taskCommit(projectPath, taskId);
-  if (commit === undefined) return undefined;
+  if (commit === undefined) return { kind: "no-commit" };
   const main = baseRef(resolveRemote(projectPath, settings));
   const base = git(projectPath, ["merge-base", main, commit]);
-  if (!base.ok || base.out.length === 0) return undefined;
-  return { base: base.out, commit };
+  if (!base.ok || base.out.length === 0) {
+    const detail =
+      (base.err || base.out || "git merge-base printed nothing")
+        .split(/\r?\n/, 1)[0]
+        ?.trim() || "git merge-base failed";
+    return { kind: "no-merge-base", detail };
+  }
+  return { kind: "ready", range: { base: base.out, commit } };
 }
 
 /** The line a review reads that names its whole range and, later, the previous read. */

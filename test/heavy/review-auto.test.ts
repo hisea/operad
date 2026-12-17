@@ -113,6 +113,12 @@ function findingsText(value: unknown): string {
   return `Checked the task.\n\n\`\`\`findings\n${JSON.stringify(value)}\n\`\`\``;
 }
 
+function unrelatedTaskBranch(folder: string, taskId: string): void {
+  const tree = git(folder, ["rev-parse", "main^{tree}"]);
+  const commit = git(folder, ["commit-tree", tree, "-m", "unrelated"]);
+  git(folder, ["update-ref", `refs/heads/work/${taskId}`, commit]);
+}
+
 function clientFor(w: Awaited<ReturnType<typeof reviewWorld>>) {
   const server = startMcpServer({
     store: w.store,
@@ -334,6 +340,54 @@ describe("automatic review", () => {
       expect(waited.messages).toHaveLength(1);
       expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
       expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a task with no merge base logs one line and opens no review", async () => {
+    let reloaded = (): void => undefined;
+    const reloadLine = new Promise<void>((resolve) => {
+      reloaded = resolve;
+    });
+    let gotFailure: (line: string) => void = () => undefined;
+    const failureLine = new Promise<string>((resolve) => {
+      gotFailure = resolve;
+    });
+    const w = await reviewWorld(undefined, {}, (line) => {
+      if (line.includes("project.json")) reloaded();
+      if (line.includes("review of task") && line.includes("no merge base")) gotFailure(line);
+    });
+    try {
+      const task = await pendingTask(w);
+      unrelatedTaskBranch(w.folder, task.id);
+      writeFileSync(
+        join(w.folder, ".operad", "project.json"),
+        JSON.stringify({
+          remote: null,
+          checks: ["true"],
+          doneBy: "accept",
+          openerMayAccept: true,
+          queues: {
+            default: { agents: ["fake"], places: 5 },
+            review: { agents: ["fake"], places: 5 },
+          },
+          review: { queue: "review", rounds: 2 },
+        }),
+      );
+      await reloadLine;
+      w.runner.tasks.report(task.id, "after settings reread");
+      const line = await failureLine;
+      expect(line).toContain(`review of task ${task.id} has no merge base with main`);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(reviewsOf(w, task.id)).toHaveLength(0);
+      expect(
+        w.logged.filter((entry) =>
+          entry.includes(`review of task ${task.id} has no merge base`),
+        ),
+      ).toHaveLength(1);
     } finally {
       await w.runner.stop();
       w.store.close();

@@ -808,8 +808,15 @@ class TaskRunner implements Runner {
     const settings = served.projects.settings();
     const review = settings.review;
     if (review === undefined) return;
-    const range = taskReviewRange(served.projects.projectPath, settings, task.id);
-    if (range === undefined) return;
+    const rangeResult = taskReviewRange(served.projects.projectPath, settings, task.id);
+    if (rangeResult.kind === "no-commit") return;
+    if (rangeResult.kind === "no-merge-base") {
+      this.log(
+        `review of task ${task.id} has no merge base with ${settings.mainBranch}: ${rangeResult.detail}`,
+      );
+      return;
+    }
+    const range = rangeResult.range;
     const commit = range.commit;
     const opened = this.tasks.list({ owner: task.owner }).some(
       (candidate) =>
