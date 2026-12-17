@@ -864,3 +864,5 @@ merge.
 | 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
+| 261217-h9we-M1 | src/platform/watch.ts | watchFile's fallback reported a changed file after its directory was replaced but did not re-arm the directory watch | watchFile fallback re-arms after its directory is replaced when no event arrives |
+| 261217-h9we-M2 | src/platform/watch.ts | watchDirectory parent mode scheduled no fallback check while the directory was missing | watchDirectory parent mode uses the injected clock when a missing directory appears without an event |
