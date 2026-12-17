@@ -9,7 +9,6 @@ import { startMcpServer } from "../connection/index.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
-import { watchDirectory } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { openStore } from "../store/index.ts";
 import { openRunner } from "../tasks/runner.ts";
@@ -110,30 +109,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }
     };
     ensureBriefs(projects.projects.map((project) => project.path));
-    let refreshing = Promise.resolve();
-    const refreshProjects = (report: boolean): void => {
-      refreshing = refreshing
-        .then(async () => {
-          const latest = await readHomeProjects(home);
-          if (latest.ok) ensureBriefs(latest.projects.map((project) => project.path));
-          else if (report) log(latest.message);
-        })
-        .catch((error: unknown) => {
-          if (report) log(`reading projects.json again failed: ${messageOf(error)}`);
-        });
-    };
-    const stopProjectsWatch = watchDirectory(home, (name) => {
-      if (name !== null && name !== "projects.json") return;
-      refreshProjects(true);
-    });
-    // A directory watch can drop an event on some platforms; this fallback
-    // reads the file again so a newly added project still gets its briefs.
-    const stopProjectsPoll = repeatEvery(1_000, () => refreshProjects(false));
-    undo.push(async () => {
-      stopProjectsWatch();
-      stopProjectsPoll();
-      await refreshing;
-    });
 
     const store = openStore({ path: storePath(home) });
     undo.push(() => store.close());

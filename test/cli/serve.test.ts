@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ServeAlreadyRunning, startServe } from "../../src/cli/serve.ts";
 import { defaultBrief } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -42,15 +42,13 @@ describe("startServe", () => {
     await (await startServe({ home: root, port: 0, ...quiet })).stop();
   });
 
-  test("a project with no brief gets both defaults, keeps an existing file, and a newly added project gets them too", async () => {
+  test("a project with no brief gets both defaults and keeps an existing file untouched", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home);
     const one = join(root, "one");
-    const two = join(root, "two");
     mkdirSync(join(one, ".operad", "brief"), { recursive: true });
     writeFileSync(join(one, ".operad", "brief", "work.md"), "my work brief\n");
-    mkdirSync(join(two, ".operad", "brief"), { recursive: true });
     writeFileSync(
       join(home, "projects.json"),
       JSON.stringify({ projects: { one: { path: one } } }),
@@ -67,27 +65,6 @@ describe("startServe", () => {
       expect(logged.some((line) => line.includes("review.md") && line.includes("commit"))).toBe(
         true,
       );
-
-      writeFileSync(
-        join(home, "projects.json"),
-        JSON.stringify({ projects: { one: { path: one }, two: { path: two } } }),
-      );
-      await waitForFile(join(two, ".operad", "brief", "work.md"));
-      await waitForFile(join(two, ".operad", "brief", "review.md"));
-      expect(readFileSync(join(two, ".operad", "brief", "work.md"), "utf8")).toBe(
-        defaultBrief("work"),
-      );
-      expect(readFileSync(join(two, ".operad", "brief", "review.md"), "utf8")).toBe(
-        defaultBrief("review"),
-      );
-      expect(
-        logged.some(
-          (line) =>
-            line.includes(".operad/brief/work.md") &&
-            line.includes(".operad/brief/review.md") &&
-            line.includes("commit"),
-        ),
-      ).toBe(true);
     } finally {
       await serve.stop();
     }

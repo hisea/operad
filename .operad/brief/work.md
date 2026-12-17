@@ -17,10 +17,13 @@
 - Add a runtime dependency only when the task says so.
 - Every behaviour has a test.
 - A test that needs time uses an injected clock. Do not use sleeps; wait for the event.
+- A test that needs a crash kills a real child process.
 - Use strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises. Run `bun run lint`.
 - Do not disable a lint rule or add a disable comment.
 - Do not put personal paths such as `/Users/<name>` in repository text.
 - Write repository text in English.
+- A change to the HTTP interface changes the server and both clients in the same task.
+- Internal names (module, fact, adapter, worktree pipeline) never appear in output, errors meant for a person, or user docs.
 - Never write under `.git`.
 - Code from the old repository is read there and copied in with its tests, never imported.
 - A child process gets at most three stdio entries, and no code reads `stdio[3]` or higher.

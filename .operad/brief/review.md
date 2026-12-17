@@ -23,10 +23,13 @@ Check the same rules as the work brief:
 - No runtime dependency unless the task says so.
 - Every behaviour has a test.
 - A test that needs time uses an injected clock, with no sleeps; it waits for the event.
+- A test that needs a crash kills a real child process.
 - Strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises; `bun run lint` passes.
 - No lint rule is disabled and there is no disable comment.
 - No personal paths such as `/Users/<name>` in repository text.
 - Repository text is English.
+- A change to the HTTP interface changes the server and both clients in the same task.
+- Internal names (module, fact, adapter, worktree pipeline) never appear in output, errors meant for a person, or user docs.
 - Nothing is written under `.git`.
 - Code from the old repository is read there and copied in with its tests, never imported.
 - A child process gets at most three stdio entries, and no code reads `stdio[3]` or higher.
