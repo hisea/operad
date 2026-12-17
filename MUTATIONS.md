@@ -1095,3 +1095,15 @@ merge.
 | 261217-5fb8-M19 | desktop/app/chat.tsx | never showed Reconnecting… while the stream was down | chat-check/Chat.test.tsx › after the stream ends it reconnects with the last id it saw and applies what came after (nsh test) |
 | 261217-5fb8-M20 | desktop/app/chat.tsx | cleared the draft when the server refused the reply | chat-check/Chat.test.tsx › a refused reply shows the server's line and keeps the draft (nsh test) |
 | 261217-5fb8-M21 | desktop/app/chat.tsx | kept following the stream after the page was left (no abort on cleanup) | chat-check/Chat.test.tsx › a page left mid-stream asks for nothing more (nsh test) |
+| 261217-6uz7-M1 | desktop/src/logic/theme.ts | the contrast check let every pair pass (`ratio < 0`) | theme.test.ts › a person's theme > is refused with one line for a failing contrast pair |
+| 261217-6uz7-M2 | desktop/src/logic/theme.ts | a theme file was not laid over the built-in theme it extends | theme.test.ts › a person's theme > extends a built-in theme and overrides some tokens; an alias follows the override |
+| 261217-6uz7-M3 | desktop/src/logic/theme.ts | any string was taken as a color | theme.test.ts › a person's theme > is refused with one line for a bad color |
+| 261217-6uz7-M4 | desktop/src/logic/theme.ts | the light theme was shown in both appearances | theme.test.ts › the light and dark choice > follows the system's appearance |
+| 261217-6uz7-M5 | desktop/src/logic/theme.ts | a refused theme file was still offered as a theme | theme.test.ts › a person's theme > is refused with one line for missing tokens without a base |
+| 261217-6uz7-M6 | desktop/src/logic/steps.ts | a pending task whose checks failed showed its check step as done, not broken | steps.test.ts › the four bars follow the state and the step |
+| 261217-6uz7-M7 | desktop/src/logic/steps.ts | the Tasks table kept empty state groups | steps.test.ts › the table groups by state: pending, working, queued, done, closed; newest first |
+| 261217-6uz7-M8 | desktop/src/logic/icons.ts | the current page's sidebar icon lost its `now` stroke | icons.test.ts › the six sidebar icons have one marked stroke, colored now on the current page |
+| 261217-6uz7-M9 | desktop/app/pages.tsx | the window was never narrow (`NARROW_WIDTH = 0`) | App.test.tsx › the narrow window: icons only, the list alone, and a back button from the sheet (nsh test) |
+| 261217-6uz7-M10 | desktop/app/theme.ts | the chosen theme was never made nsh's (`setTheme` not called) | App.test.tsx › paper: the ground, the one sheet, the title's face and the Inbox's rows and actions (nsh test) |
+| 261217-6uz7-M11 | desktop/app/pages.tsx | the Tasks table's groups were not named by their state | App.test.tsx › light: Tasks is a table grouped by state with four step bars (nsh test) |
+| 261217-6uz7-M12 | desktop/app/ports.ts | first open asked with the old words (Server) | App.test.tsx › first open asks in the board's words (nsh test) |
