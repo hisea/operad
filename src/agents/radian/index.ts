@@ -363,7 +363,10 @@ export class RadianAdapter implements AgentAdapter {
           const form = raw === undefined ? [] : formOf(raw);
           if (raw === undefined || form.length === 0) return false;
           const held = JSON.stringify(raw);
-          if (secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
+          if (
+            profile.background === true ||
+            secrets.some((secret) => secret.length > 0 && held.includes(secret))
+          ) {
             tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
             const option = acpChosenOption(request, raw, undefined);
             return option?.optionId ?? false;

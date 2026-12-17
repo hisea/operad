@@ -271,6 +271,16 @@ describe("the agy adapter", () => {
     expect(own.decisions()).toEqual(["allow"]);
   });
 
+  test("a background permission the profile asks about is refused without a question", async () => {
+    const env = await setup("mcp-permission");
+    const session = await env.adapter.start(
+      request(env, { allowMcp: [], background: true }),
+    );
+    const questions = await answerQuestions(session, ["allow_once"]);
+    expect(questions).toEqual([]);
+    expect(env.decisions()).toEqual(["deny"]);
+  });
+
   test("an unknown tool is refused, not allowed", async () => {
     const env = await setup("unknown-tool");
     const session = await env.adapter.start(request(env, { level: "full" }));

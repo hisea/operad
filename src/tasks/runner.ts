@@ -132,10 +132,13 @@ function sessionOf(messages: readonly ChatMessage[]): string | undefined {
 
 /** The access profile of a task's agent: the default denies and the project's rules. */
 export function taskAccess(settings: ResolvedProjectSettings, review: boolean): AccessProfile {
-  // A task's agent edits without asking; a project adds asks when it wants them.
+  // A task runs on its own, with nobody there to answer a question: it is a
+  // background run, edits without asking, and a project adds asks when it
+  // wants them. A review reads the reviewed worktree and may change no file.
   return withDefaultAccess({
     ...settings.access,
     defaultAsks: false,
+    background: true,
     ...(review ? { readOnly: true } : {}),
   });
 }

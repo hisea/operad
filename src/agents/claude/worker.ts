@@ -26,6 +26,7 @@ import {
   summarizeCall,
   type AccessProfile,
 } from "../access/index.ts";
+import { oneLine } from "../access/base.ts";
 import { checkProfile, decideAccess, type CallAnswer } from "./access.ts";
 import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT, type WorkerIo as SharedWorkerIo } from "../worker/io.ts";
 import { Increments, maskSecrets, STREAM_GROUP_MS, toolOutputLines } from "../worker/lines.ts";
@@ -170,6 +171,13 @@ export function planQuestions(review: PlanReview) {
   ]);
 }
 
+/** Why a background run refuses a tool that would put a question to a person. */
+function backgroundQuestionReason(name: string): string {
+  return name === EXIT_PLAN_MODE_TOOL
+    ? "a background run does not ask a person to review a plan"
+    : "a background run does not ask a person; continue without an answer";
+}
+
 function recordOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -303,6 +311,8 @@ export type WorkerIo = SharedWorkerIo<WorkerLine>;
 export interface WorkerHooks {
   /** Replaces the process the SDK starts; the tests use it for a fake `claude`. */
   spawnClaudeCodeProcess?: Options["spawnClaudeCodeProcess"];
+  /** Replaces the Agent SDK query call; the tests use it to see the options. */
+  query?: typeof query;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
   now?: () => number;
   /** The environment the started `claude` inherits; the process's own when absent. */
@@ -648,11 +658,15 @@ class ClaudeSession {
       // reporting and background tasks stay off.
       for (const name of INSTRUCTION_ISOLATION_ENV) delete childEnv[name];
     }
+    const initialProfile = readProfile(initial.access ?? {});
+    const background = initialProfile.ok && initialProfile.profile.background === true;
     this.options = {
       cwd: initial.cwd,
       pathToClaudeCodeExecutable: this.executable(initial),
       settingSources: initial.useOwnSettings === true ? [...OWN_SETTING_SOURCES] : [],
-      permissionMode: "default",
+      // A task runs with nobody there to answer a question: auto mode lets
+      // claude's classifier approve safe calls; a chat keeps default mode.
+      permissionMode: background ? "auto" : "default",
       permissionPrompts: "host",
       includePartialMessages: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
@@ -760,7 +774,7 @@ class ClaudeSession {
 
     this.started = true;
     try {
-      this.session = query({
+      this.session = (this.hooks.query ?? query)({
         prompt:
           (input.images ?? []).length === 0 && !leadingSlash(input.prompt)
             ? input.prompt
@@ -1129,6 +1143,62 @@ class ClaudeSession {
     turn.io.line({ type: kind === "text" ? "text_end" : "thinking_end", text: maskSecrets(text, this.secrets) });
   }
 
+  private backgroundRefusal(
+    turn: Turn,
+    toolName: string,
+    toolUseID: string,
+    reason: string,
+  ): Awaited<ReturnType<CanUseTool>> {
+    this.writeLine(turn, { type: "blocked", toolName, reason: REFUSED_IN_LOG });
+    this.endCall(turn, toolUseID, toolName, true, REFUSED_IN_LOG);
+    return { behavior: "deny", message: oneLine(reason) };
+  }
+
+  /**
+   * In auto mode `canUseTool` is called only for a call the classifier will not
+   * settle alone, so in a background run that call is refused: nobody is there
+   * to answer. Operad's own refusals and asks were already applied in the
+   * `PreToolUse` hook, before the classifier saw the call.
+   */
+  private async backgroundCanUseTool(
+    turn: Turn,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    options: { readonly toolUseID: string },
+  ): Promise<Awaited<ReturnType<CanUseTool>>> {
+    const profile = liveAccess(turn.profile);
+    if (toolName === ASK_QUESTION_TOOL || toolName === EXIT_PLAN_MODE_TOOL) {
+      return this.backgroundRefusal(
+        turn,
+        toolName,
+        options.toolUseID,
+        backgroundQuestionReason(toolName),
+      );
+    }
+    const check = checkProfile(profile, toolName, toolInput, turn.input.cwd);
+    if (check.kind === "allow") {
+      return this.backgroundRefusal(
+        turn,
+        toolName,
+        options.toolUseID,
+        "auto mode did not allow this call without a person, and a background run does not ask; it is refused",
+      );
+    }
+    if (check.kind === "grant") {
+      let used = false;
+      if (turn.io.useGrant !== undefined) {
+        try {
+          used = await turn.io.useGrant(check.waitId);
+        } catch {
+          used = false;
+        }
+      }
+      if (used) return { behavior: "allow", updatedInput: toolInput };
+      return this.backgroundRefusal(turn, toolName, options.toolUseID, check.reason);
+    }
+    return this.backgroundRefusal(turn, toolName, options.toolUseID, check.reason);
+  }
+
   private readonly canUseTool: CanUseTool = async (toolName, toolInput, options) => {
     const turn = this.turn;
     if (turn === undefined) return { behavior: "deny", message: "no reply is running" };
@@ -1136,6 +1206,9 @@ class ClaudeSession {
     const io = turn.io;
     const profile = liveAccess(turn.profile);
     io.log(`canUseTool ${toolName}`);
+    if (profile.background === true) {
+      return this.backgroundCanUseTool(turn, toolName, toolInput, options);
+    }
     if (toolName === ASK_QUESTION_TOOL) return this.askQuestion(turn, toolInput, options);
     if (toolName === EXIT_PLAN_MODE_TOOL) return this.reviewPlan(turn, toolInput, options);
     const askHost = io.ask;
@@ -1312,18 +1385,28 @@ class ClaudeSession {
     return check.rule === undefined ? {} : { rule: check.rule };
   }
 
-  // The profile's refusals for the `PreToolUse` hook. A read-only profile asks
-  // in `canUseTool` so a person can answer, but with the owner's settings on it
-  // is also a refusal that no user allow rule may pass: `{ readOnly: true }`
+  // The profile's refusals for the `PreToolUse` hook, before any mode or
+  // settings rule can let the call through. In a background run an ask is a
+  // refusal too, because nobody is there to answer. A read-only profile asks in
+  // `canUseTool` in a chat so a person can answer, but with the owner's settings
+  // on it is also a refusal that no user allow rule may pass: `{ readOnly: true }`
   // through the same matcher says whether read-only is what stops the call.
   private hookRefusal(turn: Turn, name: string, toolInput: unknown): { readonly reason: string } | undefined {
     const record = typeof toolInput === "object" && toolInput !== null ? (toolInput as Record<string, unknown>) : {};
     const profile = liveAccess(turn.profile);
+    if (profile.background === true) {
+      if (name === ASK_QUESTION_TOOL || name === EXIT_PLAN_MODE_TOOL) {
+        return { reason: backgroundQuestionReason(name) };
+      }
+      const check = checkProfile(profile, name, record, turn.input.cwd);
+      if (check.kind === "refuse" || check.kind === "ask") return { reason: oneLine(check.reason) };
+      return undefined;
+    }
     const check = checkProfile(profile, name, record, turn.input.cwd);
-    if (check.kind === "refuse") return { reason: check.reason };
+    if (check.kind === "refuse") return { reason: oneLine(check.reason) };
     if (profile.readOnly === true) {
       const alone = checkProfile({ readOnly: true }, name, record, turn.input.cwd);
-      if (alone.kind !== "allow") return { reason: alone.reason };
+      if (alone.kind !== "allow") return { reason: oneLine(alone.reason) };
     }
     return undefined;
   }
@@ -1375,11 +1458,12 @@ class ClaudeSession {
       if (turn === undefined) return {};
       if (event.hook_event_name === "PreToolUse" && kind === "start") {
         this.startCall(turn, event.tool_use_id, event.tool_name, event.tool_input);
-        // A bot that loads the owner's settings may have an allow rule there.
-        // The profile is judged first, in this hook, so no such rule can let a
-        // call through that it refuses. A grant or an ask is not a refusal and
-        // stays with `canUseTool`.
-        if (turn.input.useOwnSettings === true) {
+        // A bot that loads the owner's settings may have an allow rule there,
+        // and auto mode may settle a call without `canUseTool`. The profile is
+        // judged first, in this hook, so no call skips its refusals; in a
+        // background run its asks refuse too. A chat's ask stays with
+        // `canUseTool` so a person can answer it.
+        if (turn.input.useOwnSettings === true || liveAccess(turn.profile).background === true) {
           const refusal = this.hookRefusal(turn, event.tool_name, event.tool_input);
           if (refusal !== undefined) {
             this.writeLine(turn, { type: "blocked", toolName: event.tool_name, reason: REFUSED_IN_LOG });
