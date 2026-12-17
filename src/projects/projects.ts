@@ -192,6 +192,7 @@ export async function runProjectChecks(
     readonly reason?: string | undefined;
     readonly log?: string | undefined;
   }): void => {
+    if (options.signal?.aborted === true) return;
     if (
       context.store === undefined ||
       !isLatestCheckRun(context.store, options.projectPath, task.id, runId)

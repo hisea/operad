@@ -3,7 +3,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TaskAuthorisationError, defaultBrief, type Task } from "../../src/index.ts";
+import {
+  DRAIN_GRACE_MS,
+  KILL_GRACE_MS,
+  TaskAuthorisationError,
+  defaultBrief,
+  gateWorktreePath,
+  isRegistered,
+  mergeInProgress,
+  openProjects,
+  openStore,
+  readCheckRecord,
+  type Task,
+} from "../../src/index.ts";
 import {
   commitFile,
   git,
@@ -17,6 +29,7 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
+  waitUntil,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -35,6 +48,14 @@ const pending = (task: Task): boolean => task.state === "pending";
 
 function onMain(folder: string, file: string): string {
   return git(folder, ["show", `main:${file}`]);
+}
+
+function expectCleanMain(folder: string, gate: string): void {
+  expect(git(folder, ["status", "--porcelain", "--untracked-files=no"])).toBe("");
+  expect(git(folder, ["diff", "--cached", "--name-only"])).toBe("");
+  expect(mergeInProgress(folder)).toBe(false);
+  expect(existsSync(gate)).toBe(false);
+  expect(isRegistered(folder, gate)).toBe(false);
 }
 
 describe("a started task", () => {
@@ -433,6 +454,7 @@ describe("after the server is stopped", () => {
       expect(stopped).toMatchObject({ state: "working", step: "check", checked: -1, fails: 0 });
       expect(stopped?.lastFailure).toBeUndefined();
       expect(stopped?.messages.some((message) => message.text.includes("checks failed"))).toBe(false);
+      expect(readCheckRecord(w.store, folder, task.id)).toBeUndefined();
       w.store.close();
 
       const again = openWorld({ root });
@@ -505,13 +527,16 @@ describe("after the server is stopped", () => {
   test("a merge whose main was already written finishes on restart without applying it again", async () => {
     const root = await tempRoot();
     const folder = join(root, "p");
+    const started = join(root, "merge-started");
+    const script = `touch '${started}'; while true; do sleep 1; done`;
     makeProject(folder, {
       checks: ["true"],
-      mergedCheck: { commands: ["false"], batch: 1 },
+      mergedCheck: { commands: [script], batch: 1 },
       doneBy: "accept",
     });
     const w = openWorld({ root });
     const task = w.open("one");
+    const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
     try {
       const session = await w.adapter.session();
       commitFile(session.request.cwd, "feature.txt");
@@ -519,10 +544,13 @@ describe("after the server is stopped", () => {
       session.end("done");
       await w.reach(task.id, pending);
       w.runner.tasks.accept(task.id, "person");
+      await waitForFile(started);
       await w.runner.stop();
       expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "merge" });
+      expectCleanMain(folder, gate);
       git(folder, ["merge", "--no-ff", "-m", "merge feature", commit]);
       const mergedCount = git(folder, ["rev-list", "--count", "main"]);
+      expectCleanMain(folder, gate);
       w.store.close();
 
       const again = openWorld({ root });
@@ -531,10 +559,392 @@ describe("after the server is stopped", () => {
         expect(doneTask.merged).toBe(doneTask.head);
         expect(onMain(folder, "feature.txt")).toBe("work");
         expect(git(folder, ["rev-list", "--count", "main"])).toBe(mergedCount);
+        expectCleanMain(folder, gate);
       } finally {
         await again.runner.stop();
         again.store.close();
       }
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a failed merge leaves the main checkout clean and no gate behind", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: ["false"], batch: 1 },
+      doneBy: "accept",
+    });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await w.reach(task.id, pending);
+      w.runner.done(task.id, { by: "person" });
+      await w.reach(task.id, (current) =>
+        current.messages.some((message) =>
+          message.text.includes("check of the merged branch failed"),
+        ),
+      );
+      expect(existsSync(join(folder, "feature.txt"))).toBe(false);
+      expectCleanMain(folder, gate);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a stop during a batch merged check stops its command and keeps the tasks in merge", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "batch-started");
+    const pidFile = join(root, "batch.pid");
+    const childFile = join(root, "batch-child.pid");
+    const script = [
+      "trap '' TERM",
+      `echo $$ > '${pidFile}'`,
+      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `echo $! > '${childFile}'`,
+      `touch '${started}'`,
+      "wait",
+    ].join("\n");
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: [script], batch: 2 },
+      queues: { default: { places: 2, agents: ["fake"] } },
+      doneBy: "checks",
+    });
+    const home = join(root, "home");
+    const setupStore = openStore({ path: join(root, "store.sqlite") });
+    const projects = openProjects({ store: setupStore, projectPath: folder, home });
+    let firstId = "";
+    let secondId = "";
+    for (const id of ["a", "b"]) {
+      const task = projects.openTask({
+        id,
+        owner: { type: "project", id: "p" },
+        opener: { type: "session", id: "lead" },
+        message: `do ${id}`,
+        rules: {},
+      });
+      projects.tasks.start(task.id);
+      const ensured = projects.ensureWorktree(task.id);
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitFile(ensured.path, `${id}.txt`);
+      projects.tasks.finishWork(task.id);
+      await projects.runChecks(task.id);
+      if (id === "a") firstId = task.id;
+      else secondId = task.id;
+    }
+    const secondMerge = projects.tasks.runMerge(secondId);
+    projects.tasks.stopActive();
+    await secondMerge;
+    setupStore.close();
+    const w = openWorld({ root });
+    let pid: number | undefined;
+    let childPid: number | undefined;
+    try {
+      await waitForFile(started);
+      pid = await waitForPid(pidFile);
+      childPid = await waitForPid(childFile);
+      const before = git(folder, ["rev-parse", "main"]);
+      await w.runner.stop();
+      await waitForGone(pid, 250);
+      await waitForGone(childPid, 250);
+      expect(w.runner.tasks.get(firstId)).toMatchObject({
+        state: "working",
+        step: "merge",
+        merged: -1,
+      });
+      expect(w.runner.tasks.get(secondId)).toMatchObject({
+        state: "working",
+        step: "merge",
+        merged: -1,
+      });
+      expect(git(folder, ["rev-parse", "main"])).toBe(before);
+    } finally {
+      for (const value of [pid, childPid]) {
+        if (value === undefined) continue;
+        try {
+          process.kill(value, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a stop just before a check command starts runs no check and records nothing", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const marker = join(root, "check-ran");
+    makeProject(folder, { checks: [`touch '${marker}'`], doneBy: "accept" });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    let stopping: Promise<void> | undefined;
+    const unwatch = w.store.watch((fact) => {
+      if (fact.object?.type !== "task" || fact.object.id !== task.id) return;
+      if (stopping !== undefined) return;
+      const current = w.runner.tasks.get(task.id);
+      if (current?.state === "working" && current.step === "check") {
+        stopping = w.runner.stop();
+      }
+    });
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await waitUntil(() => stopping !== undefined);
+      await stopping;
+      expect(existsSync(marker)).toBe(false);
+      expect(w.runner.tasks.get(task.id)).toMatchObject({
+        state: "working",
+        step: "check",
+        checked: -1,
+      });
+      expect(readCheckRecord(w.store, folder, task.id)).toBeUndefined();
+    } finally {
+      unwatch();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a stop just before a merge command starts runs no merge and leaves no gate", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const marker = join(root, "merge-ran");
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: [`touch '${marker}'`], batch: 1 },
+      doneBy: "checks",
+    });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
+    let stopping: Promise<void> | undefined;
+    const unwatch = w.store.watch((fact) => {
+      if (fact.object?.type !== "task" || fact.object.id !== task.id) return;
+      if (stopping !== undefined) return;
+      const current = w.runner.tasks.get(task.id);
+      if (current?.state === "working" && current.step === "merge") {
+        stopping = w.runner.stop();
+      }
+    });
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      const before = git(folder, ["rev-parse", "main"]);
+      session.end("done");
+      await waitUntil(() => stopping !== undefined);
+      await stopping;
+      expect(existsSync(marker)).toBe(false);
+      expect(w.runner.tasks.get(task.id)).toMatchObject({
+        state: "working",
+        step: "merge",
+        merged: -1,
+      });
+      expect(git(folder, ["rev-parse", "main"])).toBe(before);
+      expectCleanMain(folder, gate);
+    } finally {
+      unwatch();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a check command that ignores TERM has its group gone within the grace when stopped", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "check-started");
+    const pidFile = join(root, "check.pid");
+    const childFile = join(root, "check-child.pid");
+    const script = [
+      "trap '' TERM",
+      `echo $$ > '${pidFile}'`,
+      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `echo $! > '${childFile}'`,
+      `touch '${started}'`,
+      "wait",
+    ].join("\n");
+    makeProject(folder, { checks: [script], doneBy: "accept" });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    let pid: number | undefined;
+    let childPid: number | undefined;
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await waitForFile(started);
+      pid = await waitForPid(pidFile);
+      childPid = await waitForPid(childFile);
+      const startedAt = Date.now();
+      await w.runner.stop();
+      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
+      await waitForGone(pid, 250);
+      await waitForGone(childPid, 250);
+      expect(w.runner.tasks.get(task.id)).toMatchObject({
+        state: "working",
+        step: "check",
+        checked: -1,
+      });
+      expect(readCheckRecord(w.store, folder, task.id)).toBeUndefined();
+    } finally {
+      for (const value of [pid, childPid]) {
+        if (value === undefined) continue;
+        try {
+          process.kill(value, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a merge command that ignores TERM has its group gone when the stop returns", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "merge-started");
+    const pidFile = join(root, "merge.pid");
+    const childFile = join(root, "merge-child.pid");
+    const script = [
+      "trap '' TERM",
+      `echo $$ > '${pidFile}'`,
+      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `echo $! > '${childFile}'`,
+      `touch '${started}'`,
+      "wait",
+    ].join("\n");
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: [script], batch: 1 },
+      doneBy: "checks",
+    });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
+    let pid: number | undefined;
+    let childPid: number | undefined;
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await waitForFile(started);
+      pid = await waitForPid(pidFile);
+      childPid = await waitForPid(childFile);
+      const startedAt = Date.now();
+      await w.runner.stop();
+      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
+      await waitForGone(pid, 250);
+      await waitForGone(childPid, 250);
+      expect(w.runner.tasks.get(task.id)).toMatchObject({
+        state: "working",
+        step: "merge",
+        merged: -1,
+      });
+      expectCleanMain(folder, gate);
+    } finally {
+      for (const value of [pid, childPid]) {
+        if (value === undefined) continue;
+        try {
+          process.kill(value, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("more than three stops in a row during work do not count toward the repeat limit", async () => {
+    const root = await tempRoot();
+    makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
+    let w = openWorld({ root });
+    const task = w.open("one");
+    try {
+      for (let stop = 0; stop < 4; stop += 1) {
+        const session = await w.adapter.session();
+        if (stop === 0) expect(session.request.prompt).toContain("do one");
+        else expect(session.request.prompt).toContain("Continue the task.");
+        await w.runner.stop();
+        w.store.close();
+        w = openWorld({ root });
+      }
+      const session = await w.adapter.session();
+      expect(session.request.prompt).toContain("Continue the task.");
+      expect(session.request.prompt).not.toContain("do one");
+      expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "work" });
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("the closed guard in drive does not record a failure after a stop", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, { prepare: ["true"], checks: ["true"], doneBy: "checks" });
+    const w = openWorld({ root });
+    const started = Promise.withResolvers<void>();
+    const failing = Promise.withResolvers<void>();
+    const project = w.project();
+    project.runPrepare = async () => {
+      started.resolve();
+      await failing.promise;
+      throw new Error("late prepare failure");
+    };
+    const task = w.open("one");
+    try {
+      await started.promise;
+      const stopping = w.runner.stop();
+      failing.resolve();
+      await stopping;
+      expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "prepare" });
+      expect(w.logged.some((line) => line.includes("task ") && line.includes("failed"))).toBe(false);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("the closed guard in merge does not record a failure after a stop", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, { checks: ["true"], doneBy: "checks" });
+    const w = openWorld({ root });
+    const project = w.project();
+    let stopping: Promise<void> | undefined;
+    project.merger.merge = () => {
+      queueMicrotask(() => {
+        stopping = w.runner.stop();
+      });
+      throw new Error("late merge failure");
+    };
+    const task = w.open("one");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await waitUntil(() => stopping !== undefined);
+      await stopping;
+      expect(w.runner.tasks.get(task.id)).toMatchObject({
+        state: "working",
+        step: "merge",
+        merged: -1,
+      });
+      expect(w.logged.some((line) => line.includes("merge failed"))).toBe(false);
     } finally {
       await w.runner.stop();
       w.store.close();

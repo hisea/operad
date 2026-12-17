@@ -43,6 +43,7 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
+import { waitForMergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
 import {
@@ -71,6 +72,9 @@ import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 
 /** The store object of what a task's agent was already given. */
 const RUN_OBJECT_TYPE = "task-run";
+
+/** Marks a work round whose cancelled reply came from stopping the server. */
+const RUN_STOP_OBJECT_TYPE = "task-run-stop";
 
 /** How many cancelled rounds in a row are continued before a person is asked. */
 const MAX_CONTINUES = 3;
@@ -761,10 +765,15 @@ class TaskRunner implements Runner {
     for (const stop of this.homeUnwatches.splice(0)) stop();
     for (const stop of this.projectUnwatches.values()) stop();
     this.projectUnwatches.clear();
-    const sessionStops = [...new Set(this.rounds.keys())].map((id) =>
-      this.chats.stop(id),
-    );
+    const roundIds = [...new Set(this.rounds.keys())];
+    const sessionStops = roundIds.map((id) => this.chats.stop(id));
     await Promise.allSettled([...sessionStops, ...this.drivers.values()]);
+    for (const id of roundIds) {
+      if (readRecord(this.store, id) !== undefined) {
+        this.store.put(RUN_STOP_OBJECT_TYPE, id, { stopped: true }, "tasks:run-stop");
+      }
+    }
+    await waitForMergeAttempts();
     this.retiredTasks.clear();
   }
 
@@ -1069,6 +1078,8 @@ class TaskRunner implements Runner {
 
     const agent = this.agentOf(task, site);
     const record = readRecord(this.store, id);
+    const stoppedByServer = this.store.get(RUN_STOP_OBJECT_TYPE, id) !== undefined;
+    if (stoppedByServer) this.store.remove(RUN_STOP_OBJECT_TYPE, id, "tasks:run-stop");
     const messages = (await this.chats.get(id))?.messages ?? [];
     const session = sessionOf(messages);
     const unanswered = unansweredMessages(messages);
@@ -1094,8 +1105,11 @@ class TaskRunner implements Runner {
         return;
       }
       if (reply !== undefined) {
-        if (reply.failureReason === "cancelled" && record.continues < MAX_CONTINUES) {
-          continues = record.continues + 1;
+        if (
+          reply.failureReason === "cancelled" &&
+          (stoppedByServer || record.continues < MAX_CONTINUES)
+        ) {
+          continues = stoppedByServer ? record.continues : record.continues + 1;
         } else if (restarted && reply.text.length === 0 && session !== undefined) {
           // The agent could not resume its session: start again from the record.
           again = true;

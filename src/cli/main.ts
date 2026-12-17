@@ -305,7 +305,6 @@ export async function serveStop(
     const outcome = await waitForExit(before.pid, {
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       alive,
-
       onWait: () => {
         writeLine(
           options.io,
