@@ -133,7 +133,10 @@ async function waitFor(promise: Promise<void>, signal: AbortSignal | undefined):
 export class FakeProvider {
   readonly providerId: string;
   readonly modelId: string;
+  readonly extraModelIds: readonly string[];
   readonly contexts: PiContext[] = [];
+  /** Every model that reached the fake provider, as provider/id. */
+  readonly modelIds: string[] = [];
   /** Called each time pi starts a stream. */
   onStream: (() => void) | undefined;
 
@@ -145,9 +148,10 @@ export class FakeProvider {
   /** Called when an endless stream has handed every event to the consumer. */
   onEndless: (() => void) | undefined;
 
-  constructor(providerId = "fake", modelId = "fake-model") {
+  constructor(providerId = "fake", modelId = "fake-model", extraModelIds: readonly string[] = []) {
     this.providerId = providerId;
     this.modelId = modelId;
+    this.extraModelIds = extraModelIds;
     this.#started = new Promise<void>((resolve) => {
       this.#markStarted = resolve;
     });
@@ -169,6 +173,7 @@ export class FakeProvider {
   register(runtime: ModelRuntime): void {
     const streamSimple: StreamFunction = (model, context, options) => {
       this.contexts.push(context);
+      this.modelIds.push(`${model.provider}/${model.id}`);
       this.#startCount += 1;
       this.#markStarted?.();
       this.onStream?.();
@@ -183,18 +188,16 @@ export class FakeProvider {
       api: "fake-api",
       baseUrl: "https://fake.invalid",
       streamSimple,
-      models: [
-        {
-          id: this.modelId,
-          name: "Fake Model",
-          api: "fake-api",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 128_000,
-          maxTokens: 4_096,
-        },
-      ],
+      models: [this.modelId, ...this.extraModelIds].map((id) => ({
+        id,
+        name: id === this.modelId ? "Fake Model" : `Fake Model ${id}`,
+        api: "fake-api",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 4_096,
+      })),
     };
     runtime.registerProvider(this.providerId, config);
   }

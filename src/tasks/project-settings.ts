@@ -60,9 +60,19 @@ export type CheckCommand =
   | string
   | { readonly run: string; readonly failed?: FailedRerun | undefined };
 
+/** One agent of a queue: an agent name, or the agent with the models its queue allows. */
+export interface QueueAgent {
+  readonly agent: string;
+  /** The first is this agent's default for the queue; all are models a task may name. */
+  readonly models?: readonly string[] | undefined;
+}
+
+/** A queue's agents entry: an agent name or an agent with its allowed models. */
+export type QueueAgentEntry = string | QueueAgent;
+
 /** A project's queues: the agents tried in order and how many tasks run at once. */
 export interface QueueSettings {
-  readonly agents: readonly string[];
+  readonly agents: readonly QueueAgentEntry[];
   readonly places: number;
 }
 
@@ -191,6 +201,47 @@ export function queueSettingsFor(
   queue: string,
 ): QueueSettings | undefined {
   return settings.queues[queue];
+}
+
+/** A queue's agents as entries with their models, whether each was named plainly or with models. */
+export function queueAgentEntries(queue: QueueSettings | undefined): readonly QueueAgent[] {
+  if (queue === undefined) return [];
+  return queue.agents.map((entry) =>
+    typeof entry === "string"
+      ? { agent: entry }
+      : {
+          agent: entry.agent,
+          ...(entry.models === undefined ? {} : { models: entry.models }),
+        },
+  );
+}
+
+/** Every model a task of this queue may name, in the queue's order, without repeats. */
+export function queueAllowedModels(queue: QueueSettings | undefined): readonly string[] {
+  const models: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of queueAgentEntries(queue)) {
+    for (const model of entry.models ?? []) {
+      if (seen.has(model)) continue;
+      seen.add(model);
+      models.push(model);
+    }
+  }
+  return models;
+}
+
+/** The model an agent runs by default in this queue, when its entry names models. */
+export function queueDefaultModelFor(
+  queue: QueueSettings | undefined,
+  agent: string,
+): string | undefined {
+  const entry = queueAgentEntries(queue).find((item) => item.agent === agent);
+  return entry?.models?.[0];
+}
+
+/** The first model the queue's first agent runs by default, when it names one. */
+export function queueFirstDefaultModel(queue: QueueSettings | undefined): string | undefined {
+  return queueAgentEntries(queue)[0]?.models?.[0];
 }
 
 /** The queue a task belongs to when it names none. */
@@ -486,7 +537,7 @@ function queuesOf(raw: Record<string, unknown>): {
         key !== "queues" &&
         key !== "defaultQueue",
     );
-    let agents: string[] = [];
+    let agents: QueueAgentEntry[] = [];
     if (rawAgents === undefined && extended) {
       agents = [...DEFAULT_AGENT_NAMES];
     } else {
@@ -495,10 +546,40 @@ function queuesOf(raw: Record<string, unknown>): {
       }
       const seen = new Set<string>();
       for (const [index, item] of rawAgents.entries()) {
-        const agent = nonEmpty(item, `${at}.agents[${index}]`);
+        const itemAt = `${at}.agents[${index}]`;
+        if (typeof item === "string") {
+          const agent = nonEmpty(item, itemAt);
+          if (seen.has(agent)) fail(`${at}.agents`, `names "${agent}" more than once`);
+          seen.add(agent);
+          agents.push(agent);
+          continue;
+        }
+        if (!isRecord(item)) {
+          fail(itemAt, "must be an agent name or an object with agent and models");
+        }
+        for (const key of Object.keys(item)) {
+          if (key !== "agent" && key !== "models") {
+            fail(`${itemAt}.${key}`, "is not a queue agent setting");
+          }
+        }
+        const agent = nonEmpty(item["agent"], `${itemAt}.agent`);
         if (seen.has(agent)) fail(`${at}.agents`, `names "${agent}" more than once`);
         seen.add(agent);
-        agents.push(agent);
+        const rawModels = item["models"];
+        if (!Array.isArray(rawModels) || rawModels.length === 0) {
+          fail(`${itemAt}.models`, "must be a non-empty list of models");
+        }
+        const models: string[] = [];
+        const seenModels = new Set<string>();
+        for (const [modelIndex, rawModel] of rawModels.entries()) {
+          const model = nonEmpty(rawModel, `${itemAt}.models[${modelIndex}]`);
+          if (seenModels.has(model)) {
+            fail(`${itemAt}.models`, `names "${model}" more than once`);
+          }
+          seenModels.add(model);
+          models.push(model);
+        }
+        agents.push({ agent, models });
       }
     }
     const rawPlaces = queue["places"];

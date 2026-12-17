@@ -32,7 +32,8 @@ longer says what the task does, call `rename_task` with the new title.
   another after it. Do not invent ids and do not make a cycle.
 - Omit `checks` to use the project's default checks unless the task needs a
   narrower or extra check. Omit `queue` to use the default queue; put a review
-  in the project's review queue when it has one.
+  in the project's review queue when it has one. Name a `model` when a task
+  needs a stronger model than the queue's default, using one the queue allows.
 - `done` is `"accept"` unless the person authorised the project to finish
   tasks by their checks. A review and a question wait for no acceptance.
 - Read the receipt: it says whether the task is working or queued, and why.

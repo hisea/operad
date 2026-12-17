@@ -609,3 +609,34 @@ merge.
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-vfrf-M6 | src/tasks/tasks.ts | sent a reply to a merging task straight back to working instead of its queue | a task's merge takes no queue place or agent > a reply to a merging task goes to the queue and it starts only when a place is free |
+| 261217-s2st-M1 | src/connection/mcp.ts | declared the tools capability without listChanged | the protocol > initialize declares the channel, lists the tools and accepts notifications |
+| 261217-s2st-M2 | src/connection/bridge.ts | did not ask for the tool list again when the event stream came back | the stdio bridge > asks for the tool list again after a restart and sends list_changed once when it differs |
+| 261217-s2st-M3 | src/connection/bridge.ts | kept the old tool list after noticing a change, so a second notice repeated | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M4 | src/connection/bridge.ts | sent list_changed on reconnect even when the tool list was the same | the stdio bridge > sends nothing after a restart when the tool list is the same |
+| 261217-s2st-M5 | src/connection/bridge.ts | forwarded the server's tools/list_changed notice instead of asking for the list and comparing it | the stdio bridge > asks again and tells the client when the server says its tools changed |
+| 261217-s2st-M6 | src/connection/bridge.ts | changed the down-server error from not answering to cannot be reached | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M7 | src/connection/bridge.ts | ignored the injected clock for reconnect waits | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-s2st-M8 | src/connection/bridge.ts | stopped reopening the event stream after it ended | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-s2st-M9 | src/connection/bridge.ts | compared only tool names when deciding whether the list changed | the stdio bridge > sends list_changed after a restart when only a tool description changes |
+| 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
+| 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-azuv-M1 | src/tasks/tasks.ts | modelForAgent returned no model for a queue entry with models | a task's model > a queue entry with models starts its task on the first model, over the agents' fallback |
+| 261217-azuv-M2 | src/tasks/tasks.ts | modelOf returned the queue's first model instead of the task's named model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M3 | src/tasks/tasks.ts | open skipped checking the named model against the queue's allowed models | a task's model > a task naming a model no agent of its queue allows is refused with the allowed models |
+| 261217-azuv-M4 | src/tasks/tasks.ts | modelForAgent dropped the agents settings' model fallback for a plain agent name | a task's model > a plain agent name still uses the agents settings' model |
+| 261217-azuv-M5 | src/connection/tools.ts | open_review dropped the named model | a task's model > a review opened with a model uses it |
+| 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
+| 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |
+| 261217-azuv-M9 | src/agents/claude/index.ts | dropped the task's model from claude's SDK options | the claude adapter session > a task's model reaches claude's SDK options |
+| 261217-azuv-M10 | src/agents/codex/index.ts | dropped the task's model from codex's thread and turn requests | the codex adapter > a task's model reaches codex's thread and turn requests |
+| 261217-azuv-M11 | src/agents/pi/index.ts | dropped the task's model from pi's session | the pi adapter session > a task's model reaches pi's session over the adapter's own model |
+| 261217-azuv-M12 | src/agents/grok/index.ts | dropped the task's model from grok's session config | the grok adapter > a task's model reaches grok's session config |
+| 261217-azuv-M13 | src/agents/agy/index.ts | dropped the task's model from agy's session config | the agy adapter > a task's model reaches agy's session config |
+| 261217-azuv-M14 | src/agents/radian/index.ts | dropped the task's model from radian's command flag | the radian adapter > a task's model reaches radian as its --model flag |
+| 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
+| 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
+| 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
