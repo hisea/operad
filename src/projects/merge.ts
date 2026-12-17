@@ -112,6 +112,32 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** One signal that aborts when any request's signal aborts. */
+function combineAbortSignals(signals: readonly AbortSignal[]): {
+  readonly signal: AbortSignal;
+  readonly stop: () => void;
+} {
+  const controller = new AbortController();
+  const onAbort = (): void => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+  const removals: (() => void)[] = [];
+  if (signals.some((signal) => signal.aborted)) {
+    controller.abort();
+  } else {
+    for (const signal of signals) {
+      signal.addEventListener("abort", onAbort, { once: true });
+      removals.push(() => signal.removeEventListener("abort", onAbort));
+    }
+  }
+  return {
+    signal: controller.signal,
+    stop: () => {
+      for (const remove of removals.splice(0)) remove();
+    },
+  };
+}
+
 function clearConflict(path: string): void {
   if (mergeInProgress(path)) git(path, ["merge", "--abort"]);
   git(path, ["reset", "--hard", "HEAD"]);
@@ -303,9 +329,17 @@ async function attemptLand(
   });
   const resolved = resolveRemote(projectPath, settings);
   const gate = gateWorktreePath(projectPath, resolved, "merge-queue");
+  const combined = combineAbortSignals(entries.map((entry) => entry.request.signal));
+  const cancelledAttempt = (): AttemptResult => ({
+    kind: "cancelled",
+    cancelled: entries.flatMap((entry, index) =>
+      entry.request.signal.aborted ? [index] : [],
+    ),
+  });
   let lastError = "";
   try {
     for (let round = 0; round < MAX_MERGE_ROUNDS; round += 1) {
+      if (combined.signal.aborted) return cancelledAttempt();
       if (resolved.remote !== undefined) {
         const fetched = fetchRemote(projectPath, resolved);
         if (!fetched.ok) {
@@ -391,8 +425,10 @@ async function attemptLand(
         timeoutSecs: resolved.commandTimeoutSecs,
         ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
         ...(context.env === undefined ? {} : { env: context.env }),
+        signal: combined.signal,
         readNothingAnswer: false,
       });
+      if (combined.signal.aborted) return cancelledAttempt();
       if (prepared.kind === "failed") {
         const reason = prepared.reason ?? "prepare failed";
         return {
@@ -413,6 +449,7 @@ async function attemptLand(
         ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
         rerun: resolved.check.rerun,
         ...(context.env === undefined ? {} : { env: context.env }),
+        signal: combined.signal,
         ...(context.store === undefined ? {} : { store: context.store }),
         repository: projectPath,
         projectPath,
@@ -420,6 +457,7 @@ async function attemptLand(
         flakyTask: resolved.check.flakyTask,
         ...(context.clock === undefined ? {} : { now: context.clock }),
       });
+      if (combined.signal.aborted) return cancelledAttempt();
       if (!check.passed) {
         return {
           kind: "check-failed",
@@ -479,6 +517,7 @@ async function attemptLand(
       message: `main moved ${MAX_MERGE_ROUNDS} times while the candidate was built; ${lastError}`,
     };
   } finally {
+    combined.stop();
     await removeGate(projectPath, gate, context.home);
   }
 }

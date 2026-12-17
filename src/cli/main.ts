@@ -23,7 +23,7 @@ import {
   replaceClientToken,
 } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
-import { systemClock, type Clock } from "../platform/process-group.ts";
+import { DRAIN_GRACE_MS, systemClock, type Clock } from "../platform/process-group.ts";
 import { messageOf } from "../platform/support.ts";
 import {
   clearServeStopRequest,
@@ -31,7 +31,6 @@ import {
   writeServeStopRequest,
 } from "../platform/serve-presence.ts";
 import { AlreadyExistsError, openStore } from "../store/index.ts";
-import { DEFAULT_COMMAND_TIMEOUT_SECS, readProjectSettings } from "../tasks/project-settings.ts";
 import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
@@ -151,39 +150,13 @@ export const SERVE_STOP_POLL_MS = 100;
 /** How long `serve stop` waits before it says once that the server is stopping. */
 export const SERVE_STOP_NOTICE_MS = 1_000;
 /**
- * Extra time beyond the longest command timeout for its process group and the
- * agent sessions to stop when the server exits.
+ * How long the server may take to stop its running commands and agent sessions
+ * when `serve stop` waits for it.
  */
 export const SERVE_STOP_GRACE_MS = 5_000;
 
-/**
- * The default `serve stop` wait: a prepare, check or merge command may run up
- * to the project's commandTimeoutSecs, then its process group gets
- * KILL_GRACE_MS and DRAIN_GRACE_MS to stop, and an agent session gets the same
- * stop grace. `serve stop` uses the largest commandTimeoutSecs of the served
- * projects instead of this default.
- */
-export const SERVE_STOP_BOUND_MS =
-  DEFAULT_COMMAND_TIMEOUT_SECS * 1000 + SERVE_STOP_GRACE_MS;
-
-/** The stop bound for a project whose command may run for `commandTimeoutSecs`. */
-export function serveStopBoundFor(commandTimeoutSecs: number): number {
-  return commandTimeoutSecs * 1000 + SERVE_STOP_GRACE_MS;
-}
-
-/** The stop bound from the largest commandTimeoutSecs of the home's projects. */
-export async function serveStopBound(home: string): Promise<number> {
-  let longest: number | undefined;
-  const projects = await readHomeProjects(home);
-  if (projects.ok) {
-    for (const project of projects.projects) {
-      const read = await readProjectSettings(project.path);
-      const value = read.settings.commandTimeoutSecs;
-      longest = Math.max(longest ?? 0, value);
-    }
-  }
-  return serveStopBoundFor(longest ?? DEFAULT_COMMAND_TIMEOUT_SECS);
-}
+/** The `serve stop` wait: the stop grace plus the output draining after it. */
+export const SERVE_STOP_BOUND_MS = SERVE_STOP_GRACE_MS + DRAIN_GRACE_MS;
 
 export interface WaitForExitOptions {
   readonly clock?: Clock | undefined;
@@ -329,11 +302,10 @@ export async function serveStop(
     return;
   }
   if (before !== undefined) {
-    const boundMs = await serveStopBound(settings.home);
     const outcome = await waitForExit(before.pid, {
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       alive,
-      boundMs,
+
       onWait: () => {
         writeLine(
           options.io,

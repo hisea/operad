@@ -126,7 +126,7 @@ export interface Runner {
   done(taskId: string, options: RunnerDoneOptions): Task;
   /** Opens due repeat runs and starts what can start now. */
   tick(): void;
-  /** Stops the running sessions and waits for the drivers to end. */
+  /** Stops running commands and sessions without recording them as failed. */
   stop(): Promise<void>;
 }
 
@@ -305,6 +305,8 @@ class TaskRunner implements Runner {
   private readonly unwatchPlaces: () => void;
   private scheduling = false;
   private closed = false;
+  private stopping: Promise<void> | undefined;
+  private readonly stopController = new AbortController();
 
   constructor(options: RunnerOptions) {
     this.store = options.store;
@@ -736,16 +738,25 @@ class TaskRunner implements Runner {
     this.schedule();
   }
 
-  async stop(): Promise<void> {
-    if (this.closed) return;
+  stop(): Promise<void> {
+    if (this.stopping !== undefined) return this.stopping;
     this.closed = true;
+    this.stopping = this.stopRunning();
+    return this.stopping;
+  }
+
+  private async stopRunning(): Promise<void> {
+    this.stopController.abort();
+    this.tasks.stopActive();
     this.unwatch();
     this.unwatchPlaces();
     for (const stop of this.homeUnwatches.splice(0)) stop();
     for (const stop of this.projectUnwatches.values()) stop();
     this.projectUnwatches.clear();
-    await Promise.all([...this.rounds.keys()].map((id) => this.chats.stop(id)));
-    await Promise.allSettled([...this.drivers.values()]);
+    const sessionStops = [...new Set(this.rounds.keys())].map((id) =>
+      this.chats.stop(id),
+    );
+    await Promise.allSettled([...sessionStops, ...this.drivers.values()]);
     this.retiredTasks.clear();
   }
 
@@ -950,8 +961,9 @@ class TaskRunner implements Runner {
     if (site === undefined) return;
     const run = this.steps(id, site)
       .catch((error: unknown) => {
+        if (this.closed) return;
         this.log(`task ${id} failed: ${messageOf(error)}`);
-        if (!this.closed && this.tasks.get(id)?.state === "working") {
+        if (this.tasks.get(id)?.state === "working") {
           this.tasks.stepFailed(id, messageOf(error));
         }
       })
@@ -1017,7 +1029,7 @@ class TaskRunner implements Runner {
       this.tasks.finishPrepare(task.id, task.prepareRun);
       return;
     }
-    const outcome = await project.runPrepare(task.id);
+    const outcome = await project.runPrepare(task.id, this.stopController.signal);
     if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
   }
 
@@ -1222,7 +1234,7 @@ class TaskRunner implements Runner {
     try {
       merged = await this.tasks.runMerge(task.id);
     } catch (error) {
-      if (this.tasks.get(task.id)?.state === "working") {
+      if (!this.closed && this.tasks.get(task.id)?.state === "working") {
         this.tasks.stepFailed(task.id, `merge failed: ${messageOf(error)}`);
       }
       return;

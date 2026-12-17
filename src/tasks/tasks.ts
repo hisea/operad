@@ -1831,6 +1831,10 @@ class TaskService implements Tasks {
     });
   }
 
+  stopActive(): void {
+    for (const id of [...this.active.keys()]) this.abortActive(id);
+  }
+
   stepFailed(id: string, reason: string): Task {
     const task = this.requireTask(id);
     if (task.state !== "working") {
