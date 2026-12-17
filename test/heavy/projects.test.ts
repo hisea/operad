@@ -6,6 +6,7 @@ import {
   LOG_TAIL_BYTES,
   TaskStateError,
   gateWorktreePath,
+  holdFolder,
   mergeInProgress,
   openProjects,
   openStore,
@@ -74,9 +75,13 @@ function writeSettings(repo: string, value: Record<string, unknown>): void {
   );
 }
 
-function openProject(root: string, repo: string) {
+function openProject(root: string, repo: string, home?: string) {
   const store = openStore({ path: join(root, "store.sqlite") });
-  const projects = openProjects({ store, projectPath: repo });
+  const projects = openProjects({
+    store,
+    projectPath: repo,
+    ...(home === undefined ? {} : { home }),
+  });
   return { store, projects };
 }
 
@@ -484,6 +489,50 @@ describe("project merge", () => {
       expect(readFileSync(marker, "utf8").trim().split("\n")).toHaveLength(3);
       expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("line\n");
       expect(existsSync(join(repo, "b.txt"))).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply during the gate's removal sees a merged task and opens a follow-up", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const moved = join(root, "main-moved");
+    mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+    writeFileSync(
+      join(repo, ".git", "hooks", "post-merge"),
+      `#!/bin/sh\nif [ "$(git symbolic-ref --quiet --short HEAD)" = "main" ]; then printf 'moved\\n' > '${moved}'; fi\n`,
+      { mode: 0o755 },
+    );
+    const { store, projects } = openProject(root, repo, home);
+    try {
+      const gate = gateWorktreePath(repo, projects.settings(), "merge-queue");
+      const hold = holdFolder({ home, folder: gate, pid: process.pid });
+      const taskCommit = await prepareTaskForMerge(projects, "t1", "feature.txt");
+      const before = git(repo, ["rev-list", "--count", "main"]);
+      const running = projects.runMerge("t1");
+      await waitForFile(moved);
+      const replied = projects.tasks.reply("t1", "one more thing");
+      expect(replied.id).not.toBe("t1");
+      expect(replied.rules.after).toEqual(["t1"]);
+      expect(replied.messages[0]?.text).toBe("one more thing");
+
+      const merged = await running;
+      expect(merged.state).toBe("done");
+      expect(merged.merged).toBe(merged.head);
+      expect(readFileSync(join(repo, "feature.txt"), "utf8")).toBe("line\n");
+      expect(() => git(repo, ["merge-base", "--is-ancestor", taskCommit, "main"])).not.toThrow();
+      const mergedCount = String(Number(before) + 2);
+      expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
+      expect(projects.tasks.get(replied.id)?.state).toBe("queued");
+      await expect(projects.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
+      expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
+      hold.drop();
     } finally {
       store.close();
     }

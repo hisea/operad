@@ -640,3 +640,5 @@ merge.
 | 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
 | 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
 | 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
+| 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |

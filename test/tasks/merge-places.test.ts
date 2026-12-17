@@ -323,4 +323,30 @@ describe("a task's merge takes no queue place or agent", () => {
       store.close();
     }
   });
+
+  test("a reply to a merging task with prepareAgain returns queued with step prepare", async () => {
+    const { tasks, store } = await setup();
+    try {
+      openTask(tasks, "a", { doneBy: "checks" });
+      tasks.start("a", { prepare: true });
+      tasks.prepareConflicted("a", "conflict in README.md");
+      expect(tasks.get("a")?.prepareAgain).toBe(true);
+      tasks.finishWork("a");
+      expect(tasks.checkPassed("a").step).toBe("merge");
+
+      const replied = tasks.reply("a", "change it");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBe("prepare");
+      expect(replied.reason).toBe('waiting for a place in queue "q"');
+      expect(replied.mergingRevision).toBeUndefined();
+      expect(replied.agent).toBeUndefined();
+
+      const started = tasks.start("a");
+      expect(started.state).toBe("working");
+      expect(started.step).toBe("prepare");
+      expect(tasks.finishPrepare("a").step).toBe("work");
+    } finally {
+      store.close();
+    }
+  });
 });
