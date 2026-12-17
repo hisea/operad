@@ -34,6 +34,7 @@ describe("project settings", () => {
     expect(Object.keys(schema.properties)).toContain("mergedCheck");
     expect(Object.keys(schema.properties)).toContain("queues");
     expect(Object.keys(schema.properties)).toContain("doneBy");
+    expect(Object.keys(schema.properties)).toContain("openerMayAccept");
   });
 
   test("validates every project setting and fills defaults", () => {

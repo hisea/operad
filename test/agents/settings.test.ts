@@ -38,8 +38,8 @@ describe("reading the home's agents settings", () => {
     const home = await homeWith(
       JSON.stringify({
         agents: {
-          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30 },
-          codex: { sessions: 3 },
+          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
+          codex: { sessions: 3, model: "gpt-5" },
         },
       }),
     );
@@ -48,11 +48,12 @@ describe("reading the home's agents settings", () => {
       ok: true,
       settings: {
         agents: {
-          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30 },
+          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
           codex: {
             sessions: 3,
             wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
             stallSecs: DEFAULT_AGENT_STALL_SECS,
+            model: "gpt-5",
           },
         },
       },
@@ -79,6 +80,9 @@ describe("reading the home's agents settings", () => {
     ["wall time too long", `{"agents":{"claude":{"wallTimeSecs":${MAX_AGENT_WALL_TIME_SECS + 1}}}}`, "wallTimeSecs must be at most"],
     ["stall negative", '{"agents":{"claude":{"stallSecs":-1}}}', "stallSecs must be a positive number"],
     ["stall string", '{"agents":{"claude":{"stallSecs":"5"}}}', "stallSecs must be a positive number"],
+    ["model empty", '{"agents":{"claude":{"model":""}}}', "model must be a non-empty string"],
+    ["model blank", '{"agents":{"claude":{"model":"   "}}}', "model must be a non-empty string"],
+    ["model not a string", '{"agents":{"claude":{"model":5}}}', "model must be a non-empty string"],
   ];
 
   for (const [title, text, detail] of bad) {
@@ -101,7 +105,7 @@ describe("the JSON Schema beside the reader", () => {
       properties?: {
         agents?: {
           additionalProperties?: {
-            properties?: Record<string, { minimum?: number; maximum?: number; default?: number }>;
+            properties?: Record<string, { minimum?: number; maximum?: number; default?: number; type?: string; minLength?: number }>;
           };
         };
       };
@@ -114,5 +118,6 @@ describe("the JSON Schema beside the reader", () => {
       default: DEFAULT_AGENT_WALL_TIME_SECS,
     });
     expect(fields?.["stallSecs"]).toMatchObject({ minimum: 1, default: DEFAULT_AGENT_STALL_SECS });
+    expect(fields?.["model"]).toMatchObject({ type: "string", minLength: 1 });
   });
 });

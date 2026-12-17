@@ -1,0 +1,171 @@
+# Dogfooding this repository on operad
+
+This is how to run this repository's own development on the new server, beside
+the old system, until the switch is complete. The old system keeps its home in
+`~/.operad` on port `8765`; the new server defaults to `~/.operad-next` on port
+`8766`, so both can run at once without sharing a store.
+
+## What the repository already has
+
+- `.operad/project.json` on the new format: prepare `bun install`, check
+  `bash scripts/verify.sh`, a `default` queue with `pi`, a `review` queue with
+  `claude`, and `doneBy: "accept"` with `openerMayAccept: true` so a lead may
+  accept after a clean review. `remote: null` keeps merges on the local `main`.
+- `skills/lead/SKILL.md` for the session that leads tasks over MCP.
+- The old `.operad/dev.json` is still there for the old system; the new server
+  reads `.operad/project.json` and ignores `dev.json`.
+
+## The home and the agents
+
+Make the new home and register this repository in `$HOME/.operad-next`:
+
+```sh
+mkdir -p ~/.operad-next
+cat > ~/.operad-next/projects.json <<'JSON'
+{
+  "projects": {
+    "operad-next": { "path": "<path to this repository>" }
+  }
+}
+JSON
+```
+
+Give the home its agents and their models. This is the new form of the old
+`workers` and `reviewer` settings: `sessions` is the machine-wide limit,
+`model` is what every session of that agent runs:
+
+```sh
+cat > ~/.operad-next/agents.json <<'JSON'
+{
+  "agents": {
+    "pi": {
+      "sessions": 3,
+      "wallTimeSecs": 7200,
+      "stallSecs": 900,
+      "model": "opencode-go/deepseek-v4.1-flash"
+    },
+    "claude": {
+      "sessions": 2,
+      "wallTimeSecs": 7200,
+      "stallSecs": 900,
+      "model": "sonnet"
+    }
+  }
+}
+JSON
+```
+
+The models can instead be left out to use each agent's own default. Only the
+agents named in `agents.json` are started; when the file is missing the server
+uses `claude`, `pi` and `codex` with their defaults.
+
+## Start the server beside the old one
+
+Run it in the foreground for a first look (from the repository):
+
+```sh
+bun bin/operad.ts serve --home ~/.operad-next --port 8766
+```
+
+Or set the same values in the environment:
+
+```sh
+OPERAD_HOME=~/.operad-next OPERAD_PORT=8766 bun bin/operad.ts serve
+```
+
+Check the home before or while it runs:
+
+```sh
+OPERAD_HOME=~/.operad-next OPERAD_PORT=8766 bun bin/operad.ts doctor
+```
+
+For a server that outlives the terminal, install it as the user's service:
+
+```sh
+bun bin/operad.ts serve install --home ~/.operad-next --port 8766
+```
+
+`serve stop` stops that server; `doctor` says which setting or port stopped it
+from starting.
+
+## Make a token and add the MCP server to Claude Code
+
+A token belongs to one session and one or more projects, is shown once, and
+only its hash is stored. Make one for the lead session of `operad-next`:
+
+```sh
+TOKEN=$(bun bin/operad.ts serve token --home ~/.operad-next --project operad-next --session lead)
+```
+
+The default session id is `<project>-lead`; pass `--session` to name another.
+Give the token only to the session that needs it.
+
+Add the server to a Claude Code session over HTTP:
+
+```sh
+claude mcp add --transport http operad http://127.0.0.1:8766/mcp \
+  --header "Authorization: Bearer $TOKEN"
+claude mcp get operad
+```
+
+Or, when the agent cannot reach MCP over HTTP, use the stdio bridge; put the
+token in a file outside the repository with mode 600, never in the arguments:
+
+```sh
+printf '%s\n' "$TOKEN" > ~/.operad-next/lead.token
+chmod 600 ~/.operad-next/lead.token
+claude mcp add operad -- \
+  bun "$PWD/bin/operad.ts" mcp \
+  --url http://127.0.0.1:8766/mcp --token-file ~/.operad-next/lead.token
+```
+
+Make the lead skill available to that Claude Code session by linking the
+repository's skill into the session's skills folder:
+
+```sh
+mkdir -p ~/.claude/skills
+ln -sfn "$PWD/skills/lead" ~/.claude/skills/lead
+```
+
+Then start a Claude Code session in `~/Code/operad-next`. Ask it to use the
+`lead` skill, list the project's tasks and pending items, and lead the work
+through the operad tools. The server also opens an event stream on the same
+URL: tasks the session opened report pending, done, closed and reports as
+channel messages.
+
+## Move a task over
+
+1. Pick one task that is waiting in the old system and has no half-finished
+   work running.
+2. In the Claude Code session with the lead skill, call `list_projects` and
+   `read_task` or read the old task's brief. Open the same task in the new
+   server with `open_task`: use project `operad-next`, copy the title and the
+   full brief into `text`, and give any tasks it must wait for in `after`.
+   Omit `queue` for the default queue; use `"review"` for a review.
+3. Note the new task id and whether the receipt says it is working or queued.
+   If the task needed to keep a dependency in the old system, finish that
+   dependency first or open it too and put its new id in `after`.
+4. Stop the old task so two workers cannot change the same branch: close it in
+   the old system or pause it there. Do not run the old and new task on the
+   same checkout at once.
+5. Follow the new task with `read_task` and `list_pending`. When it waits for
+   acceptance, open a review in the `review` queue, read it, and reply with
+   what to change or accept it when the review has no open major finding.
+
+Move one task first and watch it reach `done`. Then open new work only in the
+new server, and move the remaining tasks over one at a time. Keep the old
+server untouched until no task is left in it.
+
+## What is not there yet
+
+- Desktop and iPhone apps: the new server has MCP and no fixed pages client
+  yet, so daily work goes through an agent session over MCP.
+- Bots and their memory: bots exist in the modules but are not wired into the
+  running server.
+- Telegram and the tailnet node: use the old server for them until they land.
+- Usage and the menu bar's share-left: usage data is not read or shown yet.
+- A command line for daily work: `operad` only has `serve`, `doctor`, `pair`
+  (not yet in this build) and the `mcp` bridge; daily work is through the apps,
+  MCP tools and skills.
+- The old home's data and the switch itself: the two stores are separate and
+  nothing is copied from `~/.operad`.

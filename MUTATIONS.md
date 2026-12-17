@@ -472,3 +472,6 @@ merge.
 | T-0017-M11 | src/cli/main.ts | printed the token to stderr, not stdout | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |
 | T-0017-M12 | src/cli/main.ts | did not stop on SIGTERM | operad serve > a task opened over MCP with the fake agent reaches done; serve stops and starts again |
 | T-0017-M13 | src/cli/home-projects.ts | accepted any project name | home and port > projects.json is validated |
+| T-0018-M1 | src/agents/settings.ts | dropped the model from an agent's settings | reading the home's agents settings > a valid file keeps every field and fills omitted ones with the defaults |
+| T-0018-M2 | src/cli/adapters.ts | ignored the configured model when making an adapter | making an agent adapter > passes the configured model to each adapter and the home to pi |
+| T-0018-M3 | src/projects/project.schema.json | dropped openerMayAccept from the project schema | project settings > the shipped schema is valid JSON and names the settings file |

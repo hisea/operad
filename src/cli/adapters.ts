@@ -1,6 +1,7 @@
 /** The agents of a home as adapters, and the programs each one needs. */
 
 import {
+  agentSettingsFor,
   createAgyAdapter,
   createClaudeAdapter,
   createCodexAdapter,
@@ -8,6 +9,7 @@ import {
   createPiAdapter,
   createRadianAdapter,
   type AgentAdapter,
+  type AgentsSettings,
 } from "../agents/index.ts";
 import { ScriptedFakeAdapter } from "./fake-agent.ts";
 
@@ -22,24 +24,51 @@ export const AGENT_PROGRAMS: Readonly<Record<string, string | undefined>> = {
   fake: undefined,
 };
 
+/** What the home's settings configure for one agent's adapter. */
+export interface AdapterConfig {
+  /** The home that owns the agent's sessions and installed agent copy. */
+  readonly home?: string | undefined;
+  /** The model sessions use; unset uses the agent's own default. */
+  readonly model?: string | undefined;
+}
+
 /** Makes the adapter of a name; throws for a name no adapter has. */
-export function makeAdapter(name: string): AgentAdapter {
+export function makeAdapter(name: string, config: AdapterConfig = {}): AgentAdapter {
+  const model = config.model === undefined ? {} : { model: config.model };
   switch (name) {
     case "claude":
-      return createClaudeAdapter();
+      return createClaudeAdapter(model);
     case "codex":
-      return createCodexAdapter();
+      return createCodexAdapter(model);
     case "grok":
-      return createGrokAdapter();
+      return createGrokAdapter(model);
     case "agy":
-      return createAgyAdapter();
+      return createAgyAdapter(model);
     case "radian":
-      return createRadianAdapter();
+      return createRadianAdapter(model);
     case "pi":
-      return createPiAdapter();
+      return createPiAdapter({
+        ...(config.home === undefined ? {} : { home: config.home }),
+        ...model,
+      });
     case "fake":
       return new ScriptedFakeAdapter();
     default:
       throw new Error(`no agent is named "${name}"`);
   }
+}
+
+/** Makes the home's named adapters with each agent's configured model. */
+export function makeHomeAdapters(
+  names: readonly string[],
+  settings: AgentsSettings,
+  home: string,
+): AgentAdapter[] {
+  return names.map((name) => {
+    const configured = agentSettingsFor(settings, name);
+    return makeAdapter(name, {
+      home,
+      ...(configured.model === undefined ? {} : { model: configured.model }),
+    });
+  });
 }

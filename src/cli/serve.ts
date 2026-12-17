@@ -11,7 +11,7 @@ import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import { openStore } from "../store/index.ts";
 import { openRunner } from "../tasks/runner.ts";
-import { makeAdapter } from "./adapters.ts";
+import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { lockPath, runFilePath, storePath } from "./home.ts";
 
@@ -100,7 +100,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
 
     const store = openStore({ path: storePath(home) });
     undo.push(() => store.close());
-    const adapters = defaultAgentNames(agents.settings).map(makeAdapter);
+    const adapters = makeHomeAdapters(defaultAgentNames(agents.settings), agents.settings, home);
     const runner = openRunner({
       store,
       adapters,

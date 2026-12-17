@@ -39,6 +39,12 @@
             "minimum": 1,
             "default": 600,
             "description": "How long one session may go without an event while no tool call is open, in seconds."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Model",
+            "description": "The model every session of this agent uses, such as opencode-go/deepseek-v4.1-flash for pi or sonnet for claude. Unset uses the agent's own default."
           }
         }
       }
