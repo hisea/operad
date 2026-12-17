@@ -76,12 +76,12 @@ function writeSettings(repo: string, value: Record<string, unknown>): void {
   );
 }
 
-function openProject(root: string, repo: string, home?: string) {
+function openProject(root: string, repo: string, home = join(root, "home")) {
   const store = openStore({ path: join(root, "store.sqlite") });
   const projects = openProjects({
     store,
     projectPath: repo,
-    ...(home === undefined ? {} : { home }),
+    home,
   });
   return { store, projects };
 }
@@ -215,7 +215,10 @@ describe("project prepare", () => {
       const failed = await projects.prepare("bad");
       expect(failed.state).toBe("pending");
       expect(failed.reason).toContain("prepare failed");
-      const log = readFileSync(join(repo, ".operad", "logs", "task-bad-prepare-r1.log"), "utf8");
+      const log = readFileSync(
+        join(root, "home", "logs", "project", "task-bad-prepare-r1.log"),
+        "utf8",
+      );
       expect(log).toContain("boom");
     } finally {
       store.close();
@@ -303,6 +306,51 @@ describe("project checks", () => {
       expect(failed.state).toBe("working");
       expect(failed.step).toBe("work");
       expect(failed.lastFailure).toContain("widget > shape");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a task's prepare, check and merge logs are written under the home, none under the project", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      prepare: ["echo prepare-log-body"],
+      checks: ["echo check-log-body"],
+      mergedCheck: { commands: ["echo merge-log-body"], batch: 1 },
+      doneBy: "checks",
+    });
+    const home = join(root, "home");
+    const { store, projects } = openProject(root, repo, home);
+    try {
+      openTask(projects, "t1");
+      const prepared = await projects.prepare("t1");
+      expect(prepared.step).toBe("work");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "code.txt", "x\n");
+      projects.tasks.finishWork("t1");
+      const checked = await projects.runChecks("t1");
+      expect(checked.step).toBe("merge");
+      const merged = await projects.runMerge("t1");
+      expect(merged.state).toBe("done");
+
+      const logs = join(home, "logs", "project");
+      expect(readFileSync(join(logs, "task-t1-prepare-r1.log"), "utf8")).toContain(
+        "prepare-log-body",
+      );
+      expect(readFileSync(join(logs, "task-t1-r1-check-prepare.log"), "utf8")).toContain(
+        "prepare-log-body",
+      );
+      expect(readFileSync(join(logs, "task-t1-r1-check.log"), "utf8")).toContain(
+        "check-log-body",
+      );
+      expect(readFileSync(join(logs, "merge-t1-r1-prepare.log"), "utf8")).toContain(
+        "prepare-log-body",
+      );
+      expect(readFileSync(join(logs, "merge-t1-r1.log"), "utf8")).toContain(
+        "merge-log-body",
+      );
+      expect(existsSync(join(repo, ".operad", "logs"))).toBe(false);
     } finally {
       store.close();
     }
@@ -978,7 +1026,7 @@ describe("projects rework fixes", () => {
     try {
       await prepareTaskForMerge(projects, "a", "a.txt");
       await prepareTaskForMerge(projects, "b", "b.txt");
-      const logs = join(repo, ".operad", "logs");
+      const logs = join(root, "home", "logs", "project");
       rmSync(logs, { recursive: true, force: true });
       writeFileSync(logs, "not a directory\n");
       const settled = await Promise.allSettled([
@@ -1006,6 +1054,7 @@ describe("projects rework fixes", () => {
     const projects = openProjects({
       store,
       projectPath: repo,
+      home: join(root, "home"),
       agents: { agents: { claude: agent, pi: agent, codex: agent } },
     });
     try {
@@ -1143,6 +1192,7 @@ describe("projects rework fixes", () => {
       if (task === undefined) throw new Error("task missing");
       const outcome = await runProjectChecks({
         projectPath: repo,
+        home: join(root, "home"),
         store,
         task,
         signal,

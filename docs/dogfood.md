@@ -20,6 +20,11 @@ the old system, until the switch is complete. The old system keeps its home in
 
 ## The home and the agents
 
+Task prepare, check and merge logs are written under the server's home, in
+`logs/<project>/`, where `<project>` is the name in `projects.json`; a project
+checkout needs no ignore rule for them. Old `.operad/logs/` folders left in a
+project checkout are no longer used and can be removed by hand.
+
 Make the new home and register this repository in `$HOME/.operad-next`:
 
 ```sh
