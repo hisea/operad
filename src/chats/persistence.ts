@@ -101,6 +101,7 @@ function encodeMessagePayload(message: {
   readonly failed?: boolean | undefined;
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
+  readonly newSession?: boolean | undefined;
 }): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: message.id,
@@ -119,6 +120,7 @@ function encodeMessagePayload(message: {
   if (message.failed === true) data.failed = true;
   if (message.failureReason !== undefined) data.failureReason = message.failureReason;
   if (message.failureMessage !== undefined) data.failureMessage = message.failureMessage;
+  if (message.newSession === true) data.newSession = true;
   return data;
 }
 
@@ -133,6 +135,7 @@ export function messageFactPayload(message: {
   readonly failed?: boolean | undefined;
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
+  readonly newSession?: boolean | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
 }
@@ -149,7 +152,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
   const data = fact.payload;
   if (typeof data.id !== "string" || data.id.length === 0) return undefined;
   if (typeof data.text !== "string") return undefined;
-  if (data.role !== "person" && data.role !== "agent") return undefined;
+  if (data.role !== "person" && data.role !== "agent" && data.role !== "note") return undefined;
   const replyTo =
     Array.isArray(data.replyTo) && data.replyTo.every((id): id is string => typeof id === "string")
       ? [...data.replyTo]
@@ -170,6 +173,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     ...(data.failed === true ? { failed: true } : {}),
     ...(failureReason === undefined ? {} : { failureReason }),
     ...(failureMessage === undefined ? {} : { failureMessage }),
+    ...(data.newSession === true ? { newSession: true } : {}),
     time: fact.time,
     seq: fact.seq,
   };
