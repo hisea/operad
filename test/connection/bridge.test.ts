@@ -66,6 +66,15 @@ function fakeServer(initial: readonly string[]) {
     opened = resolve;
   });
   let listRequests = 0;
+  let stallNextList = false;
+  let stalled: (() => void) | undefined;
+  const stalledList = new Promise<void>((resolve) => {
+    stalled = resolve;
+  });
+  let releaseStall: () => void = () => undefined;
+  const stallGate = new Promise<void>((resolve) => {
+    releaseStall = resolve;
+  });
   const waiters: (() => boolean)[] = [];
   const check = (): void => {
     for (let index = waiters.length - 1; index >= 0; index -= 1) {
@@ -104,6 +113,11 @@ function fakeServer(initial: readonly string[]) {
       if (method === "tools/list") {
         listRequests += 1;
         check();
+        if (stallNextList) {
+          stallNextList = false;
+          stalled?.();
+          await stallGate;
+        }
         return Response.json({
           jsonrpc: "2.0",
           id: message.id,
@@ -136,6 +150,12 @@ function fakeServer(initial: readonly string[]) {
       };
       stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(message)}\n\n`));
     },
+    stallNextListRequest(): void {
+      stallNextList = true;
+    },
+    async waitStalledListRequest(): Promise<void> {
+      await stalledList;
+    },
     waitListRequests(count: number): Promise<void> {
       return new Promise((resolve) => {
         const waiter = (): boolean => {
@@ -148,6 +168,36 @@ function fakeServer(initial: readonly string[]) {
     },
     async stop(): Promise<void> {
       stream?.close();
+      releaseStall();
+      await server.stop(true);
+    },
+  };
+}
+
+function stallingServer() {
+  let started: (() => void) | undefined;
+  const wasStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let answer: ((response: Response) => void) | undefined;
+  const neverAnswers = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      started?.();
+      return neverAnswers;
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}/mcp`,
+    async waitStarted(): Promise<void> {
+      await wasStarted;
+    },
+    async stop(): Promise<void> {
+      answer?.(new Response(null, { status: 204 }));
       await server.stop(true);
     },
   };
@@ -273,6 +323,61 @@ describe("the stdio bridge", () => {
     }
   });
 
+  test("sends list_changed after a restart when only a tool description changes", async () => {
+    const f = await fixture();
+    const io = pipes();
+    const clock = manualClock();
+    const port = portOf(f.server.url);
+    const list = TOOLS as ToolDefinition[];
+    const at = list.findIndex((tool) => tool.name === "list_projects");
+    const original = at >= 0 ? list[at] : undefined;
+    if (original === undefined) throw new Error("no list_projects tool");
+    let current = f.server;
+    let replaced = false;
+    const done = runBridge({ url: f.server.url, token: f.token, ...io, clock });
+    try {
+      await io.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const before = await io.next();
+      expect(before).toMatchObject({ id: 1 });
+      const names = toolNames(before);
+      await io.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const first = await open(f, "one");
+      f.alpha.tasks.close(first);
+      expect(await io.next()).toMatchObject({ method: "notifications/claude/channel" });
+
+      await current.stop();
+      await clock.when(() => clock.pending > 0);
+      list.splice(at, 1, { ...original, description: `${original.description} Changed.` });
+      replaced = true;
+      current = startMcpServer({
+        store: f.store,
+        chats: f.chats,
+        projects: f.served,
+        port,
+      });
+      clock.fireTimeouts();
+      expect(await io.next()).toEqual({
+        jsonrpc: "2.0",
+        method: "notifications/tools/list_changed",
+      });
+      await io.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      const after = await io.next();
+      expect(after).toMatchObject({ id: 2 });
+      expect(toolNames(after)).toEqual(names);
+      const tools = isRecord(after.result) && Array.isArray(after.result.tools) ? after.result.tools : [];
+      const tool = tools.find((item) => isRecord(item) && item.name === "list_projects");
+      expect(isRecord(tool) && String(tool.description).endsWith(" Changed.")).toBe(true);
+      expect(
+        io.written.filter((line) => line.includes("notifications/tools/list_changed")),
+      ).toHaveLength(1);
+    } finally {
+      await endBridge(io, done);
+      if (replaced) list.splice(at, 1, original);
+      await current.stop();
+      f.store.close();
+    }
+  });
+
   test("sends nothing after a restart when the tool list is the same", async () => {
     const f = await fixture();
     const io = pipes();
@@ -338,6 +443,63 @@ describe("the stdio bridge", () => {
       const after = await io.next();
       expect(after).toMatchObject({ id: 2 });
       expect(toolNames(after)).toEqual(["one", "two", "three"]);
+      expect(
+        io.written.filter((line) => line.includes("notifications/tools/list_changed")),
+      ).toHaveLength(1);
+    } finally {
+      await endBridge(io, done);
+      await fake.stop();
+    }
+  });
+
+  test("a call whose server never answers says the server is not answering after the clock timeout", async () => {
+    const stalled = stallingServer();
+    const io = pipes();
+    const clock = manualClock();
+    const done = runBridge({ url: stalled.url, token: "test-token", ...io, clock });
+    try {
+      await io.send({
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "list_projects", arguments: {} },
+      });
+      await stalled.waitStarted();
+      await clock.when(() => clock.pending > 0);
+      clock.fireTimeouts();
+      expect(await io.next()).toEqual({
+        jsonrpc: "2.0",
+        id: 8,
+        error: { code: -32603, message: "the server is not answering" },
+      });
+    } finally {
+      await stalled.stop();
+      await endBridge(io, done);
+    }
+  });
+
+  test("a stalled refresh times out and the next successful refresh announces the list", async () => {
+    const fake = fakeServer(["one", "two"]);
+    const io = pipes();
+    const clock = manualClock();
+    const done = runBridge({ url: fake.url, token: "test-token", ...io, clock });
+    try {
+      await io.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      expect(await io.next()).toMatchObject({ id: 1 });
+      await io.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      await fake.waitOpened();
+
+      fake.stallNextListRequest();
+      fake.notifyToolsChanged();
+      await fake.waitStalledListRequest();
+      await clock.when(() => clock.pending > 0);
+      clock.fireTimeouts();
+
+      fake.notifyToolsChanged();
+      expect(await io.next()).toEqual({
+        jsonrpc: "2.0",
+        method: "notifications/tools/list_changed",
+      });
       expect(
         io.written.filter((line) => line.includes("notifications/tools/list_changed")),
       ).toHaveLength(1);

@@ -611,3 +611,7 @@ merge.
 | 261217-s2st-M8 | src/connection/bridge.ts | stopped reopening the event stream after it ended | the stdio bridge > a call while the server is down says it is not answering and a call after it is back succeeds |
 | 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
 | 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-s2st-M9 | src/connection/bridge.ts | compared only tool names when deciding whether the list changed | the stdio bridge > sends list_changed after a restart when only a tool description changes |
+| 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
+| 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |

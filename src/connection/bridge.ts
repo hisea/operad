@@ -21,8 +21,32 @@ export interface BridgeOptions {
 }
 
 const RECONNECT_MS = 2000;
+const REQUEST_TIMEOUT_MS = 30_000;
 const TOOLS_CHANGED = "notifications/tools/list_changed";
 const TOOLS_LIST_ID = "operad-bridge-tools-list";
+
+interface BoundedSignal {
+  readonly signal: AbortSignal;
+  close(): void;
+}
+
+function boundedSignal(stop: AbortSignal, clock: Clock): BoundedSignal {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  if (stop.aborted) controller.abort();
+  else stop.addEventListener("abort", abort, { once: true });
+  const timer = controller.signal.aborted ? undefined : clock.setTimeout(abort, REQUEST_TIMEOUT_MS);
+  let closed = false;
+  return {
+    signal: controller.signal,
+    close() {
+      if (closed) return;
+      closed = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      stop.removeEventListener("abort", abort);
+    },
+  };
+}
 
 function pause(signal: AbortSignal, clock: Clock): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -89,13 +113,15 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
   const stopped = new AbortController();
   const requests = new Set<Promise<void>>();
   let events: Promise<void> | undefined;
-  let knownTools: string | undefined;
+  /** The list the client got last; undefined after a failed refresh, null before any list. */
+  let knownTools: string | null | undefined = null;
   let refreshChain: Promise<void> = Promise.resolve();
   let opened = false;
 
   const refreshTools = (): Promise<void> => {
     refreshChain = refreshChain
       .then(async () => {
+        const bound = boundedSignal(stopped.signal, clock);
         let answer: unknown;
         try {
           const response = await fetch(options.url, {
@@ -106,16 +132,25 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
               accept: "application/json, text/event-stream",
             },
             body: JSON.stringify({ jsonrpc: "2.0", id: TOOLS_LIST_ID, method: "tools/list" }),
-            signal: stopped.signal,
+            signal: bound.signal,
           });
-          if (!response.ok) return;
+          if (!response.ok) {
+            knownTools = undefined;
+            return;
+          }
           answer = await response.json();
         } catch {
+          knownTools = undefined;
           return;
+        } finally {
+          bound.close();
         }
         const listed = listedTools(answer);
-        if (listed === undefined) return;
-        if (knownTools !== undefined && listed !== knownTools) {
+        if (listed === undefined) {
+          knownTools = undefined;
+          return;
+        }
+        if (knownTools === undefined || (knownTools !== null && listed !== knownTools)) {
           options.write(JSON.stringify({ jsonrpc: "2.0", method: TOOLS_CHANGED }));
         }
         knownTools = listed;
@@ -165,6 +200,7 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
       : undefined;
     const method = isRecord(message) && typeof message.method === "string" ? message.method : undefined;
     let problem: string;
+    const bound = boundedSignal(stopped.signal, clock);
     try {
       const response = await fetch(options.url, {
         method: "POST",
@@ -174,6 +210,7 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
           accept: "application/json, text/event-stream",
         },
         body: line,
+        signal: bound.signal,
       });
       if (response.status === 200) {
         const answer: unknown = await response.json();
@@ -191,6 +228,8 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
       problem = response.status === 401 ? "the token was refused" : `the server answered ${response.status}`;
     } catch {
       problem = "the server is not answering";
+    } finally {
+      bound.close();
     }
     options.error(`operad mcp: ${problem}`);
     if (id !== undefined) options.write(JSON.stringify(rpcFailure(id, RPC_ERRORS.internal, problem)));
