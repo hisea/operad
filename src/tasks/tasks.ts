@@ -57,6 +57,7 @@ import type {
   AcceptOptions,
   OpenTaskInput,
   ProjectSettingsSource,
+  ReplyOptions,
   RepeatSkip,
   StartDecision,
   StartOptions,
@@ -547,7 +548,9 @@ class TaskService implements Tasks {
       ...(model === undefined ? {} : { model }),
       state: "queued",
       messages:
-        seededMessages !== undefined ? [...seededMessages] : [{ text: message, time: now }],
+        seededMessages !== undefined
+          ? [...seededMessages]
+          : [{ text: message, time: now, ...(input.sender === undefined ? {} : { sender: input.sender }) }],
       head: 0,
       checked: -1,
       merged: -1,
@@ -804,6 +807,19 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:report");
   }
 
+  recordAdded(id: string, index: number, text: string): Task {
+    const task = this.requireTask(id);
+    const target = task.messages[index];
+    if (target === undefined) throw new TaskRuleError(`task "${id}" has no message ${index}`);
+    const added = requireText(text, "added");
+    const combined =
+      target.added === undefined ? added : `${target.added}\n\n---\n\n${added}`;
+    const messages = task.messages.map((message, at) =>
+      at === index ? { ...message, added: combined } : message,
+    );
+    return saveTask(this.store, changeTask(task, this.clock(), { messages }), "tasks:added");
+  }
+
   recheck(id: string): Task {
     const task = this.requireTask(id);
     const atCheck = task.state === "working" && (task.step === "check" || task.step === "merge");
@@ -881,12 +897,18 @@ class TaskService implements Tasks {
     return changeTask(queued, now, { reason: decision.reason });
   }
 
-  reply(id: string, text: string, options: { readonly delivered?: boolean | undefined } = {}): Task {
+  reply(id: string, text: string, options: ReplyOptions = {}): Task {
     const task = this.requireTask(id);
     const message = requireText(text, "reply");
     const now = this.clock();
+    const sender = options.sender;
+    const posted = {
+      text: message,
+      time: now,
+      ...(sender === undefined ? {} : { sender }),
+    };
     const withMessage = changeTask(task, now, {
-      messages: [...task.messages, { text: message, time: now }],
+      messages: [...task.messages, posted],
       fails: 0,
       lastFailure: undefined,
       result: undefined,
@@ -912,6 +934,7 @@ class TaskService implements Tasks {
         owner: task.owner,
         opener: task.opener,
         message,
+        ...(sender === undefined ? {} : { sender }),
         ...(task.model === undefined ? {} : { model: task.model }),
         rules: {
           after: [task.id],
@@ -923,7 +946,7 @@ class TaskService implements Tasks {
       });
     }
     if (options.delivered === true && task.state === "working" && task.step === "work") {
-      const taken = [...task.messages, { text: message, time: now, delivered: true }];
+      const taken = [...task.messages, { ...posted, delivered: true }];
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     this.abortActive(id);
@@ -1273,10 +1296,17 @@ class TaskService implements Tasks {
             template = changeTask(template, at, { repeatAfter: due });
           } else {
             const instructions = template.messages.filter((item) => !isRepeatNote(item));
+            const first = template.messages[0];
             const seeded =
               instructions.length > 0
                 ? instructions
-                : [{ text: template.messages[0]?.text ?? "", time: at }];
+                : [
+                    {
+                      text: first?.text ?? "",
+                      time: at,
+                      ...(first?.sender === undefined ? {} : { sender: first.sender }),
+                    },
+                  ];
             const message = seeded[0]?.text ?? "";
             try {
               const child = this.openAt(
@@ -1459,7 +1489,7 @@ class TaskService implements Tasks {
       mergingRevision: undefined,
       prepareCancelled: undefined,
       prepareAgain: true,
-      messages: [...task.messages, { text, time: now }],
+      messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
     return saveTask(this.store, next, "tasks:prepare-conflict");
   }
@@ -1671,7 +1701,7 @@ class TaskService implements Tasks {
     }
     const now = this.clock();
     return this.queueAfterMergeFailure(task, now, "tasks:merge-conflict", {
-      messages: [...task.messages, { text, time: now }],
+      messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
   }
 

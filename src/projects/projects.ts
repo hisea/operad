@@ -524,6 +524,7 @@ export function openProjectTask(
     owner: input.owner,
     opener: input.opener,
     message: input.message,
+    ...(input.sender === undefined ? {} : { sender: input.sender }),
     rules,
   });
 }
