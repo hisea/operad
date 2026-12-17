@@ -5,9 +5,11 @@ import {
   MenuBar,
   USAGE_READ_MS,
   menuConfig,
+  nativeMenu,
   span,
   trayClick,
   type MenuClock,
+  type NativeMenuItem,
   type TrayEntry,
 } from "../../src/logic/tray";
 import type { OpenTarget } from "../../src/logic/host";
@@ -245,6 +247,62 @@ describe("the menu's parts", () => {
     expect(trayClick({ data: { action: "open-chat", data: { chat: "c" } } })).toEqual({ action: "open-chat", data: { chat: "c" } });
     expect(trayClick({ data: { action: "" } })).toBeUndefined();
     expect(trayClick({})).toBeUndefined();
+  });
+
+  test("the menu goes to Native Shell's tray: a chosen entry names its action, lines only say, quit is the tray's own", async () => {
+    const t = setup({ inbox: () => Promise.resolve(INBOX), usage: () => Promise.resolve({ usage: [CLAUDE, GROK] }) });
+    await t.bar.refresh();
+    const chosen: { action: string; data: unknown }[] = [];
+    const menu = nativeMenu(t.menu(), (action, data) => chosen.push({ action, data }));
+    const plain = (items: readonly NativeMenuItem[]): unknown[] =>
+      items.map((item) =>
+        "type" in item
+          ? "—"
+          : {
+              label: item.label,
+              ...(item.role === undefined ? {} : { role: item.role }),
+              ...(item.disabled === true ? { disabled: true } : {}),
+              ...(item.onSelect === undefined ? {} : { selects: true }),
+              ...(item.submenu === undefined ? {} : { submenu: plain(item.submenu) }),
+            },
+      );
+    expect(plain(menu)).toEqual([
+      { label: "Inbox (3)", selects: true },
+      { label: "Review the parser · the review is clean", selects: true },
+      { label: "Send the summary now?", selects: true },
+      { label: "Log in to Tailscale", selects: true },
+      "—",
+      {
+        label: "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d opus 20% left · resets in 4d",
+        submenu: [
+          { label: "5h 60% left · resets in 2h 5m", disabled: true },
+          { label: "7d 45% left · resets in 3d", disabled: true },
+          { label: "7d opus 20% left · resets in 4d", disabled: true },
+          { label: "read 3m ago", disabled: true },
+        ],
+      },
+      { label: "Grok · no numbers yet", submenu: [{ label: "Not current: grok is not logged in", disabled: true }] },
+      { label: "  Not current: grok is not logged in", disabled: true },
+      "—",
+      { label: "Open operad", selects: true },
+      { label: "Quit operad", role: "quit" },
+    ]);
+    for (const at of [1, 2]) {
+      const item = menu[at];
+      if (item !== undefined && !("type" in item)) item.onSelect?.();
+    }
+    expect(chosen).toEqual([
+      { action: "open-chat", data: { chat: "chat-t1" } },
+      { action: "open-chat", data: { chat: "chat-mail" } },
+    ]);
+  });
+
+  test("an inbox read elsewhere shows at once, without reading again", () => {
+    const t = setup({});
+    t.bar.inboxRead(INBOX);
+    expect(t.titles.at(-1)).toBe("3");
+    expect(labels(t.menu())[0]).toBe("Inbox (3)");
+    expect(t.reads()).toEqual({ inbox: 0, usage: 0 });
   });
 
   test("the menu goes to Electrobun as plain data, submenus included", () => {

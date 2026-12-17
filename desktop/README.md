@@ -11,7 +11,7 @@ never imported. The old app is retired.
 | Path | What it is |
 |---|---|
 | `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
-| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state, the tray's lines |
+| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state, the tray's lines, the Terminal page's state |
 | `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages and the tray; `App.test.tsx` runs headless with `nsh test` |
 | `native/` | the desktop's own nsh module (Rust): the keychain and mermaid |
 | `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates (to be removed) |
@@ -45,12 +45,14 @@ later task removes the Electrobun code. It keeps the identity
   took it.
 - **Requests.** Only the generated client forms them, through `serverFetch`:
   only to the paired server's origin under `/v1/`, never following a redirect.
-- **Pages.** Inbox, projects, bots and tasks, with a task's actions where its
-  state allows them and Done's confirmation for the server's two refusal
-  lines. The inbox's login link opens only if the server gave it and it is
-  https. A link to a chat shows a placeholder: the chat page, the menu bar's
-  usage, the Terminal page and packaging are later tasks.
-- **Tray.** Its title is how many things wait, read again every 30 seconds.
+- **Pages.** Inbox, projects, bots, tasks and Terminal, with a task's actions
+  where its state allows them and Done's confirmation for the server's two
+  refusal lines. The inbox's login link opens only if the server gave it and
+  it is https. A link to a chat shows a placeholder: the chat page and
+  packaging are later tasks.
+- **Menu bar.** The menu bar item below, on nsh's tray (`app/menubar.ts`).
+- **Terminal.** The Terminal page below, on nsh's own terminal element
+  (`app/terminal.tsx`).
 
 `nsh.json` grants what this needs: the tray (`application`), windows, the home
 folder's path, http to any host but only under `/v1/`, reading and writing
@@ -125,13 +127,24 @@ use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share
 left and when it resets, with a submenu of all its windows and when they were
 last read. A stale or failed row stays, with a line saying why. No cost,
 tokens, charts or past windows. It reads the inbox every 30 seconds and the
-usage every 5 minutes on an injected clock, and both again when the icon is
-clicked or the app is reopened. It is the native tray menu, not a window of its
-own.
+usage every 5 minutes on an injected clock, and both again when the app is
+reopened (the Electrobun app also when the icon is clicked). It is the native
+tray menu, not a window of its own.
+
+In the Native Shell app (`app/menubar.ts`) the clock is the app's own
+`setTimeout`, which `nsh test` runs on a manual clock; the inbox page hands
+what it read to the menu bar, so a task done there leaves the count at once.
+nsh's tray reports a primary click only in place of opening the menu, so the
+menu does not read again as it opens; choosing an entry opens the app's window
+on that page. `nsh test` cannot choose a tray entry (a stub of `Tray.set` gets
+the menu without its functions), so what an entry does is tested with
+`bun:test` (`nativeMenu`, `MenuBar.choose`).
 
 ## The Terminal page
 
-`src/mainview/pages/terminal.tsx`, on the server's `/v1/terminals` resources
+`app/terminal.tsx` in the Native Shell app, on nsh's own `Terminal` element,
+with its state in `src/logic/terminals.ts`; `src/mainview/pages/terminal.tsx`
+in the Electrobun app. Both use the server's `/v1/terminals` resources
 (`src/connection/terminals.ts`): a terminal in a project's folder or the home
 folder, running a command or the login shell, kept by the server while the app
 is closed. The server serves terminals only to a request straight from its own
@@ -140,8 +153,19 @@ most 8 terminals, starts each shell with a reduced environment (HOME, PATH,
 SHELL, USER, LOGNAME, LANG, LC_*, TERM, TMPDIR), hangs up the terminals an app
 started when that app's token is revoked, and drops an ended terminal once a
 stream read its end (or an hour after it ended); the page then keeps the ended
-terminal's screen until it is closed. The screen is
-xterm.js (`src/mainview/xtermscreen.ts`, loaded when the page opens a
-terminal); the page's tests pass a fake screen. Narrower than the old app's: no
-groups, split panes, themes or WebGL, and the server keeps the last 256 KiB of
-output instead of a headless screen.
+terminal's tab and output until it is closed. In the Native Shell app the
+app, not the page, holds the terminals of the server in use: switching tabs or
+pages neither loses output nor opens the stream again, and each terminal's
+input goes in the order typed. A stream opened again (the server restarted)
+clears the screen first, as the server sends its kept output anew. The
+Electrobun app's screen is xterm.js (`src/mainview/xtermscreen.ts`, loaded when
+the page opens a terminal); its tests pass a fake screen. Narrower than the old
+app's: no groups, split panes, themes or WebGL, and the server keeps the last
+256 KiB of output instead of a headless screen.
+
+Checked on the macOS host (2026-12-17, nsh 0.10, `nsh test --target macos`
+against a real server and shell): Esc, Ctrl+C (which interrupts a running
+command in the login shell), Shift+Tab and a Cmd+V paste of text with Chinese
+in it reach the program as the bytes a terminal sends. Chinese typed through
+an input method was checked only headless: the host's test agent cannot type
+into the terminal element.

@@ -1,41 +1,38 @@
 // The operad desktop app on Native Shell: one window with the fixed pages
-// and a tray that shows how many things wait. It never starts `operad serve`:
+// and the Terminal page, and the menu bar item (./menubar.ts). It never starts `operad serve`:
 // on first open, when no server answers on this computer, it asks once and
 // registers the server as the person's service (`src/logic/service.ts`).
-import { effect, mount, openUrl, Scroll, signal, Text, View } from "nsh";
+import { mount, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Tray, Window } from "nsh/desktop";
+import { Window } from "nsh/desktop";
 import type { OperadClient } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
-import { barTitle, INBOX_READ_MS } from "../src/logic/tray";
+import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
+import { startMenuBar } from "./menubar";
 import { BotsPage, Button, ChatPlaceholder, InboxPage, ProjectsPage, TasksPage, Title, type Route } from "./pages";
 import { mayAsk, sessionPorts } from "./ports";
+import { TerminalPage } from "./terminal";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
 const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
-const waiting = signal(0);
+/** The Terminal page's state for the server in use, and a count that moves when it changes. */
+const terminals = signal<Terminals | undefined>(undefined);
+const terminalsVersion = signal(0);
+const menuBar = startMenuBar({ client: () => client(), open: (target) => route.set(target) });
 
 async function connect(start: () => Promise<ServerState>): Promise<void> {
   const state = await start();
-  client.set(session.client());
+  const now = session.client();
+  terminals()?.dispose();
+  terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
+  client.set(now);
   server.set(state);
-  if (state.state === "running") await countWaiting();
-}
-
-/** Reads how many things wait in the inbox, for the tray. */
-async function countWaiting(): Promise<void> {
-  const now = client();
-  if (now === undefined) return;
-  try {
-    waiting.set((await now.readInbox()).items.length);
-  } catch {
-    // The count stands until the next read.
-  }
+  if (state.state === "running") await menuBar.refresh();
 }
 
 /** Opens the inbox's login link: only one the server lists now, and only https. */
@@ -94,6 +91,7 @@ const NAV: readonly { readonly route: Route; readonly label: string; readonly id
   { route: { page: "projects" }, label: WORDS.projects, id: "nav:projects" },
   { route: { page: "bots" }, label: WORDS.bots, id: "nav:bots" },
   { route: { page: "tasks" }, label: WORDS.tasks, id: "nav:tasks" },
+  { route: { page: "terminal" }, label: WORDS.terminal, id: "nav:terminal" },
   { route: { page: "server" }, label: WORDS.server, id: "nav:server" },
 ];
 
@@ -104,7 +102,7 @@ function Page(props: { readonly client: OperadClient }) {
       {() => {
         const now = route();
         const common = { client: props.client, go };
-        if (now.page === "inbox") return <InboxPage {...common} onCount={(count) => waiting.set(count)} openLogin={openLogin} />;
+        if (now.page === "inbox") return <InboxPage {...common} onRead={(inbox) => menuBar.inboxRead(inbox)} openLogin={openLogin} />;
         if (now.page === "projects") return <ProjectsPage {...common} />;
         if (now.page === "bots") return <BotsPage {...common} />;
         if (now.page === "tasks") {
@@ -125,18 +123,6 @@ function Page(props: { readonly client: OperadClient }) {
 
 function Main() {
   void connect(async () => session.start(await mayAsk()));
-  setInterval(() => void countWaiting(), INBOX_READ_MS);
-  effect(() => {
-    Tray.set({
-      title: [{ text: barTitle(waiting(), []) }],
-      tooltip: "operad",
-      menu: [
-        { label: WORDS.inbox, onSelect: () => route.set({ page: "inbox" }) },
-        { type: "separator" },
-        { label: WORDS.quit, role: "quit" },
-      ],
-    });
-  });
   return (
     <View class="flex-1 flex-row bg-background">
       {() => {
@@ -159,9 +145,22 @@ function Main() {
                 </View>
               ))}
             </View>
-            <Scroll class="flex-1" contentClass="p-4">
-              <Page client={now} />
-            </Scroll>
+            {() => {
+              const page = terminals();
+              // The terminal fills the page, which does not scroll.
+              if (route().page !== "terminal" || page === undefined) {
+                return (
+                  <Scroll class="flex-1" contentClass="p-4">
+                    <Page client={now} />
+                  </Scroll>
+                );
+              }
+              return (
+                <View class="flex-1 p-4">
+                  <TerminalPage terminals={() => page} version={terminalsVersion} client={now} />
+                </View>
+              );
+            }}
           </View>
         );
       }}
