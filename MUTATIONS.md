@@ -734,6 +734,13 @@ merge.
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-rfpr-M1 | src/tasks/runner.ts | opened the automatic review in the default queue instead of the review queue | automatic review > a pending task gets a review opened in the set queue |
+| 261217-rfpr-M2 | src/tasks/runner.ts | stored only major findings on a review, dropping minor and nit findings | automatic review > a clean review leaves the task pending with the clean reason and findings stored |
+| 261217-rfpr-M3 | src/tasks/runner.ts | omitted the Fix: part of an automatic reply line | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261217-rfpr-M4 | src/tasks/runner.ts | said the review found major problems one time too many | automatic review > after two rounds with majors the task waits in the inbox with the reason |
+| 261217-rfpr-M5 | src/tasks/runner.ts | gave a different reason when the review had no parsable findings block | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
+| 261217-rfpr-M6 | src/tasks/runner.ts | opened a review when the project had no review setting | automatic review > no review setting means no review is opened |
+| 261217-rfpr-M7 | src/tasks/tasks.ts | did not stop the automatic review when the opener replied | automatic review > an opener's reply stops the automatic round in progress |
 | 261217-s76j-M38 | src/connection/stream.ts | left the store watcher registered when the stream closed during its replay | a chat's stream > a resume whose backlog is over the limit closes during the replay and releases both watchers |
 | 261217-s76j-M39 | src/connection/stream.ts | closed a stream as soon as one event took it past the limit, though its client reads | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
 | 261217-s76j-M40 | src/connection/stream.ts | sent the agent's output as one event whatever its size | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
@@ -756,3 +763,40 @@ merge.
 | 261217-255t-M8 | src/connection/resources.ts | returned no session tokens from the list | session tokens over HTTP > lists name, projects, created and last used, never a secret |
 | 261217-255t-M9 | src/connection/server.ts | did not record last use when a session token was accepted | session tokens over HTTP > lists name, projects, created and last used, never a secret |
 | 261217-255t-M10 | src/connection/tokens.ts | put the session token back after revoking it | session tokens over HTTP > revoking refuses the next request and ends its open stream |
+| 261217-zxrq-M1 | src/cli/serve.ts | skipped applying the home's bots settings to the store | bots from the home settings > a bot from the home settings is running after serve starts, and its chat replies |
+| 261217-zxrq-M2 | src/tasks/runner.ts | returned no memory prompt for a bot's new session | a bot's chat memory and tasks > a message to its chat gets a reply with its memory snapshot loaded |
+| 261217-zxrq-M3 | src/tasks/runner.ts | skipped starting the queued tasks of every bot on schedule | a bot's chat memory and tasks > a repeating task opens on time from the injected clock and skips while the previous run is not ended |
+| 261217-zxrq-M4 | src/tasks/runner.ts | ran a bot's task in a folder other than the bot's own | a bot's chat memory and tasks > a bot's task runs in the bot's folder and ends without a merge |
+| 261217-zxrq-M5 | src/tasks/tasks.ts | left a bot's task waiting for acceptance instead of becoming done when its checks pass | a bot's chat memory and tasks > a bot's task runs in the bot's folder and ends without a merge |
+| 261217-zxrq-M6 | src/tasks/tasks.ts | opened a proposed task queued instead of waiting in the inbox for the person | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
+| 261217-zxrq-M7 | src/cli/doctor.ts | accepted a missing bot folder and only reported its missing memory | doctor > doctor names a bot with a missing folder |
+| 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-zxrq-M8 | src/tasks/tasks.ts | defaulted a bot's task to done when its checks pass instead of waiting for the person | a bot's chat memory and tasks > a bot's task with no checks waits for the person instead of passing checks that never ran |
+| 261217-zxrq-M9 | src/tasks/runner.ts | ran a bot task's checks outside the bot's folder | a bot's chat memory and tasks > a bot's task runs its own checks in the bot's folder and ends without a merge |
+| 261217-zxrq-M10 | src/tasks/tasks.ts | let a bot task with no checks go through the check step as a pass and recorded it checked | a bot's chat memory and tasks > a bot's task with no checks waits for the person instead of passing checks that never ran |
+| 261217-zxrq-M11 | src/bots/proposals.ts | accepted fields beyond title, text and model in a task proposal | a bot's chat memory and tasks > a task proposal refuses every field beyond title, text and an allowed model |
+| 261217-zxrq-M12 | src/bots/proposals.ts | proposed a bot task open to checks and its opener instead of the person's acceptance | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
+| 261217-zxrq-M13 | src/tasks/runner.ts | did not watch bots.json when the home's other settings change | a bot's chat memory and tasks > a valid change to bots.json applies to bots started after it, and an invalid one keeps the last good settings |
+| 261217-zxrq-M14 | src/tasks/runner.ts | silently ignored an invalid bots.json instead of logging one line and keeping the last good settings | a bot's chat memory and tasks > a valid change to bots.json applies to bots started after it, and an invalid one keeps the last good settings |
+| 261217-zxrq-M15 | src/bots/settings.ts | accepted empty strings in bots.json instead of validating against the schema | reading the home's bots settings > is validated against its schema and names the file on a bad value |
+| 261217-zxrq-M16 | src/cli/serve.ts | threw a different line for a bad bots.json than doctor reports | reading the home's bots settings > serve at start and doctor refuse the same bad file with the same line |
+| 261217-zxrq-M17 | src/bots/memory.ts | allowed a topic name with ".." past the path guard | topic loading on demand > a topic name cannot reach outside the bot's memory by traversal, an absolute path or a symlink |
+| 261217-zxrq-M18 | src/bots/memory.ts | allowed an absolute topic name past the path guard | topic loading on demand > a topic name cannot reach outside the bot's memory by traversal, an absolute path or a symlink |
+| 261217-zxrq-M19 | src/bots/memory.ts | listed a symlink out of the memory folder as a topic | topic loading on demand > a topic name cannot reach outside the bot's memory by traversal, an absolute path or a symlink |
+| 261217-rfpr-M8 | src/tasks/runner.ts | did not treat an existing opener-opened review at the commit as already opened | automatic review > no second review when the opener already opened one at that commit |
+| 261217-rfpr-M9 | src/tasks/runner.ts | ignored an existing automatic review at the commit when deciding to open one | automatic review > no duplicate review after a restart; automatic review > no duplicate review after a settings reread |
+| 261217-rfpr-M10 | src/tasks/runner.ts | opened a review for a task that changed no code | automatic review > no review for a task that changed no code |
+| 261217-rfpr-M11 | src/tasks/runner.ts | opened a review for a task whose checks did not pass | automatic review > no review for a task whose checks did not pass |
+| 261217-rfpr-M12 | src/tasks/findings.ts | accepted a finding with an unknown severity | automatic review > a findings block with a bad severity is not parsed |
+| 261217-rfpr-M13 | src/tasks/findings.ts | treated a findings block that is not a list as empty findings | automatic review > a findings block that is not a list is not parsed |
+| 261217-rfpr-M14 | src/tasks/findings.ts | treated a missing findings block as empty findings | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
+| 261217-rfpr-M15 | src/tasks/findings.ts | used the first findings block instead of the last | automatic review > the last findings block wins over an earlier quoted one |
+| 261217-rfpr-M16 | src/projects/review.ts | stopped refusing acceptance for a major or critical finding | automatic review > a person accepts past major or critical findings, the opener cannot |
+| 261217-rfpr-M17 | src/projects/review.ts | let an opener accept past findings with the confirmation flag | automatic review > a person accepts past major or critical findings, the opener cannot |
+| 261217-rfpr-M18 | src/projects/review.ts | stopped refusing acceptance when the review read an older commit | automatic review > accepting is refused when the latest review read an older commit |
+| 261217-rfpr-M19 | src/tasks/runner.ts | recorded the server's reply without the server as its sender | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M20 | src/tasks/runner.ts | passed a finding's file through without cleaning its control characters | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M21 | src/tasks/tasks.ts | did not reset the review series on a reply from the opener or the person | automatic review > the round count resets when the opener or the person replies |
+| 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
+| 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |

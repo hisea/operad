@@ -90,7 +90,7 @@
     "/v1/tasks/{task}/done": {
       "post": {
         "operationId": "doneTask",
-        "summary": "Done: accept the task, which merges what it changed. A task whose checks failed is merged only with pastFailedChecks.",
+        "summary": "Done: accept the task, which merges what it changed. A task whose checks failed is merged only with pastFailedChecks, and a task whose latest review has a major or critical finding is accepted only with pastReviewFindings.",
         "parameters": [{ "$ref": "#/components/parameters/task" }],
         "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Done" } } } },
         "responses": {
@@ -440,7 +440,8 @@
       "Done": {
         "type": "object",
         "properties": {
-          "pastFailedChecks": { "type": "boolean", "description": "The person confirmed merging although the task's checks failed." }
+          "pastFailedChecks": { "type": "boolean", "description": "The person confirmed merging although the task's checks failed." },
+          "pastReviewFindings": { "type": "boolean", "description": "The person confirmed accepting although the latest review has a major or critical finding." }
         },
         "required": [],
         "additionalProperties": false

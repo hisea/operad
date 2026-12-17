@@ -8,6 +8,8 @@ import type {
   OpenerKind,
   Task,
   TaskDoneRule,
+  TaskFinding,
+  TaskFindingSeverity,
   TaskMessage,
   TaskMessageSender,
   TaskOwnerKind,
@@ -122,6 +124,34 @@ function decodeReview(value: unknown): TaskReview | undefined {
   return { of: text(value.of, "review.of"), commit: text(value.commit, "review.commit") };
 }
 
+function decodeFindings(value: unknown): TaskFinding[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new TaskRuleError("findings in the stored task are not an array");
+  }
+  return value.map((item) => {
+    if (!isRecord(item)) {
+      throw new TaskRuleError("a finding in the stored task is not an object");
+    }
+    const severity = text(item.severity, "finding.severity");
+    if (
+      severity !== "critical" &&
+      severity !== "major" &&
+      severity !== "minor" &&
+      severity !== "nit"
+    ) {
+      throw new TaskRuleError("finding.severity in the stored task is not known");
+    }
+    return {
+      severity: severity as TaskFindingSeverity,
+      file: text(item.file, "finding.file"),
+      line: number(item.line, "finding.line"),
+      summary: text(item.summary, "finding.summary"),
+      fix: text(item.fix, "finding.fix"),
+    };
+  });
+}
+
 function decodeWaived(value: unknown): string[] {
   if (Array.isArray(value)) return strings(value, "waived");
   return [];
@@ -157,6 +187,7 @@ function decodeTask(stored: StoredObject): Task {
   const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
+  const proposed = data.proposed === true ? true : undefined;
   const repeatAfter = optionalNumber(data.repeatAfter);
   const seriesId = optionalText(data.seriesId);
   const lastRunId = optionalText(data.lastRunId);
@@ -166,6 +197,9 @@ function decodeTask(stored: StoredObject): Task {
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
+  const findings = decodeFindings(data.findings);
+  const reviewSeries = optionalNumber(data.reviewSeries);
+  const createdOrder = optionalNumber(data.createdOrder);
   const reports = decodeReports(data.reports);
   return {
     id: stored.id,
@@ -173,6 +207,12 @@ function decodeTask(stored: StoredObject): Task {
     ...(brief === undefined ? {} : { brief }),
     ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
+    ...(findings === undefined ? {} : { findings }),
+    ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+    ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
+    ...(data.reviewCancelled === true ? { reviewCancelled: true } : {}),
+    ...(reviewSeries === undefined ? {} : { reviewSeries }),
+    ...(createdOrder === undefined ? {} : { createdOrder }),
     ...(reports === undefined ? {} : { reports }),
     owner: {
       type: text(data.ownerType, "ownerType") as TaskOwnerKind,
@@ -207,6 +247,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
     ...(confirmed === undefined ? {} : { confirmed }),
+    ...(proposed === undefined ? {} : { proposed }),
     ...(repeatAfter === undefined ? {} : { repeatAfter }),
     ...(seriesId === undefined ? {} : { seriesId }),
     ...(lastRunId === undefined ? {} : { lastRunId }),
@@ -264,6 +305,14 @@ function encodeTask(task: Task): JsonObject {
   if (task.brief !== undefined) data.brief = task.brief;
   if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
+  if (task.findings !== undefined) {
+    data.findings = task.findings.map((finding) => ({ ...finding }));
+  }
+  if (task.reviewAutomatic === true) data.reviewAutomatic = true;
+  if (task.reviewHandled === true) data.reviewHandled = true;
+  if (task.reviewCancelled === true) data.reviewCancelled = true;
+  if (task.reviewSeries !== undefined) data.reviewSeries = task.reviewSeries;
+  if (task.createdOrder !== undefined) data.createdOrder = task.createdOrder;
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;
   if (task.step !== undefined) data.step = task.step;
@@ -278,6 +327,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;
   if (task.confirmed !== undefined) data.confirmed = task.confirmed;
+  if (task.proposed === true) data.proposed = true;
   if (task.repeatAfter !== undefined) data.repeatAfter = task.repeatAfter;
   if (task.seriesId !== undefined) data.seriesId = task.seriesId;
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;

@@ -18,6 +18,17 @@ import {
   type AgentAdapter,
   type AgentsSettings,
 } from "../agents/index.ts";
+import {
+  botsSettingsPath,
+  findBot,
+  listBots,
+  readHomeBots,
+  saveBot,
+  sessionMemoryPrefix,
+  type Bot,
+  type Bots,
+  type HomeBot,
+} from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMessage, Chats } from "../chats/types.ts";
@@ -32,14 +43,19 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
-import { acceptProjectTask } from "../projects/review.ts";
+import { runCheckCommands } from "../projects/commands.ts";
+import { projectLogDirectory } from "../projects/log.ts";
+import { acceptProjectTask, taskCommit } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
+import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
 import {
+  DEFAULT_COMMAND_TIMEOUT_SECS,
   projectSettingsPath,
   readProjectSettings,
   readProjectSettingsSync,
+  type ProjectSettings,
   type ResolvedProjectSettings,
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
@@ -73,6 +89,8 @@ export interface RunnerOptions {
     | undefined;
   /** The home's agent settings: one limit for each agent across all projects. */
   readonly agents?: AgentsSettings | undefined;
+  /** The home's bots, or a bot service; without it the bots in the store are used. */
+  readonly bots?: Bots | readonly Bot[] | undefined;
   readonly home: string;
   readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
@@ -88,6 +106,8 @@ export interface RunnerDoneOptions {
   readonly by: TaskAcceptActor;
   /** The person confirmed merging although the checks failed. */
   readonly pastFailedChecks?: boolean | undefined;
+  /** The person confirmed accepting past a critical or major review finding. */
+  readonly pastReviewFindings?: boolean | undefined;
 }
 
 export interface Runner {
@@ -166,12 +186,39 @@ export function taskAccess(settings: ResolvedProjectSettings, review: boolean): 
   });
 }
 
+export const MAX_FINDING_FIELD_CHARS = 200;
+
 function oneLine(text: string): string {
-  return text.replace(/\r?\n/g, " ").trim();
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findingField(text: string): string {
+  const line = oneLine(text);
+  if (line.length <= MAX_FINDING_FIELD_CHARS) return line;
+  return `${line.slice(0, MAX_FINDING_FIELD_CHARS - 1)}…`;
 }
 
 function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
   return JSON.stringify(projects.map((project) => [project.id, project.path]));
+}
+
+function homeBotsSignature(bots: readonly HomeBot[]): string {
+  return JSON.stringify(
+    [...bots]
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .map((bot) => ({
+        id: bot.id,
+        name: bot.name,
+        folder: bot.folder,
+        agent: bot.agent,
+        model: bot.model,
+        effort: bot.effort,
+        skillPaths: [...bot.skillPaths],
+      })),
+  );
 }
 
 function isClock(value: unknown): value is Clock {
@@ -200,6 +247,26 @@ interface ReloadState {
   again: boolean;
 }
 
+type Site =
+  | { readonly kind: "project"; readonly projects: Projects }
+  | { readonly kind: "bot"; readonly bot: Bot };
+
+function isBotArray(value: Bots | readonly Bot[]): value is readonly Bot[] {
+  return Array.isArray(value);
+}
+
+function botQueueSettings(bot: Bot): ProjectSettings {
+  const agent = {
+    agent: bot.agent,
+    ...(bot.model === undefined ? {} : { models: [bot.model] }),
+  };
+  return {
+    defaultQueue: "default",
+    queues: { default: { agents: [agent], places: 1 } },
+    doneBy: "accept",
+  };
+}
+
 class TaskRunner implements Runner {
   readonly tasks: Tasks;
   readonly chats: Chats;
@@ -212,6 +279,7 @@ class TaskRunner implements Runner {
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
+  private botsSource: Bots | readonly Bot[] | undefined;
   private adapters: AgentAdapter[];
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
@@ -246,6 +314,7 @@ class TaskRunner implements Runner {
     this.env = options.env;
     this.clock = timeOf(options.clock);
     this.adaptersFor = options.adaptersFor;
+    this.botsSource = options.bots;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
     const agents = options.agents ?? { agents: {} };
@@ -270,9 +339,34 @@ class TaskRunner implements Runner {
       limiter,
       agentsSettings: agents,
       projectSettings: settings,
-      checks: { run: (task, signal) => projectOf(task).checkRunner.run(task, signal) },
+      checks: {
+        run: (task, signal) => {
+          if (task.owner.type !== "bot") {
+            return projectOf(task).checkRunner.run(task, signal);
+          }
+          const bot = this.botOf(task.owner.id);
+          if (bot === undefined) {
+            return { passed: false, reason: `there is no bot "${task.owner.id}"` };
+          }
+          return runCheckCommands({
+            cwd: bot.folder,
+            commands: task.rules.checks,
+            logDirectory: projectLogDirectory(this.home, `bot-${bot.id}`),
+            logName: `task-${task.id}-r${task.head}-check`,
+            timeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
+            ...(this.env === undefined ? {} : { env: this.env }),
+            ...(signal === undefined ? {} : { signal }),
+          }).then((outcome) => ({
+            passed: outcome.passed,
+            ...(outcome.passed ? {} : { reason: outcome.reason }),
+          }));
+        },
+      },
       merge: {
-        merge: (task, signal, commit) => projectOf(task).merger.merge(task, signal, commit),
+        merge: (task, signal, commit) =>
+          task.owner.type === "bot"
+            ? { ok: true }
+            : projectOf(task).merger.merge(task, signal, commit),
       },
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.maxCheckFailures === undefined
@@ -284,11 +378,13 @@ class TaskRunner implements Runner {
       this.byId.set(project.id, served);
       this.served.push(served);
     }
+    for (const bot of this.botsList()) this.applyBotSettings(bot);
     this.chats = openChats({
       store: options.store,
       adapters: this.adapters,
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
+      memoryFor: (chatId, text) => this.memoryFor(chatId, text),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     });
@@ -311,8 +407,55 @@ class TaskRunner implements Runner {
         this.restarted.add(task.id);
         this.drive(task.id);
       }
+      for (const task of this.tasks.list({
+        owner: { type: "project", id: project.id },
+      })) {
+        if (task.state === "pending" || (task.review !== undefined && task.state === "done")) {
+          this.advanceReview(task);
+        }
+      }
+    }
+    for (const bot of this.botsList()) {
+      for (const task of this.tasks.list({
+        owner: { type: "bot", id: bot.id },
+        state: "working",
+      })) {
+        this.restarted.add(task.id);
+        this.drive(task.id);
+      }
     }
     this.schedule();
+  }
+
+  private botsList(): readonly Bot[] {
+    const given = this.botsSource;
+    if (given === undefined) return listBots(this.store);
+    if (isBotArray(given)) return given;
+    return given.list();
+  }
+
+  private botOf(id: string): Bot | undefined {
+    const given = this.botsSource;
+    if (given === undefined) return findBot(this.store, id);
+    if (isBotArray(given)) return given.find((bot) => bot.id === id);
+    return given.find(id);
+  }
+
+  private applyBotSettings(bot: Bot): void {
+    this.tasks.setProjectSettings(`bot:${bot.id}`, botQueueSettings(bot));
+  }
+
+  private memoryFor(chatId: string, text: string): string | undefined {
+    const task = chatId.startsWith("bot-") ? undefined : this.tasks.get(chatId);
+    const botId = chatId.startsWith("bot-")
+      ? chatId.slice("bot-".length)
+      : task?.owner.type === "bot"
+        ? task.owner.id
+        : undefined;
+    if (botId === undefined) return undefined;
+    const bot = this.botOf(botId);
+    if (bot === undefined) return undefined;
+    return sessionMemoryPrefix(bot, text, this.clock === undefined ? {} : { clock: this.clock });
   }
 
   private openServedProject(project: RunnerProject, settings: ResolvedProjectSettings): Served {
@@ -343,6 +486,13 @@ class TaskRunner implements Runner {
         homeProjectsPath(home),
         () => {
           this.queueReload(`projects:${home}`, () => this.reloadProjects(home));
+        },
+        this.watchOptions,
+      ),
+      watchFile(
+        botsSettingsPath(home),
+        () => {
+          this.queueReload(`bots:${home}`, () => this.reloadBots(home));
         },
         this.watchOptions,
       ),
@@ -455,6 +605,40 @@ class TaskRunner implements Runner {
     this.schedule();
   }
 
+  private async reloadBots(home: string): Promise<void> {
+    if (this.closed) return;
+    const path = botsSettingsPath(home);
+    const read = await readHomeBots(home);
+    if (this.closed) return;
+    if (!read.ok) {
+      this.reportInvalid(path, read.message);
+      return;
+    }
+    this.invalidLogged.delete(path);
+    if (homeBotsSignature(read.bots) === homeBotsSignature(this.botsList())) return;
+    const options = {
+      store: this.store,
+      home,
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
+    };
+    for (const given of read.bots) {
+      const saved = saveBot(options, {
+        name: given.name,
+        folder: given.folder,
+        agent: given.agent,
+        ...(given.model === undefined ? {} : { model: given.model }),
+        ...(given.effort === undefined ? {} : { effort: given.effort }),
+        skillPaths: given.skillPaths,
+      });
+      this.applyBotSettings(saved);
+    }
+    if (this.botsSource !== undefined && isBotArray(this.botsSource)) {
+      this.botsSource = undefined;
+    }
+    this.log(`settings changed: ${path}`);
+    this.schedule();
+  }
+
   private async reloadProjects(home: string): Promise<void> {
     if (this.closed) return;
     const path = homeProjectsPath(home);
@@ -530,7 +714,7 @@ class TaskRunner implements Runner {
 
   done(taskId: string, options: RunnerDoneOptions): Task {
     const task = this.tasks.get(taskId);
-    const project = this.byId.get(task?.owner.id ?? "");
+    const project = task?.owner.type === "project" ? this.byId.get(task.owner.id) : undefined;
     if (project === undefined) return this.tasks.accept(taskId, options.by, options);
     return acceptProjectTask(
       this.tasks,
@@ -563,6 +747,7 @@ class TaskRunner implements Runner {
   private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
+    if (task !== undefined) this.advanceReview(task);
     if (task?.state !== "working") this.retiredTasks.delete(id);
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
@@ -579,6 +764,107 @@ class TaskRunner implements Runner {
     }
     if (task?.state === "working") this.drive(id);
     if (schedule) this.schedule();
+  }
+
+  private advanceReview(task: Task): void {
+    try {
+      if (task.review !== undefined) this.finishReview(task);
+      else this.maybeOpenReview(task);
+    } catch (error) {
+      this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
+    }
+  }
+
+  private maybeOpenReview(task: Task): void {
+    if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
+    if (task.changed === false || task.head < 1 || task.checked !== task.head) return;
+    if (task.owner.type !== "project") return;
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const commit = taskCommit(served.projects.projectPath, task.id);
+    if (commit === undefined) return;
+    const opened = this.tasks.list({ owner: task.owner }).some(
+      (candidate) =>
+        candidate.review?.of === task.id && candidate.review.commit === commit,
+    );
+    if (opened) return;
+    served.projects.openTask({
+      owner: task.owner,
+      opener: task.opener,
+      title: `Review of ${task.title ?? task.id}`,
+      message: `Please review this task's latest commit against its brief and messages (task ${task.id}, commit ${commit}).`,
+      sender: { type: "server" },
+      review: { of: task.id, commit },
+      reviewAutomatic: true,
+      reviewSeries: task.reviewSeries ?? 0,
+      rules: { queue: review.queue },
+    });
+    this.schedule();
+  }
+
+  private finishReview(task: Task): void {
+    if (task.review === undefined || task.state !== "done" || task.reviewHandled === true) {
+      return;
+    }
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const findings = parseFindingsBlock(task.result ?? "");
+    this.tasks.reviewFinished(task.id, findings);
+    if (task.reviewAutomatic !== true) return;
+    if (task.reviewCancelled === true) return;
+    const reviewed = this.tasks.get(task.review.of);
+    if (
+      reviewed === undefined ||
+      reviewed.state !== "pending" ||
+      reviewed.reason !== "waiting for acceptance"
+    ) {
+      return;
+    }
+    if (findings === undefined) {
+      this.tasks.reviewWait(reviewed.id, "review gave no findings");
+      return;
+    }
+    const majors = findings.filter(
+      (finding) => finding.severity === "critical" || finding.severity === "major",
+    );
+    if (majors.length === 0) {
+      this.tasks.reviewWait(reviewed.id, "review is clean");
+      return;
+    }
+    const majorRounds = this.tasks
+      .list({ owner: task.owner })
+      .filter(
+        (candidate) =>
+          candidate.review?.of === reviewed.id &&
+          candidate.reviewAutomatic === true &&
+          (candidate.reviewSeries ?? 0) === (reviewed.reviewSeries ?? 0) &&
+          candidate.reviewCancelled !== true &&
+          candidate.findings?.some(
+            (finding) => finding.severity === "critical" || finding.severity === "major",
+          ) === true,
+      ).length;
+    if (majorRounds >= review.rounds) {
+      this.tasks.reviewWait(
+        reviewed.id,
+        `review found major problems ${majorRounds} times`,
+      );
+      return;
+    }
+    const lines = majors.map(
+      (finding) =>
+        `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
+    );
+    const header = `These are findings from the review of task ${reviewed.id}:`;
+    this.tasks.reply(reviewed.id, `${header}\n${lines.join("\n")}`, {
+      sender: { type: "server" },
+    });
+    this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */
@@ -598,16 +884,32 @@ class TaskRunner implements Runner {
           this.log(`starting queued tasks of ${project.id} failed: ${messageOf(error)}`);
         }
       }
+      for (const bot of this.botsList()) {
+        try {
+          this.tasks.startQueued(undefined, { owner: { type: "bot", id: bot.id } });
+        } catch (error) {
+          this.log(`starting queued tasks of bot ${bot.id} failed: ${messageOf(error)}`);
+        }
+      }
     });
+  }
+
+  private siteFor(task: Task): Site | undefined {
+    if (task.owner.type === "bot") {
+      const bot = this.botOf(task.owner.id);
+      return bot === undefined ? undefined : { kind: "bot", bot };
+    }
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    return served === undefined ? undefined : { kind: "project", projects: served.projects };
   }
 
   private drive(id: string): void {
     if (this.closed || this.drivers.has(id)) return;
     const task = this.tasks.get(id);
     if (task === undefined || task.state !== "working") return;
-    const project = this.retiredTasks.get(id) ?? this.byId.get(task.owner.id);
-    if (project === undefined) return;
-    const run = this.steps(id, project.projects)
+    const site = this.siteFor(task);
+    if (site === undefined) return;
+    const run = this.steps(id, site)
       .catch((error: unknown) => {
         this.log(`task ${id} failed: ${messageOf(error)}`);
         if (!this.closed && this.tasks.get(id)?.state === "working") {
@@ -623,40 +925,48 @@ class TaskRunner implements Runner {
     this.drivers.set(id, run);
   }
 
-  private async steps(id: string, project: Projects): Promise<void> {
+  private async steps(id: string, site: Site): Promise<void> {
     for (;;) {
       const task = this.tasks.get(id);
       if (this.closed || task === undefined || task.state !== "working") return;
-      await this.ensureChat(task, project);
+      await this.ensureChat(task, site);
       // The task may have changed while the chat was read.
       const current = this.tasks.get(id);
       if (this.closed || current?.state !== "working") return;
-      if (current.step === "prepare") await this.prepare(current, project);
-      else if (current.step === "work") await this.work(current, project);
+      if (current.step === "prepare") {
+        if (site.kind === "bot") this.tasks.finishPrepare(current.id, current.prepareRun);
+        else await this.prepare(current, site.projects);
+      } else if (current.step === "work") await this.work(current, site);
       else if (current.step === "check") await this.tasks.runChecks(id);
-      else await this.merge(current, project);
+      else if (site.kind === "project") await this.merge(current, site.projects);
+      else this.tasks.completeMerge(current.id);
     }
   }
 
   /** The folder a task's agent works in: a review works in the reviewed task's. */
-  private folderOf(task: Task, project: Projects): string {
-    return project.worktreePath(task.review?.of ?? task.id);
+  private folderOf(task: Task, site: Site): string {
+    if (site.kind === "bot") return site.bot.folder;
+    return site.projects.worktreePath(task.review?.of ?? task.id);
   }
 
-  private agentOf(task: Task): string {
-    const agent = task.agent ?? this.adapters[0]?.name;
+  private agentOf(task: Task, site: Site): string {
+    const agent =
+      task.agent ?? (site.kind === "bot" ? site.bot.agent : this.adapters[0]?.name);
     if (agent === undefined || !this.adapters.some((adapter) => adapter.name === agent)) {
       throw new Error(`there is no agent "${agent ?? ""}" here`);
     }
     return agent;
   }
 
-  private async ensureChat(task: Task, project: Projects): Promise<void> {
+  private async ensureChat(task: Task, site: Site): Promise<void> {
     const model = this.tasks.modelOf(task);
     const input = {
-      agent: this.agentOf(task),
-      folder: this.folderOf(task, project),
-      access: taskAccess(project.settings(), task.review !== undefined),
+      agent: this.agentOf(task, site),
+      folder: this.folderOf(task, site),
+      access:
+        site.kind === "bot"
+          ? withDefaultAccess({ defaultAsks: false, background: true })
+          : taskAccess(site.projects.settings(), task.review !== undefined),
       ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
@@ -672,20 +982,24 @@ class TaskRunner implements Runner {
     if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
   }
 
-  private async work(task: Task, project: Projects): Promise<void> {
+  private async work(task: Task, site: Site): Promise<void> {
     const id = task.id;
-    const worktree = project.ensureWorktree(task.review?.of ?? id, {
-      // A first round with no prepare step makes the worktree from the latest main.
-      fetch: task.review === undefined && task.head === 0,
-      mergeMain: false,
-    });
-    if (worktree.kind !== "ready") throw new Error(worktree.message);
     let commit: string | undefined;
-    if (task.review !== undefined) {
-      commit = headOf(worktree.path) ?? commitOf(project.projectPath, task.review.commit);
+    if (site.kind === "project") {
+      const worktree = site.projects.ensureWorktree(task.review?.of ?? id, {
+        // A first round with no prepare step makes the worktree from the latest main.
+        fetch: task.review === undefined && task.head === 0,
+        mergeMain: false,
+      });
+      if (worktree.kind !== "ready") throw new Error(worktree.message);
+      if (task.review !== undefined) {
+        commit =
+          headOf(worktree.path) ??
+          commitOf(site.projects.projectPath, task.review.commit);
+      }
     }
 
-    const agent = this.agentOf(task);
+    const agent = this.agentOf(task, site);
     const record = readRecord(this.store, id);
     const messages = (await this.chats.get(id))?.messages ?? [];
     const session = sessionOf(messages);
@@ -774,7 +1088,7 @@ class TaskRunner implements Runner {
       const trailing: string[] = [];
       // A new session is told of the last failure again.
       if (failed || (full && task.lastFailure !== undefined)) {
-        trailing.push(this.failureText(task, project));
+        trailing.push(this.failureText(task, site));
       }
       if (posts.length === 0) {
         posts.push({
@@ -786,7 +1100,7 @@ class TaskRunner implements Runner {
       // Only a new session reads from the start: what is committed afterwards,
       // or before it goes on, may never be read, so the record keeps this one.
       if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
-      if (full) {
+      if (full && site.kind === "project") {
         trailing.push(
           task.review === undefined
             ? COMMIT_LINE
@@ -852,8 +1166,11 @@ class TaskRunner implements Runner {
     }
   }
 
-  private failureText(task: Task, project: Projects): string {
-    const tail = latestCheck(this.store, project.projectPath, task.id)?.logTail;
+  private failureText(task: Task, site: Site): string {
+    const tail =
+      site.kind === "project"
+        ? latestCheck(this.store, site.projects.projectPath, task.id)?.logTail
+        : undefined;
     const log =
       tail === undefined || tail.length === 0
         ? ""

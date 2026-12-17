@@ -133,6 +133,8 @@ export interface OpenTask {
 export interface Done {
   /** The person confirmed merging although the task's checks failed. */
   readonly pastFailedChecks?: boolean;
+  /** The person confirmed accepting although the latest review has a major or critical finding. */
+  readonly pastReviewFindings?: boolean;
 }
 
 export type ChatKind = "task" | "project" | "bot";
@@ -441,7 +443,8 @@ export interface OperadClient {
   closeTask(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
    * Done: accept the task, which merges what it changed. A task whose checks failed is merged
-   * only with pastFailedChecks.
+   * only with pastFailedChecks, and a task whose latest review has a major or critical finding
+   * is accepted only with pastReviewFindings.
    */
   doneTask(task: string, body?: Done, signal?: AbortSignal): Promise<TaskSummary>;
   /** The bots. */

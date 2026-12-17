@@ -557,11 +557,13 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   doneTask: (input, options) => {
     const found = taskNamed(options, param(input, "task"));
     const pastFailedChecks = body(input).pastFailedChecks === true;
+    const pastReviewFindings = body(input).pastReviewFindings === true;
     if (found.project === undefined) {
-      found.tasks.accept(found.task.id, "person", { pastFailedChecks });
+      found.tasks.accept(found.task.id, "person", { pastFailedChecks, pastReviewFindings });
     } else {
       acceptProjectTask(found.tasks, found.project.projects.projectPath, found.task.id, "person", {
         pastFailedChecks,
+        pastReviewFindings,
       });
     }
     return afterAction(options, found);

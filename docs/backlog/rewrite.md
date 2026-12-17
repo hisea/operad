@@ -94,6 +94,7 @@ The first tasks on the new server (subscription usage, short task ids, `rename_t
 - A long task result is cut ("[1554 characters were cut]") in the channel event and in `read_task` too, so the lead cannot read a review's last findings anywhere: keep the whole result readable in `read_task`.
 - Read-only reviews used Bash once before reading their brief's "no shell" line, and one had no Grep tool: which tools a read-only review has is not consistent.
 - Channel events from the new server reach a Claude Code session only when it starts with `--dangerously-load-development-channels server:operad-next` (checked: a pending event arrived).
+- A running bot cannot propose a task yet: bot sessions are not given operad's MCP tools (the server has project task tools over MCP, with no bot route); the tested `proposeTask` library call waits in the inbox for the person.
 
 ## Open questions for the owner
 

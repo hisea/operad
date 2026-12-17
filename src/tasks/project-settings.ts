@@ -76,6 +76,12 @@ export interface QueueSettings {
   readonly places: number;
 }
 
+/** A project's automatic review: its queue and how many rounds with majors it tries. */
+export interface ReviewSettings {
+  readonly queue: string;
+  readonly rounds: number;
+}
+
 /** The check of the merged main branch and how many tasks it covers at once. */
 export interface MergedCheckSettings {
   readonly commands: readonly CheckCommand[];
@@ -129,6 +135,8 @@ export interface ProjectSettings {
   readonly checks?: readonly CheckCommand[] | undefined;
   /** The check of the merged main branch and how many tasks it covers at once. */
   readonly mergedCheck?: MergedCheckSettings | undefined;
+  /** Automatic reviews: the queue and how many rounds with majors to try. */
+  readonly review?: ReviewSettings | undefined;
   /** Whether a task becomes done by itself or waits to be accepted. */
   readonly doneBy?: TaskDoneRule | undefined;
   /** Whether a task's opener may accept it as done (ADR 0002 D4). */
@@ -278,6 +286,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     mergedCheck: settings.mergedCheck ?? defaults.mergedCheck,
     queues,
     defaultQueue,
+    ...(settings.review === undefined ? {} : { review: settings.review }),
     doneBy: settings.doneBy ?? defaults.doneBy,
     ...(settings.openerMayAccept === true ? { openerMayAccept: true } : {}),
     ...(settings.access === undefined ? {} : { access: settings.access }),
@@ -535,7 +544,8 @@ function queuesOf(raw: Record<string, unknown>): {
         key !== "$schema" &&
         key !== "name" &&
         key !== "queues" &&
-        key !== "defaultQueue",
+        key !== "defaultQueue" &&
+        key !== "review",
     );
     let agents: QueueAgentEntry[] = [];
     if (rawAgents === undefined && extended) {
@@ -628,6 +638,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "integration",
     "queues",
     "defaultQueue",
+    "review",
     "doneBy",
     "done",
     "doneRule",
@@ -745,6 +756,25 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
   if (typeof openerMayAccept !== "boolean") fail("openerMayAccept", "must be true or false");
 
   const { queues, defaultQueue } = queuesOf(raw);
+  let review: ReviewSettings | undefined;
+  if (raw["review"] !== undefined) {
+    if (!isRecord(raw["review"])) fail("review", "must be an object");
+    const given = raw["review"];
+    for (const key of Object.keys(given)) {
+      if (key !== "queue" && key !== "rounds") {
+        fail(`review.${key}`, "is not a review setting");
+      }
+    }
+    const queue = nonEmpty(given["queue"], "review.queue");
+    const rounds =
+      given["rounds"] === undefined
+        ? 2
+        : positiveInteger(given["rounds"], "review.rounds");
+    if (queues[queue] === undefined) {
+      fail("review.queue", `"${queue}" is not one of the project's queues`);
+    }
+    review = { queue, rounds };
+  }
   return {
     ...(name === undefined ? {} : { name }),
     ...(remote === undefined ? {} : { remote }),
@@ -756,6 +786,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     mergedCheck: mergedCheckOf(raw),
     queues,
     defaultQueue,
+    ...(review === undefined ? {} : { review }),
     doneBy,
     ...(openerMayAccept ? { openerMayAccept: true } : {}),
     ...(raw["access"] === undefined ? {} : { access: accessOf(raw["access"]) }),

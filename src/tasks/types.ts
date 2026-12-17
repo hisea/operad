@@ -101,6 +101,17 @@ export interface TaskReview {
   readonly commit: string;
 }
 
+export type TaskFindingSeverity = "critical" | "major" | "minor" | "nit";
+
+/** One finding a review reports in its findings block. */
+export interface TaskFinding {
+  readonly severity: TaskFindingSeverity;
+  readonly file: string;
+  readonly line: number;
+  readonly summary: string;
+  readonly fix: string;
+}
+
 /** A task with its rules, state, current step and revisions. */
 export interface Task {
   readonly id: string;
@@ -110,6 +121,18 @@ export interface Task {
   /** The opener's text of the first message, when a brief was added after it. */
   readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
+  /** Findings parsed from this review's result, once it ended. */
+  readonly findings?: readonly TaskFinding[] | undefined;
+  /** Internal: the server opened this review itself. */
+  readonly reviewAutomatic?: boolean | undefined;
+  /** Internal: the server already read this review's result. */
+  readonly reviewHandled?: boolean | undefined;
+  /** Internal: an opener or person reply stopped this review's automatic round. */
+  readonly reviewCancelled?: boolean | undefined;
+  /** Internal: the series of automatic review rounds; a reply starts a new one. */
+  readonly reviewSeries?: number | undefined;
+  /** Internal: creation order, used to pick the latest review. */
+  readonly createdOrder?: number | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
   readonly owner: TaskOwner;
   readonly opener: TaskOpener;
@@ -163,6 +186,8 @@ export interface Task {
   readonly agent?: string | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
   readonly confirmed?: boolean | undefined;
+  /** True while a task is only proposed and waits for the person to accept it before it starts. */
+  readonly proposed?: boolean | undefined;
   /** The last time a repeating task processed, in the injected clock's milliseconds. */
   readonly repeatAfter?: number | undefined;
   /** The repeating task that opened this run, when it is a repeat run. */
@@ -209,6 +234,10 @@ export interface OpenTaskInput {
   /** The opener's text before the brief, when a brief was added. */
   readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
+  /** Internal: the server opens this review itself. */
+  readonly reviewAutomatic?: boolean | undefined;
+  /** Internal: the reviewed task's review series when the server opened this review. */
+  readonly reviewSeries?: number | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
   readonly rules: TaskRuleInput;
@@ -287,6 +316,11 @@ export interface AcceptOptions {
    * without passing them. No agent may (ADR 0002 D5).
    */
   readonly pastFailedChecks?: boolean | undefined;
+  /**
+   * A person confirmed, on a client, accepting a task past a critical or major
+   * review finding. No agent may (ADR 0002 D6).
+   */
+  readonly pastReviewFindings?: boolean | undefined;
 }
 
 /** A project's queues, or one project's settings in a map keyed by project id. */
@@ -344,6 +378,8 @@ export interface TasksOptions {
 /** The tasks module on one store. */
 export interface Tasks {
   open(input: OpenTaskInput): Task;
+  /** Opens a task that waits in the inbox for the person to accept it before it starts. */
+  propose(input: OpenTaskInput): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */
@@ -436,6 +472,10 @@ export interface Tasks {
   stepFailed(id: string, reason: string): Task;
   /** Records the commit a review reads (ADR 0002 D6). */
   reviewRead(id: string, commit: string): Task;
+  /** Stores a review's parsed findings, or marks an unparsable result handled. */
+  reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
+  /** Sets the one-line reason a pending task waits with after its review. */
+  reviewWait(id: string, reason: string): Task;
   runMerge(id: string): Promise<Task>;
 }
 
