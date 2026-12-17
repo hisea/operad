@@ -131,6 +131,7 @@ describe("the Bot API", () => {
               message_thread_id: 7,
               is_topic_message: true,
               forum_topic_created: { name: "Ideas" },
+              forward_origin: { type: "user" },
             },
           },
           {
@@ -142,17 +143,30 @@ describe("the Bot API", () => {
               data: "o:0",
             },
           },
+          {
+            update_id: 3,
+            message: {
+              message_id: 11,
+              date: 1_700_000_000,
+              chat: { id: 555, type: "private" },
+              from: { id: 42 },
+              text: "older forward",
+              forward_date: 1_600_000_000,
+            },
+          },
         ];
         return new Response(JSON.stringify({ ok: true, result: updates }), { status: 200 });
       },
     });
     const updates = await api.getUpdates({ offset: 0, timeoutSecs: 0 });
     expect(seenUrl).toContain("allowed_updates=");
-    expect(updates).toHaveLength(2);
+    expect(updates).toHaveLength(3);
     expect(updates[0]?.message?.message_thread_id).toBe(7);
     expect(updates[0]?.message?.forum_topic_created).toEqual({ name: "Ideas" });
+    expect(updates[0]?.message?.forward_origin).toEqual({ type: "user" });
     expect(updates[1]?.callback_query?.data).toBe("o:0");
     expect(updates[1]?.callback_query?.message?.message_thread_id).toBe(7);
+    expect(updates[2]?.message?.forward_date).toBe(1_600_000_000);
   });
 
   test("sends the thread on every request that takes one", async () => {
@@ -222,6 +236,58 @@ describe("the Bot API", () => {
     });
     const bad = await other.downloadFile({ filePath: "../outside" }).catch((caught: unknown) => caught);
     expect(String(bad)).toContain("not one file");
+  });
+
+  test("downloadFile refuses a file past its byte limit, cancelling a body with no reported size", async () => {
+    let cancelled = false;
+    let produced = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        produced += 1;
+        if (produced <= 3) controller.enqueue(new Uint8Array([1, 2, 3, 4]));
+        else controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const api = createBotApi({
+      token: new Secret("test-token"),
+      fetch: async () => new Response(stream, { status: 200 }),
+    });
+    const error = await api
+      .downloadFile({ filePath: "documents/big.bin", maxBytes: 5 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BotApiError);
+    if (!(error instanceof BotApiError)) throw error;
+    expect(error.tooLarge).toBe(true);
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain("byte limit");
+    expect(cancelled).toBe(true);
+
+    const declaredBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("the body should not be read when content-length is over the limit"));
+      },
+    });
+    const declared = createBotApi({
+      token: new Secret("test-token"),
+      fetch: async () =>
+        new Response(declaredBody, { status: 200, headers: { "content-length": "10" } }),
+    });
+    const refused = await declared
+      .downloadFile({ filePath: "documents/big.bin", maxBytes: 5 })
+      .catch((caught: unknown) => caught);
+    expect(refused).toBeInstanceOf(BotApiError);
+    expect(refused instanceof BotApiError && refused.tooLarge).toBe(true);
+
+    const small = createBotApi({
+      token: new Secret("test-token"),
+      fetch: async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+    });
+    expect(await small.downloadFile({ filePath: "documents/small.bin", maxBytes: 5 })).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
   });
 
   test("sendChatAction posts the typing action to the chat", async () => {

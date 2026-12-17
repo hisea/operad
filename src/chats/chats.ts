@@ -1027,6 +1027,7 @@ class ChatService implements Chats {
       ...(choices === undefined ? {} : { choices }),
       ...(question.multiple === undefined ? {} : { multiple: question.multiple }),
       ...(question.freeText === undefined ? {} : { freeText: question.freeText }),
+      ...(question.localOnly === true ? { localOnly: true as const } : {}),
       askedAt: fact.time,
       seq: fact.seq,
     };

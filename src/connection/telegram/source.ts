@@ -30,6 +30,15 @@ export const RECEIVED_REACTION = "👀";
 /** How long an album waits for the next item before it becomes one message. */
 export const ALBUM_QUIET_MS = 300;
 
+/** How one failing update is retried before it is skipped. */
+export interface UpdateRetryPolicy {
+  readonly attempts: number;
+  readonly baseMs: number;
+  readonly maxMs: number;
+}
+
+export const DEFAULT_UPDATE_RETRY: UpdateRetryPolicy = { attempts: 3, baseMs: 1_000, maxMs: 30_000 };
+
 export interface TelegramSourceOptions {
   readonly api: BotApi;
   readonly store: Store;
@@ -44,6 +53,8 @@ export interface TelegramSourceOptions {
   readonly clock?: (() => number) | undefined;
   readonly longPollSecs?: number | undefined;
   readonly pollIntervalMs?: number | undefined;
+  /** Retries for one failing update before its offset is advanced past it. */
+  readonly updateRetry?: UpdateRetryPolicy | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly pending?: PendingResponder | undefined;
   /** Called after files are downloaded and before their message is stored; a test stops here. */
@@ -75,6 +86,7 @@ export class TelegramSource {
   private readonly clock: () => number;
   private readonly longPollSecs: number;
   private readonly pollIntervalMs: number;
+  private readonly updateRetry: UpdateRetryPolicy;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly pending: PendingResponder | undefined;
   private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
@@ -93,6 +105,12 @@ export class TelegramSource {
     this.clock = options.clock ?? Date.now;
     this.longPollSecs = options.longPollSecs ?? 30;
     this.pollIntervalMs = options.pollIntervalMs ?? 1_000;
+    const retry = options.updateRetry ?? DEFAULT_UPDATE_RETRY;
+    this.updateRetry = {
+      attempts: Math.max(1, Math.floor(retry.attempts)),
+      baseMs: Math.max(0, retry.baseMs),
+      maxMs: Math.max(0, retry.maxMs),
+    };
     this.wait = options.wait ?? delay;
     this.pending = options.pending;
     this.afterDownload = options.afterDownload;
@@ -144,19 +162,19 @@ export class TelegramSource {
     for (const update of updates) {
       if (this.controller.signal.aborted) break;
       const key = this.albumKeyOf(update);
-      try {
-        if (key === undefined) {
-          await this.handle(update);
-          handled.add(update.update_id);
-        } else if (!seenAlbums.has(key)) {
-          seenAlbums.add(key);
-          const group = albums.get(key) ?? [update];
-          await this.handleMedia(group);
-          for (const item of group) handled.add(item.update_id);
-        }
-      } catch (error) {
-        if (this.controller.signal.aborted) break;
-        await this.log(`update ${update.update_id}: ${messageOf(error)}`);
+      if (key === undefined) {
+        const done = await this.handleUpdate([update.update_id], () => this.handle(update));
+        if (!done) break;
+        handled.add(update.update_id);
+      } else if (!seenAlbums.has(key)) {
+        seenAlbums.add(key);
+        const group = albums.get(key) ?? [update];
+        const done = await this.handleUpdate(
+          group.map((item) => item.update_id),
+          () => this.handleMedia(group),
+        );
+        if (!done) break;
+        for (const item of group) handled.add(item.update_id);
       }
     }
     let confirmed = offset;
@@ -167,6 +185,32 @@ export class TelegramSource {
     if (confirmed > offset) writeOffset(this.home, confirmed, this.clock(), this.botId);
     writeLastError(this.home, undefined);
     return updates;
+  }
+
+  /** Retries one update with growing waits; after the last try, skips it with one line. */
+  private async handleUpdate(updateIds: readonly number[], work: () => Promise<void>): Promise<boolean> {
+    const { attempts, baseMs, maxMs } = this.updateRetry;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      if (this.controller.signal.aborted) return false;
+      try {
+        await work();
+        return true;
+      } catch (error) {
+        if (this.controller.signal.aborted) return false;
+        lastError = error;
+        if (attempt < attempts) {
+          const waitMs = Math.min(maxMs, baseMs * 2 ** (attempt - 1));
+          await this.wait(waitMs, this.controller.signal);
+          if (this.controller.signal.aborted) return false;
+        }
+      }
+    }
+    await this.log(
+      `update ${updateIds.join(",")} was skipped after ${attempts} failed tries: ${messageOf(lastError)}`,
+    );
+    for (const id of updateIds) markHandled(this.home, String(id), this.clock(), this.botId);
+    return true;
   }
 
   /** The long-poll loop; `stop` ends it and aborts a request in flight. */
@@ -211,6 +255,10 @@ export class TelegramSource {
     );
   }
 
+  private isForwarded(message: TelegramMessage): boolean {
+    return message.forward_origin !== undefined || message.forward_date !== undefined;
+  }
+
   private async handle(update: TelegramUpdate): Promise<void> {
     const key = String(update.update_id);
     if (wasHandled(this.home, key, this.botId)) return;
@@ -221,6 +269,10 @@ export class TelegramSource {
     }
     const message = update.message;
     if (message === undefined) {
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    if (this.isForwarded(message)) {
       markHandled(this.home, key, this.clock(), this.botId);
       return;
     }
@@ -293,7 +345,7 @@ export class TelegramSource {
     items.sort((left, right) => left.message.message_id - right.message.message_id);
     const first = items[0];
     if (first === undefined) return;
-    if (!this.isAllowed(first.message)) {
+    if (!this.isAllowed(first.message) || items.some((item) => this.isForwarded(item.message))) {
       for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
       return;
     }

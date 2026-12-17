@@ -104,6 +104,93 @@ describe("a Telegram chat message and its reply", () => {
     w.close();
   });
 
+  test("a forwarded message is dropped with no reply, by forward_origin or forward_date", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    const origin = update(100, 42, 42, "forwarded by origin");
+    const dated = update(101, 42, 42, "forwarded by date");
+    if (origin.message === undefined || dated.message === undefined) throw new Error("no message");
+    api.updates = [
+      { ...origin, message: { ...origin.message, forward_origin: { type: "user" } } },
+      { ...dated, message: { ...dated.message, forward_date: 1_600_000_000 } },
+    ];
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+    });
+    await source.poll();
+    expect(await w.chats.list()).toEqual([]);
+    expect(w.adapter.sessions).toHaveLength(0);
+    expect(api.sent).toHaveLength(0);
+    w.close();
+  });
+
+  test("a forwarded reply to an inbox question does not answer the waiting session", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+    });
+    api.updates = [update(100, 42, 42, "start")];
+    await source.poll();
+    await waitUntil(() => w.adapter.sessions.length === 1);
+    const session = w.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const asked = w.chats.stream("bot-default", { after: w.store.lastSeq() });
+    session.ask({ id: "q1", prompt: "What name?", freeText: true });
+    for await (const event of asked) {
+      if (event.type === "question") break;
+    }
+    asked.close();
+    const inbox = new InboxSender({
+      api,
+      store: w.store,
+      chats: w.chats,
+      tasks: w.tasks,
+      home: w.home,
+      targets: [42],
+      clock: () => 1_700_000_000_000,
+    });
+    const inboxHandle = inbox.start();
+    await inboxHandle.ready;
+    await waitUntil(() => api.sent.length === 1);
+    const messageId = 9_000 + api.sent.length;
+    const reply = replyUpdate(101, 42, 42, "third party", messageId);
+    if (reply.message === undefined) throw new Error("no message");
+    const answering = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+      pending: inbox,
+    });
+    api.updates = [{ ...reply, message: { ...reply.message, forward_origin: { type: "user" } } }];
+    await answering.poll();
+    expect(session.answers).toEqual([]);
+    expect(api.sent).toHaveLength(1);
+    expect(api.edits).toHaveLength(0);
+    await inboxHandle.stop();
+    session.end("done");
+    w.close();
+  });
+
   test("a message from a group is ignored even when the sender id is allowed", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();

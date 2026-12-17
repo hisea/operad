@@ -92,6 +92,8 @@ export interface PendingQuestion {
   readonly choices?: AgentQuestion["choices"] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;
+  /** Internal: keep this question in the inbox and out of outside channels. */
+  readonly localOnly?: true | undefined;
   readonly askedAt: number;
   readonly seq: number;
 }

@@ -8,7 +8,7 @@
 import { basename } from "node:path";
 import { mediaTypeOf, safeFileName } from "../../chats/attachments.ts";
 import { messageOf } from "../../platform/support.ts";
-import type { BotApi, TelegramDocument, TelegramMessage, TelegramPhotoSize } from "./api.ts";
+import { BotApiError, type BotApi, type TelegramDocument, type TelegramMessage, type TelegramPhotoSize } from "./api.ts";
 
 /** The largest file a message may carry, as the old package had it. */
 export const FILE_LIMIT_BYTES = 20 * 1024 * 1024;
@@ -140,9 +140,12 @@ export async function downloadMedia(options: {
   }
   let bytes: Uint8Array;
   try {
-    bytes = await api.downloadFile({ filePath: file.filePath, signal });
+    bytes = await api.downloadFile({ filePath: file.filePath, signal, maxBytes: FILE_LIMIT_BYTES });
   } catch (error) {
     throwIfStopped(signal);
+    if (error instanceof BotApiError && error.tooLarge) {
+      return { ok: false, reason: "too-large", name };
+    }
     await log?.(`could not download the file ${name}: ${messageOf(error)}`);
     return { ok: false, reason: "failed", name };
   }

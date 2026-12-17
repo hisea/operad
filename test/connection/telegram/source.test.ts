@@ -75,12 +75,13 @@ describe("reading updates", () => {
     w.close();
   });
 
-  test("an update that cannot be handled does not stop the later ones, and is retried", async () => {
+  test("an update that keeps failing is retried with growing capped waits and skipped with one line", async () => {
     const w = await createTelegramWorld({ users: [42, 43], bot: "default", withBot: null });
     w.bots.create({ name: "default", agent: "fake" });
     writeBindings(w.home, { "42": "missing", "43": "default" });
     const api = new FakeApi();
     const logged: string[] = [];
+    const waits: number[] = [];
     api.updates = [update(101, 42, 42, "first"), update(102, 43, 43, "second")];
     const source = new TelegramSource({
       api,
@@ -90,23 +91,61 @@ describe("reading updates", () => {
       allowed: [42, 43],
       defaultBot: "default",
       clock: () => 1_700_000_000_000,
-      wait: instant,
+      updateRetry: { attempts: 3, baseMs: 100, maxMs: 150 },
+      wait: async (ms) => {
+        waits.push(ms);
+      },
       log: (line) => logged.push(line),
     });
     await source.poll();
     await waitUntil(() => w.adapter.sessions.length === 1);
-    expect(logged.join("\n")).toContain("update 101");
-    expect(logged.join("\n")).toContain('there is no bot "missing"');
-    // Only the update before the failure is confirmed, so the failed one is read again.
-    expect(readOffset(w.home)).toBe(0);
+    expect(waits).toEqual([100, 150]);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("update 101");
+    expect(logged[0]).toContain("skipped after 3 failed tries");
+    expect(logged[0]).toContain('there is no bot "missing"');
+    expect(readOffset(w.home)).toBe(103);
     expect((await w.chats.get("bot-default"))?.messages.map((message) => message.text)).toEqual(["second"]);
 
+    // The skipped update is not tried again after a restart or a repeated read.
     w.bots.create({ name: "missing", agent: "fake" });
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 2);
-    expect((await w.chats.get("bot-missing"))?.messages.map((message) => message.text)).toEqual(["first"]);
-    expect((await w.chats.get("bot-default"))?.messages.map((message) => message.text)).toEqual(["second"]);
+    expect(waits).toEqual([100, 150]);
+    expect(logged).toHaveLength(1);
+    expect(w.adapter.sessions).toHaveLength(1);
+    expect(await w.chats.get("bot-missing")).toBeUndefined();
     expect(readOffset(w.home)).toBe(103);
+    w.close();
+  });
+
+  test("an update that fails once is retried after the wait and handled", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default", withBot: null });
+    writeBindings(w.home, { "42": "missing" });
+    const api = new FakeApi();
+    const logged: string[] = [];
+    const waits: number[] = [];
+    api.updates = [update(101, 42, 42, "first")];
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "missing",
+      clock: () => 1_700_000_000_000,
+      updateRetry: { attempts: 3, baseMs: 100, maxMs: 150 },
+      wait: async (ms) => {
+        waits.push(ms);
+        if (ms === 100) w.bots.create({ name: "missing", agent: "fake" });
+      },
+      log: (line) => logged.push(line),
+    });
+    await source.poll();
+    await waitUntil(() => w.adapter.sessions.length === 1);
+    expect(waits).toEqual([100]);
+    expect(logged).toEqual([]);
+    expect(readOffset(w.home)).toBe(102);
+    expect((await w.chats.get("bot-missing"))?.messages.map((message) => message.text)).toEqual(["first"]);
     w.close();
   });
 

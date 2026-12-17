@@ -21,6 +21,7 @@ async function setupQuestion(question: {
   readonly prompt: string;
   readonly choices?: readonly { readonly label: string; readonly description?: string }[];
   readonly freeText?: boolean;
+  readonly localOnly?: true;
 }) {
   const w = await createTelegramWorld({ users: [42], bot: "default" });
   const api = new FakeApi();
@@ -202,6 +203,39 @@ describe("inbox messages in Telegram", () => {
     const again = makeInbox(w, api);
     await again.sync();
     expect(api.sent).toHaveLength(1);
+    session.end("done");
+    w.close();
+  });
+
+  test("an inbox item marked localOnly stays local and is never sent to Telegram", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    w.tasks.propose({
+      owner: { type: "bot", id: "default" },
+      opener: { type: "chat", id: "bot-default" },
+      title: "local task",
+      message: "stay here",
+      localOnly: true,
+      rules: {},
+    });
+    const inbox = makeInbox(w, api);
+    await inbox.sync();
+    expect(api.sent).toEqual([]);
+    expect(readPending(w.home)).toEqual({});
+    w.close();
+  });
+
+  test("a question marked localOnly stays local and is never sent to Telegram", async () => {
+    const { w, api, session } = await setupQuestion({
+      id: "q-local",
+      prompt: "Local question?",
+      freeText: true,
+      localOnly: true,
+    });
+    const inbox = makeInbox(w, api);
+    await inbox.sync();
+    expect(api.sent).toEqual([]);
+    expect(readPending(w.home)).toEqual({});
     session.end("done");
     w.close();
   });

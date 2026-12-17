@@ -190,6 +190,8 @@ export interface Task {
   readonly confirmed?: boolean | undefined;
   /** True while a task is only proposed and waits for the person to accept it before it starts. */
   readonly proposed?: boolean | undefined;
+  /** Internal: the task stays in the inbox and is not sent to outside channels. */
+  readonly localOnly?: true | undefined;
   /** The last time a repeating task processed, in the injected clock's milliseconds. */
   readonly repeatAfter?: number | undefined;
   /** The repeating task that opened this run, when it is a repeat run. */
@@ -242,6 +244,8 @@ export interface OpenTaskInput {
   readonly reviewSeries?: number | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
+  /** Internal: the task stays in the inbox and is not sent to outside channels. */
+  readonly localOnly?: true | undefined;
   readonly rules: TaskRuleInput;
 }
 

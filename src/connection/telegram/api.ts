@@ -68,6 +68,10 @@ export interface TelegramMessage {
   readonly forum_topic_reopened?: Record<string, never> | undefined;
   /** The message this one replies to, when it is a reply. */
   readonly reply_to_message?: { readonly message_id: number } | undefined;
+  /** Present when the message was forwarded from elsewhere. */
+  readonly forward_origin?: Readonly<Record<string, unknown>> | undefined;
+  /** Present on older updates when the message was forwarded from elsewhere. */
+  readonly forward_date?: number | undefined;
 }
 
 /** Where Telegram keeps a file, and how large it says that file is. */
@@ -85,6 +89,8 @@ export interface TelegramFile {
 /** One file's bytes, fetched from the file URL. */
 export interface DownloadFileRequest {
   readonly filePath: string;
+  /** Refuse the file when it is larger than this many bytes. */
+  readonly maxBytes?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -216,12 +222,14 @@ export class BotApiError extends Error {
   readonly badMarkup: boolean;
   // Telegram refused because the topic thread the send named no longer exists.
   readonly threadGone: boolean;
+  /** The file was larger than the caller's byte limit. */
+  readonly tooLarge: boolean;
   /** The HTTP status Telegram answered with, when a response came back. */
   readonly status?: number | undefined;
 
   constructor(
     message: string,
-    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; threadGone?: boolean; status?: number | undefined },
+    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; threadGone?: boolean; tooLarge?: boolean; status?: number | undefined },
   ) {
     super(message);
     this.name = "BotApiError";
@@ -229,6 +237,7 @@ export class BotApiError extends Error {
     this.retryAfterSecs = options.retryAfterSecs;
     this.badMarkup = options.badMarkup === true;
     this.threadGone = options.threadGone === true || THREAD_GONE.test(message);
+    this.tooLarge = options.tooLarge === true;
     this.status = options.status;
   }
 }
@@ -426,6 +435,8 @@ function updateOf(value: unknown): TelegramUpdate | undefined {
       ...(isRecord(message.reply_to_message) && typeof message.reply_to_message.message_id === "number"
         ? { reply_to_message: { message_id: message.reply_to_message.message_id } }
         : {}),
+      ...(isRecord(message.forward_origin) ? { forward_origin: message.forward_origin } : {}),
+      ...(typeof message.forward_date === "number" ? { forward_date: message.forward_date } : {}),
     },
   };
 }
@@ -661,13 +672,63 @@ export function createBotApi(options: BotApiOptions): BotApi {
           retryable: response.status === 429 || response.status >= 500,
         });
       }
+      const maxBytes = input.maxBytes;
+      const tooLargeError = (): BotApiError =>
+        new BotApiError(`Telegram's file is larger than the ${maxBytes ?? 0} byte limit`, {
+          retryable: false,
+          tooLarge: true,
+        });
+      const declared = response.headers.get("content-length");
+      if (maxBytes !== undefined && declared !== null) {
+        const size = Number(declared);
+        if (Number.isFinite(size) && size > maxBytes) {
+          await response.body?.cancel().catch(() => undefined);
+          throw tooLargeError();
+        }
+      }
+      const body = response.body;
+      if (body === null) {
+        try {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (maxBytes !== undefined && bytes.byteLength > maxBytes) throw tooLargeError();
+          return bytes;
+        } catch (error) {
+          if (error instanceof BotApiError) throw error;
+          throw new BotApiError(`Telegram's file ended early: ${redactToken(messageOf(error), token)}`, {
+            retryable: true,
+          });
+        }
+      }
+      const reader = body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
       try {
-        return new Uint8Array(await response.arrayBuffer());
+        for (;;) {
+          const read = await reader.read();
+          if (read.done) break;
+          const chunk = read.value;
+          if (chunk === undefined) continue;
+          total += chunk.byteLength;
+          if (maxBytes !== undefined && total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            throw tooLargeError();
+          }
+          chunks.push(chunk);
+        }
       } catch (error) {
+        if (error instanceof BotApiError) throw error;
+        await reader.cancel().catch(() => undefined);
         throw new BotApiError(`Telegram's file ended early: ${redactToken(messageOf(error), token)}`, {
           retryable: true,
         });
       }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return bytes;
     },
     async getUpdates(input) {
       const query = new URLSearchParams({

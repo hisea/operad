@@ -43,12 +43,14 @@ export interface InboxSenderOptions {
   readonly log?: ((line: string) => void) | undefined;
 }
 
-interface InboxItem {
+export interface InboxItem {
   readonly key: string;
   readonly kind: "task" | "question";
   readonly task?: Task | undefined;
   readonly chatId?: string | undefined;
   readonly question?: PendingQuestion | undefined;
+  /** Internal: this item stays in the app and is never sent to Telegram. */
+  readonly localOnly?: true | undefined;
 }
 
 /** The text of one inbox message and the buttons it offers. */
@@ -183,7 +185,12 @@ export class InboxSender implements PendingResponder {
     const items: InboxItem[] = [];
     if (this.tasks !== undefined) {
       for (const task of this.tasks.list({ state: "pending" })) {
-        items.push({ key: taskKey(task), kind: "task", task });
+        items.push({
+          key: taskKey(task),
+          kind: "task",
+          task,
+          ...(task.localOnly === true ? { localOnly: true as const } : {}),
+        });
       }
     }
     for (const chat of await this.chats.list()) {
@@ -193,6 +200,7 @@ export class InboxSender implements PendingResponder {
           kind: "question",
           chatId: chat.id,
           question,
+          ...(question.localOnly === true ? { localOnly: true as const } : {}),
         });
       }
     }
@@ -203,6 +211,7 @@ export class InboxSender implements PendingResponder {
     const items = await this.currentItems();
     const waiting = new Set(items.map((item) => item.key));
     for (const item of items) {
+      if (item.localOnly === true) continue;
       for (const target of this.targets) {
         if (this.stopped) return;
         const key = `${item.key}/${target}`;
@@ -222,6 +231,7 @@ export class InboxSender implements PendingResponder {
   }
 
   private build(item: InboxItem): BuiltMessage | undefined {
+    if (item.localOnly === true) return undefined;
     if (item.kind === "task") {
       const task = item.task;
       if (task === undefined) return undefined;

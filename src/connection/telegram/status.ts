@@ -19,11 +19,12 @@ export async function telegramStatus(home: string): Promise<TelegramStatus> {
   try {
     token = await readTelegramToken(home);
   } catch (error) {
+    const line = messageOf(error).split(/\r?\n/, 1)[0] ?? "";
     return {
       ok: false,
       on: false,
       connected: false,
-      detail: `the Telegram token cannot be read: ${messageOf(error)}`,
+      detail: `the Telegram token cannot be read: ${line}`,
     };
   }
   if (token === undefined) {

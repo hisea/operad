@@ -227,6 +227,7 @@ export function questionFactPayload(question: AgentQuestion): JsonObject {
   }
   if (question.multiple !== undefined) data.multiple = question.multiple;
   if (question.freeText !== undefined) data.freeText = question.freeText;
+  if (question.localOnly === true) data.localOnly = true;
   return data;
 }
 
@@ -258,6 +259,7 @@ function decodeQuestion(fact: Fact): PendingQuestion | undefined {
     ...(choices === undefined ? {} : { choices }),
     ...(typeof data.multiple === "boolean" ? { multiple: data.multiple } : {}),
     ...(typeof data.freeText === "boolean" ? { freeText: data.freeText } : {}),
+    ...(data.localOnly === true ? { localOnly: true as const } : {}),
     askedAt: fact.time,
     seq: fact.seq,
   };

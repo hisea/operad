@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runDoctor, type DoctorOptions } from "../../../src/cli/doctor.ts";
 import type { ServiceHost } from "../../../src/cli/service.ts";
@@ -10,6 +10,7 @@ import {
   readTelegramSettings,
   readTelegramToken,
   removeTelegramToken,
+  startTelegram,
   telegramSecretPath,
   telegramSettings,
   telegramSettingsPath,
@@ -18,6 +19,7 @@ import {
   writeTelegramToken,
 } from "../../../src/connection/telegram/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
+import { FakeApi, createTelegramWorld } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -103,6 +105,47 @@ describe("the Telegram token", () => {
     expect(readFileSync(telegramSettingsPath(root), "utf8")).not.toContain("test-token");
     await removeTelegramToken(root);
     expect(await readTelegramToken(root)).toBeUndefined();
+  });
+
+  test("a 0644 secret file is refused, keeps Telegram off, and is named in the log and doctor without the token", async () => {
+    const w = await createTelegramWorld({ users: [42], token: "test-token-not-real" });
+    chmodSync(telegramSecretPath(w.home), 0o644);
+    const token = "test-token-not-real";
+    const error = await readTelegramToken(w.home).catch((caught: unknown) => caught);
+    expect(String(error)).toContain("0644");
+    expect(String(error)).toContain("0600");
+    expect(String(error)).not.toContain(token);
+    const logged: string[] = [];
+    const api = new FakeApi();
+    const handle = await startTelegram({
+      home: w.home,
+      store: w.store,
+      chats: w.chats,
+      tasks: w.tasks,
+      api,
+      log: (line) => logged.push(line),
+    });
+    expect(handle.on).toBe(false);
+    await handle.stop();
+    expect(api.calls).toHaveLength(0);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("0644");
+    expect(logged[0]).toContain("Telegram is off");
+    expect(logged[0]).not.toContain(token);
+    const doctor = await doctorLines(w.home);
+    expect(doctor.get("telegram")).toMatchObject({ ok: false });
+    expect(doctor.get("telegram")?.detail).toContain("0644");
+    expect(doctor.get("telegram")?.detail).not.toContain(token);
+    w.close();
+  });
+
+  test("a secrets folder wider than 0700 is refused too", async () => {
+    const root = await tempRoot();
+    await writeTelegramToken(root, "test-token-not-real");
+    chmodSync(join(root, "secrets"), 0o755);
+    const error = await readTelegramToken(root).catch((caught: unknown) => caught);
+    expect(String(error)).toContain("0755");
+    expect(String(error)).toContain("0700");
   });
 
   test("an unreadable secret file is reported without showing its contents", async () => {

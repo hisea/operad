@@ -5,7 +5,7 @@
  * read it and never put in a settings file, a log line or an error.
  */
 
-import { chmod, mkdir, readFile, unlink } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../../platform/atomic-write.ts";
 import { isMissingFile, isRecord, messageOf } from "../../platform/support.ts";
@@ -148,9 +148,36 @@ function secretError(detail: string): Error {
   return new Error(`secrets for plugin "telegram": ${detail}`);
 }
 
+function modeText(mode: number): string {
+  return mode.toString(8).padStart(4, "0");
+}
+
+async function checkSecretPermissions(home: string, path: string): Promise<void> {
+  const file = await stat(path);
+  const fileMode = file.mode & 0o777;
+  if ((fileMode & ~0o600) !== 0) {
+    throw secretError(
+      `the secret file is open to others (mode ${modeText(fileMode)}); it must be 0600`,
+    );
+  }
+  const folder = await stat(secretsDirectory(home));
+  const folderMode = folder.mode & 0o777;
+  if ((folderMode & ~0o700) !== 0) {
+    throw secretError(
+      `the secrets folder is open to others (mode ${modeText(folderMode)}); it must be 0700`,
+    );
+  }
+}
+
 async function readSecretFile(home: string): Promise<Record<string, string>> {
   const path = telegramSecretPath(home);
   let rawText: string;
+  try {
+    await checkSecretPermissions(home, path);
+  } catch (error) {
+    if (isMissingFile(error)) return {};
+    throw error instanceof Error && error.message.startsWith("secrets for plugin") ? error : secretError(`cannot read: ${messageOf(error)}`);
+  }
   try {
     rawText = await readFile(path, "utf8");
   } catch (error) {

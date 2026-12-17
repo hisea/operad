@@ -606,6 +606,7 @@ class TaskService implements Tasks {
       updatedAt: now,
       ...(repeating ? { confirmed: false } : {}),
       ...(internal.proposed === true ? { proposed: true } : {}),
+      ...(input.localOnly === true ? { localOnly: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
     };
     const initial =

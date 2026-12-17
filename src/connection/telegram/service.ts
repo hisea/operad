@@ -6,6 +6,7 @@
  */
 
 import type { Chats } from "../../chats/index.ts";
+import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import type { Tasks } from "../../tasks/types.ts";
 import { createBotApi, redactToken, type BotApi } from "./api.ts";
@@ -50,12 +51,19 @@ const OFF: RunningTelegram = {
 export async function startTelegram(options: TelegramStartOptions): Promise<RunningTelegram> {
   const settingsRead = await readTelegramSettings(options.home);
   if (!settingsRead.ok) throw new Error(settingsRead.message);
-  const token = await readTelegramToken(options.home);
+  const log = options.log ?? (() => undefined);
+  let token;
+  try {
+    token = await readTelegramToken(options.home);
+  } catch (error) {
+    const line = messageOf(error).split(/\r?\n/, 1)[0] ?? "";
+    log(`Telegram is off: ${line}`);
+    return OFF;
+  }
   if (token === undefined) return OFF;
   const settings = settingsRead.settings;
   const tokenValue = token.reveal();
   const redact = (line: string): string => redactToken(line, tokenValue);
-  const log = options.log ?? (() => undefined);
   const safeLog = (line: string): void => log(redact(line));
   const api = options.api ?? createBotApi({ token });
   const clock = options.clock ?? Date.now;
