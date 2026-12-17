@@ -299,3 +299,12 @@ label.choice input { width: auto; }
 .server-page h2 { font-size: var(--type-body-strong-size); margin: 0; }
 .server-page label { display: flex; flex-direction: column; gap: 4px; color: var(--weak); }
 .server-page button { align-self: flex-start; }
+
+/* The Terminal page: the form, one tab per terminal, and the screen filling the rest. */
+.terminal-page { display: flex; flex-direction: column; height: 100%; max-width: none; box-sizing: border-box; }
+.terminal-new { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.terminal-new input { flex: 1; min-width: 200px; }
+.terminal-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.terminal-tab { display: inline-flex; gap: 2px; }
+.terminal-view { flex: 1; min-height: 240px; display: flex; flex-direction: column; }
+.terminal-box { flex: 1; min-height: 0; background: #000; border-radius: 6px; padding: 6px; }

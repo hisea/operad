@@ -7,14 +7,17 @@ import { shellClient } from "./client";
 import { ChatPage } from "./pages/chat";
 import { BotsPage, InboxPage, ProjectsPage, TasksPage } from "./pages/lists";
 import { ServerPage, serverLine } from "./pages/server";
+import { TerminalPage } from "./pages/terminal";
+import type { OpenScreen } from "./terminalscreen";
 import type { Route } from "./ui";
 
-/** The sidebar's pages. The Terminal page is added here by a later task. */
+/** The sidebar's pages. */
 const NAV: readonly { readonly route: Route; readonly label: string }[] = [
   { route: { page: "inbox" }, label: WORDS.inbox },
   { route: { page: "projects" }, label: WORDS.projects },
   { route: { page: "bots" }, label: WORDS.bots },
   { route: { page: "tasks" }, label: WORDS.tasks },
+  { route: { page: "terminal" }, label: WORDS.terminal },
 ];
 
 export function App(props: {
@@ -22,6 +25,8 @@ export function App(props: {
   /** The generated client; by default it talks through the shell. */
   readonly client?: OperadClient;
   readonly wait?: FollowOptions["wait"];
+  /** Draws a terminal; xterm.js by default, a fake in a test. */
+  readonly openScreen?: OpenScreen;
 }): ReactNode {
   const { host } = props;
   const client = useMemo(() => props.client ?? shellClient(host), [props.client, host]);
@@ -86,6 +91,8 @@ export function App(props: {
             {...(route.bot === undefined ? {} : { bot: route.bot })}
           />
         );
+      case "terminal":
+        return <TerminalPage {...common} {...(props.openScreen === undefined ? {} : { openScreen: props.openScreen })} />;
       case "chat":
         return <ChatPage key={route.chat} {...common} chat={route.chat} {...(props.wait === undefined ? {} : { wait: props.wait })} />;
     }

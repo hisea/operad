@@ -9,7 +9,7 @@ import {
   staleFiles,
 } from "../../scripts/generate-api.ts";
 import { API, matchRoute, readDescription, routesOf, schemaProblem, type ApiDescription } from "../../src/connection/api.ts";
-import { STREAM_OPERATION } from "../../src/connection/http.ts";
+import { STREAM_OPERATION, TERMINAL_STREAM_OPERATION } from "../../src/connection/http.ts";
 import { HANDLERS } from "../../src/connection/resources.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -45,7 +45,7 @@ describe("the description", () => {
 
   test("every operation it describes is served, and the server serves nothing else", () => {
     const described = routesOf(API).map((route) => route.operation.operationId).sort();
-    expect([...Object.keys(HANDLERS), STREAM_OPERATION].sort()).toEqual(described);
+    expect([...Object.keys(HANDLERS), STREAM_OPERATION, TERMINAL_STREAM_OPERATION].sort()).toEqual(described);
   });
 
   test("the file on disk is the description the server reads", () => {
@@ -107,7 +107,8 @@ describe("the generated files", () => {
     for (const route of routesOf(API)) {
       const id = route.operation.operationId;
       expect(typescript).toContain(`    ${id}: (`);
-      expect(swift).toContain(id === STREAM_OPERATION ? `public func ${id}Request(` : `public func ${id}(`);
+      const stream = id === STREAM_OPERATION || id === TERMINAL_STREAM_OPERATION;
+      expect(swift).toContain(stream ? `public func ${id}Request(` : `public func ${id}(`);
     }
     for (const name of Object.keys(API.components.schemas)) {
       expect(typescript).toMatch(new RegExp(`export (interface|type) ${name}\\b`));

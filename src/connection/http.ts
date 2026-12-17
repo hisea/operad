@@ -19,12 +19,58 @@ import {
   type ApiDescription,
   type Route,
 } from "./api.ts";
-import { HANDLERS, HttpRefusal, type ResourcesOptions } from "./resources.ts";
+import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
 import { chatEventStream, type OpenStream } from "./stream.ts";
-import { markClientTokenUsed, verifyClientToken } from "./tokens.ts";
+import { TERMINAL_BODY_BYTES, terminalEventStream } from "./terminals.ts";
+import {
+  CLIENT_TOKEN_OBJECT_TYPE,
+  CLIENT_TOKEN_REVOKED_CAUSE,
+  markClientTokenUsed,
+  verifyClientToken,
+} from "./tokens.ts";
 
 /** The operation served as a stream rather than by a handler. */
 export const STREAM_OPERATION = "chatEvents";
+
+/** A terminal's output, also served as a stream (`terminals.ts`). */
+export const TERMINAL_STREAM_OPERATION = "terminalEvents";
+
+/** The terminal operations: from this machine only, with a small body. */
+export const TERMINAL_OPERATIONS: ReadonlySet<string> = new Set([
+  "listTerminals",
+  "startTerminal",
+  "terminalInput",
+  "resizeTerminal",
+  "closeTerminal",
+  TERMINAL_STREAM_OPERATION,
+]);
+
+/**
+ * A request's body as text, refused with 413 once it is larger than `limit`
+ * bytes: by its Content-Length before anything is read, else as soon as what
+ * was read passes the limit.
+ */
+export async function readBody(request: Request, limit?: number): Promise<string> {
+  if (limit === undefined) return await request.text();
+  const tooLarge = (): HttpRefusal => new HttpRefusal(413, `the body is larger than ${limit} bytes`);
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > limit) throw tooLarge();
+  const reader = request.body?.getReader();
+  if (reader === undefined) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
 
 export function bearer(request: Request): string | undefined {
   const header = request.headers.get("authorization");
@@ -48,8 +94,8 @@ function statusOf(error: unknown): number | undefined {
 }
 
 export interface ResourceServer {
-  /** Answers one request that is not for MCP. */
-  answer(request: Request, keepOpen: () => void): Promise<Response>;
+  /** Answers one request that is not for MCP; `local`: it came straight from this machine (`isLocalRequest`). */
+  answer(request: Request, keepOpen: () => void, local?: boolean): Promise<Response>;
   /** Ends every open stream. */
   closeStreams(): void;
 }
@@ -57,8 +103,18 @@ export interface ResourceServer {
 export function resourceServer(options: ResourcesOptions, api: ApiDescription = API): ResourceServer {
   const routes: readonly Route[] = routesOf(api);
   const streams = new Set<OpenStream>();
+  // Revoking an app's token hangs up the terminals it started.
+  const terminals = options.terminals;
+  const stopRevokes =
+    terminals === undefined
+      ? undefined
+      : options.store.watch((fact) => {
+          if (fact.object?.type === CLIENT_TOKEN_OBJECT_TYPE && fact.cause === CLIENT_TOKEN_REVOKED_CAUSE) {
+            void terminals.closeRevoked();
+          }
+        });
 
-  const answer = async (request: Request, keepOpen: () => void): Promise<Response> => {
+  const answer = async (request: Request, keepOpen: () => void, local = false): Promise<Response> => {
     const token = bearer(request);
     const grant = token === undefined ? undefined : verifyClientToken(options.store, token);
     if (token === undefined || grant === undefined) {
@@ -75,7 +131,11 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
     }
     const { route, params } = match;
     const operation = route.operation;
+    const authorised = (): boolean => verifyClientToken(options.store, token) !== undefined;
+    const terminal = TERMINAL_OPERATIONS.has(operation.operationId);
     try {
+      // Refused before anything of the request is read.
+      if (terminal) terminalsFor({ local }, options);
       for (const raw of operation.parameters ?? []) {
         const parameter = parameterOf(api, raw);
         if (parameter.in !== "query") continue;
@@ -87,7 +147,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
       let body: unknown;
       const expected = bodySchema(operation);
       if (expected !== undefined) {
-        const text = await request.text();
+        const text = await readBody(request, terminal ? TERMINAL_BODY_BYTES : undefined);
         if (text.trim().length === 0) {
           if (expected.required) throw new HttpRefusal(400, "the request needs a body");
           body = {};
@@ -108,7 +168,25 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         return chatEventStream(options, {
           chat,
           lastEventId: request.headers.get("last-event-id"),
-          authorised: () => verifyClientToken(options.store, token) !== undefined,
+          authorised,
+          track: (stream) => {
+            streams.add(stream);
+            return () => streams.delete(stream);
+          },
+        });
+      }
+      if (operation.operationId === TERMINAL_STREAM_OPERATION) {
+        const terminals = terminalsFor({ local }, options);
+        // A quiet terminal is not an idle connection.
+        keepOpen();
+        return terminalEventStream({
+          terminals,
+          id: params.terminal ?? "",
+          clock: options.clock,
+          heartbeatMs: options.heartbeatMs,
+          limitBytes: options.streamLimitBytes,
+          store: options.store,
+          authorised,
           track: (stream) => {
             streams.add(stream);
             return () => streams.delete(stream);
@@ -119,7 +197,10 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
       if (handler === undefined) throw new Error(`no handler for ${operation.operationId}`);
       // An action may wait for an agent to take a message.
       keepOpen();
-      const result = await handler({ params, query: url.searchParams, body, request }, options);
+      const result = await handler(
+        { params, query: url.searchParams, body, request, local, starter: { client: grant.client, authorised } },
+        options,
+      );
       return Response.json(result, {
         status: successOf(api, operation).status,
         headers: { "cache-control": "no-store" },
@@ -135,6 +216,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
   return {
     answer,
     closeStreams() {
+      stopRevokes?.();
       for (const stream of [...streams]) stream.close();
     },
   };

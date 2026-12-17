@@ -940,6 +940,14 @@ merge.
 | 261217-yyvz-M42 | desktop/src/bun/links.ts | an item name other than the login item still opened the server's link | opening an inbox item's link > opens nothing the server did not give: no login item, another item, no server, a failed read |
 | 261217-yyvz-M43 | desktop/src/bun/tray.ts | the tray opened the URL in the menu entry instead of the server's link | the tray > shows how many things wait in the inbox and lists each, opening its chat |
 | 261217-yyvz-M44 | desktop/src/mainview/pages/lists.tsx | the inbox page sent the login's URL to the shell | the inbox page > a login link waiting in the inbox names the item to the shell, never its URL |
+| 261217-84y6-M1 | desktop/src/bun/tray.ts | the bar took the window with the most share left instead of the least | the menu bar > shows the tightest window of all agents in the bar, and one row per agent with its tightest window |
+| 261217-84y6-M2 | desktop/src/bun/tray.ts | a stale or failed agent's row was left out of the menu | the menu bar > a stale or failed source keeps its row and says why |
+| 261217-84y6-M3 | desktop/src/bun/tray.ts | the menu bar's reads ran on the global setTimeout instead of the injected clock | the menu bar > reads again on its clock's timers and when the menu opens |
+| 261217-84y6-M4 | desktop/src/mainview/pages/terminal.tsx | the Terminal page did not write the stream's output to the screen | the Terminal page > shows the terminal's output from the server and sends what is typed |
+| 261217-84y6-M5 | desktop/src/mainview/pages/terminal.tsx | the Terminal page did not send what is typed to the server | the Terminal page > shows the terminal's output from the server and sends what is typed |
+| 261217-84y6-M6 | src/connection/resources.ts | a terminal request a proxy forwarded was served | the terminals over HTTP > a request a proxy forwarded is refused, and nothing it sends reaches a terminal |
+| 261217-84y6-M7 | src/connection/terminals.ts | a client that connected was not sent the kept output | terminals > a follower gets the kept output, then what is typed and printed, then the exit |
+| 261217-84y6-M8 | src/connection/terminals.ts | input did not reach the terminal's process | terminals > a follower gets the kept output, then what is typed and printed, then the exit |
 | 261217-5n4w-M7 | src/cli/serve.ts | did not clear a stale stopping marker when the next serve took the lock | startServe > a stale stopping marker from a crashed serve is cleared when the next serve takes the lock |
 | 261217-5n4w-M8 | src/cli/serve.ts | stop() did not write and remove the stopping marker | startServe > stop writes the stopping marker and removes it when the stop finishes |
 | 261217-5n4w-M9 | src/cli/main.ts | kept the stopping marker when stopping the service failed | serve stop > the stopping marker is cleared when stopping the service fails |
@@ -949,3 +957,16 @@ merge.
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
 | 261217-h9we-M3 | src/platform/watch.ts | plain watchDirectory ignored the injected watch and used the platform watch | a change in the directory is reported with its entry name |
 | 261217-h9we-M4 | src/platform/watch.ts | watchFile's fallback did not re-arm when the directory identity changed from missing | watchFile fallback re-arms when a missing directory is created without an event |
+| 261217-84y6-M9 | src/connection/terminals.ts | a terminal's stream stayed open after its client's token was revoked | the terminals over HTTP > a terminal's stream closes when its token is revoked |
+| 261217-84y6-M10 | src/connection/http.ts | revoking an app's token left the terminals it started running | the terminals over HTTP > revoking an app's token hangs up the terminals it started, and only those |
+| 261217-84y6-M11 | src/connection/api.ts | a string longer than its maxLength passed the schema check | the terminals over HTTP > an input past its length and a body past the limit are refused in one line |
+| 261217-84y6-M12 | src/connection/http.ts | a terminal request's body was read whole whatever its size | the terminals over HTTP > an input past its length and a body past the limit are refused in one line |
+| 261217-84y6-M13 | src/connection/terminals.ts | a ninth terminal was started | terminals > at most 8 terminals are kept at once |
+| 261217-84y6-M14 | src/connection/terminals.ts | an ended terminal stayed on the list after a stream read its end | terminals > a client that follows an ended terminal reads its end, and the terminal leaves the list |
+| 261217-84y6-M15 | src/connection/terminals.ts | an ended terminal nobody followed stayed on the list past the hour | terminals > an ended terminal nobody followed stays an hour on the clock, then leaves the list |
+| 261217-84y6-M16 | src/connection/terminals.ts | a request naming a foreign Host was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M17 | src/connection/terminals.ts | a request with a Forwarded header was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M18 | src/connection/terminals.ts | a request with an X-Real-IP header was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M19 | src/connection/terminals.ts | stopping the terminals hung up none of them | terminals > stop hangs up every terminal |
+| 261217-84y6-M20 | src/connection/terminals.ts | the shell was given the server's whole environment | a real terminal > a variable of the server's environment outside the list does not reach the shell |
+| 261217-84y6-M21 | desktop/src/mainview/pages/terminal.tsx | an ended terminal the server dropped vanished from the page with its screen | the Terminal page > follows the box's size; an ended terminal stays until it is closed, though the server dropped it |

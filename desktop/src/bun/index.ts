@@ -8,7 +8,7 @@ import { openInboxLink } from "./links";
 import { ensureLocal, findOperad, loginPath, operadHome } from "./local";
 import { platformSecrets } from "./secrets";
 import { fileSettings, settingsFolder, settingsPath } from "./settings";
-import { InboxTray } from "./tray";
+import { MenuBar, menuConfig, trayClick } from "./tray";
 import { Updates } from "./updates";
 
 type HostRPC = {
@@ -106,12 +106,13 @@ const mainWindow = new BrowserWindow({
 send = (event) => rpc.send.hostEvent(event);
 
 const trayIcon = new Tray({ title: "", image: "views://trayTemplate.png", template: true, width: 18, height: 18 });
-const tray = new InboxTray({
+const tray = new MenuBar({
   port: {
     setTitle: (title) => trayIcon.setTitle(title),
-    setMenu: (entries) => trayIcon.setMenu(entries.map((entry) => ({ ...entry }))),
+    setMenu: (entries) => trayIcon.setMenu(menuConfig(entries)),
   },
-  read: () => connection.client()?.readInbox(),
+  readInbox: () => connection.client()?.readInbox(),
+  readUsage: () => connection.client()?.readAgentUsage(),
   open: (target) => {
     mainWindow.show();
     send({ kind: "open", target });
@@ -120,13 +121,16 @@ const tray = new InboxTray({
   quit: () => Utils.quit(),
 });
 trayIcon.on("tray-clicked", (event: unknown) => {
-  const data: unknown = typeof event === "object" && event !== null ? Reflect.get(event, "data") : undefined;
-  if (typeof data !== "object" || data === null) return;
-  const action: unknown = Reflect.get(data, "action");
-  if (typeof action === "string" && action !== "") tray.choose(action, Reflect.get(data, "data"));
+  const click = trayClick(event);
+  if (click !== undefined) tray.choose(click.action, click.data);
+  // A click on the icon itself opens the menu: read it again.
+  else void tray.opened();
 });
 connection.onChange(() => void tray.refresh());
 tray.start();
 
 void updates.start();
-Electrobun.events.on("reopen", () => mainWindow.show());
+Electrobun.events.on("reopen", () => {
+  mainWindow.show();
+  void tray.opened();
+});

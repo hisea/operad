@@ -60,6 +60,8 @@ export interface PtyOptions {
   readonly cwd: string;
   /** Added over this process's environment. */
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** The environment it starts from; this process's by default. */
+  readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly cols: number;
   readonly rows: number;
   /** Receives the output bytes as they come. */
@@ -166,7 +168,7 @@ export function spawnPty(options: PtyOptions): Pty {
   try {
     child = runtime.spawn(gate?.argv ?? [...options.argv], {
       cwd: options.cwd,
-      env: { ...process.env, ...markerEnv(), ...options.env, [PTY_MARKER_ENV]: marker },
+      env: { ...(options.baseEnv ?? process.env), ...markerEnv(), ...options.env, [PTY_MARKER_ENV]: marker },
       terminal: {
         cols: options.cols,
         rows: options.rows,
@@ -320,7 +322,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
   const child = runtime.spawn([process.execPath, ...args], {
     cwd: options.cwd,
     env: {
-      ...process.env,
+      ...(options.baseEnv ?? process.env),
       ...markerEnv(),
       ...options.env,
       [PTY_MARKER_ENV]: marker,
