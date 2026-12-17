@@ -16,13 +16,16 @@
   ],
   "queues": {
     "default": { "agents": ["pi", { "agent": "claude", "models": ["sonnet", "opus"] }, { "agent": "agy", "models": ["gemini-4-neon-medium", "gemini-4-neon-high"] }], "places": 3 },
+    "pi": { "agents": ["pi"], "places": 3 },
+    "sonnet": { "agents": [{ "agent": "claude", "models": ["sonnet"] }], "places": 2 },
+    "opus": { "agents": [{ "agent": "claude", "models": ["opus"] }], "places": 1 },
     "review": { "agents": ["pi"], "places": 2 }
   },
   "review": {
     "queue": "review",
     "acceptWhenClean": true
   },
-  "defaultQueue": "default",
+  "defaultQueue": "pi",
   "doneBy": "accept",
   "openerMayAccept": true,
   "acceptByPerson": [
