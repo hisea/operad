@@ -161,9 +161,13 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   };
 }
 
-async function openApp(w: World) {
+async function openApp(w: World, options: { readonly width?: number; readonly colorScheme?: "light" | "dark" } = {}) {
   const app = await open("./App.tsx", {
     platform: "macos",
+    // The window as the design draws it (1280 × 800); narrower than 900 is the narrow window.
+    width: options.width ?? 1280,
+    height: 800,
+    colorScheme: options.colorScheme ?? "light",
     clock: {},
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
     modules: {
@@ -357,8 +361,8 @@ test("a page's link to a chat opens the chat page, read and then live", async ()
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
   const app = await openApp(w);
-  await app.waitFor("id:nav:projects");
-  await app.press("id:nav:projects");
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
   await app.waitFor("text:Alpha");
   await app.press("id:chat:p1");
   await app.waitFor("text:Plan the release");
