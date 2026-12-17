@@ -28,7 +28,7 @@ The server is a fixed set of modules that call each other directly (ADR 0002). T
 ### D4: The product is operad: TypeScript on Bun
 
 - The command `operad` only starts and looks after the server (ADR 0002 D11); a person works through the apps, and an agent through MCP tools and skills. The npm package `@operad-io/cli` installs the command; the npm org and the GitHub org are `operad-io`, the repository is `operad-io/operad`, public, licensed MIT. The domain is `operad.io`.
-- The runtime is Bun and the language is TypeScript, for the server and for the desktop app.
+- The runtime is Bun and the language is TypeScript for the server. The desktop app is TypeScript (TSX) on Native Shell (nsh), with one small Rust module of its own in `desktop/` for what nsh lacks (the keychain and mermaid); the iPhone app is Swift (owner, 2026-12-17, replacing Electrobun).
 
 ### D5: An agent is the person's own
 

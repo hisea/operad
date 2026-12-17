@@ -33,10 +33,11 @@ answer instead of adding it.
 
 ## Rules
 
-- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is, except the iPhone app (Swift, `ios/`) and the desktop app's own Native Shell module (Rust, `desktop/native/`), which holds only what nsh lacks.
 
 - Runtime is Bun. Run TypeScript directly; there is no build step. Use `bun:test`
   for tests and `bun:sqlite` rather than an npm SQLite package.
+  The desktop app runs on Native Shell (nsh), not Bun: its logic (the protocol, state) lives in plain modules tested with `bun:test`, its views are tested with `nsh test`; the rule of no sleeps and no real-time waits holds for both.
 - Add a runtime dependency only when a task says so.
 - Strict TypeScript (`tsconfig.base.json`). No `any`, no `@ts-ignore`, no
   non-null `!` to silence the checker, and no floating promise (await it, or
