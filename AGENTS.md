@@ -61,7 +61,7 @@ enough: break that behaviour once and name the test that catches it. A bug fix
 needs one, showing the new test fails on the old code. A refactor or a move that
 changes no behaviour needs none; the existing tests passing is its check.
 Record each in `MUTATIONS.md`. A row's id is the operad task id followed by `-M` and a number starting
-at 1 for each task: `T-0001-M1`. Rows are only appended, and `.gitattributes`
+at 1 for each task: `261216-k3m9-M1`. Rows are only appended, and `.gitattributes`
 merges every `MUTATIONS.md` as a union, so both sides' rows are kept on a merge.
 
 ## Flaky tests
