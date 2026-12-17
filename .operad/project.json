@@ -15,7 +15,7 @@
     }
   ],
   "queues": {
-    "default": { "agents": ["pi"], "places": 2 },
+    "default": { "agents": ["pi"], "places": 3 },
     "review": { "agents": ["claude"], "places": 2 }
   },
   "defaultQueue": "default",
