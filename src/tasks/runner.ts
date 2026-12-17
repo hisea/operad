@@ -48,8 +48,11 @@ import { projectLogDirectory } from "../projects/log.ts";
 import {
   acceptProjectTask,
   filesOnlyPersonAccepts,
+  latestReview,
+  reviewRangeText,
   taskChangedFiles,
   taskCommit,
+  taskReviewRange,
 } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
@@ -805,18 +808,27 @@ class TaskRunner implements Runner {
     const settings = served.projects.settings();
     const review = settings.review;
     if (review === undefined) return;
-    const commit = taskCommit(served.projects.projectPath, task.id);
-    if (commit === undefined) return;
+    const rangeResult = taskReviewRange(served.projects.projectPath, settings, task.id);
+    if (rangeResult.kind === "no-commit") return;
+    if (rangeResult.kind === "no-merge-base") {
+      this.log(
+        `review of task ${task.id} has no merge base with ${settings.mainBranch}: ${rangeResult.detail}`,
+      );
+      return;
+    }
+    const range = rangeResult.range;
+    const commit = range.commit;
     const opened = this.tasks.list({ owner: task.owner }).some(
       (candidate) =>
         candidate.review?.of === task.id && candidate.review.commit === commit,
     );
     if (opened) return;
+    const previous = latestReview(this.tasks, task)?.review?.commit;
     served.projects.openTask({
       owner: task.owner,
       opener: task.opener,
       title: `Review of ${task.title ?? task.id}`,
-      message: `Please review this task's latest commit against its brief and messages (task ${task.id}, commit ${commit}).`,
+      message: `Please review this task's whole change against its brief and messages (task ${task.id}).\n\n${reviewRangeText(range, previous)}`,
       sender: { type: "server" },
       review: { of: task.id, commit },
       reviewAutomatic: true,

@@ -113,6 +113,12 @@ function findingsText(value: unknown): string {
   return `Checked the task.\n\n\`\`\`findings\n${JSON.stringify(value)}\n\`\`\``;
 }
 
+function unrelatedTaskBranch(folder: string, taskId: string): void {
+  const tree = git(folder, ["rev-parse", "main^{tree}"]);
+  const commit = git(folder, ["commit-tree", tree, "-m", "unrelated"]);
+  git(folder, ["update-ref", `refs/heads/work/${taskId}`, commit]);
+}
+
 function clientFor(w: Awaited<ReturnType<typeof reviewWorld>>) {
   const server = startMcpServer({
     store: w.store,
@@ -182,8 +188,17 @@ describe("automatic review", () => {
       expect(review.opener).toEqual(task.opener);
       expect(review.brief).toBe(".operad/brief/review.md");
       expect(review.messages[0]?.text).toContain(
-        "review this task's latest commit against its brief and messages",
+        "review this task's whole change against its brief and messages",
       );
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const base = git(w.folder, ["merge-base", "main", commit]);
+      expect(review.messages[0]?.text).toContain(`merge base ${base}`);
+      expect(review.messages[0]?.text).toContain(`to commit ${commit}`);
+      expect(review.messages[0]?.text).toContain(`git diff ${base}...${commit}`);
+      expect(review.messages[0]?.text).toContain(`git log ${base}..${commit}`);
+      expect(review.messages[0]?.text).toContain("does not stand for the work before it");
+      expect(review.messages[0]?.text).not.toContain("The previous review read commit");
       expect(reviewer.request.cwd).toBe(w.project().worktreePath(task.id));
       reviewer.text(findingsText([]));
       reviewer.end("done");
@@ -251,7 +266,16 @@ describe("automatic review", () => {
       if (second === undefined) throw new Error("no second review");
       expect(second.review?.commit).not.toBe(first.review?.commit);
       expect(second.rules.queue).toBe("review");
-      expect(secondReviewer.request.prompt).toContain("review this task's latest commit");
+      const secondCommit = second.review?.commit ?? "";
+      const firstCommit = first.review?.commit ?? "";
+      const base = git(w.folder, ["merge-base", "main", secondCommit]);
+      expect(second.messages[0]?.text).toContain(`merge base ${base}`);
+      expect(second.messages[0]?.text).toContain(`to commit ${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`git diff ${base}...${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`git log ${base}..${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`previous review read commit ${firstCommit}`);
+      expect(second.messages[0]?.text).toContain("review the whole change above");
+      expect(secondReviewer.request.prompt).toContain("review this task's whole change");
       secondReviewer.text(findingsText([]));
       secondReviewer.end("done");
       await w.reach(task.id, (found) => found.reason === "review is clean");
@@ -316,6 +340,54 @@ describe("automatic review", () => {
       expect(waited.messages).toHaveLength(1);
       expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
       expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a task with no merge base logs one line and opens no review", async () => {
+    let reloaded = (): void => undefined;
+    const reloadLine = new Promise<void>((resolve) => {
+      reloaded = resolve;
+    });
+    let gotFailure: (line: string) => void = () => undefined;
+    const failureLine = new Promise<string>((resolve) => {
+      gotFailure = resolve;
+    });
+    const w = await reviewWorld(undefined, {}, (line) => {
+      if (line.includes("project.json")) reloaded();
+      if (line.includes("review of task") && line.includes("no merge base")) gotFailure(line);
+    });
+    try {
+      const task = await pendingTask(w);
+      unrelatedTaskBranch(w.folder, task.id);
+      writeFileSync(
+        join(w.folder, ".operad", "project.json"),
+        JSON.stringify({
+          remote: null,
+          checks: ["true"],
+          doneBy: "accept",
+          openerMayAccept: true,
+          queues: {
+            default: { agents: ["fake"], places: 5 },
+            review: { agents: ["fake"], places: 5 },
+          },
+          review: { queue: "review", rounds: 2 },
+        }),
+      );
+      await reloadLine;
+      w.runner.tasks.report(task.id, "after settings reread");
+      const line = await failureLine;
+      expect(line).toContain(`review of task ${task.id} has no merge base with main`);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(reviewsOf(w, task.id)).toHaveLength(0);
+      expect(
+        w.logged.filter((entry) =>
+          entry.includes(`review of task ${task.id} has no merge base`),
+        ),
+      ).toHaveLength(1);
     } finally {
       await w.runner.stop();
       w.store.close();

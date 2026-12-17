@@ -12,7 +12,8 @@ import {
   diffSummary,
   latestCheck,
   latestReview,
-  taskCommit,
+  reviewRangeText,
+  taskReviewRange,
   type Projects,
 } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
@@ -326,17 +327,25 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
 
 function openReview(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
-  const commit = taskCommit(project.projects.projectPath, task.id);
-  if (commit === undefined) {
+  const rangeResult = taskReviewRange(project.projects.projectPath, project.projects.settings(), task.id);
+  if (rangeResult.kind === "no-commit") {
     throw new ToolRefused(`task "${task.id}" has no commit to review yet`);
   }
+  if (rangeResult.kind === "no-merge-base") {
+    throw new ToolRefused(
+      `task "${task.id}" has no merge base with ${project.projects.settings().mainBranch}: ${rangeResult.detail}`,
+    );
+  }
+  const range = rangeResult.range;
+  const commit = range.commit;
+  const previous = latestReview(project.projects.tasks, task)?.review?.commit;
   const queue = optionalText(args.queue);
   const model = optionalText(args.model);
   const review = project.projects.openTask({
     owner: task.owner,
     opener: { type: "session", id: context.grant.session },
     title: optionalText(args.title) ?? `Review of ${task.title ?? task.id}`,
-    message: `Review task ${task.id} at commit ${commit}. Do not change any file.\n\n${text(args.text)}`,
+    message: `Review task ${task.id} at commit ${commit}. Do not change any file.\n\n${reviewRangeText(range, previous)}\n\n${text(args.text)}`,
     sender: sessionSender(context),
     review: { of: task.id, commit },
     ...(model === undefined ? {} : { model }),

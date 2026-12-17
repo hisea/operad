@@ -19,6 +19,56 @@ export function taskCommit(projectPath: string, taskId: string): string | undefi
   return commitOf(projectPath, `refs/heads/${workBranch(taskId)}`);
 }
 
+/** The merge base with main and the commit of a task's branch. */
+export interface TaskReviewRange {
+  readonly base: string;
+  readonly commit: string;
+}
+
+/** What a task's review range is, or why it has none. */
+export type TaskReviewRangeResult =
+  | { readonly kind: "ready"; readonly range: TaskReviewRange }
+  | { readonly kind: "no-commit" }
+  | { readonly kind: "no-merge-base"; readonly detail: string };
+
+/** Where a task left main and the commit to review, or why it has none. */
+export function taskReviewRange(
+  projectPath: string,
+  settings: ProjectSettings,
+  taskId: string,
+): TaskReviewRangeResult {
+  const commit = taskCommit(projectPath, taskId);
+  if (commit === undefined) return { kind: "no-commit" };
+  const main = baseRef(resolveRemote(projectPath, settings));
+  const base = git(projectPath, ["merge-base", main, commit]);
+  if (!base.ok || base.out.length === 0) {
+    const detail =
+      (base.err || base.out || "git merge-base printed nothing")
+        .split(/\r?\n/, 1)[0]
+        ?.trim() || "git merge-base failed";
+    return { kind: "no-merge-base", detail };
+  }
+  return { kind: "ready", range: { base: base.out, commit } };
+}
+
+/** The line a review reads that names its whole range and, later, the previous read. */
+export function reviewRangeText(
+  range: TaskReviewRange,
+  previous?: string | undefined,
+): string {
+  const lines = [
+    `The whole change to review is from the merge base ${range.base} with the main branch to commit ${range.commit}.`,
+    `Read it with \`git diff ${range.base}...${range.commit}\` and \`git log ${range.base}..${range.commit}\`.`,
+    "A later commit that only adds tests or mutation rows does not stand for the work before it.",
+  ];
+  if (previous !== undefined) {
+    lines.push(
+      `The previous review read commit ${previous}. See what changed since with \`git diff ${previous}..${range.commit}\` and \`git log ${previous}..${range.commit}\`, but review the whole change above.`,
+    );
+  }
+  return lines.join("\n");
+}
+
 /** The files a task changed since it left main, sorted. */
 export function taskChangedFiles(
   projectPath: string,
