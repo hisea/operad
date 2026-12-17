@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { cleanupTempRoots } from "../support.ts";
-import { fixture, listen, ok, open, runningChat, type Fixture } from "./support.ts";
+import { call, fixture, listen, ok, open, runningChat, type Fixture } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -81,6 +81,172 @@ describe("long results", () => {
       meta: { id: task, project: "alpha", state: "done", reason: "ended" },
     });
     stream.close();
+    await f.stop();
+  });
+
+  test("a long chat message is cut in the event with its index and returned whole by before", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.text(LONG);
+    session.end("done");
+    await round;
+    for (let index = 0; index < 30; index += 1) {
+      await f.chats.post(task, { text: `later ${index}` });
+    }
+    expect(await f.chats.messages(task)).toHaveLength(32);
+    const stream = await listen(f);
+    f.alpha.tasks.finishWork(task, { changed: false });
+    f.alpha.tasks.checkPassed(task);
+    const event = await stream.next();
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.content).toContain("characters were cut");
+    expect(event?.content).not.toContain(LONG);
+    const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole message");
+    expect(lastLine).toContain("at message 1");
+    expect(lastLine).toContain("before 2");
+    const defaultRead = await ok(f, "read_task", { task });
+    expect(defaultRead.chat_total).toBe(32);
+    expect(JSON.stringify(defaultRead.chat)).not.toContain(LONG);
+    const read = await ok(f, "read_task", { task, before: 2 });
+    expect(read.chat_total).toBe(32);
+    const chat = read.chat as { from: string; text: string }[];
+    expect(chat.at(-1)?.text).toBe(LONG);
+    stream.close();
+    await f.stop();
+  });
+
+  test("read_task gives the last 30 chat messages and the total, and before gives earlier ones", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 40; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const read = await ok(f, "read_task", { task });
+    expect(read.chat_total).toBe(40);
+    const chat = read.chat as { text: string }[];
+    expect(chat.map((item) => item.text)).toEqual(
+      Array.from({ length: 30 }, (_, index) => `message ${index + 10}`),
+    );
+    const earlier = await ok(f, "read_task", { task, before: 10 });
+    expect(earlier.chat_total).toBe(40);
+    expect((earlier.chat as { text: string }[]).map((item) => item.text)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `message ${index}`),
+    );
+    await f.stop();
+  });
+
+  test("read_task returns a long question whole", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    const stream = f.chats.stream(task);
+    session.ask({ id: "q1", prompt: LONG, freeText: true });
+    for await (const event of stream) {
+      if (event.type === "question") break;
+    }
+    stream.close();
+    const read = await ok(f, "read_task", { task });
+    expect(read.questions).toEqual([{ id: "q1", text: LONG }]);
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("the cut note of a fallback result says result", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const stream = await listen(f);
+    f.alpha.tasks.finishWork(task, { changed: false, result: LONG });
+    f.alpha.tasks.checkPassed(task);
+    const event = await stream.next();
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.content).toContain("characters were cut");
+    expect(event?.content).not.toContain(LONG);
+    const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole result");
+    expect(lastLine).not.toContain("whole message");
+    expect(lastLine).toContain("read_task");
+    expect(lastLine).toContain(task);
+    stream.close();
+    await f.stop();
+  });
+
+
+  test("a walk over more than two pages joins every message with no gap or overlap", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    const all = Array.from({ length: 75 }, (_, index) => `message ${index}`);
+    for (const text of all) await f.chats.post(task, { text });
+    const pages: string[][] = [];
+    let before: number | undefined;
+    for (;;) {
+      const read = await ok(f, "read_task", before === undefined ? { task } : { task, before });
+      const total = read.chat_total as number;
+      const page = (read.chat as { text: string }[]).map((item) => item.text);
+      if (page.length === 0) break;
+      pages.push(page);
+      const end = before ?? total;
+      const start = end - page.length;
+      if (start === 0) break;
+      before = start;
+    }
+    expect(pages.length).toBeGreaterThan(2);
+    expect(pages.reverse().flat()).toEqual(all);
+    await f.stop();
+  });
+
+  test("a message posted between two calls leaves the earlier page unchanged", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 40; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const earlier = await ok(f, "read_task", { task, before: 40 });
+    expect(earlier.chat_total).toBe(40);
+    await f.chats.post(task, { text: "message 40" });
+    const again = await ok(f, "read_task", { task, before: 40 });
+    expect(again.chat_total).toBe(41);
+    expect(again.chat).toEqual(earlier.chat);
+    await f.stop();
+  });
+
+  test("read_task refuses before outside a message index from 1 to the total", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 4; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const message = "before must be a message index from 1 to 4";
+    for (const before of [-1, 1.5, 0, 5]) {
+      const answer = await call(f, "read_task", { task, before });
+      expect(answer.isError).toBe(true);
+      expect(answer.content[0]?.text).toBe(message);
+    }
+    let nonNumber: string | undefined;
+    try {
+      await call(f, "read_task", { task, before: "x" });
+    } catch (error) {
+      nonNumber = error instanceof Error ? error.message : String(error);
+    }
+    expect(nonNumber).toBe('argument "before" must be a number');
+    await f.stop();
+  });
+
+  test("read_task refuses before on an empty chat with no messages", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (const before of [0, 1]) {
+      const answer = await call(f, "read_task", { task, before });
+      expect(answer.isError).toBe(true);
+      expect(answer.content[0]?.text).toBe("this chat has no messages");
+    }
     await f.stop();
   });
 });

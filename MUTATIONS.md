@@ -740,3 +740,9 @@ merge.
 | 261217-s76j-M41 | src/connection/stream.ts | closed a stream after a number of writes, read or not | a chat's stream > a client that reads drains a few hundred heartbeats and stays open |
 | 261217-s76j-M42 | src/connection/resources.ts | opened the task before the project's chat, so a failed chat left a task | tasks > a project whose chat cannot be opened opens no task |
 | 261217-s76j-M43 | src/connection/resources.ts | left the brief out of the task resource | tasks > opens a task from a project and lists and reads it |
+| 261217-8hpq-M1 | src/connection/tools.ts | ignored before and always returned the last 30 chat messages | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M2 | src/connection/tools.ts | dropped chat_total from read_task | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M3 | src/connection/tools.ts | dropped the message index and before value from a cut message channel event note | long results > a long chat message is cut in the event with its index and returned whole by before |
+| 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |
+| 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
+| 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
