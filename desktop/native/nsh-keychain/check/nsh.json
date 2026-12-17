@@ -1,6 +1,6 @@
 {
   "name": "nsh-keychain-check",
-  "id": "dev.nsh.keychain-check",
+  "id": "io.github.hisea.nsh-keychain-check",
   "version": "0.1.0",
   "build": 1,
   "dependencies": {

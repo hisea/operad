@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Mermaid diagrams as SVG for Native Shell apps."
+repository = "https://github.com/hisea/nsh-mermaid"
 keywords = ["nshm"]
 
 # A crate of its own, not part of a parent workspace.

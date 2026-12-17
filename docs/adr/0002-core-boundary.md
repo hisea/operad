@@ -33,6 +33,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - **Brief** (任务说明): the standing part of every task's first message, in a project's `.operad/brief/` folder; owner, 2026-12-17.
 - **acceptByPerson** (需人验收): the project setting listing the files whose changes only the person accepts; owner, 2026-12-17.
 - The apps' own words, as listed on 2026-12-17 in `desktop/src/logic/words.ts`, `ios/Operad/App/Words.swift` and `ios/Operad/Tailscale/TailnetWords.swift` (pairing, the chat and inbox controls, the menu bar's usage rows, the Terminal page, the tailnet node and the step names prepare, work, check and merge); owner, 2026-12-17. A word added to those lists later still needs the owner's agreement.
+- The desktop design's words, as `NEW_WORDS` in `desktop/src/logic/words.ts` listed them in task 261217-6uz7: the theme names Light, Dark, Paper and Paper dark, the first-open question and its sentence, the pairing hint and its link placeholder, Cancel, Back, and the lines that refuse a theme file, which name the theme's tokens; owner, 2026-12-17.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
