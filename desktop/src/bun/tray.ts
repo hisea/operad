@@ -1,5 +1,6 @@
 import type { Inbox, InboxItem } from "../api/operad-api";
-import { isWebLink, messageOf, type OpenTarget } from "../shared/host";
+import { messageOf, type OpenTarget } from "../shared/host";
+import { LOGIN_ITEM, openInboxLink } from "./links";
 import { WORDS } from "../shared/words";
 
 /** One entry of the tray's menu, in the shape Electrobun's tray takes. */
@@ -9,7 +10,7 @@ export type TrayEntry =
       readonly type: "normal";
       readonly label: string;
       readonly action: string;
-      readonly data?: { readonly chat: string } | { readonly url: string };
+      readonly data?: { readonly chat: string };
     };
 
 /** What the tray shows on; the shell passes Electrobun's tray, a test a fake. */
@@ -33,7 +34,7 @@ export interface InboxTrayOptions {
   /** Reads the inbox of the server in use, or undefined when there is none. */
   readonly read: () => Promise<Inbox> | undefined;
   readonly open: (target: OpenTarget) => void;
-  /** Opens an http or https link in the browser. */
+  /** Opens a link in the browser; only the https link the server gives for an inbox item reaches it. */
   readonly openLink: (url: string) => void;
   readonly quit: () => void;
   readonly schedule?: TraySchedule;
@@ -52,7 +53,7 @@ export function itemEntry(item: InboxItem): TrayEntry {
     const reason = item.task.reason === undefined ? "" : ` · ${item.task.reason}`;
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
-  if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-link", data: { url: item.url } };
+  if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-login" };
   return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: item.chat } };
 }
 
@@ -107,9 +108,9 @@ export class InboxTray {
     else if (action === "open-chat") {
       const chat: unknown = typeof data === "object" && data !== null ? Reflect.get(data, "chat") : undefined;
       if (typeof chat === "string") this.options.open({ page: "chat", chat });
-    } else if (action === "open-link") {
-      const url: unknown = typeof data === "object" && data !== null ? Reflect.get(data, "url") : undefined;
-      if (typeof url === "string" && isWebLink(url)) this.options.openLink(url);
+    } else if (action === "open-login") {
+      // The link is read from the server again, not taken from the menu.
+      void openInboxLink(LOGIN_ITEM, this.options.read, this.options.openLink);
     } else if (action === "quit") this.options.quit();
   }
 

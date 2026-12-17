@@ -29,6 +29,10 @@ in use with the token, so the token never reaches the window. The shell
 sends only paths under `/v1/` on the server's own origin, and refuses any other. A chat's stream
 comes back as `chunk` events and is read with the generated `readEvents`.
 
+The window never asks the shell to open a URL. For the inbox's login link it
+names the item; the shell reads that item from the server itself and opens
+its link only if it is https (`src/bun/links.ts`). The tray does the same.
+
 ## The server and pairing
 
 - **This computer**: the shell reads `serve.json` in the server's home

@@ -78,8 +78,11 @@ export type ShellRequests = {
   updateState: { params: Empty; response: UpdateState };
   checkForUpdates: { params: Empty; response: UpdateState };
   restartForUpdate: { params: Empty; response: Empty };
-  /** Opens an http or https link in the browser (the inbox's login link). */
-  openLink: { params: { readonly url: string }; response: Empty };
+  /**
+   * Opens the link of an inbox item in the browser. The window names the item;
+   * the shell reads its link from the server and opens only an https one.
+   */
+  openInboxLink: { params: { readonly item: string }; response: { readonly opened: boolean } };
 };
 
 /** The calls the window makes, as plain functions; tests pass a fake. */
@@ -93,19 +96,9 @@ export interface Host {
   updateState(): Promise<UpdateState>;
   checkForUpdates(): Promise<UpdateState>;
   restartForUpdate(): Promise<void>;
-  openLink(url: string): Promise<void>;
+  openInboxLink(item: string): Promise<boolean>;
   /** Listens to the shell's events; returns the way to stop. */
   listen(listener: (event: HostEvent) => void): () => void;
-}
-
-/** True for a link the app may open in the browser: http or https only. */
-export function isWebLink(url: string): boolean {
-  try {
-    const protocol = new URL(url).protocol;
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 export function messageOf(error: unknown): string {

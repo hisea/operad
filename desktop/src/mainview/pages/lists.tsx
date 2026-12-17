@@ -141,7 +141,7 @@ function itemKey(item: InboxItem): string {
 
 /** The inbox: pending tasks and the questions agents ask, answered here. */
 export function InboxPage(
-  props: PageProps & { readonly onCount?: (count: number) => void; readonly openLink?: (url: string) => void },
+  props: PageProps & { readonly onCount?: (count: number) => void; readonly openInboxLink?: (item: string) => void },
 ): ReactNode {
   const { loaded, set } = useLoad(async (signal) => {
     const inbox = await props.client.readInbox(signal);
@@ -168,7 +168,7 @@ export function InboxPage(
                     <>
                       <p className="question-text">{item.prompt}</p>
                       <div className="buttons">
-                        <button type="button" disabled={props.openLink === undefined} onClick={() => props.openLink?.(item.url)}>
+                        <button type="button" disabled={props.openInboxLink === undefined} onClick={() => props.openInboxLink?.(item.kind)}>
                           {WORDS.openLink}
                         </button>
                       </div>

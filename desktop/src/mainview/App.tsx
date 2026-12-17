@@ -72,7 +72,7 @@ export function App(props: {
     const common = { client, go: setRoute };
     switch (route.page) {
       case "inbox":
-        return <InboxPage {...common} onCount={setInboxCount} openLink={(url) => void host.openLink(url)} />;
+        return <InboxPage {...common} onCount={setInboxCount} openInboxLink={(item) => void host.openInboxLink(item)} />;
       case "projects":
         return <ProjectsPage {...common} />;
       case "bots":

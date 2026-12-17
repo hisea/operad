@@ -904,3 +904,7 @@ merge.
 | 261217-yyvz-M38 | desktop/src/bun/secrets.ts | a failed keychain write carried security's output | securityKeychain > an error never carries what security printed, which could hold the token |
 | 261217-yyvz-M39 | desktop/src/mainview/pages/lists.tsx | the inbox's login link opened nothing | the inbox page > a login link waiting in the inbox opens in the browser |
 | 261217-yyvz-M40 | desktop/src/bun/tray.ts | the tray opened a link that is not http or https | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M41 | desktop/src/bun/links.ts | a link of any scheme the server gave was opened | opening an inbox item's link > opens only https, whatever the server gives |
+| 261217-yyvz-M42 | desktop/src/bun/links.ts | an item name other than the login item still opened the server's link | opening an inbox item's link > opens nothing the server did not give: no login item, another item, no server, a failed read |
+| 261217-yyvz-M43 | desktop/src/bun/tray.ts | the tray opened the URL in the menu entry instead of the server's link | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M44 | desktop/src/mainview/pages/lists.tsx | the inbox page sent the login's URL to the shell | the inbox page > a login link waiting in the inbox names the item to the shell, never its URL |

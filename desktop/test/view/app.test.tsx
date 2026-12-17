@@ -23,7 +23,7 @@ function fakeHost(first: ServerState): { readonly host: Host; readonly paired: P
     updateState: async () => ({ state: "ready", version: "0.7.0", next: "0.7.1" }),
     checkForUpdates: async () => ({ state: "up-to-date", version: "0.7.0" }),
     restartForUpdate: async () => undefined,
-    openLink: async () => undefined,
+    openInboxLink: async () => false,
     listen: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -144,6 +144,20 @@ describe("the window's requests", () => {
     expect(serverAddress("http://127.0.0.1:8766", "/v1/tasks?project=a%40b//c")).toBe("http://127.0.0.1:8766/v1/tasks?project=a%40b//c");
   });
 
+  test("an encoded slash is allowed: it stays on the server's origin under /v1/", async () => {
+    // `%2F` is not a separator to URL: the address keeps it encoded, on the
+    // same host, so the token goes to the server, which answers for its own path.
+    expect(serverAddress("http://127.0.0.1:8766", "/v1/%2F%2Fother")).toBe("http://127.0.0.1:8766/v1/%2F%2Fother");
+    expect(serverAddress("http://127.0.0.1:8766", "/v1/chats/%2F%2Fother.host%2Fx/events")).toBe(
+      "http://127.0.0.1:8766/v1/chats/%2F%2Fother.host%2Fx/events",
+    );
+    const server = fakeServer("local-token");
+    const { connection } = setup(server);
+    await connection.start();
+    await connection.request({ id: "r", path: "/v1/%2F%2Fother", method: "GET", headers: {}, stream: false });
+    expect(server.seen.at(-1)?.url).toBe("http://127.0.0.1:8766/v1/%2F%2Fother");
+  });
+
   test("a stream's body comes as chunk events, then its end", async () => {
     const server = fakeServer("local-token");
     const { connection, events, end } = setup(server);
