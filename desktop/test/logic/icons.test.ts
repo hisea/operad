@@ -11,7 +11,7 @@ test("the icons are the design's files, stroke 2.5", () => {
     .sort();
   expect(Object.keys(ICONS).sort()).toEqual(files.map((name) => name.slice(0, -4)));
   for (const name of files) {
-    const text = ICONS[name.slice(0, -4) as IconName];
+    const text: string = ICONS[name.slice(0, -4) as IconName];
     expect(text).toBe(readFileSync(join(FOLDER, name), "utf8").trim());
     expect(text).toContain('stroke-width="2.5"');
   }
