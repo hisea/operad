@@ -5,7 +5,9 @@ import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
   TaskStateError,
+  defaultBrief,
   gateWorktreePath,
+  holdFolder,
   mergeInProgress,
   openProjects,
   openStore,
@@ -74,9 +76,13 @@ function writeSettings(repo: string, value: Record<string, unknown>): void {
   );
 }
 
-function openProject(root: string, repo: string) {
+function openProject(root: string, repo: string, home?: string) {
   const store = openStore({ path: join(root, "store.sqlite") });
-  const projects = openProjects({ store, projectPath: repo });
+  const projects = openProjects({
+    store,
+    projectPath: repo,
+    ...(home === undefined ? {} : { home }),
+  });
   return { store, projects };
 }
 
@@ -361,8 +367,9 @@ describe("project merge", () => {
       await projects.runChecks("conflict");
       commitMain(repo, "README.md", "# main\n");
       const conflicted = await projects.runMerge("conflict");
-      expect(conflicted.state).toBe("working");
-      expect(conflicted.step).toBe("work");
+      expect(conflicted.state).toBe("queued");
+      expect(conflicted.step).toBeUndefined();
+      expect(conflicted.reason).toBe('waiting for a place in queue "default"');
       expect(conflicted.messages.at(-1)?.text).toContain("conflicts with the latest main");
       expect(conflicted.messages.at(-1)?.text).toContain("README.md");
       expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("# main\n");
@@ -383,8 +390,9 @@ describe("project merge", () => {
       await prepareTaskForMerge(projects, "bad", "bad.txt");
       const before = git(repo, ["rev-parse", "HEAD"]);
       const result = await projects.runMerge("bad");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("check of the merged branch failed");
       expect(result.messages.at(-1)?.text).toContain("Log:");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
@@ -473,14 +481,59 @@ describe("project merge", () => {
         [second.id, second],
       ]);
       expect(byId.get("a")?.state).toBe("done");
-      expect(byId.get("b")?.state).toBe("working");
-      expect(byId.get("b")?.step).toBe("work");
+      expect(byId.get("b")?.state).toBe("queued");
+      expect(byId.get("b")?.step).toBeUndefined();
+      expect(byId.get("b")?.reason).toBe('waiting for a place in queue "default"');
       expect(byId.get("b")?.messages.at(-1)?.text).toContain(
         "check of the merged branch failed",
       );
       expect(readFileSync(marker, "utf8").trim().split("\n")).toHaveLength(3);
       expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("line\n");
       expect(existsSync(join(repo, "b.txt"))).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reply during the gate's removal sees a merged task and opens a follow-up", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, {
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const moved = join(root, "main-moved");
+    mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+    writeFileSync(
+      join(repo, ".git", "hooks", "post-merge"),
+      `#!/bin/sh\nif [ "$(git symbolic-ref --quiet --short HEAD)" = "main" ]; then printf 'moved\\n' > '${moved}'; fi\n`,
+      { mode: 0o755 },
+    );
+    const { store, projects } = openProject(root, repo, home);
+    try {
+      const gate = gateWorktreePath(repo, projects.settings(), "merge-queue");
+      const hold = holdFolder({ home, folder: gate, pid: process.pid });
+      const taskCommit = await prepareTaskForMerge(projects, "t1", "feature.txt");
+      const before = git(repo, ["rev-list", "--count", "main"]);
+      const running = projects.runMerge("t1");
+      await waitForFile(moved);
+      const replied = projects.tasks.reply("t1", "one more thing");
+      expect(replied.id).not.toBe("t1");
+      expect(replied.rules.after).toEqual(["t1"]);
+      expect(replied.messages[0]?.text).toBe("one more thing");
+
+      const merged = await running;
+      expect(merged.state).toBe("done");
+      expect(merged.merged).toBe(merged.head);
+      expect(readFileSync(join(repo, "feature.txt"), "utf8")).toBe("line\n");
+      expect(() => git(repo, ["merge-base", "--is-ancestor", taskCommit, "main"])).not.toThrow();
+      const mergedCount = String(Number(before) + 2);
+      expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
+      expect(projects.tasks.get(replied.id)?.state).toBe("queued");
+      await expect(projects.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
+      expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
+      hold.drop();
     } finally {
       store.close();
     }
@@ -550,7 +603,7 @@ describe("projects rework fixes", () => {
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
-      expect(result.result).toBe("do t1");
+      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();
@@ -576,7 +629,7 @@ describe("projects rework fixes", () => {
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
-      expect(result.result).toBe("do t1");
+      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
     } finally {
       store.close();
     }
@@ -667,8 +720,11 @@ describe("projects rework fixes", () => {
       projects.tasks.finishWork("t1");
       const first = await projects.runChecks("t1");
       expect(first.step).toBe("merge");
-      projects.tasks.reply("t1", "second round");
+      const replied = projects.tasks.reply("t1", "second round");
+      expect(replied.state).toBe("queued");
+      expect(replied.reason).toBe('waiting for a place in queue "default"');
       git(repo, ["merge", "--ff-only", commit]);
+      projects.tasks.start("t1");
       projects.tasks.finishWork("t1");
       const result = await projects.runChecks("t1");
       expect(result.state).toBe("done");
@@ -744,8 +800,9 @@ describe("projects rework fixes", () => {
       projects.tasks.finishWork("t1");
       await projects.runChecks("t1");
       const result = await projects.runMerge("t1");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("uncommitted changes");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
       expect(existsSync(join(repo, "needed.txt"))).toBe(false);
@@ -899,8 +956,9 @@ describe("projects rework fixes", () => {
       commitMain(repo, "config.txt", "broken\n", "main breaks the check");
       const before = git(repo, ["rev-parse", "HEAD"]);
       const result = await projects.runMerge("t1");
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
+      expect(result.state).toBe("queued");
+      expect(result.step).toBeUndefined();
+      expect(result.reason).toBe('waiting for a place in queue "default"');
       expect(result.messages.at(-1)?.text).toContain("check of the merged branch failed");
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
@@ -1170,7 +1228,9 @@ describe("projects rework fixes", () => {
       writeFileSync(join(repo, "shared.txt"), "dirty local\n");
       await expect(projects.runMerge("t1")).rejects.toThrow(/cannot move "main"/);
       expect(projects.tasks.get("t1")?.step).toBe("merge");
-      expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe("do t1");
+      expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe(
+        `do t1\n\n---\n\n${defaultBrief("work")}`,
+      );
     } finally {
       store.close();
     }
@@ -1212,7 +1272,9 @@ describe("projects rework fixes", () => {
       expect(settled.every((item) => item.status === "rejected")).toBe(true);
       expect(projects.tasks.get("a")?.step).toBe("merge");
       expect(projects.tasks.get("b")?.step).toBe("merge");
-      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe(
+        `do a\n\n---\n\n${defaultBrief("work")}`,
+      );
     } finally {
       store.close();
     }
@@ -1290,7 +1352,9 @@ describe("projects rework fixes", () => {
       }
       expect(projects.tasks.get("a")?.step).toBe("merge");
       expect(projects.tasks.get("b")?.step).toBe("merge");
-      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe("do a");
+      expect(projects.tasks.get("a")?.messages.at(-1)?.text).toBe(
+        `do a\n\n---\n\n${defaultBrief("work")}`,
+      );
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();

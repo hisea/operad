@@ -21,18 +21,15 @@ longer says what the task does, call `rename_task` with the new title.
 ## Opening tasks
 
 - Write the task's `title` as a short, concrete name and its `text` as the
-  first message: what to change, where, the behaviour wanted, and how it is
-  tested. Include the repository's rules in the text when they apply: read
-  `AGENTS.md` and the ADRs first; a new or changed behaviour needs a row in
-  `MUTATIONS.md` (`<task id>-M<n>`, appended only); a test that failed and then
-  passed is a bug until shown otherwise, never hide it with a longer timeout or
-  a retry; run `bash scripts/verify.sh` before saying the work is done.
+  first message: what to change, why, and how it is tested. The project's brief
+  is added by the server, so do not repeat it in `text`.
 - Name the tasks this one must wait for in `after`; use ids of tasks that
   already exist. Open independent tasks together, and put a task that follows
   another after it. Do not invent ids and do not make a cycle.
 - Omit `checks` to use the project's default checks unless the task needs a
   narrower or extra check. Omit `queue` to use the default queue; put a review
-  in the project's review queue when it has one.
+  in the project's review queue when it has one. Name a `model` when a task
+  needs a stronger model than the queue's default, using one the queue allows.
 - `done` is `"accept"` unless the person authorised the project to finish
   tasks by their checks. A review and a question wait for no acceptance.
 - Read the receipt: it says whether the task is working or queued, and why.
@@ -42,8 +39,8 @@ longer says what the task does, call `rename_task` with the new title.
 
 - When a task changes code and waits for acceptance (`pending`, reason
   `waiting for acceptance`), open a review task with `open_review` before you
-  accept it. Give a clear `text`: what to check against the brief and the
-  ADRs, and that the review must change no file. Use the review queue.
+  accept it. Give a clear `text`: what to check. The review brief is added by
+  the server, so do not repeat it.
 - Read the review with `read_task` when it ends. A review is done with its last
   message as the result and records the commit it read.
 - Never call `accept_task` while a major or critical finding is open. If the

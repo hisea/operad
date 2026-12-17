@@ -197,6 +197,15 @@ function identityOf(directory: string): string | undefined {
   }
 }
 
+function fileStat(path: string): string {
+  try {
+    const found = statSync(path, { bigint: true });
+    return `${found.dev}:${found.ino}:${found.size}:${found.mtimeNs}`;
+  } catch {
+    return "missing";
+  }
+}
+
 /**
  * Calls `onChange` when the file at `path` changes or is replaced. The parent
  * directory is watched, so a rename that replaces the file is seen too. When
@@ -224,10 +233,13 @@ export function watchFile(
   let stopped = false;
   let generation = 0;
   const currentCloses: (() => void)[] = [];
+  let lastStat = fileStat(path);
   openFileWatches += 1;
 
   const report = (): void => {
-    if (!stopped) onChange();
+    if (stopped) return;
+    lastStat = fileStat(path);
+    onChange();
   };
   const closeWatcher = (): void => {
     for (const close of currentCloses.splice(0)) close();
@@ -321,7 +333,11 @@ export function watchFile(
   };
 
   if (follow) attach();
-  const stopFallback = repeat(pollMs, report);
+  const stopFallback = repeat(pollMs, () => {
+    if (stopped) return;
+    if (fileStat(path) === lastStat) return;
+    report();
+  });
   return () => {
     if (stopped) return;
     stopped = true;

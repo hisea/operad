@@ -92,6 +92,34 @@ describe("a started task", () => {
     expect(chat?.messages.at(-1)?.text).toBe("Merged into main without passing its checks.");
   });
 
+  test("two accepted tasks merge one after the other with no running task or other event", async () => {
+    const w = await world({ checks: ["true"], doneBy: "accept" });
+    try {
+      const one = w.open("one");
+      const first = await w.adapter.session();
+      commitFile(first.request.cwd, "one.txt");
+      first.end("done");
+      await w.reach(one.id, pending);
+      const two = w.open("two");
+      const second = await w.adapter.session();
+      commitFile(second.request.cwd, "two.txt");
+      second.end("done");
+      await w.reach(two.id, pending);
+
+      w.runner.done(one.id, { by: "person" });
+      w.runner.done(two.id, { by: "person" });
+      const doneTasks = await Promise.all([
+        w.reach(one.id, done),
+        w.reach(two.id, done),
+      ]);
+      expect(doneTasks.map((task) => task.state)).toEqual(["done", "done"]);
+      expect(onMain(w.folder, "one.txt")).toBe("work");
+      expect(onMain(w.folder, "two.txt")).toBe("work");
+    } finally {
+      await w.runner.stop();
+    }
+  });
+
   test("in a project with no checks merges once accepted", async () => {
     const w = await world({ doneBy: "checks" });
     const task = w.open("one");

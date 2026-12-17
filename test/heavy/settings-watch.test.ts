@@ -1,10 +1,11 @@
 /** Settings files are watched and their valid changes apply without a server restart. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentsSettingsPath,
+  defaultBrief,
   homeProjectsPath,
   openFileWatchCount,
   openRunner,
@@ -77,7 +78,7 @@ function openSettingsWorld(options: {
   readonly agents?: AgentsSettings | undefined;
   readonly adapters?: readonly AgentAdapter[] | undefined;
   readonly adaptersFor?: RunnerOptions["adaptersFor"];
-  readonly clock?: (() => number) | undefined;
+  readonly clock?: RunnerOptions["clock"];
   readonly watchOptions?: RunnerOptions["watchOptions"];
 }) {
   const store = openStore({ path: join(options.root, "store.sqlite") });
@@ -648,7 +649,8 @@ describe("live settings changes", () => {
     const w = openSettingsWorld({
       root,
       home,
-      watchOptions: { watch: () => () => undefined, clock, pollMs: 25 },
+      clock,
+      watchOptions: { watch: () => () => undefined, pollMs: 60_000 },
     });
     try {
       writeFileSync(
@@ -661,13 +663,63 @@ describe("live settings changes", () => {
         }),
       );
       expect(w.runner.served.map((item) => item.id)).toEqual(["p"]);
-      clock.advance(25);
+      clock.advance(60_000);
       await w.nextLog(
         (item) =>
           item.includes(projectsPath) &&
           w.runner.served.some((served) => served.id === "q"),
       );
       expect(w.runner.served.map((item) => item.id)).toEqual(["p", "q"]);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a project added while the server runs gets the default briefs without overwriting its own", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    for (const id of ["p", "q", "r"]) {
+      makeProject(join(root, id), {
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places: 1 } },
+      });
+    }
+    const custom = join(root, "r", ".operad", "brief", "work.md");
+    mkdirSync(join(root, "r", ".operad", "brief"), { recursive: true });
+    writeFileSync(custom, "my work brief\n");
+    const projectsPath = homeProjectsPath(home);
+    writeFileSync(
+      projectsPath,
+      JSON.stringify({ projects: { p: { path: join(root, "p") } } }),
+    );
+    const w = openSettingsWorld({ root, home });
+    try {
+      writeFileSync(
+        projectsPath,
+        JSON.stringify({
+          projects: {
+            p: { path: join(root, "p") },
+            q: { path: join(root, "q") },
+            r: { path: join(root, "r") },
+          },
+        }),
+      );
+      await w.nextLog(
+        (item) => item.includes(projectsPath) && w.runner.served.length === 3,
+      );
+      expect(readFileSync(join(root, "q", ".operad", "brief", "work.md"), "utf8")).toBe(
+        defaultBrief("work"),
+      );
+      expect(readFileSync(join(root, "q", ".operad", "brief", "review.md"), "utf8")).toBe(
+        defaultBrief("review"),
+      );
+      expect(readFileSync(custom, "utf8")).toBe("my work brief\n");
+      expect(readFileSync(join(root, "r", ".operad", "brief", "review.md"), "utf8")).toBe(
+        defaultBrief("review"),
+      );
     } finally {
       await w.runner.stop();
       w.store.close();

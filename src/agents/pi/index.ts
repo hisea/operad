@@ -151,6 +151,7 @@ export class PiAdapter implements AgentAdapter {
     const sessionDir = options.sessionDir ?? join(agentDir, "sessions");
     const authPath = expandHome(options.authPath ?? DEFAULT_AUTH_PATH);
     const modelsPath = expandHome(options.modelsPath ?? DEFAULT_MODELS_PATH);
+    const model = request.model ?? options.model;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
@@ -162,7 +163,7 @@ export class PiAdapter implements AgentAdapter {
       ...(options.piCommand === undefined ? {} : { piCommand: options.piCommand }),
       piHome: home,
       ...(resumeSession === undefined ? {} : { resumeSession }),
-      ...(options.model === undefined ? {} : { model: options.model }),
+      ...(model === undefined ? {} : { model }),
       ...(options.preferProvider === undefined ? {} : { preferProvider: options.preferProvider }),
       ...(options.offeredModels === undefined ? {} : { offeredModels: options.offeredModels }),
       ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),

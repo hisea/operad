@@ -589,6 +589,9 @@ merge.
 | 261217-amnb-M8 | src/agents/claude/worker.ts | did not remember a refused hook grant, so a later canUseTool spent it again | claude background runs > a background grant is spent once when auto mode did not engage, even if the host refuses it |
 | 261217-amnb-M9 | src/agents/claude/worker.ts | did not log that claude reported another mode | claude background runs > a background init in a mode other than auto logs once and the run goes on |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-vfrf-M1 | src/tasks/tasks.ts | counted a merging task as holding a queue place | a task's merge takes no queue place or agent > with every place of the queue taken by working tasks, an accepted task merges at once |
+| 261217-vfrf-M2 | src/tasks/tasks.ts | treated the project's merge as free while another merge was in progress | a task's merge takes no queue place or agent > two accepted tasks of one project merge one after the other |
+| 261217-vfrf-M3 | src/tasks/tasks.ts | gave a task waiting to merge the queue-full reason | a task's merge takes no queue place or agent > the queued reason of a task waiting to merge names the merge, not the queue |
 | 261217-x5wp-M1 | src/connection/tools.ts | clipped the task result in read_task again | long results > read_task returns a 20 000-character result and last chat message whole |
 | 261217-x5wp-M2 | src/connection/tools.ts | dropped the read_task note from a cut channel event | long results > the channel event for a long result is cut and names read_task |
 | 261217-x5wp-M3 | src/connection/tools.ts | removed the short-text early return from clipEvent, so a short event grew a cut note | long results > a short result is unchanged in read_task and the channel event |
@@ -601,6 +604,11 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-vfrf-M4 | src/tasks/tasks.ts | sent a failed merge straight back to working instead of its queue | a task's merge takes no queue place or agent > a merge conflict or a failed merged check goes back to the queue and starts when the queue has a place |
+| 261217-vfrf-M5 | src/tasks/runner.ts | did not schedule the queue when a merge ended | a started task > two accepted tasks merge one after the other with no running task or other event |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-vfrf-M6 | src/tasks/tasks.ts | sent a reply to a merging task straight back to working instead of its queue | a task's merge takes no queue place or agent > a reply to a merging task goes to the queue and it starts only when a place is free |
 | 261217-s2st-M1 | src/connection/mcp.ts | declared the tools capability without listChanged | the protocol > initialize declares the channel, lists the tools and accepts notifications |
 | 261217-s2st-M2 | src/connection/bridge.ts | did not ask for the tool list again when the event stream came back | the stdio bridge > asks for the tool list again after a restart and sends list_changed once when it differs |
 | 261217-s2st-M3 | src/connection/bridge.ts | kept the old tool list after noticing a change, so a second notice repeated | the stdio bridge > asks again and tells the client when the server says its tools changed |
@@ -618,6 +626,14 @@ merge.
 | 261217-p6rj-M5 | src/tasks/runner.ts | projects settings reload opened a new project but did not add it to the served list | live settings changes > a new project in projects.json can take a task |
 | 261217-p6rj-M6 | src/tasks/runner.ts | agents settings reload did not apply new session limits to the tasks and chats | live settings changes > raising an agent's session count lets a waiting task start |
 | 261217-p6rj-M7 | src/tasks/runner.ts | removeServed kept the project in byId, so its queued task no longer said its project was not served | live settings changes > a removed project takes no new task and its working task is not killed |
+| 261217-5xtn-M1 | src/projects/brief.ts | overwrote an existing brief instead of keeping it | project briefs > a project with no brief gets both defaults and keeps an existing file untouched |
+| 261217-5xtn-M2 | src/projects/brief.ts | returned empty text instead of the default when the brief file is missing | the brief in a task's first message > a missing brief file still opens the task with the default; project briefs > a missing brief falls back to the default, and doctor reports what is missing or readable |
+| 261217-5xtn-M3 | src/projects/brief.ts | left the brief out of the task's first message | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-5xtn-M4 | src/projects/projects.ts | used the work brief for a review | the brief in a task's first message > open_review adds the project's review brief after the opener's text; read_task names it |
+| 261217-5xtn-M5 | src/connection/tools.ts | showed the whole first message in read_task's instructions instead of the opener's text | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-5xtn-M6 | src/connection/tools.ts | omitted the brief file name from read_task | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-5xtn-M7 | src/cli/doctor.ts | omitted the brief check for a project | doctor > the brief line reports readable files, or a missing or unreadable one |
+| 261217-5xtn-M8 | src/cli/serve.ts | did not put the default briefs into projects when the server starts | startServe > a project with no brief gets both defaults, keeps an existing file, and a newly added project gets them too |
 | 261217-s2st-M9 | src/connection/bridge.ts | compared only tool names when deciding whether the list changed | the stdio bridge > sends list_changed after a restart when only a tool description changes |
 | 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
 | 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
@@ -631,3 +647,27 @@ merge.
 | 261217-p6rj-M14 | src/platform/watch.ts | watchFile ignored rename events, so a write-and-rename replacement was missed | live settings changes > a file replaced by write-and-rename still applies |
 | 261217-p6rj-M15 | src/tasks/tasks.ts | setProjectSettings kept the existing settings, so a newer quick change was ignored | live settings changes > two quick changes end with the last applied |
 | 261217-p6rj-M16 | src/platform/watch.ts | watchFile did not start its fallback timer | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |
+| 261217-5xtn-M9 | src/connection/tools.ts | read the brief live when read_task showed instructions instead of keeping the first message stored | the brief in a task's first message > editing the brief after a task opened leaves that task's first message unchanged |
+| 261217-5xtn-M10 | src/projects/brief.ts | threw on an unreadable brief instead of falling back to the default | project briefs > an unreadable brief falls back to the default and is reported unreadable |
+| 261217-azuv-M1 | src/tasks/tasks.ts | modelForAgent returned no model for a queue entry with models | a task's model > a queue entry with models starts its task on the first model, over the agents' fallback |
+| 261217-azuv-M2 | src/tasks/tasks.ts | modelOf returned the queue's first model instead of the task's named model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M3 | src/tasks/tasks.ts | open skipped checking the named model against the queue's allowed models | a task's model > a task naming a model no agent of its queue allows is refused with the allowed models |
+| 261217-azuv-M4 | src/tasks/tasks.ts | modelForAgent dropped the agents settings' model fallback for a plain agent name | a task's model > a plain agent name still uses the agents settings' model |
+| 261217-azuv-M5 | src/connection/tools.ts | open_review dropped the named model | a task's model > a review opened with a model uses it |
+| 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
+| 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
+| 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |
+| 261217-azuv-M9 | src/agents/claude/index.ts | dropped the task's model from claude's SDK options | the claude adapter session > a task's model reaches claude's SDK options |
+| 261217-azuv-M10 | src/agents/codex/index.ts | dropped the task's model from codex's thread and turn requests | the codex adapter > a task's model reaches codex's thread and turn requests |
+| 261217-azuv-M11 | src/agents/pi/index.ts | dropped the task's model from pi's session | the pi adapter session > a task's model reaches pi's session over the adapter's own model |
+| 261217-azuv-M12 | src/agents/grok/index.ts | dropped the task's model from grok's session config | the grok adapter > a task's model reaches grok's session config |
+| 261217-azuv-M13 | src/agents/agy/index.ts | dropped the task's model from agy's session config | the agy adapter > a task's model reaches agy's session config |
+| 261217-azuv-M14 | src/agents/radian/index.ts | dropped the task's model from radian's command flag | the radian adapter > a task's model reaches radian as its --model flag |
+| 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
+| 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
+| 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
+| 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |
+| 261217-p6rj-M17 | src/tasks/runner.ts | projects reload did not write the default briefs into a newly added project | live settings changes > a project added while the server runs gets the default briefs without overwriting its own |
+| 261217-p6rj-M18 | src/platform/watch.ts | watchFile's fallback reported on every tick instead of only when the file stat changed | watchFile reports nothing on a quiet fallback tick |
+| 261217-p6rj-M19 | src/tasks/runner.ts | did not pass an injected clock with timers to the watches | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |

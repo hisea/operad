@@ -476,7 +476,7 @@ export class CodexAdapter implements AgentAdapter {
         secrets,
         active: () => client?.active === true,
       });
-      const model = this.options.model;
+      const model = request.model ?? this.options.model;
       const effort = this.options.effort;
       const mcpServers = mcpServersOf(request);
       const server = new AppServerClient({

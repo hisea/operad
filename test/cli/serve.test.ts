@@ -1,11 +1,12 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ServeAlreadyRunning,
   startServe as openServe,
   type RunningServe,
 } from "../../src/cli/serve.ts";
+import { defaultBrief } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const running: RunningServe[] = [];
@@ -55,6 +56,34 @@ describe("startServe", () => {
     await expect(startServe({ home: root, port: 0, ...quiet })).rejects.toThrow("projects.json");
     writeFileSync(join(root, "projects.json"), "{}");
     await (await startServe({ home: root, port: 0, ...quiet })).stop();
+  });
+
+  test("a project with no brief gets both defaults and keeps an existing file untouched", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home);
+    const one = join(root, "one");
+    mkdirSync(join(one, ".operad", "brief"), { recursive: true });
+    writeFileSync(join(one, ".operad", "brief", "work.md"), "my work brief\n");
+    writeFileSync(
+      join(home, "projects.json"),
+      JSON.stringify({ projects: { one: { path: one } } }),
+    );
+    const logged: string[] = [];
+    const serve = await startServe({ home, port: 0, log: (line) => logged.push(line) });
+    try {
+      expect(readFileSync(join(one, ".operad", "brief", "work.md"), "utf8")).toBe(
+        "my work brief\n",
+      );
+      expect(readFileSync(join(one, ".operad", "brief", "review.md"), "utf8")).toBe(
+        defaultBrief("review"),
+      );
+      expect(logged.some((line) => line.includes("review.md") && line.includes("commit"))).toBe(
+        true,
+      );
+    } finally {
+      await serve.stop();
+    }
   });
 
   test("a port that is taken stops the start and leaves the home free", async () => {

@@ -76,7 +76,7 @@ test("watchFile uses the injected clock when no directory event arrives", () => 
     { watch: () => () => undefined, clock, pollMs: 25 },
   );
   expect(openFileWatchCount()).toBe(before + 1);
-  writeFileSync(file, "two");
+  writeFileSync(file, "two changed");
   expect(changes).toBe(0);
   clock.advance(25);
   expect(changes).toBe(1);
@@ -84,6 +84,31 @@ test("watchFile uses the injected clock when no directory event arrives", () => 
   expect(openFileWatchCount()).toBe(before);
   clock.advance(25);
   expect(changes).toBe(1);
+});
+
+test("watchFile reports nothing on a quiet fallback tick", () => {
+  const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-quiet-"));
+  directories.push(directory);
+  const file = join(directory, "settings.json");
+  writeFileSync(file, "one");
+  const clock = manualClock();
+  let changes = 0;
+  const stop = watchFile(
+    file,
+    () => {
+      changes += 1;
+    },
+    { watch: () => () => undefined, clock, pollMs: 25 },
+  );
+  clock.advance(25);
+  clock.advance(25);
+  expect(changes).toBe(0);
+  writeFileSync(file, "two changed");
+  clock.advance(25);
+  expect(changes).toBe(1);
+  clock.advance(25);
+  expect(changes).toBe(1);
+  stop();
 });
 
 test("watchFile re-arms after its directory is replaced", async () => {

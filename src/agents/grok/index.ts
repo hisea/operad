@@ -292,12 +292,13 @@ export class GrokAdapter implements AgentAdapter {
       return;
     }
 
-    const sequence = this.options.model === undefined && this.options.effort === undefined
+    const model = request.model ?? this.options.model;
+    const sequence = model === undefined && this.options.effort === undefined
       ? []
       : [
-          ...(this.options.model === undefined
+          ...(model === undefined
             ? []
-            : [{ configId: "model", value: this.options.model }]),
+            : [{ configId: "model", value: model }]),
           ...(this.options.effort === undefined
             ? []
             : [{ configId: "reasoning_effort", value: this.options.effort }]),

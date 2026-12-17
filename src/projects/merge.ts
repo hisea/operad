@@ -95,7 +95,7 @@ interface MergeRequest {
 }
 
 type AttemptResult =
-  | { readonly kind: "ok" }
+  | { readonly kind: "ok"; readonly results: readonly MergeRunResult[] }
   | {
       readonly kind: "conflict";
       readonly index: number;
@@ -293,6 +293,12 @@ async function attemptLand(
   logName: string,
 ): Promise<AttemptResult> {
   const projectPath = context.projectPath;
+  // Record the merge before any await after main moved: the gate removal can
+  // yield to a reply, which must then see a done task rather than cancel it.
+  const succeed = (): AttemptResult => ({
+    kind: "ok",
+    results: entries.map((entry) => commitResult(entry.request)),
+  });
   const resolved = resolveRemote(projectPath, settings);
   const gate = gateWorktreePath(projectPath, resolved, "merge-queue");
   let lastError = "";
@@ -350,7 +356,7 @@ async function attemptLand(
         }
         pending.push({ entry, index });
       }
-      if (pending.length === 0) return { kind: "ok" };
+      if (pending.length === 0) return succeed();
 
       for (const { entry, index } of pending) {
         const message = `Merge work/${entry.task.id} (${shortSha(entry.sha)})`;
@@ -444,19 +450,21 @@ async function attemptLand(
           }
           return { kind: "error", message: written.message };
         }
-        return { kind: "ok" };
+        return succeed();
       }
 
       const pushed = pushMain(gate, resolved);
       if (pushed.ok) {
+        const outcome = succeed();
         followLocalMainAfterPush(projectPath, resolved, head);
-        return { kind: "ok" };
+        return outcome;
       }
       fetchRemote(projectPath, resolved);
       const now = commitOf(projectPath, baseRef(resolved));
       if (now !== undefined && (now === head || isAncestor(projectPath, head, now))) {
+        const outcome = succeed();
         followLocalMainAfterPush(projectPath, resolved, head);
-        return { kind: "ok" };
+        return outcome;
       }
       if (now !== undefined && now !== base) {
         lastError = pushed.message;
@@ -523,7 +531,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
     return;
   }
   if (attempt.kind === "ok") {
-    settle(request, commitResult(request));
+    settle(request, attempt.results[0] ?? { ok: true });
     return;
   }
   if (attempt.kind === "conflict") {
@@ -564,7 +572,11 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   }
 
   if (attempt.kind === "ok") {
-    for (const entry of entries) settle(entry.request, commitResult(entry.request));
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (entry === undefined) continue;
+      settle(entry.request, attempt.results[index] ?? { ok: true });
+    }
     return;
   }
   if (attempt.kind === "cancelled") {

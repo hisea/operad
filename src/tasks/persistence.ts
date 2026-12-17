@@ -136,6 +136,8 @@ function decodeTask(stored: StoredObject): Task {
   const prepareCancelled = data.prepareCancelled === true ? true : undefined;
   const prepareAgain = data.prepareAgain === true ? true : undefined;
   const changed = typeof data.changed === "boolean" ? data.changed : undefined;
+  const model = optionalText(data.model);
+  const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
   const repeatAfter = optionalNumber(data.repeatAfter);
@@ -144,11 +146,15 @@ function decodeTask(stored: StoredObject): Task {
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
   const title = optionalText(data.title);
+  const brief = optionalText(data.brief);
+  const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
   const reports = decodeReports(data.reports);
   return {
     id: stored.id,
     ...(title === undefined ? {} : { title }),
+    ...(brief === undefined ? {} : { brief }),
+    ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
     ...(reports === undefined ? {} : { reports }),
     owner: {
@@ -180,6 +186,8 @@ function decodeTask(stored: StoredObject): Task {
     ...(result === undefined ? {} : { result }),
     ...(mergingRevision === undefined ? {} : { mergingRevision }),
     ...(changed === undefined ? {} : { changed }),
+    ...(model === undefined ? {} : { model }),
+    ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
     ...(confirmed === undefined ? {} : { confirmed }),
     ...(repeatAfter === undefined ? {} : { repeatAfter }),
@@ -234,6 +242,8 @@ function encodeTask(task: Task): JsonObject {
     updatedAt: task.updatedAt,
   };
   if (task.title !== undefined) data.title = task.title;
+  if (task.brief !== undefined) data.brief = task.brief;
+  if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;
@@ -243,6 +253,8 @@ function encodeTask(task: Task): JsonObject {
   if (task.result !== undefined) data.result = task.result;
   if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
   if (task.changed !== undefined) data.changed = task.changed;
+  if (task.model !== undefined) data.model = task.model;
+  if (task.agentModel !== undefined) data.agentModel = task.agentModel;
   if (task.prepareCancelled === true) data.prepareCancelled = true;
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;

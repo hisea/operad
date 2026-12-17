@@ -21,8 +21,10 @@ import {
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMessage, Chats } from "../chats/types.ts";
+import type { Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
+import { ensureProjectBriefs } from "../projects/brief.ts";
 import { commitOf, headOf } from "../projects/git.ts";
 import {
   homeProjectsPath,
@@ -75,7 +77,8 @@ export interface RunnerOptions {
   readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
-  readonly clock?: (() => number) | undefined;
+  /** The task timestamps' clock, or a clock with timers for the watches too. */
+  readonly clock?: (() => number) | Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
 }
@@ -171,6 +174,22 @@ function projectsSignature(projects: readonly { readonly id: string; readonly pa
   return JSON.stringify(projects.map((project) => [project.id, project.path]));
 }
 
+function isClock(value: unknown): value is Clock {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "setTimeout") === "function" &&
+    typeof Reflect.get(value, "clearTimeout") === "function"
+  );
+}
+
+function timeOf(clock: (() => number) | Clock | undefined): (() => number) | undefined {
+  if (clock === undefined) return undefined;
+  if (typeof clock === "function") return clock;
+  const now = Reflect.get(clock, "now");
+  return typeof now === "function" ? () => Number(now.call(clock)) : () => Date.now();
+}
+
 interface Served {
   readonly id: string;
   readonly projects: Projects;
@@ -217,9 +236,15 @@ class TaskRunner implements Runner {
   constructor(options: RunnerOptions) {
     this.store = options.store;
     this.home = options.home;
-    this.watchOptions = options.watchOptions;
+    const watchClock = isClock(options.clock) ? options.clock : undefined;
+    this.watchOptions = {
+      ...(options.watchOptions ?? {}),
+      ...(options.watchOptions?.clock === undefined && watchClock !== undefined
+        ? { clock: watchClock }
+        : {}),
+    };
     this.env = options.env;
-    this.clock = options.clock;
+    this.clock = timeOf(options.clock);
     this.adaptersFor = options.adaptersFor;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
@@ -249,7 +274,7 @@ class TaskRunner implements Runner {
       merge: {
         merge: (task, signal, commit) => projectOf(task).merger.merge(task, signal, commit),
       },
-      ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.maxCheckFailures === undefined
         ? {}
         : { maxCheckFailures: options.maxCheckFailures }),
@@ -265,14 +290,16 @@ class TaskRunner implements Runner {
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
-      ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
     });
     // A place can free after the last task fact, and a queued task may wait for it.
     this.unwatchPlaces = limiter.onRelease(() => this.schedule());
     this.unwatch = this.store.watch((fact) => {
       if (fact.object?.type !== TASK_OBJECT_TYPE) return;
       const id = fact.object.id;
-      queueMicrotask(() => this.changed(id));
+      // The end of a merge schedules the next merge and the queue itself.
+      const schedule = fact.cause !== "tasks:merged";
+      queueMicrotask(() => this.changed(id, schedule));
     });
     this.watchHome();
     for (const project of this.served) this.watchProject(project);
@@ -456,6 +483,11 @@ class TaskRunner implements Runner {
       if (!settingsRead.ok) {
         this.reportInvalid(projectSettingsPath(project.path), settingsRead.message);
       }
+      try {
+        ensureProjectBriefs(project.path, this.log);
+      } catch (error) {
+        this.log(`writing the brief in ${project.path} failed: ${messageOf(error)}`);
+      }
       const served = this.openServedProject(project, settingsRead.settings);
       this.byId.set(project.id, served);
       this.tasks.setProjectSettings(project.id, settingsRead.settings);
@@ -482,7 +514,7 @@ class TaskRunner implements Runner {
       this.retiredTasks.set(task.id, served);
     }
     this.byId.delete(served.id);
-    if (!this.byId.has(served.id)) this.tasks.unserveProject(served.id);
+    this.tasks.unserveProject(served.id);
   }
 
   async reply(taskId: string, text: string): Promise<Task> {
@@ -528,7 +560,7 @@ class TaskRunner implements Runner {
     this.retiredTasks.clear();
   }
 
-  private changed(id: string): void {
+  private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
     if (task?.state !== "working") this.retiredTasks.delete(id);
@@ -546,7 +578,7 @@ class TaskRunner implements Runner {
       });
     }
     if (task?.state === "working") this.drive(id);
-    this.schedule();
+    if (schedule) this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */
@@ -620,10 +652,12 @@ class TaskRunner implements Runner {
   }
 
   private async ensureChat(task: Task, project: Projects): Promise<void> {
+    const model = this.tasks.modelOf(task);
     const input = {
       agent: this.agentOf(task),
       folder: this.folderOf(task, project),
       access: taskAccess(project.settings(), task.review !== undefined),
+      ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
     else this.chats.configure(task.id, input);
@@ -771,6 +805,8 @@ class TaskRunner implements Runner {
         this.tasks.stepFailed(task.id, `merge failed: ${messageOf(error)}`);
       }
       return;
+    } finally {
+      this.schedule();
     }
     if (merged.state !== "done") return;
     const main = project.settings().mainBranch;

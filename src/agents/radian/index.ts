@@ -283,7 +283,17 @@ export class RadianAdapter implements AgentAdapter {
     if (this.options.provider !== undefined && flagValue(extra, "--provider") === undefined) {
       extra.push("--provider", this.options.provider);
     }
-    if (this.options.model !== undefined && flagValue(extra, "--model") === undefined) {
+    if (request.model !== undefined) {
+      const at = extra.findIndex((entry) => entry === "--model" || entry.startsWith("--model="));
+      if (at < 0) {
+        extra.push("--model", request.model);
+      } else if (extra[at] === "--model") {
+        if (at + 1 < extra.length) extra[at + 1] = request.model;
+        else extra.push(request.model);
+      } else {
+        extra[at] = `--model=${request.model}`;
+      }
+    } else if (this.options.model !== undefined && flagValue(extra, "--model") === undefined) {
       extra.push("--model", this.options.model);
     }
     const argv = [
