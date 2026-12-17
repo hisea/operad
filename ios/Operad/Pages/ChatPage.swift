@@ -109,10 +109,19 @@ struct MessageBubble: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.tint))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .agent:
-            Text(ChatText.render(message.text))
-                .foregroundStyle(message.failed == true ? Color.err : Color.ink)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ChatText.render(message.text))
+                    .foregroundStyle(message.failed == true ? Color.err : Color.ink)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let stats = ReplyStats.line(message) {
+                    Text(verbatim: stats)
+                        .font(.caption)
+                        .foregroundStyle(Color.weak)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("stat:\(message.id)")
+                }
+            }
         }
     }
 }
@@ -138,5 +147,43 @@ enum ChatText {
             }
         }
         return shown
+    }
+}
+
+/// The line under an agent's reply, "3m 48s · 86k tokens": how long it took
+/// and how many tokens it used, each only when the server knows it. The same
+/// forms as the desktop app's.
+enum ReplyStats {
+    static func line(_ message: Message) -> String? {
+        guard message.from == .agent else { return nil }
+        var parts: [String] = []
+        if let ms = message.tookMs { parts.append(took(ms)) }
+        if let count = message.tokens { parts.append(tokens(count)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "45s", "3m 48s", "1h 5m"; whole seconds, "<1s" under half a second.
+    static func took(_ ms: Int) -> String {
+        let total = Int((Double(ms) / 1000).rounded())
+        if total < 1 { return "<1s" }
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 { return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m" }
+        if minutes > 0 { return seconds == 0 ? "\(minutes)m" : "\(minutes)m \(seconds)s" }
+        return "\(seconds)s"
+    }
+
+    /// The count under 1,000, then "1.5k", "86k", "1.2M".
+    static func tokens(_ count: Int) -> String {
+        let word = count == 1 ? "token" : "tokens"
+        func tenths(_ value: Double) -> String {
+            let rounded = (value * 10).rounded() / 10
+            return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
+        }
+        if count < 1000 { return "\(count) \(word)" }
+        if count < 10_000 { return "\(tenths(Double(count) / 1000))k \(word)" }
+        if count < 999_500 { return "\(Int((Double(count) / 1000).rounded()))k \(word)" }
+        return "\(tenths(Double(count) / 1_000_000))M \(word)"
     }
 }

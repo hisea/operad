@@ -169,6 +169,16 @@ export interface Message {
   readonly attachments: readonly Attachment[];
   /** The agent ended its reply without finishing. */
   readonly failed?: boolean;
+  /**
+   * How long an agent's reply took, in milliseconds, from the start of its turn to its last
+   * piece. Absent when not known.
+   */
+  readonly tookMs?: number;
+  /**
+   * The input and output tokens an agent's reply used, as its agent reported them. Absent when
+   * the agent reported none.
+   */
+  readonly tokens?: number;
   readonly time: number;
 }
 
