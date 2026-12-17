@@ -366,8 +366,8 @@ class ChatService implements Chats {
   }
 
   async run(id: string): Promise<void> {
-    await this.requireChat(id);
-    await this.ensureDrain(id);
+    // The drain exists before anything is awaited, so a stop right after finds it.
+    await this.ensureDrain(requireText(id, "chat id"));
   }
 
   async stop(id: string): Promise<void> {
@@ -603,6 +603,8 @@ class ChatService implements Chats {
   }
 
   private async drainLoop(chatId: string): Promise<void> {
+    await this.ready;
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) throw new ChatNotFoundError(chatId);
     for (;;) {
       const facts = await this.readFacts(chatId);
       const read = readChatFacts(facts);

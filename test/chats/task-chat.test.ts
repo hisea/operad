@@ -41,6 +41,15 @@ describe("a task's chat", () => {
     taken?.release();
   });
 
+  test("a stop right after run keeps the session from starting", async () => {
+    const { adapter, chats } = await chat();
+    await chats.post("t", { text: "do it" });
+    const round = chats.run("t");
+    await chats.stop("t");
+    await round;
+    expect(adapter.sessions).toHaveLength(0);
+  });
+
   test("a note is never answered, and a new session is not resumed", async () => {
     const { adapter, chats } = await chat();
     const sent = chats.sendMessage("t", { text: "one" });
