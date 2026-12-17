@@ -9,6 +9,7 @@ import {
   capLogText,
   createProjectLogger,
   defaultProjectSettings,
+  fileMatchesGlob,
   logCutLine,
   openProjectTask,
   openProjects,
@@ -36,6 +37,55 @@ describe("project settings", () => {
     expect(Object.keys(schema.properties)).toContain("queues");
     expect(Object.keys(schema.properties)).toContain("doneBy");
     expect(Object.keys(schema.properties)).toContain("openerMayAccept");
+    expect(Object.keys(schema.properties)).toContain("acceptByPerson");
+  });
+
+  test("acceptByPerson globs and review.acceptWhenClean validate and fill defaults", () => {
+    const settings = validateProjectSettings({
+      review: { queue: "default", acceptWhenClean: true },
+      acceptByPerson: ["src/platform/**", "docs/*.md"],
+    });
+    expect(settings.review).toEqual({
+      queue: "default",
+      rounds: 2,
+      acceptWhenClean: true,
+    });
+    expect(settings.acceptByPerson).toEqual(["src/platform/**", "docs/*.md"]);
+    expect(validateProjectSettings({}).acceptByPerson).toEqual([]);
+    expect(validateProjectSettings({ review: { queue: "default" } }).review).toEqual({
+      queue: "default",
+      rounds: 2,
+      acceptWhenClean: false,
+    });
+    expect(() => validateProjectSettings({ acceptByPerson: "src/**" })).toThrow(
+      /acceptByPerson/,
+    );
+    expect(() => validateProjectSettings({ acceptByPerson: [""] })).toThrow(
+      /acceptByPerson\[0\]/,
+    );
+    expect(() =>
+      validateProjectSettings({
+        review: { queue: "default", acceptWhenClean: "yes" },
+      }),
+    ).toThrow(/review\.acceptWhenClean/);
+    expect(fileMatchesGlob("src/platform/**", "src/platform/a/b.ts")).toBe(true);
+    expect(fileMatchesGlob("src/platform/**", "src/platformx/a.ts")).toBe(false);
+    expect(fileMatchesGlob("docs/*.md", "docs/a.md")).toBe(true);
+    expect(fileMatchesGlob("docs/*.md", "docs/sub/a.md")).toBe(false);
+    expect(fileMatchesGlob("**/*.ts", "a.ts")).toBe(true);
+    expect(fileMatchesGlob("a/**/b.ts", "a/b.ts")).toBe(true);
+    expect(fileMatchesGlob("a/**/b.ts", "a/x/y/b.ts")).toBe(true);
+    expect(validateProjectSettings({ acceptByPerson: ["./src/**"] }).acceptByPerson).toEqual([
+      "src/**",
+    ]);
+    expect(fileMatchesGlob("./docs/*.md", "./docs/a.md")).toBe(true);
+    expect(fileMatchesGlob("./src/**", "src/a/b.ts")).toBe(true);
+    expect(fileMatchesGlob("src/**", "./src/a/b.ts")).toBe(true);
+    expect(() => validateProjectSettings({ acceptByPerson: ["../src/**"] })).toThrow(
+      /acceptByPerson\[0\].*\.\./,
+    );
+    expect(() => fileMatchesGlob("src/../x/**", "src/x/a.ts")).toThrow(/\.\./);
+    expect(() => fileMatchesGlob("src/**", "src/../x/a.ts")).toThrow(/\.\./);
   });
 
   test("validates every project setting and fills defaults", () => {

@@ -161,6 +161,11 @@
           "minimum": 1,
           "default": 2,
           "description": "How many rounds with major findings the server sends back before the task waits in the inbox."
+        },
+        "acceptWhenClean": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the server accepts a reviewed task when its review has no critical or major finding and no changed file matches acceptByPerson."
         }
       },
       "required": [
@@ -240,6 +245,15 @@
       "type": "boolean",
       "default": false,
       "description": "Whether the chat or session that opened a task may accept it as done once its checks passed."
+    },
+    "acceptByPerson": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": [],
+      "description": "Glob patterns of files, from the project root, whose changes only the person accepts; ** matches any depth and * matches one name."
     },
     "doneBy": {
       "type": "string",
