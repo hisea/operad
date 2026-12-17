@@ -1,21 +1,19 @@
 // What the app reaches outside itself, each through a capability nsh.json
 // lists: the settings file in the old operad-desktop folder, the server
-// home's serve.json, the `operad` command, the keychain of the desktop's own
+// home's serve.json, the `operad` command (./operad.ts), the keychain of the desktop's own
 // module, the person (a dialog) and time. The logic in ../src/logic takes
 // these as ports; the tests stand in for the modules themselves.
-import process, { run } from "process";
+import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
 import { Keychain } from "operad-desktop-native";
 import type { Choice } from "../src/logic/host";
-import { absoluteFoldersOnly, ensureService, serverHome, type CommandResult, type LocalResult } from "../src/logic/service";
+import { ensureService, serverHome, type CommandResult, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import { askedOf, choiceOf, settingsFileIn, settingsFolderOf, withAsked, withChoice } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
-
-/** `operad serve install` and `operad serve token` take longer than nsh's default 30 seconds on a slow machine. */
-const OPERAD_TIMEOUT_MS = 120_000;
+import { runOperad } from "./operad";
 
 async function readText(path: string): Promise<string | undefined> {
   try {
@@ -48,17 +46,9 @@ async function writeSettings(text: string): Promise<void> {
   await writeFile(file, text);
 }
 
-/** Runs `operad` from the PATH's absolute folders only, in the home folder; undefined when there is none to run. */
+/** Runs `operad` in the home folder; undefined when no absolute PATH folder has it. */
 async function operad(args: readonly string[]): Promise<CommandResult | undefined> {
-  const path = process.env["PATH"] ?? "";
-  if (!absoluteFoldersOnly(path, process.platform)) return undefined;
-  try {
-    const result = await run("operad", [...args], { cwd: await home(), timeoutMs: OPERAD_TIMEOUT_MS });
-    return { code: result.code ?? null, stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    if (typeof error === "object" && error !== null && Reflect.get(error, "code") === "ENOENT") return undefined;
-    throw error;
-  }
+  return runOperad(args, await home());
 }
 
 /** The one question about this computer's server. */

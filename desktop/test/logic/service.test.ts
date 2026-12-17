@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  absoluteFoldersOnly,
   ensureService,
   LOCAL_CLIENT,
   serverHome,
@@ -130,18 +129,6 @@ describe("ensureService", () => {
       message: "the app's token could not be made: the server refused it",
     });
     expect(bad.items.size).toBe(0);
-  });
-});
-
-describe("absoluteFoldersOnly", () => {
-  test("takes a PATH of absolute folders only", () => {
-    expect(absoluteFoldersOnly("/usr/bin:/opt/homebrew/bin", "macos")).toBe(true);
-    expect(absoluteFoldersOnly("/usr/bin::/bin", "macos")).toBe(false);
-    expect(absoluteFoldersOnly("/usr/bin:bin", "macos")).toBe(false);
-    expect(absoluteFoldersOnly(".:/usr/bin", "linux")).toBe(false);
-    expect(absoluteFoldersOnly("", "macos")).toBe(false);
-    expect(absoluteFoldersOnly("C:\\Windows;C:\\Tools", "windows")).toBe(true);
-    expect(absoluteFoldersOnly("C:\\Windows;tools", "windows")).toBe(false);
   });
 });
 

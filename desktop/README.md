@@ -33,9 +33,13 @@ later task removes the Electrobun code. It keeps the identity
   asks once and registers the server as the person's service with
   `operad serve install`, then waits for it to answer, and makes its token
   with `operad serve token --client "operad desktop"`. Until operad is packaged
-  into the app, it runs `operad` from PATH, and only when every PATH folder is
-  absolute, in the home folder. A person who said no pairs, or presses
-  This computer on the server page.
+  into the app, it runs `operad` from PATH, in the home folder
+  (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
+  order, passing over empty and relative entries; `operad-path-check/` checks
+  that for real. When none of them has `operad` the app says so. nsh 0.10
+  gives a child no environment of its own, so `operad` itself runs with the
+  host's PATH as it is, relative entries included. A person who said no
+  pairs, or presses This computer on the server page.
 - **Pairing.** By the pasted link or an address and a token. The token is kept
   in the keychain through `operad-desktop-native`, and only after the server
   took it.
@@ -51,11 +55,11 @@ later task removes the Electrobun code. It keeps the identity
 `nsh.json` grants what this needs: the tray (`application`), windows, the home
 folder's path, http to any host but only under `/v1/`, reading and writing
 under the home folder (the settings and `serve.json`; nsh also needs the home
-folder as a write root to run `operad` there), running `operad` with PATH and
+folder as a write root to run `operad` there), running `operad` with
 `OPERAD_HOME`, and opening https links.
 
 ```sh
-cd app && nsh check && nsh test   # verify-desktop.sh runs both
+cd app && nsh check && nsh test   # verify-desktop.sh runs both, and operad-path-check
 cd app && nsh run App.tsx         # the app, in a development host
 ```
 

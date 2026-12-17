@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsc -b",
-    "lint": "oxlint src test scripts bin desktop/src desktop/test",
+    "lint": "bun scripts/lint.ts",
     "test": "bun test",
     "verify": "bash scripts/verify.sh"
   },

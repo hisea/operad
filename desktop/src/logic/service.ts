@@ -48,9 +48,8 @@ export interface ServicePorts {
   /** The text of the server home's `serve.json`, undefined when there is none. */
   readonly readServeFile: () => Promise<string | undefined>;
   /**
-   * Runs `operad` with `args`, from the PATH's absolute folders, in the
-   * person's home folder; undefined when this computer has no `operad` the
-   * app may run.
+   * Runs `operad` with `args`, found in the PATH's absolute folders, in the
+   * person's home folder; undefined when none of them has it.
    */
   readonly operad: (args: readonly string[]) => Promise<CommandResult | undefined>;
   /** Asks the person whether to register the server here; true for yes. */
@@ -152,17 +151,6 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
     return { state: "failed", message: messageOf(error) };
   }
   return { state: "running", url, token };
-}
-
-/**
- * Whether every folder of `path` is absolute, so a command found on it does
- * not depend on the folder the app runs in. An empty PATH has none.
- */
-export function absoluteFoldersOnly(path: string, platform: string): boolean {
-  const windows = platform === "windows";
-  const folders = path.split(windows ? ";" : ":");
-  if (path === "" || folders.length === 0) return false;
-  return folders.every((folder) => (windows ? /^(?:[a-zA-Z]:\\|\\\\)/.test(folder) : folder.startsWith("/")));
 }
 
 /** The server's home, as `operad` finds it: `OPERAD_HOME`, else `.operad-next` in the person's home folder. */

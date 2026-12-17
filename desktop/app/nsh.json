@@ -12,7 +12,7 @@
     "windows": { "kinds": ["normal"] },
     "network": { "http": [{ "host": "*", "schemes": ["http", "https"], "pathPrefixes": ["/v1/"] }] },
     "fs": { "read": ["${homeDir}"], "write": ["${homeDir}"] },
-    "process": { "execute": ["operad"], "env": ["PATH", "OPERAD_HOME"] },
+    "process": { "execute": ["operad"], "env": ["OPERAD_HOME"] },
     "openUrl": { "schemes": ["https"] }
   }
 }

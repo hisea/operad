@@ -1056,3 +1056,5 @@ merge.
 | 261217-ndk3-M11 | desktop/app/pages.tsx | a refused Done never offered Done anyway | App.test.tsx › a Done refused for failed checks asks once more and confirms past them (nsh test) |
 | 261217-ndk3-M12 | desktop/app/App.tsx | the tray never read the inbox again | App.test.tsx › the tray shows how many things wait, read again every 30 seconds (nsh test) |
 | 261217-ndk3-M13 | desktop/app/ports.ts | ran operad from a PATH with a relative folder | App.test.tsx › runs operad only from a PATH of absolute folders (nsh test) |
+| 261217-ndk3-M14 | desktop/app/operad.ts | refused to run operad when the PATH had a relative or empty folder, instead of finding it in the absolute ones | operad-path-check/App.test.tsx › runs operad from the PATH's absolute folders only, passing over relative and empty ones (nsh test, PATH rel:.::<abs>:/usr/bin:/bin) |
+| 261217-ndk3-M15 | desktop/app/operad.ts | passed on nsh's not-found error instead of saying no PATH folder has operad | operad-path-check/App.test.tsx › finds no operad when only relative and empty PATH entries have one (nsh test, PATH rel:.::/usr/bin:/bin) |
