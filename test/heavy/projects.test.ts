@@ -1429,6 +1429,7 @@ describe("projects rework fixes", () => {
       const outcome = await projects.runPrepare("t1", controller.signal);
       expect(outcome.kind).toBe("skipped");
       expect(existsSync(marker)).toBe(false);
+      expect(existsSync(projects.worktreePath("t1"))).toBe(false);
       expect(projects.tasks.get("t1")).toMatchObject({ state: "working", step: "prepare" });
     } finally {
       store.close();

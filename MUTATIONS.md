@@ -1016,3 +1016,14 @@ merge.
 | 261217-brm9-M4 | src/projects/merge.ts | did not pass the stop signal to the merge gate's check command | after the server is stopped > a merge cut off by the stop is redone once after a restart |
 | 261217-brm9-M5 | src/projects/merge.ts | did not treat a merged work commit that is an ancestor of main as already in main | after the server is stopped > a merge whose main was already written finishes on restart without applying it again |
 | 261217-brm9-M6 | src/cli/main.ts | added the old command timeout back to the serve stop bound | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-sc5g-M1 | src/tasks/runner.ts | stop did not await the running merge attempts | after the server is stopped > a merge command that ignores TERM has its group gone when the stop returns |
+| 261217-sc5g-M2 | src/projects/merge.ts | a single merge attempt was not kept for the stop to await | after the server is stopped > a merge command that ignores TERM has its group gone when the stop returns |
+| 261217-sc5g-M3 | src/projects/merge.ts | a batch merge attempt was not kept for the stop to await | after the server is stopped > a stop during a batch merged check stops its command and keeps the tasks in merge |
+| 261217-sc5g-M4 | src/projects/projects.ts | a check cut off by the stop saved a failed check record | after the server is stopped > a check cut off by the stop stays at check and runs again after a restart |
+| 261217-sc5g-M5 | src/projects/merge.ts | a missing or empty work list did not recognise the branch head already in main | projects rework fixes > missing or empty check work falls back to the branch head's ancestry |
+| 261217-sc5g-M6 | src/tasks/runner.ts | a stop counted toward MAX_CONTINUES | after the server is stopped > more than three stops in a row during work do not count toward the repeat limit |
+| 261217-sc5g-M7 | src/tasks/runner.ts | a stopped driver still logged and marked its task failed | after the server is stopped > the closed guard in drive does not record a failure after a stop |
+| 261217-sc5g-M8 | src/tasks/runner.ts | a merge error after stop still failed the task | after the server is stopped > the closed guard in merge does not record a failure after a stop |
+| 261217-sc5g-M9 | src/projects/projects.ts | an already aborted prepare still made the worktree and ran | projects rework fixes > a prepare already aborted before it starts runs no command |
+| 261217-sc5g-M10 | src/projects/merge.ts | a batch's combined signal listened only to its first request | projects rework fixes > aborting one request in a merge batch cancels the batch command and checks the rest alone |
+| 261217-sc5g-M11 | src/projects/merge.ts | recreateGateWorktree left a leftover gate in place | projects rework fixes > recreateGateWorktree removes a leftover gate and its uncommitted files |
