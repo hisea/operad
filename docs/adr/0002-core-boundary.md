@@ -24,8 +24,8 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 
 ### D2: The words a person sees
 
-- Six nouns: **bot**, **project**, **chat**, **task**, **queue** and **pending** (the list of what waits for a person).
-- A task's five states: **Queued**, **Working**, **Pending**, **Done** and **Closed**. A task in the state Pending is the same thing as an item in the pending list.
+- Six nouns: **bot**, **project**, **chat**, **task**, **queue** and **inbox** (收件箱: the list of what waits for a person; named pending until 2026-12-17, owner).
+- A task's five states: **Queued**, **Working**, **Pending**, **Done** and **Closed**. A task in the state Pending is in the inbox, and so is a question a working task asks the person.
 - A task's four actions: **Done**, **Close**, **Move to front** and **Run checks again**.
 - **Report** (汇报): a message a task sends to its opener about its progress; a silent report is recorded in the task but notifies nobody (owner, 2026-12-16).
 - **Auto mode** (自动模式): Claude Code's own permission mode in which claude's classifier approves or refuses each call without asking a person. A task runs claude in it; a person sees the word only when claude did not start in it and the task fails for that reason (owner, 2026-12-17).
@@ -87,7 +87,7 @@ A project's settings file holds what a task gets when it names nothing else: the
 
 ### D10: Clients have fixed pages
 
-The HTTP interface has fixed resources for bots, projects, chats, tasks and pending. A client has a page for each and one chat page shared by bots, projects and tasks. The server describes no layout.
+The HTTP interface has fixed resources for bots, projects, chats, tasks and the inbox. A client has a page for each and one chat page shared by bots, projects and tasks. The server describes no layout.
 
 ### D11: No command line for daily work
 
