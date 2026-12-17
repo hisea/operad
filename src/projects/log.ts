@@ -15,41 +15,33 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-
-/** The home folder: `OPERAD_HOME`, else `~/.operad-next`. */
-export function operadHome(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): string {
-  const given = env["OPERAD_HOME"];
-  return resolve(
-    given !== undefined && given.length > 0 ? given : join(homedir(), ".operad-next"),
-  );
-}
 
 export interface ProjectLogLocation {
   readonly projectPath: string;
   readonly projectId?: string | undefined;
   readonly logDirectory?: string | undefined;
   readonly home?: string | undefined;
-  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 /** Where a project's prepare, check and merge logs go, under the server home. */
 export function projectLogDirectory(home: string, project: string): string {
-  return join(home, "logs", safeLogName(project));
+  const root = resolve(home, "logs");
+  const directory = resolve(root, safeLogName(project));
+  if (dirname(directory) !== root) {
+    throw new Error(`project log folder "${project}" is not a folder inside ${root}`);
+  }
+  return directory;
 }
 
 /** A project's log folder from a caller's options, defaulting under the server home. */
 export function projectLogDirectoryFor(options: ProjectLogLocation): string {
   if (options.logDirectory !== undefined) return options.logDirectory;
-  const home =
-    options.home !== undefined && options.home.length > 0
-      ? resolve(options.home)
-      : operadHome(options.env ?? process.env);
-  return projectLogDirectory(home, options.projectId ?? basename(options.projectPath));
+  if (options.home === undefined || options.home.length === 0) {
+    throw new Error("project logs need the server home");
+  }
+  return projectLogDirectory(options.home, options.projectId ?? basename(options.projectPath));
 }
 
 /** The bytes kept from the start of a log. */
@@ -165,10 +157,11 @@ export interface ProjectLogger {
   readFrom?(offset: number): Promise<string>;
 }
 
-/** A name safe for a log file, bounded so a long task id cannot break the filesystem. */
+/** A name safe for a log file or folder, bounded so a long task id cannot break the filesystem. */
 export function safeLogName(name: string): string {
-  const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
-  if (safe.length <= 100) return safe.length === 0 ? "_" : safe;
+  const cleaned = name.replace(/[^A-Za-z0-9._-]/g, "_");
+  const safe = cleaned.replace(/^\.+/, (dots) => "_".repeat(dots.length)) || "_";
+  if (safe.length <= 100) return safe;
   const hash = createHash("sha256").update(safe).digest("hex").slice(0, 8);
   return `${safe.slice(0, 90)}-${hash}`;
 }

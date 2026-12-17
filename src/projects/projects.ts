@@ -90,7 +90,7 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings,
     ...(options.store === undefined ? {} : { store: options.store }),
-    logDirectory: projectLogDirectoryFor(options),
+    ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -352,7 +352,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         settings: context.settings,
         ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
         ...(context.store === undefined ? {} : { store: context.store }),
-        logDirectory: context.logDirectory,
+        ...(context.logDirectory === undefined ? {} : { logDirectory: context.logDirectory }),
         ...(context.home === undefined ? {} : { home: context.home }),
         ...(context.env === undefined ? {} : { env: context.env }),
         ...(context.clock === undefined ? {} : { clock: context.clock }),
@@ -579,13 +579,7 @@ export function openProjects(options: ProjectsOptions): Projects {
   let settings = resolveProjectSettings(
     options.settings ?? loadProjectSettingsSync(projectPath),
   );
-  const logDirectory = projectLogDirectoryFor({
-    projectPath,
-    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
-    ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
-    ...(options.home === undefined ? {} : { home: options.home }),
-    ...(options.env === undefined ? {} : { env: options.env }),
-  });
+  const logDirectory = options.logDirectory;
   const context: MergeContext = {
     projectPath,
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
@@ -593,7 +587,7 @@ export function openProjects(options: ProjectsOptions): Projects {
       return settings;
     },
     store: options.store,
-    logDirectory,
+    ...(logDirectory === undefined ? {} : { logDirectory }),
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -605,7 +599,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         settings,
         store: options.store,
-        logDirectory,
+        ...(logDirectory === undefined ? {} : { logDirectory }),
         ...(options.home === undefined ? {} : { home: options.home }),
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -625,7 +619,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings,
     store: options.store,
-    logDirectory,
+    ...(logDirectory === undefined ? {} : { logDirectory }),
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),

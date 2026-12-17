@@ -669,3 +669,7 @@ merge.
 | 261217-wzxp-M14 | src/connection/tools.ts | dropped added from each read_task instruction entry | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M15 | src/tasks/runner.ts | did not record the server-added text on the task's message | who sent a task's chat messages > instructions keep server-added failure text out of the chat slice |
 | 261217-wzxp-M16 | src/connection/tools.ts | showed the brief in an instruction's text instead of the opener text and brief name | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
+| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
+| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
+| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
+| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |

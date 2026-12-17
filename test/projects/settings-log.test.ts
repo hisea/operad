@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   LOG_HEAD_BYTES,
   LOG_TAIL_BYTES,
@@ -14,6 +14,7 @@ import {
   openProjects,
   openStore,
   openTasks,
+  projectLogDirectory,
   readProjectSettings,
   validateProjectSettings,
 } from "../../src/index.ts";
@@ -278,5 +279,24 @@ describe("check log capping", () => {
     await logger.cap();
     expect(statSync(logger.path).size).toBeLessThanOrEqual(300 + 200);
     expect(readFileSync(logger.path, "utf8")).toContain("bytes were cut from this log");
+  });
+});
+
+describe("project log folders", () => {
+  test("every project name stays one folder inside the home logs", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const logs = join(home, "logs");
+    const names = ["..", ".", ".x", "a/b", "a\\b", "/tmp/escape", "C:\\escape"];
+    for (const name of names) {
+      const directory = projectLogDirectory(home, name);
+      expect(dirname(directory)).toBe(logs);
+      const folder = basename(directory);
+      expect(folder.length).toBeGreaterThan(0);
+      expect(folder.startsWith(".")).toBe(false);
+      expect(folder).not.toMatch(/^\.+$/);
+      expect(folder).not.toContain("/");
+      expect(folder).not.toContain("\\");
+    }
   });
 });

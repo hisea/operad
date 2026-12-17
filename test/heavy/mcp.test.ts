@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { saveCheckRecord } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, ok, open, refused } from "../connection/support.ts";
 
@@ -108,6 +109,29 @@ describe("MCP over a git project", () => {
       expect(await f.alpha.runChecks(review)).toMatchObject({ fails: 1 });
       await ok(f, "close_task", { task: review });
     }
+    await f.stop();
+  });
+
+  test("a missing check log gives a one-line reason in read_task", async () => {
+    const f = await fixture();
+    const task = await open(f, "old-log");
+    const oldPath = join(f.alpha.projectPath, ".operad", "logs", "gone.log");
+    saveCheckRecord(f.store, f.alpha.projectPath, {
+      taskId: task,
+      repository: f.alpha.projectPath,
+      revision: 0,
+      commit: "",
+      passed: true,
+      work: [],
+      changedTree: false,
+      log: oldPath,
+      at: 1,
+    });
+    const read = await ok(f, "read_task", { task });
+    expect(read.check).toMatchObject({
+      passed: true,
+      log_tail: "the check log is no longer there",
+    });
     await f.stop();
   });
 
