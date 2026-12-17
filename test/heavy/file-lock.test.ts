@@ -97,8 +97,10 @@ function startQueue(
 ): () => Promise<number> {
   const starts: number[] = [];
   const waiting: StartWaiter[] = [];
+  let failure: Error | undefined;
   const fail = (error: Error): void => {
-    for (const waiter of waiting.splice(0)) waiter.reject(error);
+    if (failure === undefined) failure = error;
+    for (const waiter of waiting.splice(0)) waiter.reject(failure);
   };
   for (const child of children) {
     const reader = child.stdout.getReader();
@@ -106,37 +108,59 @@ function startQueue(
     let text = "";
     let sawStart = false;
     void (async () => {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (value !== undefined) text += decoder.decode(value, { stream: true });
+      try {
         for (;;) {
-          const newline = text.indexOf("\n");
-          if (newline < 0) break;
-          const line = text.slice(0, newline);
-          text = text.slice(newline + 1);
-          if (!line.startsWith("start ")) continue;
-          sawStart = true;
-          const pid = checkedPid(line.slice("start ".length), "a lock holder's start line");
-          const waiter = waiting.shift();
-          if (waiter === undefined) starts.push(pid);
-          else waiter.resolve(pid);
+          const { value, done } = await reader.read();
+          if (value !== undefined) text += decoder.decode(value, { stream: true });
+          for (;;) {
+            const newline = text.indexOf("\n");
+            if (newline < 0) break;
+            const line = text.slice(0, newline);
+            text = text.slice(newline + 1);
+            if (!line.startsWith("start ")) continue;
+            sawStart = true;
+            const pid = checkedPid(line.slice("start ".length), "a lock holder's start line");
+            const waiter = waiting.shift();
+            if (waiter === undefined) starts.push(pid);
+            else waiter.resolve(pid);
+          }
+          if (done) {
+            if (!sawStart) fail(new Error("a holder ended before it acquired the lock"));
+            return;
+          }
         }
-        if (done) {
-          reader.releaseLock();
-          if (!sawStart) fail(new Error("a holder ended before it acquired the lock"));
-          return;
-        }
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        reader.releaseLock();
       }
     })();
   }
   return () => {
     const pid = starts.shift();
     if (pid !== undefined) return Promise.resolve(pid);
+    if (failure !== undefined) return Promise.reject(failure);
     return new Promise<number>((resolve, reject) => {
       waiting.push({ resolve, reject });
     });
   };
 }
+
+describe("the lock holder start reader", () => {
+  test("a bad start line rejects the waiting test with the pid message", async () => {
+    const child = {
+      stdout: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("start 0\n"));
+          controller.close();
+        },
+      }),
+    };
+    await expect(startQueue([child])()).rejects.toThrow(
+      "a lock holder's start line gave \"0\", which is not an integer above 1",
+    );
+  }, 1_000);
+});
 
 describe("the lock file", () => {
   test("a crash between the tmp write and the link leaves no lock", async () => {

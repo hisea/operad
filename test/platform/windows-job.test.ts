@@ -332,7 +332,7 @@ describe("a Windows launcher", () => {
       shell: testShell(),
       warn: (message) => warnings.push(message),
     });
-    const pid = started.child.pid ?? 0;
+    const pid = checkedPid(started.child.pid, "the Windows line child");
     expect(pid).toBeGreaterThan(0);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     const exited = new Promise<void>((resolve) => started.child.once("exit", () => resolve()));
@@ -387,7 +387,7 @@ describe("a Windows launcher", () => {
     const closed = new Promise<void>((resolve) => started.child.once("close", () => resolve()));
     writeFileSync(release, "go\n");
     await closed;
-    killWindowsTree(kernel, started.child.pid ?? 0, "SIGKILL");
+    killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
   }, 20_000);
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {
@@ -861,7 +861,7 @@ windowsOnly("on Windows", () => {
         cwd: root,
         env: { ...process.env },
       });
-      startedPid = started.child.pid ?? 0;
+      startedPid = checkedPid(started.child.pid, "the Windows step line child");
       trackRoot(started.child.pid);
     });
     expect(startedPid).toBeGreaterThan(0);
