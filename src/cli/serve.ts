@@ -111,19 +111,27 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     };
     ensureBriefs(projects.projects.map((project) => project.path));
     let refreshing = Promise.resolve();
-    const stopProjectsWatch = watchDirectory(home, (name) => {
-      if (name !== null && name !== "projects.json") return;
+    const refreshProjects = (report: boolean): void => {
       refreshing = refreshing
         .then(async () => {
           const latest = await readHomeProjects(home);
           if (latest.ok) ensureBriefs(latest.projects.map((project) => project.path));
+          else if (report) log(latest.message);
         })
         .catch((error: unknown) => {
-          log(`reading projects.json again failed: ${messageOf(error)}`);
+          if (report) log(`reading projects.json again failed: ${messageOf(error)}`);
         });
+    };
+    const stopProjectsWatch = watchDirectory(home, (name) => {
+      if (name !== null && name !== "projects.json") return;
+      refreshProjects(true);
     });
+    // A directory watch can drop an event on some platforms; this fallback
+    // reads the file again so a newly added project still gets its briefs.
+    const stopProjectsPoll = repeatEvery(1_000, () => refreshProjects(false));
     undo.push(async () => {
       stopProjectsWatch();
+      stopProjectsPoll();
       await refreshing;
     });
 
