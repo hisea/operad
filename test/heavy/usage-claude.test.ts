@@ -6,7 +6,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -20,15 +20,17 @@ import {
 } from "../../src/agents/index.ts";
 import {
   listEnvCarriers,
+  type Clock,
   type JobHandle,
   type JobKernel,
 } from "../../src/platform/index.ts";
 import {
   alive,
   cleanupTempRoots,
+  manualClock,
   tempRoot,
-  waitForGone,
-  waitForPid,
+  waitForFileEvent,
+  waitForPidEvent,
 } from "../support.ts";
 
 const root = await tempRoot("operad-usage-claude-heavy-");
@@ -39,18 +41,6 @@ const FAKE_LAUNCHER = fileURLToPath(new URL("../fixtures/windows-launcher-fake.t
 
 afterAll(cleanupTempRoots);
 
-async function waitForCarrier(marker: string, present: boolean, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const found = (await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length;
-    if ((found > 0) === present) return;
-    if (Date.now() >= deadline) {
-      throw new Error(`marker ${marker} was ${present ? "not found" : "still present"} after ${timeoutMs} ms`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 describe("the claude usage session", () => {
   test("the home's install is loaded, asks once without a prompt, and leaves no claude behind", async () => {
     const home = await tempRoot("operad-usage-sdk-");
@@ -58,6 +48,7 @@ describe("the claude usage session", () => {
     const packageDirectory = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk");
     mkdirSync(packageDirectory, { recursive: true });
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "operad-plugins", private: true }));
+    const exitFile = join(root, "sdk-child.exit");
     writeFileSync(
       join(packageDirectory, "package.json"),
       JSON.stringify({
@@ -68,18 +59,22 @@ describe("the claude usage session", () => {
       }),
     );
     // A fake SDK whose close leaves the claude it started running, so the
-    // reading's own stop is what ends it.
+    // reading's own stop is what ends it. The child blocks on its stdin.
     writeFileSync(
       join(packageDirectory, "index.js"),
       [
         'import { spawn } from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
         "export const calls = [];",
+        "export const children = [];",
         "export let promptFirst;",
         "export function query(params) {",
-        '  const child = spawn(process.execPath, ["-e", "await Bun.sleep(30_000)"], {',
+        '  const child = spawn(process.execPath, ["-e", "for await (const _ of Bun.stdin.stream()) {}"], {',
         "    env: params.options.env,",
-        '    stdio: "ignore",',
+        '    stdio: ["pipe", "ignore", "ignore"],',
         "  });",
+        "  children.push(child);",
+        `  child.once("exit", () => writeFileSync(${JSON.stringify(exitFile)}, "gone\\n"));`,
         "  promptFirst =",
         '    typeof params.prompt === "string"',
         '      ? Promise.resolve({ type: "user", content: params.prompt })',
@@ -102,7 +97,7 @@ describe("the claude usage session", () => {
     );
     const entry = join(packageDirectory, "index.js");
     expect(claudeSdkEntry(home)).toBe(entry);
-    const answer = await askClaudeUsage(fakeClaude, 5_000, home);
+    const answer = await askClaudeUsage(fakeClaude, 5_000, home, manualClock());
     expect(parseClaudeUsage(answer)).toEqual({
       plan: "max",
       windows: [{ label: "5h", usedPercent: 5 }],
@@ -128,8 +123,8 @@ describe("the claude usage session", () => {
     expect(loaded.calls.slice(1)).toEqual([{ skipBehaviors: true }, { closed: true }]);
     expect(start?.marker).toBeString();
     try {
-      await waitForCarrier(start?.marker ?? "", false);
-      if (start?.child !== undefined) await waitForGone(start.child, 5_000);
+      await waitForFileEvent(exitFile);
+      expect(await listEnvCarriers(CLAUDE_SESSION_MARKER, start?.marker ?? "")).toEqual([]);
     } finally {
       if (start?.child !== undefined && alive(start.child)) process.kill(start.child, "SIGKILL");
     }
@@ -137,20 +132,42 @@ describe("the claude usage session", () => {
 
   test("a claude that outlives its close is stopped, so no reading leaves one", async () => {
     const marker = `usage-test-${process.pid}-${Date.now()}`;
+    const ready = join(root, "slow-claude.ready");
     const child = Bun.spawn({
-      cmd: [process.execPath, "-e", "await Bun.sleep(30_000)"],
+      cmd: [
+        process.execPath,
+        "-e",
+        `const { writeFileSync } = require("node:fs");\n` +
+          `process.on("SIGTERM", () => {});\n` +
+          `writeFileSync(${JSON.stringify(ready)}, String(process.pid));\n` +
+          "for await (const _ of Bun.stdin.stream()) {}\n" +
+          "await new Promise(() => {});\n",
+      ],
       env: { ...process.env, [CLAUDE_SESSION_MARKER]: marker },
-      stdin: "ignore",
+      stdin: "pipe",
       stdout: "ignore",
       stderr: "ignore",
     });
     const pid = child.pid;
     if (pid === undefined) throw new Error("the slow claude did not start");
+    const timers = manualClock();
+    let sleeps = 0;
+    const clock: Clock = {
+      setTimeout: (handler, ms) => timers.setTimeout(handler, ms),
+      clearTimeout: (handle) => timers.clearTimeout(handle),
+      sleep: async () => {
+        sleeps += 1;
+        child.kill("SIGKILL");
+        await child.exited;
+      },
+    };
     try {
-      await waitForCarrier(marker, true);
-      await stopClaudeSession(marker);
+      await waitForFileEvent(ready);
+      expect(readFileSync(ready, "utf8")).toBe(String(pid));
+      await stopClaudeSession(marker, clock);
+      expect(sleeps).toBe(1);
+      await child.exited;
       expect(await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).toEqual([]);
-      await waitForGone(pid, 5_000);
     } finally {
       if (alive(pid)) child.kill("SIGKILL");
     }
@@ -198,30 +215,29 @@ class FakeKernel implements JobKernel {
     }
   }
 
-  taskkillTree(pid: number): boolean {
-    try {
-      process.kill(pid, "SIGKILL");
-      return true;
-    } catch {
-      return false;
-    }
+  taskkillTree(): boolean {
+    // The fake kernel cannot end a real tree; the test kills its child itself.
+    return true;
   }
 }
 
 test("on Windows the reading starts claude in a job and its close ends that job", async () => {
   const script = join(root, "windows-claude.js");
   const pidFile = join(root, "windows-claude.pid");
+  const doneFile = join(root, "windows-claude.done");
   writeFileSync(
     script,
     `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` +
-      "setInterval(() => undefined, 1000);\n",
+      "for await (const _ of Bun.stdin.stream()) {}\n",
   );
   // A fake SDK that starts claude with the spawn it was handed, records which
-  // one that was, and answers one usage request.
+  // one that was, and answers one usage request. The launcher exits when its
+  // child exits; that exit is the event the test waits for after killing it.
   const sdkEntry = join(root, "fake-sdk-windows.mjs");
   writeFileSync(
     sdkEntry,
     [
+      'import { writeFileSync } from "node:fs";',
       "export const calls = [];",
       "export function query(params) {",
       "  calls.push({ spawn: typeof params.options.spawnClaudeCodeProcess });",
@@ -232,6 +248,7 @@ test("on Windows the reading starts claude in a job and its close ends that job"
       "    env: { ...process.env },",
       "    signal: new AbortController().signal,",
       "  });",
+      `  child?.once("exit", () => writeFileSync(${JSON.stringify(doneFile)}, "gone\\n"));`,
       "  return {",
       "    initializationResult: async () => ({}),",
       "    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({",
@@ -239,7 +256,7 @@ test("on Windows the reading starts claude in a job and its close ends that job"
       "      rate_limits_available: true,",
       "      rate_limits: { five_hour: { utilization: 5 } },",
       "    }),",
-      "    close: () => child?.stdin?.end(),",
+      "    close: () => calls.push({ closed: true }),",
       "  };",
       "}",
     ].join("\n"),
@@ -248,8 +265,9 @@ test("on Windows the reading starts claude in a job and its close ends that job"
   const session = await startClaudeSession(
     { sdkEntry, executable: "claude" },
     { platform: "win32", jobKernel: kernel, launcherPath: FAKE_LAUNCHER, warn: () => undefined },
+    manualClock(),
   );
-  const pid = await waitForPid(pidFile);
+  const pid = await waitForPidEvent(pidFile);
   expect(parseClaudeUsage(await session.askUsage())).toEqual({
     plan: "max",
     windows: [{ label: "5h", usedPercent: 5 }],
@@ -261,7 +279,8 @@ test("on Windows the reading starts claude in a job and its close ends that job"
       { terminated: true, closed: true },
     ]);
   } finally {
-    if (alive(pid)) process.kill(pid, "SIGKILL");
-    await waitForGone(pid, 5_000);
+    if (alive(pid)) process.kill(pid, "SIGTERM");
+    await waitForFileEvent(doneFile);
   }
+  expect(alive(pid)).toBe(false);
 }, 20_000);

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, systemClock, waitForChange } from "../src/platform/index.ts";
+import { listEnvCarriers, systemClock, watchDirectory } from "../src/platform/index.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -127,8 +127,7 @@ export async function cleanupTempRoots(): Promise<void> {
 }
 
 /**
- * Resolves when the file exists. A directory watch is the fast path; a look
- * every 100 ms besides covers an event a watch missed while it was starting.
+ * Resolves when the file exists, driven by the platform's directory watch.
  * With a deadline, throws once the time is past instead of waiting forever.
  */
 export async function waitForFile(
@@ -139,7 +138,48 @@ export async function waitForFile(
     if (deadline !== undefined && Date.now() > deadline) {
       throw new Error(`timed out waiting for ${path}`);
     }
-    await waitForChange(dirname(path), basename(path), 100);
+    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
+  }
+}
+
+/** Waits for one directory change, or for the ready check to hold after the watch starts. */
+function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let stopped = false;
+    let stop = (): void => undefined;
+    const finish = (): void => {
+      if (stopped || !ready()) return;
+      stopped = true;
+      stop();
+      resolve();
+    };
+    stop = watchDirectory(directory, (name) => {
+      if (name === null || name === entry) finish();
+    });
+    finish();
+  });
+}
+
+/** Resolves when the file exists, driven by the platform's directory watch only. */
+export async function waitForFileEvent(path: string): Promise<void> {
+  while (!existsSync(path)) {
+    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
+  }
+}
+
+/** Resolves with a valid pid from the file, driven by the platform's directory watch only. */
+export async function waitForPidEvent(path: string): Promise<number> {
+  const read = (): number | undefined => {
+    try {
+      return pidValue(readFileSync(path, "utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  for (;;) {
+    const pid = read();
+    if (pid !== undefined) return pid;
+    await waitForEntry(dirname(path), basename(path), () => read() !== undefined);
   }
 }
 
@@ -159,15 +199,7 @@ export function pidValue(text: string): number | undefined {
  * The file may exist empty before its write, so existence is not enough.
  */
 export async function waitForPid(path: string): Promise<number> {
-  for (;;) {
-    try {
-      const pid = pidValue(readFileSync(path, "utf8"));
-      if (pid !== undefined) return pid;
-    } catch {
-      // Not there yet.
-    }
-    await waitForChange(dirname(path), basename(path), 100);
-  }
+  return await waitForPidEvent(path);
 }
 
 /** True while `kill -0` finds the pid: a zombie its parent has not reaped still counts. */

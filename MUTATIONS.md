@@ -546,3 +546,6 @@ merge.
 | T-0005-M41 | src/agents/usage/sources/claude-sdk.ts | the stop left a claude that outlived the session close running | the claude usage session > a claude that outlives its close is stopped, so no reading leaves one |
 | T-0005-M42 | src/agents/usage/sources/claude-sdk.ts | the reading's prompt yielded a message, so a model would be called on every reading | the claude usage session > the home's install is loaded, asks once without a prompt, and leaves no claude behind |
 | T-0005-M43 | src/agents/usage/sources/claude-sdk.ts | the Windows session's close no longer ended the job its claude was started in | on Windows the reading starts claude in a job and its close ends that job |
+| 261217-fqja-M1 | src/agents/usage/runner.ts | the grace loop read the real Date.now with the injected clock.sleep | the real codex app-server process > stops an app-server that ignores TERM by killing its group |
+| 261217-fqja-M2 | src/agents/usage/sources/claude-sdk.ts | the carrier wait read the real Date.now and systemClock.sleep instead of the injected clock | the claude usage session > a claude that outlives its close is stopped, so no reading leaves one |
+| 261217-fqja-M3 | src/agents/settings.ts | a new default agent without a usage source was added | the providers the home's agents use have sources > every provider of every home agent has a usage source |
