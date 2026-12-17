@@ -122,6 +122,8 @@ export type ChatEvent =
       readonly questionId: string;
       readonly reason: "answered" | "closed";
       readonly answer?: AgentAnswer | undefined;
+      /** The opener session that relayed a person's answer, when one did. */
+      readonly relayedBy?: string | undefined;
     };
 
 /** A live stream of a chat's new events; close it or break out of the loop when done. */
@@ -151,6 +153,12 @@ export interface ChatsOptions {
   readonly newId?: (() => string) | undefined;
   /** Generates a message id; defaults to a random id. */
   readonly newMessageId?: (() => string) | undefined;
+}
+
+/** Who is passing an answer on to the session, when it is not the person. */
+export interface AnswerQuestionOptions {
+  /** The opener session id that relayed the person's answer. */
+  readonly relayedBy?: string | undefined;
 }
 
 /** The chats module on one store. */
@@ -186,7 +194,12 @@ export interface Chats {
    * Answers a pending question on the running session. False when the chat is
    * not running, the question is not open, or the agent refused the answer.
    */
-  answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean>;
+  answerQuestion(
+    id: string,
+    questionId: string,
+    answer: AgentAnswer,
+    options?: AnswerQuestionOptions,
+  ): Promise<boolean>;
 
   /** A live stream of the chat's new events, optionally from a sequence. */
   stream(id: string, options?: ChatStreamOptions): ChatEventStream;

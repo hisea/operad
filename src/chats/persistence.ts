@@ -234,8 +234,10 @@ export function questionEndFactPayload(
   questionId: string,
   reason: "answered" | "closed",
   answer?: AgentAnswer | undefined,
+  relayedBy?: string | undefined,
 ): JsonObject {
   const data: { [key: string]: JsonValue } = { id: questionId, reason };
+  if (relayedBy !== undefined) data.relayedBy = relayedBy;
   if (answer !== undefined) {
     data.answer = {
       ...(answer.choices === undefined ? {} : { choices: [...answer.choices] }),
@@ -335,12 +337,17 @@ export function chatEventOfFact(fact: Fact): ChatEvent | undefined {
     if (typeof id !== "string" || id.length === 0) return undefined;
     const reason = fact.payload.reason === "answered" ? "answered" : "closed";
     const answer = decodeAnswer(fact.payload.answer);
+    const relayedBy =
+      typeof fact.payload.relayedBy === "string" && fact.payload.relayedBy.length > 0
+        ? fact.payload.relayedBy
+        : undefined;
     return {
       type: "question-end",
       seq: fact.seq,
       questionId: id,
       reason,
       ...(answer === undefined ? {} : { answer }),
+      ...(relayedBy === undefined ? {} : { relayedBy }),
     };
   }
   return undefined;

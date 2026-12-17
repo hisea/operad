@@ -84,6 +84,7 @@ describe("the protocol", () => {
       "open_task",
       "open_review",
       "reply_to_task",
+      "answer_question",
       "report_on_task",
       "accept_task",
       "close_task",

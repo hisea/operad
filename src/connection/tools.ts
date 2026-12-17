@@ -4,7 +4,8 @@
  * authorised opener, and writes no authorisation itself.
  */
 
-import type { Chats } from "../chats/index.ts";
+import type { AgentAnswer } from "../agents/index.ts";
+import type { Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import {
   acceptProjectTask,
@@ -190,7 +191,10 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       from: message.role,
       text: clip(message.text),
     })),
-    questions: (chat?.pending ?? []).map((question) => question.prompt),
+    questions: (chat?.pending ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+    })),
     reports: (task.reports ?? []).map((report) => ({ text: clip(report.text), silent: report.silent })),
     ...(task.result === undefined ? {} : { result: clip(task.result) }),
     ...(check === undefined
@@ -274,6 +278,67 @@ async function reply(args: Record<string, unknown>, context: ToolContext): Promi
   };
 }
 
+const ALLOW_CHOICES = new Set([
+  "allow",
+  "allow_once",
+  "allow_always",
+  "send_once",
+  "allow_target",
+  "yes",
+]);
+
+function permissionChoice(question: PendingQuestion, allow: boolean): string {
+  const labels = question.choices?.map((choice) => choice.label) ?? [];
+  if (allow) {
+    return labels.find((label) => ALLOW_CHOICES.has(label.trim().toLowerCase())) ?? "allow_once";
+  }
+  return (
+    labels.find((label) => {
+      const lower = label.trim().toLowerCase();
+      return lower === "reject" || lower === "reject_once" || lower === "deny" || lower === "no";
+    }) ?? "reject_once"
+  );
+}
+
+async function answerQuestion(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const { task, project } = taskNamed(context, text(args.task));
+  if (!isOpener(context, task)) {
+    throw new ToolRefused(`only the opener of task "${task.id}" or a person may answer it`);
+  }
+  const questionId = text(args.question);
+  const chat = await context.chats.get(task.id);
+  const question = chat?.pending.find((item) => item.id === questionId);
+  if (question === undefined) {
+    throw new ToolRefused(`there is no open question "${questionId}" on task "${task.id}"`);
+  }
+  const allow = typeof args.allow === "boolean" ? args.allow : undefined;
+  const choice = optionalText(args.choice);
+  const chosen = list(args.choices);
+  const freeText = optionalText(args.text);
+  let choices: readonly string[] | undefined;
+  if (allow !== undefined) {
+    choices = [permissionChoice(question, allow)];
+  } else if (choice !== undefined) {
+    choices = [choice];
+  } else if (chosen !== undefined && chosen.length > 0) {
+    choices = chosen;
+  }
+  if (choices === undefined && freeText === undefined) {
+    throw new ToolRefused("an answer must give allow, a choice or text");
+  }
+  const answer: AgentAnswer = {
+    ...(choices === undefined ? {} : { choices }),
+    ...(freeText === undefined ? {} : { text: freeText }),
+  };
+  const accepted = await context.chats.answerQuestion(task.id, questionId, answer, {
+    relayedBy: context.grant.session,
+  });
+  if (!accepted) {
+    throw new ToolRefused(`the question "${questionId}" on task "${task.id}" is no longer open`);
+  }
+  return { ...receipt(project, task.id), question: questionId, answered: true };
+}
+
 function report(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
   const silent = args.silent === true;
@@ -326,7 +391,12 @@ async function listPending(_args: Record<string, unknown>, context: ToolContext)
       } else if (task.state === "working") {
         const chat = await context.chats.get(task.id);
         for (const question of chat?.pending ?? []) {
-          items.push({ ...summaryOf(task), question: question.prompt, waits_for: "person" });
+          items.push({
+            ...summaryOf(task),
+            question: question.prompt,
+            question_id: question.id,
+            waits_for: "person",
+          });
         }
       }
     }
@@ -422,6 +492,26 @@ export const TOOLS: readonly ToolDefinition[] = [
       "Send a message to a task; it changes what the task does. Says whether the running session got it or it waits for the next round. A reply to a done task opens a new task that follows it.",
     inputSchema: schema({ ...TASK, text: string("The message.") }, ["task", "text"]),
     run: reply,
+  },
+  {
+    name: "answer_question",
+    description:
+      "Answer a question a running task asked the person, with the answer the person gave. Give allow (true or false) for a yes/no question, the choice for a question with choices, and optional free text.",
+    inputSchema: schema(
+      {
+        ...TASK,
+        question: string("The question id."),
+        allow: {
+          type: "boolean",
+          description: "For a yes/no question: true allows it, false refuses it.",
+        },
+        choice: string("The chosen label for a question with choices."),
+        choices: strings("The chosen labels for a question with choices."),
+        text: string("The person's free text answer, if any."),
+      },
+      ["task", "question"],
+    ),
+    run: answerQuestion,
   },
   {
     name: "report_on_task",

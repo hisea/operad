@@ -11,10 +11,11 @@ them in the task, not only in prose.
 ## The tools
 
 Use `list_projects`, `list_tasks`, `read_task`, `open_task`, `open_review`,
-`reply_to_task`, `report_on_task`, `accept_task`, `close_task`,
-`move_task_to_front`, `run_checks_again` and `list_pending`. Read before you
-act: `read_task` returns the rules, state, step, chat, reports, check result,
-diff and any review. `list_pending` shows what waits for the person or for you.
+`reply_to_task`, `answer_question`, `report_on_task`, `accept_task`,
+`close_task`, `move_task_to_front`, `run_checks_again` and `list_pending`.
+Read before you act: `read_task` returns the rules, state, step, chat, reports,
+check result, diff and any review. `list_pending` shows what waits for the
+person or for you.
 
 ## Opening tasks
 
@@ -76,6 +77,11 @@ Stop and ask the person, with the reason in one short sentence, when:
 Ask only when the answer changes what you do next. State what you found, the
 choice you need, and what you will do for each answer. Do not guess on the
 person's behalf.
+
+When the person answers a task's question in their own words, pass that answer
+on with `answer_question`, using the task and question ids. Relay only an
+answer the person gave in their own words for that question; never answer a
+question yourself, and never approve a command for an agent on your own.
 
 ## Moving work forward
 
