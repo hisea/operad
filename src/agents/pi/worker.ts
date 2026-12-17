@@ -622,7 +622,7 @@ export async function runWorker(
             async execute(id: string, params: Record<string, unknown>) {
               if (quiet) throw new Error("nobody can be asked during this turn");
               if (currentProfile().background === true) {
-                throw new Error("a background run does not ask a person; continue without an answer");
+                throw new Error("a task does not ask a person; continue without an answer");
               }
               const questions = askToolForm(params);
               if (questions.length === 0) throw new Error("the call named no question a person can answer");
