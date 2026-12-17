@@ -688,3 +688,5 @@ merge.
 | 261217-p6rj-M18 | src/platform/watch.ts | watchFile's fallback reported on every tick instead of only when the file stat changed | watchFile reports nothing on a quiet fallback tick |
 | 261217-p6rj-M19 | src/tasks/runner.ts | did not pass an injected clock with timers to the watches | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
+| 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
+| 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
