@@ -173,12 +173,16 @@ function sessionIdOf(end: AcpEnd | undefined, resume: string | undefined): strin
 /** The grok adapter. */
 export class GrokAdapter implements AgentAdapter {
   readonly name = "grok";
-  private readonly options: GrokAdapterOptions;
+  private options: GrokAdapterOptions;
   private readonly grants: GrantTracker;
 
   constructor(options: GrokAdapterOptions = {}) {
     this.options = options;
     this.grants = new GrantTracker(options.useGrant);
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
   }
 
   start(request: AgentStartRequest): Promise<AgentSession> {

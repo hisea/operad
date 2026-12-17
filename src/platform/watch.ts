@@ -9,34 +9,88 @@
  * an injected clock so a test never waits for real time.
  */
 
-import { watch } from "node:fs";
+import { existsSync, statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
+import type { Clock } from "./process-group.ts";
 import { repeatEvery } from "./support.ts";
+
+interface RawWatch {
+  close(): void;
+}
+
+function rawWatch(
+  directory: string,
+  onEvent: (eventType: string, filename: string | null) => void,
+  onError: () => void,
+): RawWatch | undefined {
+  let watcher: FSWatcher;
+  try {
+    watcher = watch(directory, { persistent: true }, (eventType, filename) => {
+      onEvent(eventType, filename === undefined ? null : String(filename));
+    });
+  } catch {
+    return undefined;
+  }
+  let closed = false;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    try {
+      watcher.close();
+    } catch {
+      // The watcher is already closed.
+    }
+  };
+  watcher.on("error", () => {
+    if (closed) return;
+    close();
+    onError();
+  });
+  return { close };
+}
 
 /**
  * Calls `onChange` when anything in `directory` changes, with the entry name
  * when the platform reports one. Returns a stop function; watching a missing
- * directory does nothing and still returns a stop function.
+ * directory does nothing and still returns a stop function. A watcher that
+ * loses its directory is set up again and reports one change.
  */
 export function watchDirectory(
   directory: string,
   onChange: (filename: string | null) => void,
 ): () => void {
-  let watcher: FSWatcher;
-  try {
-    watcher = watch(directory, { persistent: true }, (_event, filename) => {
-      onChange(filename === undefined ? null : String(filename));
-    });
-  } catch {
-    return () => undefined;
-  }
-  watcher.on("error", () => {
-    // A watcher that loses its directory stops notifying. Reads still refresh
-    // on demand, so this is not a reason to fail the owner.
-  });
+  let stopped = false;
+  let generation = 0;
+  let closeCurrent: (() => void) | undefined;
+  const start = (): void => {
+    if (stopped || !existsSync(directory)) return;
+    generation += 1;
+    const mine = generation;
+    closeCurrent?.();
+    closeCurrent = undefined;
+    const handle = rawWatch(
+      directory,
+      (_eventType, filename) => {
+        if (stopped || mine !== generation) return;
+        onChange(filename);
+      },
+      () => {
+        if (stopped || mine !== generation) return;
+        closeCurrent = undefined;
+        onChange(null);
+        start();
+      },
+    );
+    if (handle !== undefined) closeCurrent = handle.close;
+  };
+  start();
   return () => {
-    watcher.close();
+    if (stopped) return;
+    stopped = true;
+    generation += 1;
+    closeCurrent?.();
+    closeCurrent = undefined;
   };
 }
 
@@ -79,8 +133,40 @@ export interface SubscriptionWatchOptions extends FollowOptions {
     | undefined;
 }
 
+/** Options for watching one file, with an injected fallback clock in tests. */
+export interface FileWatchOptions extends SubscriptionWatchOptions {
+  /** Schedules the fallback check; its timers use this clock when given. */
+  readonly clock?: Clock | undefined;
+}
+
 function never(): () => void {
   return () => undefined;
+}
+
+function repeatWithClock(
+  clock: Clock,
+  ms: number,
+  callback: () => void,
+): () => void {
+  let stopped = false;
+  let handle: unknown;
+  const arm = (): void => {
+    if (stopped) return;
+    handle = clock.setTimeout(() => {
+      handle = undefined;
+      if (stopped) return;
+      callback();
+      arm();
+    }, ms);
+  };
+  arm();
+  return () => {
+    stopped = true;
+    if (handle !== undefined) {
+      clock.clearTimeout(handle);
+      handle = undefined;
+    }
+  };
 }
 
 export function resolveSubscriptionWatch(
@@ -91,6 +177,174 @@ export function resolveSubscriptionWatch(
     pollMs: options.pollMs ?? DEFAULT_POLL_MS,
     repeat: follow ? (options.repeat ?? repeatEvery) : never,
     watch: follow ? (options.watch ?? watchDirectory) : never,
+  };
+}
+
+/** Test-only: how many `watchFile` calls are still open. */
+let openFileWatches = 0;
+
+export function openFileWatchCount(): number {
+  return openFileWatches;
+}
+
+function identityOf(directory: string): string | undefined {
+  try {
+    const found = statSync(directory);
+    if (!found.isDirectory()) return undefined;
+    return `${found.dev}:${found.ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function fileStat(path: string): string {
+  try {
+    const found = statSync(path, { bigint: true });
+    return `${found.dev}:${found.ino}:${found.size}:${found.mtimeNs}`;
+  } catch {
+    return "missing";
+  }
+}
+
+/**
+ * Calls `onChange` when the file at `path` changes or is replaced. The parent
+ * directory is watched, so a rename that replaces the file is seen too. When
+ * the parent folder is missing or replaced, its nearest existing ancestor is
+ * watched until it appears again. A fallback timer reports changes a missed
+ * directory event would otherwise hide. Returns a stop function.
+ */
+export function watchFile(
+  path: string,
+  onChange: () => void,
+  options: FileWatchOptions = {},
+): () => void {
+  const directory = dirname(path);
+  const entry = basename(path);
+  const follow = followsChanges(options);
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const clock = options.clock;
+  const repeat = !follow
+    ? never
+    : (options.repeat ??
+      (clock === undefined
+        ? repeatEvery
+        : (ms: number, callback: () => void) => repeatWithClock(clock, ms, callback)));
+  const customWatch = options.watch;
+  let stopped = false;
+  let generation = 0;
+  const currentCloses: (() => void)[] = [];
+  let lastStat = fileStat(path);
+  openFileWatches += 1;
+
+  const report = (): void => {
+    if (stopped) return;
+    lastStat = fileStat(path);
+    onChange();
+  };
+  const closeWatcher = (): void => {
+    for (const close of currentCloses.splice(0)) close();
+  };
+
+  const attach = (): void => {
+    if (stopped) return;
+    generation += 1;
+    const mine = generation;
+    closeWatcher();
+
+    const watchOne = (
+      watchDirectoryPath: string,
+      onEvent: (eventType: string, filename: string | null) => void,
+    ): void => {
+      if (customWatch !== undefined) {
+        currentCloses.push(
+          customWatch(watchDirectoryPath, (filename) => {
+            if (stopped || mine !== generation) return;
+            onEvent("change", filename);
+          }),
+        );
+        return;
+      }
+      const handle = rawWatch(
+        watchDirectoryPath,
+        (eventType, filename) => {
+          if (stopped || mine !== generation) return;
+          onEvent(eventType, filename);
+        },
+        () => {
+          if (stopped || mine !== generation) return;
+          closeWatcher();
+          report();
+          attach();
+        },
+      );
+      if (handle !== undefined) currentCloses.push(handle.close);
+    };
+
+    if (identityOf(directory) === undefined) {
+      let existing = directory;
+      const missing: string[] = [];
+      while (identityOf(existing) === undefined) {
+        const parent = dirname(existing);
+        if (parent === existing) break;
+        missing.unshift(basename(existing));
+        existing = parent;
+      }
+      const first = missing[0];
+      if (first === undefined) return;
+      watchOne(existing, (_eventType, filename) => {
+        if (filename !== null && filename !== first) return;
+        const next = join(existing, first);
+        if (identityOf(directory) !== undefined) {
+          report();
+          attach();
+        } else if (existsSync(next)) {
+          attach();
+        }
+      });
+      return;
+    }
+
+    const identity = identityOf(directory);
+    watchOne(directory, (eventType, filename) => {
+      const current = identityOf(directory);
+      if (current === undefined || (identity !== undefined && current !== identity)) {
+        report();
+        attach();
+        return;
+      }
+      if (eventType === "rename" && filename === basename(directory)) {
+        report();
+        attach();
+        return;
+      }
+      if (filename === null || filename === entry) report();
+    });
+    const parent = dirname(directory);
+    if (identityOf(parent) !== undefined) {
+      watchOne(parent, (_eventType, filename) => {
+        if (filename !== null && filename !== basename(directory)) return;
+        const current = identityOf(directory);
+        if (current === undefined || current !== identity) {
+          report();
+          attach();
+        }
+      });
+    }
+  };
+
+  if (follow) attach();
+  const stopFallback = repeat(pollMs, () => {
+    if (stopped) return;
+    if (fileStat(path) === lastStat) return;
+    report();
+  });
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    generation += 1;
+    closeWatcher();
+    stopFallback();
+    openFileWatches -= 1;
   };
 }
 
