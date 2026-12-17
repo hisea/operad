@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { OperadApiError, operadClient } from "../api/operad-api";
-import { messageOf } from "../shared/host";
+import { messageOf } from "../logic/host";
 import { run, type Runner } from "./run";
 import type { SecretStore } from "./secrets";
 

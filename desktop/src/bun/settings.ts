@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Choice } from "../shared/host";
+import type { Choice } from "../logic/host";
 
 /** The app's settings: which server it uses. The token is not here (see `secrets.ts`). */
 export interface SettingsStore {

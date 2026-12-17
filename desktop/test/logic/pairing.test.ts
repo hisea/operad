@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { normalizeAddress, readPairing } from "../../src/bun/pairing";
+import { normalizeAddress, readPairing } from "../../src/logic/pairing";
 
 describe("what a person gives to pair", () => {
   test("the pairing link of operad pair gives the address and the token", () => {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { InboxItem, TaskState, TaskSummary } from "../../api/operad-api";
-import { STATE_WORDS, WORDS } from "../../shared/words";
+import { STATE_WORDS, WORDS } from "../../logic/words";
 import { LoadedView, PageHead, QuestionCard, TaskActions, TaskLine, useLoad, type PageProps } from "../ui";
 
 /** The projects; each opens its chat or its tasks. */

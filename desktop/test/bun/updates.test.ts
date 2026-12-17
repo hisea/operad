@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { UpdateState } from "../../src/shared/host";
+import type { UpdateState } from "../../src/logic/host";
 import {
 	Updates,
 	UPDATE_CHECK_MS,

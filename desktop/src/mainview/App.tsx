@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { OperadClient } from "../api/operad-api";
-import type { Host, ServerState, UpdateState } from "../shared/host";
-import { WORDS } from "../shared/words";
-import type { FollowOptions } from "./chatstate";
+import type { Host, ServerState, UpdateState } from "../logic/host";
+import { WORDS } from "../logic/words";
+import type { FollowOptions } from "../logic/chatstate";
 import { shellClient } from "./client";
 import { ChatPage } from "./pages/chat";
 import { BotsPage, InboxPage, ProjectsPage, TasksPage } from "./pages/lists";

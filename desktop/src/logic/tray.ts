@@ -1,7 +1,7 @@
 import type { Inbox, InboxItem, Usage, UsageList, UsageWindow } from "../api/operad-api";
-import { messageOf, type OpenTarget } from "../shared/host";
+import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
-import { WORDS } from "../shared/words";
+import { WORDS } from "./words";
 
 /** One entry of the menu bar's menu, in the shape Electrobun's tray takes. */
 export type TrayEntry =

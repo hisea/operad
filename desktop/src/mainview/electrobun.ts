@@ -2,7 +2,7 @@
 // import Electrobun.
 import { Electroview } from "electrobun/view";
 import type { RPCSchema } from "electrobun/main";
-import type { Host, HostEvent, ShellRequests } from "../shared/host";
+import type { Host, HostEvent, ShellRequests } from "../logic/host";
 
 type HostRPC = {
   bun: RPCSchema<{ requests: ShellRequests; messages: Record<string, never> }>;

@@ -1,5 +1,5 @@
 import { operadClient, type OperadClient } from "../api/operad-api";
-import type { Host, HostEvent } from "../shared/host";
+import type { Host, HostEvent } from "../logic/host";
 
 /** The origin the window's client names; the shell sends each request to the real server. */
 export const SHELL_ORIGIN = "http://operad.shell";

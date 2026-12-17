@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Connection, serverAddress } from "../../src/bun/connection";
+import { Connection } from "../../src/bun/connection";
+import { serverAddress } from "../../src/logic/request";
 import type { RunResult, Runner } from "../../src/bun/run";
 import { KEYCHAIN_SERVICE, securityKeychain, type SecretStore } from "../../src/bun/secrets";
 import { fileSettings } from "../../src/bun/settings";
-import type { HostEvent } from "../../src/shared/host";
+import type { HostEvent } from "../../src/logic/host";
 
 /** A `security` command that keeps what it is given, as the keychain would. */
 function fakeSecurity(): { readonly run: Runner; readonly calls: { readonly args: readonly string[]; readonly input?: string }[] } {
