@@ -790,3 +790,15 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-t4sx-M1 | src/connection/telegram/service.ts | threw when no token was set instead of staying off | the Telegram token and the service > without a token the service is off and doctor says so without the token |
+| 261217-t4sx-M2 | src/connection/telegram/status.ts | put the bot token into the status doctor prints | Telegram status and doctor > doctor has a telegram line that says off, connected or not connected, never the token |
+| 261217-t4sx-M3 | src/connection/telegram/api.ts | left the token in Bot API error messages instead of redacting it | the Telegram token and the service > the token lives in the home secret, never in the settings file, state or a log |
+| 261217-t4sx-M4 | src/connection/telegram/replies.ts | sent replies to no Telegram chat | a Telegram chat message and its reply > an allowed chat message reaches the bound bot and its reply is sent back |
+| 261217-t4sx-M5 | src/connection/telegram/source.ts | accepted every message whatever the allowed chat ids were | a Telegram chat message and its reply > a message from a chat that is not allowed is ignored |
+| 261217-t4sx-M6 | src/connection/telegram/files.ts | dropped a photo from the media a message carries | a file in a private message > a photo's largest size is downloaded into the chat's attachment folder and its caption is the message |
+| 261217-t4sx-M7 | src/connection/telegram/pending.ts | sent no message for a pending task in the inbox | the inbox in Telegram > a pending task in the inbox is sent to the owner's Telegram chat in one message |
+| 261217-t4sx-M8 | src/connection/telegram/pending.ts | sent a question with no choice buttons | the inbox in Telegram > an inbox question is sent with buttons and a button answer reaches the running session |
+| 261217-t4sx-M9 | src/connection/telegram/pending.ts | did not recognise a button tap's option data | the inbox in Telegram > an inbox question is sent with buttons and a button answer reaches the running session |
+| 261217-t4sx-M10 | src/connection/telegram/pending.ts | sent a text reply as a skipped answer instead of the owner's words | the inbox in Telegram > a text reply to a question message answers the waiting session and is not sent to the bot |
+| 261217-t4sx-M11 | src/cli/serve.ts | did not start the Telegram connection from serve | Telegram in serve > a message in an allowed chat reaches its bot, whose reply is sent back |
+| 261217-t4sx-M12 | src/connection/telegram/replies.ts | forgot what was sent and sent a reply again after a restart | sending a reply > a new agent reply is sent once to the bound Telegram chat, and a restart does not resend it |

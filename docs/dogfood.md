@@ -168,7 +168,7 @@ server untouched until no task is left in it.
 
 - Desktop and iPhone apps: the new server has MCP and no fixed pages client
   yet, so daily work goes through an agent session over MCP.
-- Telegram and the tailnet node: use the old server for them until they land.
+- Telegram is built in: put the bot token in `~/.operad-next/secrets/telegram.json` and the allowed chat ids and default bot in `~/.operad-next/telegram.json`; with no token it stays off, and `doctor` says whether it is on and connected. The tailnet node is not there yet: use the old server for it until it lands.
 - Usage and the menu bar's share-left: usage data is not read or shown yet.
 - A command line for daily work: `operad` only has `serve`, `doctor`, `pair`
   (not yet in this build) and the `mcp` bridge; daily work is through the apps,

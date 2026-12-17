@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
 import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
+import { telegramStatus } from "../connection/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
@@ -105,6 +106,8 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
 
   const bots = await readHomeBots(home);
   add(bots.ok, "bots settings", bots.ok ? `valid, ${bots.bots.length} bot(s)` : bots.message);
+  const telegram = await telegramStatus(home);
+  add(telegram.ok, "telegram", telegram.detail);
   for (const bot of bots.bots) {
     const check = `bot ${bot.name}`;
     if (!existsSync(bot.folder) || !statSync(bot.folder).isDirectory()) {
