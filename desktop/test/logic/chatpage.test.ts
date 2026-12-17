@@ -1,0 +1,61 @@
+import { describe, expect, test } from "bun:test";
+import { chatRows, chatTitle, draftToSend, isDiagram, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
+import { applyEvent, chatView } from "../../src/logic/chatstate";
+import { chat, message, question, task } from "../view/fake";
+
+describe("the chat page's rows", () => {
+  test("are newest first: open questions, ended ones, the reply being written, then the messages", () => {
+    let view = chatView(chat({ questions: [question({ id: "q2", text: "Which port?" })] }));
+    view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m2", from: "person", text: "Go on" }) } });
+    view = applyEvent(view, { id: "7", data: { type: "question", question: question({ id: "q1" }) } });
+    view = applyEvent(view, { id: "8", data: { type: "question-end", question: "q1", reason: "closed" } });
+    view = applyEvent(view, { data: { type: "output", from: 0, text: "Reading" } });
+    expect(chatRows(view).map((row) => row.key)).toEqual(["question:q2", "ended:q1", "output", "message:m2", "message:m1"]);
+  });
+
+  test("have no reply row once the agent's message came", () => {
+    let view = applyEvent(chatView(chat()), { data: { type: "output", from: 0, text: "Rea" } });
+    view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m2", text: "Read." }) } });
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m2", "message:m1"]);
+  });
+});
+
+describe("the chat page", () => {
+  test("is titled by the task, else by the bot or project", () => {
+    expect(chatTitle(chatView(chat({ task: task({ title: "Fix the login page" }) })))).toBe("Fix the login page");
+    expect(chatTitle(chatView(chat({ kind: "bot", owner: "scout", task: undefined })))).toBe("Bot · scout");
+    expect(chatTitle(chatView(chat({ kind: "project", owner: "alpha", task: undefined })))).toBe("Project · alpha");
+  });
+
+  test("names who said each message", () => {
+    const view = chatView(chat({ agent: "claude" }));
+    expect(speakerOf(message({ from: "person" }), view)).toBe("You");
+    expect(speakerOf(message({ from: "agent" }), view)).toBe("claude");
+    expect(speakerOf(message({ from: "agent" }), { ...view, agent: undefined } as typeof view)).toBe("Agent");
+    expect(speakerOf(message({ from: "note" }), view)).toBe("");
+  });
+
+  test("adds the reply it sent once, even when the stream brought it first", () => {
+    const view = chatView(chat());
+    const sent = message({ id: "m-sent", from: "person", text: "Use the new form" });
+    const once = withSent(view, sent);
+    expect(once.messages.map((item) => item.id)).toEqual(["m1", "m-sent"]);
+    expect(withSent(once, sent)).toBe(once);
+    const streamed = applyEvent(once, { id: "6", data: { type: "message", message: sent } });
+    expect(streamed.messages.map((item) => item.id)).toEqual(["m1", "m-sent"]);
+  });
+
+  test("sends a draft only when there is text and no input method is composing", () => {
+    expect(draftToSend("  你好 ", false)).toBe("你好");
+    expect(draftToSend("你好", true)).toBeUndefined();
+    expect(draftToSend("   ", false)).toBeUndefined();
+  });
+
+  test("draws mermaid code blocks as diagrams", () => {
+    expect(isDiagram({ language: "mermaid" })).toBe(true);
+    expect(isDiagram({ language: "Mermaid" })).toBe(true);
+    expect(isDiagram({ language: "ts" })).toBe(false);
+    expect(isDiagram({})).toBe(false);
+    expect(svgSource("<svg a='1'/>")).toBe("data:image/svg+xml,%3Csvg%20a%3D'1'%2F%3E");
+  });
+});

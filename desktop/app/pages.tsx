@@ -1,7 +1,6 @@
 // The fixed pages (ADR 0002 D10): inbox, projects, bots and tasks, with a
 // task's actions where its state allows them (D2). Every request is the
-// generated client's. The chat page is a later task: its route shows a
-// placeholder.
+// generated client's. The one chat page is ./chat.tsx.
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { JSX } from "nsh/types";
@@ -60,11 +59,11 @@ export function Title(props: { readonly text: string }) {
   return <Text class="text-xl font-semibold text-foreground">{props.text}</Text>;
 }
 
-function Muted(props: { readonly text: string }) {
+export function Muted(props: { readonly text: string }) {
   return <Text class="text-sm text-muted-foreground">{props.text}</Text>;
 }
 
-function Refusal(props: { readonly text: string }) {
+export function Refusal(props: { readonly text: string }) {
   return <Text role="alert" class="text-sm text-destructive">{props.text}</Text>;
 }
 
@@ -94,7 +93,7 @@ const ACTION_WORDS: Readonly<Record<TaskAction, string>> = {
  * one of its two lines a person may confirm past (failed checks, a review's
  * major findings) shows the line and asks once more.
  */
-function TaskActions(props: { readonly task: TaskSummary; readonly client: OperadClient; readonly onChange: (task: TaskSummary) => void }) {
+export function TaskActions(props: { readonly task: TaskSummary; readonly client: OperadClient; readonly onChange: (task: TaskSummary) => void }) {
   const { task, client } = props;
   const refusal = signal<string | undefined>(undefined);
   const confirm = signal<Done | undefined>(undefined);
@@ -139,11 +138,11 @@ function TaskActions(props: { readonly task: TaskSummary; readonly client: Opera
 }
 
 /** A question an agent asks, answered in place: Yes and No, one row per choice, or text. */
-function QuestionCard(props: {
+export function QuestionCard(props: {
   readonly chat: string;
   readonly question: Question;
   readonly client: OperadClient;
-  readonly onAnswered: () => void;
+  readonly onAnswered: (shown: string) => void;
 }) {
   const { question } = props;
   const text = signal("");
@@ -153,8 +152,9 @@ function QuestionCard(props: {
   const send = async (given: Parameters<typeof answerFor>[1]): Promise<void> => {
     refusal.set(undefined);
     try {
-      await props.client.answerQuestion(props.chat, question.id, answerFor(question, given).body);
-      props.onAnswered();
+      const answer = answerFor(question, given);
+      await props.client.answerQuestion(props.chat, question.id, answer.body);
+      props.onAnswered(answer.shown);
     } catch (error) {
       refusal.set(messageOf(error));
     }
@@ -375,15 +375,6 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
           ))
         }
       </Rows>
-    </View>
-  );
-}
-
-/** Where a page links to a chat: the chat page is a later task. */
-export function ChatPlaceholder() {
-  return (
-    <View class="gap-3">
-      <Title text={WORDS.chat} />
     </View>
   );
 }

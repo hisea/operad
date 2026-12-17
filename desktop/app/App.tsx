@@ -11,7 +11,8 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
 import { barTitle, INBOX_READ_MS } from "../src/logic/tray";
 import { WORDS } from "../src/logic/words";
-import { BotsPage, Button, ChatPlaceholder, InboxPage, ProjectsPage, TasksPage, Title, type Route } from "./pages";
+import { ChatPage } from "./chat";
+import { BotsPage, Button, InboxPage, ProjectsPage, TasksPage, Title, type Route } from "./pages";
 import { mayAsk, sessionPorts } from "./ports";
 
 const session = new Session(sessionPorts);
@@ -116,7 +117,6 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "chat") return <ChatPlaceholder />;
         return <ServerPage />;
       }}
     </View>
@@ -159,9 +159,16 @@ function Main() {
                 </View>
               ))}
             </View>
-            <Scroll class="flex-1" contentClass="p-4">
-              <Page client={now} />
-            </Scroll>
+            {() => {
+              const page = route();
+              // The chat page scrolls its own list; the other pages scroll as a whole.
+              if (page.page === "chat") return <ChatPage client={now} chat={page.chat} go={(next) => route.set(next)} />;
+              return (
+                <Scroll class="flex-1" contentClass="p-4">
+                  <Page client={now} />
+                </Scroll>
+              );
+            }}
           </View>
         );
       }}
