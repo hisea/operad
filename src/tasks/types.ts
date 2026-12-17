@@ -342,6 +342,8 @@ export interface Tasks {
    * took it, so a task at its work step goes on in that session.
    */
   reply(id: string, text: string, options?: { readonly delivered?: boolean | undefined }): Task;
+  /** Changes a task's title in any state, without changing anything else. */
+  rename(id: string, title: string): Task;
   /** Records a report on the task; it changes no state. */
   report(id: string, text: string, options?: { readonly silent?: boolean | undefined }): Task;
   /** Runs the checks of the latest work again. */

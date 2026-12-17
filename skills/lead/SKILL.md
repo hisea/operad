@@ -11,10 +11,12 @@ them in the task, not only in prose.
 ## The tools
 
 Use `list_projects`, `list_tasks`, `read_task`, `open_task`, `open_review`,
-`reply_to_task`, `report_on_task`, `accept_task`, `close_task`,
+`reply_to_task`, `rename_task`, `report_on_task`, `accept_task`, `close_task`,
 `move_task_to_front`, `run_checks_again` and `list_pending`. Read before you
 act: `read_task` returns the rules, state, step, chat, reports, check result,
 diff and any review. `list_pending` shows what waits for the person or for you.
+When a task's brief changed and its title no longer says what the task does,
+call `rename_task` with the new title.
 
 ## Opening tasks
 

@@ -274,6 +274,15 @@ async function reply(args: Record<string, unknown>, context: ToolContext): Promi
   };
 }
 
+function renameTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  const { task, project } = taskNamed(context, text(args.task));
+  if (!isOpener(context, task)) {
+    throw new ToolRefused(`only the opener of task "${task.id}" or a person may rename it`);
+  }
+  const renamed = project.projects.tasks.rename(task.id, text(args.title));
+  return { task: renamed.id, title: renamed.title ?? "" };
+}
+
 function report(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
   const silent = args.silent === true;
@@ -422,6 +431,12 @@ export const TOOLS: readonly ToolDefinition[] = [
       "Send a message to a task; it changes what the task does. Says whether the running session got it or it waits for the next round. A reply to a done task opens a new task that follows it.",
     inputSchema: schema({ ...TASK, text: string("The message.") }, ["task", "text"]),
     run: reply,
+  },
+  {
+    name: "rename_task",
+    description: "Change a task's title without changing its state, rules or chat.",
+    inputSchema: schema({ ...TASK, title: string("The new title.") }, ["task", "title"]),
+    run: renameTask,
   },
   {
     name: "report_on_task",
