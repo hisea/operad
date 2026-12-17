@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   findLibraryPath,
@@ -32,7 +32,6 @@ test("the library comes from the matching native directory", async () => {
     findLibraryPath({
       platform: "linux",
       arch: "x64",
-      env: {},
       nativeRoot: native,
     }),
   ).toBe(join(directory, "libtailscale.so"));
@@ -40,26 +39,28 @@ test("the library comes from the matching native directory", async () => {
     findLibraryPath({
       platform: "linux",
       arch: "arm64",
-      env: {},
       nativeRoot: native,
     }),
   ).toBeUndefined();
 });
 
-test("an explicit path wins over the native directory", async () => {
+test("OPERAD_TAILSCALE_LIB has no effect on where the library is found", async () => {
   const root = await tempRoot();
   const native = join(root, "native");
-  const directory = join(native, "linux-x64");
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(join(directory, "libtailscale.so"), "");
-  expect(
-    findLibraryPath({
-      platform: "linux",
-      arch: "x64",
-      env: { OPERAD_TAILSCALE_LIB: "/tmp/a-library.so" },
-      nativeRoot: native,
-    }),
-  ).toBe("/tmp/a-library.so");
+  const previous = process.env.OPERAD_TAILSCALE_LIB;
+  process.env.OPERAD_TAILSCALE_LIB = join(root, "elsewhere", "libtailscale.so");
+  try {
+    expect(findLibraryPath({ platform: "linux", arch: "x64", nativeRoot: native })).toBeUndefined();
+    const directory = join(native, "linux-x64");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "libtailscale.so"), "");
+    expect(findLibraryPath({ platform: "linux", arch: "x64", nativeRoot: native })).toBe(
+      join(directory, "libtailscale.so"),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.OPERAD_TAILSCALE_LIB;
+    else process.env.OPERAD_TAILSCALE_LIB = previous;
+  }
 });
 
 test("a platform with no shipped library says it is not available there yet", () => {
@@ -67,7 +68,6 @@ test("a platform with no shipped library says it is not available there yet", ()
     findLibraryPath({
       platform: "win32",
       arch: "x64",
-      env: { OPERAD_TAILSCALE_LIB: "/tmp/a-library.dll" },
     }),
   ).toBeUndefined();
   expect(libraryMissingMessage("win32")).toContain("not available on Windows yet");

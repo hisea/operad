@@ -21,7 +21,6 @@ import type {
 import { createNativeBinding } from "./native.ts";
 import {
   forwardedAddress,
-  loginAllowed,
   startTailscaleProxy,
   tailscaleLogin,
   whoisAllowed,
@@ -728,15 +727,13 @@ export class TailscaleRuntime {
     const node = this.node;
     if (node === undefined) return false;
     const login = tailscaleLogin(request.headers.get("tailscale-user-login"));
-    if (login !== undefined && loginAllowed(login, this.status.selfLogin, this.settings.allowUsers)) {
-      return true;
-    }
+    const shownLogin = login === undefined ? undefined : cleanLogText(login);
     const address = forwardedAddress(request.headers.get("x-forwarded-for"));
     if (address === undefined) {
       await this.say(
-        login === undefined
+        shownLogin === undefined
           ? "tailscale: refused a connection with no tailnet identity"
-          : `tailscale: refused a connection from ${login}`,
+          : `tailscale: refused a connection from ${shownLogin} with no tailnet address`,
       );
       return false;
     }
@@ -745,13 +742,18 @@ export class TailscaleRuntime {
       who = await node.whois(address);
     } catch (error) {
       await this.say(
-        `tailscale: refused a connection from ${login ?? address}: whois failed: ${messageOf(error)}`,
+        `tailscale: refused a connection from ${shownLogin ?? cleanLogText(address)}: whois failed: ${messageOf(error)}`,
       );
       return false;
     }
-    const allowed = whoisAllowed(who, this.settings.allowUsers, this.status.selfUserId);
+    const allowed = whoisAllowed(
+      who,
+      this.settings.allowUsers,
+      this.status.selfUserId,
+      this.status.selfLogin,
+    );
     if (!allowed) {
-      await this.say(`tailscale: refused a connection from ${login ?? describe(who, address)}`);
+      await this.say(`tailscale: refused a connection from ${describe(who, address)}`);
     }
     return allowed;
   }
@@ -927,12 +929,20 @@ function logoutBackoffMs(failures: number): number {
   return Math.min(LOGOUT_BACKOFF_MAX_MS, doubled);
 }
 
+/** Strips control characters from text before it reaches a log line. */
+function cleanLogText(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
 /** The description of a caller for the one refusal line. */
 function describe(who: TailscaleWhois | undefined, address: string): string {
-  if (who === undefined) return address;
-  if (who.tags !== undefined && who.tags.length > 0) return `${who.tags.join(", ")} (${address})`;
+  const safeAddress = cleanLogText(address);
+  if (who === undefined) return safeAddress;
+  if (who.tags !== undefined && who.tags.length > 0) {
+    return `${cleanLogText(who.tags.join(", "))} (${safeAddress})`;
+  }
   const name = who.loginName ?? who.displayName;
   const id = who.userId === undefined ? undefined : String(who.userId);
   const label = name ?? (id === undefined ? undefined : `user ${id}`);
-  return label === undefined ? address : `${label} (${address})`;
+  return label === undefined ? safeAddress : `${cleanLogText(label)} (${safeAddress})`;
 }

@@ -29,6 +29,8 @@ async function withTailnet(
 ) {
   const f = await httpFixture();
   const binding = options.binding ?? new FakeBinding();
+  binding.node.whoisAnswers.set("100.64.0.7", { userId: 7, loginName: "owner@example.com" });
+  binding.node.whoisAnswers.set("100.64.0.9", { userId: 99, loginName: "stranger@example.com" });
   const port = Number(new URL(f.server.origin).port);
   const tailnet = await startTailnet({
     home: f.root,
@@ -54,7 +56,7 @@ async function withTailnet(
 }
 
 describe("the tailnet node", () => {
-  test("a login link from the fake library reaches the inbox over HTTP and MCP", async () => {
+  test("a login link from the fake library reaches the HTTP inbox and not a project session's list_inbox", async () => {
     const binding = new FakeBinding();
     binding.node.currentStatus = {
       backend: "NeedsLogin",
@@ -89,11 +91,9 @@ describe("the tailnet node", () => {
       const answer = (await response.json()) as {
         result?: { structuredContent?: { inbox: Record<string, unknown>[] } };
       };
-      expect(answer.result?.structuredContent?.inbox).toContainEqual({
-        kind: "login",
-        ...expected,
-        waits_for: "person",
-      });
+      const inbox = answer.result?.structuredContent?.inbox ?? [];
+      expect(inbox.some((item) => item.kind === "login")).toBe(false);
+      expect(JSON.stringify(answer)).not.toContain("login.example.test");
     } finally {
       await t.stop();
     }
@@ -102,9 +102,13 @@ describe("the tailnet node", () => {
   test("the owner reaches the HTTP interface and MCP; a non-owner and a request without a token are refused", async () => {
     const t = await withTailnet();
     try {
+      const owner = {
+        "tailscale-user-login": "owner@example.com",
+        "x-forwarded-for": "100.64.0.7",
+      };
       const inbox = await fetch(`${t.proxy}/v1/inbox`, {
         headers: {
-          "tailscale-user-login": "owner@example.com",
+          ...owner,
           authorization: `Bearer ${t.f.token}`,
         },
       });
@@ -114,7 +118,7 @@ describe("the tailnet node", () => {
       const mcp = await fetch(`${t.proxy}/mcp`, {
         method: "POST",
         headers: {
-          "tailscale-user-login": "owner@example.com",
+          ...owner,
           authorization: `Bearer ${t.f.session}`,
           "content-type": "application/json",
         },
@@ -125,19 +129,20 @@ describe("the tailnet node", () => {
       const stranger = await fetch(`${t.proxy}/v1/inbox`, {
         headers: {
           "tailscale-user-login": "stranger@example.com",
+          "x-forwarded-for": "100.64.0.9",
           authorization: `Bearer ${t.f.token}`,
         },
       });
       expect(stranger.status).toBe(403);
 
       const noToken = await fetch(`${t.proxy}/v1/inbox`, {
-        headers: { "tailscale-user-login": "owner@example.com" },
+        headers: owner,
       });
       expect(noToken.status).toBe(401);
       const mcpNoToken = await fetch(`${t.proxy}/mcp`, {
         method: "POST",
         headers: {
-          "tailscale-user-login": "owner@example.com",
+          ...owner,
           "content-type": "application/json",
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
@@ -177,6 +182,7 @@ describe("the tailnet node", () => {
       selfName: "operad-serve",
       selfDnsName: "operad-serve.example.ts.net",
     };
+    binding.node.whoisAnswers.set("100.64.0.7", { userId: 7, loginName: "owner@example.com" });
     const serve = await startServe({
       home: root,
       port: 0,
@@ -192,6 +198,7 @@ describe("the tailnet node", () => {
       const response = await fetch(`${proxy}/v1/projects`, {
         headers: {
           "tailscale-user-login": "owner@example.com",
+          "x-forwarded-for": "100.64.0.7",
           authorization: `Bearer ${token}`,
         },
       });

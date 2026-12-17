@@ -15,8 +15,6 @@
 # A Linux library must not need a newer glibc than OPERAD_GLIBC_MAX (default
 # 2.17), so it loads on an older distribution; build it there or with a newer
 # floor to raise it.
-#
-# Set OPERAD_TAILSCALE_LIB to load a library from another path instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

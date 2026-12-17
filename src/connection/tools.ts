@@ -19,7 +19,6 @@ import type { Store } from "../store/index.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
-import { tailnetLoginItem } from "./tailnet/index.ts";
 import type { SessionGrant } from "./tokens.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
@@ -799,7 +798,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "list_inbox",
     description:
-      "The inbox: everything that waits for a person or for you, with pending tasks and their reason, questions asked by running tasks, and a Tailscale login link when the tailnet node waits for one.",
+      "The inbox: everything that waits for a person or for you, with pending tasks and their reason, and questions asked by running tasks.",
     inputSchema: schema({}),
     run: listInbox,
   },

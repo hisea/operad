@@ -3,9 +3,10 @@
  *
  * Tailscale terminates the tailnet connection and sets `Tailscale-User-Login`
  * for a user device, after stripping any value the caller sent. The proxy
- * checks that identity, streams the request to this home's serve, and streams
- * the answer back. `X-Forwarded-For` is kept, so serve never mistakes a tailnet
- * caller for this machine.
+ * authorizes with whois on the address Tailscale appended to
+ * `X-Forwarded-For`, ignoring any entries the caller sent before it, and
+ * streams the answer back. Forwarding keeps a non-loopback
+ * `X-Forwarded-For`, so serve never mistakes a tailnet caller for this machine.
  *
  * The request to serve uses `node:http`, not `fetch`: fetch honors `HTTP_PROXY`
  * even for a loopback address, which would send serve's bearer token to that
@@ -28,7 +29,7 @@ export interface ServeTarget {
 export interface CallerCheck {
   /** The login Tailscale set, or undefined for a tagged device or a direct call. */
   readonly login?: string | undefined;
-  /** The first `X-Forwarded-For` address, which Tailscale sets. */
+  /** The last `X-Forwarded-For` address, which Tailscale appends for the caller. */
   readonly address?: string | undefined;
   /** The whois answer for `address`, when the check asks for it. */
   readonly who?: TailscaleWhois | undefined;
@@ -65,10 +66,13 @@ export function tailscaleLogin(value: string | null): string | undefined {
   return trimmed.length === 0 ? undefined : trimmed;
 }
 
-/** The first address in an `X-Forwarded-For` header. */
+/** The address Tailscale appended to an `X-Forwarded-For` header, ignoring a client-sent prefix. */
 export function forwardedAddress(value: string | null): string | undefined {
-  const first = value?.split(",")[0]?.trim();
-  return first === undefined || first.length === 0 ? undefined : first;
+  const addresses = value
+    ?.split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  return addresses?.at(-1);
 }
 
 /** Whether `login` is the owner or one of the listed logins, ignoring case. */
@@ -83,11 +87,12 @@ export function loginAllowed(
   return allowUsers.some((user) => user.toLowerCase() === wanted);
 }
 
-/** Whether whois names a listed tag or user id. */
+/** Whether whois names the owner or a listed tag, user id or login. */
 export function whoisAllowed(
   who: TailscaleWhois | undefined,
   allowUsers: readonly string[],
   ownerUserId?: number | undefined,
+  ownerLogin?: string | undefined,
 ): boolean {
   if (who === undefined) return false;
   if (who.tags !== undefined && who.tags.length > 0) {
@@ -95,7 +100,7 @@ export function whoisAllowed(
   }
   if (ownerUserId !== undefined && who.userId === ownerUserId) return true;
   if (who.userId !== undefined && allowUsers.includes(String(who.userId))) return true;
-  return loginAllowed(who.loginName, undefined, allowUsers);
+  return loginAllowed(who.loginName, ownerLogin, allowUsers);
 }
 
 /** Hop-by-hop headers that must not be forwarded. */
@@ -114,9 +119,10 @@ function requestHeaders(request: Request): Headers {
   const headers = new Headers(request.headers);
   headers.delete("host");
   for (const name of HOP_BY_HOP) headers.delete(name);
-  // Tailscale sets this; a direct local request gets an explicit value so
-  // serve still sees that the call did not come straight to its listener.
-  if (!headers.has("x-forwarded-for")) headers.set("x-forwarded-for", "tailscale");
+  // Keep only the address Tailscale appended: a client-sent prefix is ignored.
+  // A direct local request gets an explicit value so serve still sees that the
+  // call did not come straight to its listener.
+  headers.set("x-forwarded-for", forwardedAddress(request.headers.get("x-forwarded-for")) ?? "tailscale");
   return headers;
 }
 

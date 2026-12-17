@@ -858,3 +858,9 @@ merge.
 | 261217-f4un-M21 | src/tasks/project-settings.ts | did not refuse .. segments when matching a path | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
 | 261217-f4un-M22 | src/connection/tools.ts | required the opener's authorisation for a relayed accept | automatic review > a relayed accept is the person's decision and needs no opener authorisation |
 | 261217-f4un-M23 | src/tasks/runner.ts | left the failure text out of the reason when the server's accept threw | automatic review > when the server's accept throws the task waits with a reason naming the failure |
+| 261217-hm2q-M16 | src/connection/tools.ts | put the tailnet login link back in a project session's list_inbox | the tailnet node > a login link from the fake library reaches the HTTP inbox and not a project session's list_inbox |
+| 261217-hm2q-M17 | src/connection/tailnet/ffi.ts | let OPERAD_TAILSCALE_LIB choose the library path again | OPERAD_TAILSCALE_LIB has no effect on where the library is found |
+| 261217-hm2q-M18 | src/connection/tailnet/native.ts | opened the log file as group and world readable | the state folder, log folder and log file are private to the owner |
+| 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
+| 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
+| 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |

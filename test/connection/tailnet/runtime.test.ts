@@ -227,15 +227,23 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
   r.node.whoisAnswers.set("100.64.0.4", { userId: 8, loginName: "id-user@example.com" });
   r.node.whoisAnswers.set("100.64.0.3", { tags: ["tag:other"], userId: 124 });
   r.node.whoisAnswers.set("100.64.0.5", { userId: 7, loginName: "owner@example.com" });
+  r.node.whoisAnswers.set("100.64.0.6", { userId: 99, loginName: "other@example.com" });
+  r.node.whoisAnswers.set("100.64.0.9", { userId: 100, loginName: "stranger@example.com" });
   await started;
   const proxy = r.runtime.proxyUrl();
   if (proxy === undefined) throw new Error("the proxy started");
 
-  const owner = await fetch(proxy, { headers: { "tailscale-user-login": "owner@example.com" } });
+  const owner = await fetch(proxy, {
+    headers: { "tailscale-user-login": "owner@example.com", "x-forwarded-for": "100.64.0.5" },
+  });
   expect(owner.status).toBe(200);
-  const other = await fetch(proxy, { headers: { "tailscale-user-login": "other@example.com" } });
+  const other = await fetch(proxy, {
+    headers: { "tailscale-user-login": "other@example.com", "x-forwarded-for": "100.64.0.6" },
+  });
   expect(other.status).toBe(200);
-  const stranger = await fetch(proxy, { headers: { "tailscale-user-login": "stranger@example.com" } });
+  const stranger = await fetch(proxy, {
+    headers: { "tailscale-user-login": "stranger@example.com", "x-forwarded-for": "100.64.0.9" },
+  });
   expect(stranger.status).toBe(403);
   const byId = await fetch(proxy, {
     headers: {
@@ -252,8 +260,27 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
   expect(tagged.status).toBe(200);
   const otherTag = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.3" } });
   expect(otherTag.status).toBe(403);
-  expect(r.logs.some((line) => line.includes("refused a connection from stranger@example.com"))).toBe(true);
-  expect(r.logs.some((line) => line.includes("refused a connection from tag:other"))).toBe(true);
+  // A local request cannot pass by forging the login header or the leading address.
+  const forgedLogin = await fetch(proxy, {
+    headers: { "tailscale-user-login": "owner@example.com" },
+  });
+  expect(forgedLogin.status).toBe(403);
+  const forgedAddress = await fetch(proxy, {
+    headers: {
+      "tailscale-user-login": "owner@example.com",
+      "x-forwarded-for": "100.64.0.5, 100.64.0.3",
+    },
+  });
+  expect(forgedAddress.status).toBe(403);
+  const controlLogin = await fetch(proxy, {
+    headers: { "tailscale-user-login": "=?utf-8?q?bad=07login@example.com?=" },
+  });
+  expect(controlLogin.status).toBe(403);
+  const logText = r.logs.join("\n");
+  expect(logText).toContain("refused a connection from stranger@example.com");
+  expect(logText).toContain("refused a connection from tag:other");
+  expect(logText).toContain("refused a connection from badlogin@example.com with no tailnet address");
+  expect(logText).not.toContain("\u0007");
   await r.runtime.stop();
 });
 

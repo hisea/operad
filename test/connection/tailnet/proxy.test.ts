@@ -76,7 +76,7 @@ test("keeps the forwarded caller on the upstream request", async () => {
     headers: {
       host: "localhost",
       "tailscale-user-login": "owner@example.com",
-      "x-forwarded-for": "100.64.0.1",
+      "x-forwarded-for": "1.2.3.4, 100.64.0.1",
     },
   });
   expect(await response.json()).toEqual({ forwarded: "100.64.0.1", login: "owner@example.com" });
@@ -242,7 +242,8 @@ test("the identity header and the allow list decide a user caller", () => {
   expect(tailscaleLogin("owner@example.com")).toBe("owner@example.com");
   expect(tailscaleLogin("=?utf-8?q?caf=C3=A9@example.com?=")).toBe("café@example.com");
   expect(tailscaleLogin(null)).toBeUndefined();
-  expect(forwardedAddress("100.64.0.1, 100.64.0.2")).toBe("100.64.0.1");
+  expect(forwardedAddress("100.64.0.1, 100.64.0.2")).toBe("100.64.0.2");
+  expect(forwardedAddress("1.2.3.4, 100.64.0.2")).toBe("100.64.0.2");
   expect(loginAllowed("Owner@Example.com", "owner@example.com", [])).toBe(true);
   expect(loginAllowed("other@example.com", "owner@example.com", ["other@example.com"])).toBe(true);
   expect(loginAllowed("stranger@example.com", "owner@example.com", ["other@example.com"])).toBe(false);
@@ -253,5 +254,6 @@ test("a tagged device is allowed only by its tag", () => {
   expect(whoisAllowed(tagged, ["tag:ci"], 7)).toBe(true);
   expect(whoisAllowed(tagged, ["tag:other"], 7)).toBe(false);
   expect(whoisAllowed({ userId: 7 }, [], 7)).toBe(true);
+  expect(whoisAllowed({ loginName: "owner@example.com" }, [], undefined, "owner@example.com")).toBe(true);
   expect(whoisAllowed({ userId: 8 }, ["8"], 7)).toBe(true);
 });

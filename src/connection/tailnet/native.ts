@@ -3,7 +3,7 @@
  * address the library returns.
  */
 
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { dirname } from "node:path";
 import type {
@@ -19,6 +19,24 @@ import { parseTailscaleStatus, parseTailscaleWhois } from "./status.ts";
 
 /** The LocalAPI request timeout. */
 const LOCAL_API_MS = 10_000;
+
+/** Creates a directory private to this user, tightening an existing one too. */
+export function ensurePrivateDirectory(path: string): void {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  chmodSync(path, 0o700);
+}
+
+/** Opens a log file readable only by this user, tightening an existing one too. */
+export function openPrivateLog(path: string): number {
+  const fd = openSync(path, "a", 0o600);
+  try {
+    chmodSync(path, 0o600);
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+  return fd;
+}
 
 /** One node made by the library. */
 class NativeNode implements TailscaleNodeHandle {
@@ -49,13 +67,13 @@ class NativeNode implements TailscaleNodeHandle {
   }
 
   static open(options: TailscaleNodeOptions, libraryPath: string): NativeNode {
-    mkdirSync(options.stateDir, { recursive: true });
-    mkdirSync(dirname(options.logPath), { recursive: true });
+    ensurePrivateDirectory(options.stateDir);
+    ensurePrivateDirectory(dirname(options.logPath));
     const ffi = openNativeFfi(libraryPath);
     const sd = ffi.newServer();
     let logFd: number | undefined;
     try {
-      logFd = openSync(options.logPath, "a");
+      logFd = openPrivateLog(options.logPath);
       ffi.setDir(sd, options.stateDir);
       ffi.setHostname(sd, options.hostname);
       if (options.authKey !== undefined) ffi.setAuthKey(sd, options.authKey);
@@ -168,12 +186,16 @@ class NativeNode implements TailscaleNodeHandle {
 }
 
 /** The real binding the node uses when no test supplies one. */
-export function createNativeBinding(): TailscaleBinding {
+export function createNativeBinding(
+  options: { readonly nativeRoot?: string | undefined } = {},
+): TailscaleBinding {
   return {
-    async openNode(options) {
-      const path = findLibraryPath();
+    async openNode(nodeOptions) {
+      const path = findLibraryPath(
+        options.nativeRoot === undefined ? {} : { nativeRoot: options.nativeRoot },
+      );
       if (path === undefined) throw new Error(libraryMissingMessage());
-      return NativeNode.open(options, path);
+      return NativeNode.open(nodeOptions, path);
     },
   };
 }

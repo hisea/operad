@@ -104,16 +104,12 @@ export function findLibraryPath(
   options: {
     readonly platform?: NodeJS.Platform | undefined;
     readonly arch?: string | undefined;
-    readonly env?: Readonly<Record<string, string | undefined>> | undefined;
     readonly nativeRoot?: string | undefined;
   } = {},
 ): string | undefined {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   if (!tailscaleIsSupported(platform)) return undefined;
-  const env = options.env ?? process.env;
-  const fromEnv = env.OPERAD_TAILSCALE_LIB;
-  if (fromEnv !== undefined && fromEnv.trim().length > 0) return fromEnv;
   const root = options.nativeRoot ?? join(import.meta.dir, "native");
   const built = join(root, `${platform}-${arch}`, libraryName(platform));
   return existsSync(built) ? built : undefined;
@@ -128,7 +124,7 @@ export function libraryMissingMessage(
   if (!platformIsShipped(platform, arch)) {
     return `no tailscale library ships for ${platform} ${arch}; it ships for macOS arm64 and x64 and Linux x64 and arm64`;
   }
-  return "the tailscale library is not built; run `bash scripts/build-libtailscale.sh` to build it, or set OPERAD_TAILSCALE_LIB";
+  return "the tailscale library is not built; run `bash scripts/build-libtailscale.sh` to build it";
 }
 
 /** Opens the library once per path. */
