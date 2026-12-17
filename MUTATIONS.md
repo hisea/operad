@@ -1107,3 +1107,4 @@ merge.
 | 261217-6uz7-M10 | desktop/app/theme.ts | the chosen theme was never made nsh's (`setTheme` not called) | App.test.tsx › paper: the ground, the one sheet, the title's face and the Inbox's rows and actions (nsh test) |
 | 261217-6uz7-M11 | desktop/app/pages.tsx | the Tasks table's groups were not named by their state | App.test.tsx › light: Tasks is a table grouped by state with four step bars (nsh test) |
 | 261217-6uz7-M12 | desktop/app/ports.ts | first open asked with the old words (Server) | App.test.tsx › first open asks in the board's words (nsh test) |
+| 261217-6uz7-M13 | desktop/src/logic/tray.ts | Quit operad lost the ⌘Q the MenuBar board shows | tray.test.ts › the menu's parts > the menu goes to Native Shell's tray: a chosen entry names its action, lines only say, quit is the tray's own |
