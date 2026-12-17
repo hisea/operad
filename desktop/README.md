@@ -46,10 +46,48 @@ later task removes the Electrobun code. It keeps the identity
   took it.
 - **Requests.** Only the generated client forms them, through `serverFetch`:
   only to the paired server's origin under `/v1/`, never following a redirect.
-- **Pages.** Inbox, projects, bots, tasks and Terminal, with a task's actions
-  where its state allows them and Done's confirmation for the server's two
-  refusal lines. The inbox's login link opens only if the server gave it and
-  it is https. Packaging is a later task.
+- **Pages**, in the design the owner settled on 2026-12-17 (`design/`): the
+  sidebar and the list sit on the ground and only the open thing is the
+  sheet (`app/ui.tsx` holds the design's components). The Inbox is a list and
+  the sheet with the chosen item, its step bars and actions; with nothing
+  waiting it says so and lists the working tasks. Tasks is a table on the
+  sheet grouped by state (pending, working, queued, done, closed), each row
+  with the four step bars (prepare, work, check, merge; a failed check is
+  broken in two). A project's or a bot's page lists its tasks beside the
+  sheet. Done's confirmation for the server's two refusal lines is a risky
+  notice. The inbox's login link opens only if the server gave it and it is
+  https. Below 900 points the window is narrow: icons only in the sidebar,
+  the list alone, and a back button from the sheet. Packaging is a later task.
+- **Themes** (`src/logic/theme.ts`). A theme is a file in the W3C Design
+  Tokens format (`$value`, `$type`, `$description`, aliases such as
+  `{color.now}`) checked by `theme.schema.json`: the 29 colors, the fonts
+  (`sans`, `read`, `mono`), the sizes, radii, spaces and the disabled
+  opacity, and no other names. The four built-in themes (`themes/`, light,
+  dark, paper and paper-dark) are the design system's tokens. A person adds
+  or overrides one with `<id>.tokens` in the `themes` folder beside
+  `desktop.json` (the old app's theme files there end in `.json` and are not
+  read); a file may name the built-in theme it extends
+  (`$extensions."io.operad.desktop".extends`, also implied by a built-in
+  theme's id) and give only the tokens it changes. A file is refused with one
+  line (shown at the foot of the sidebar), and the built-in theme stays,
+  when it breaks the schema, misses a token, has an alias loop, or when a
+  text-on-ground pair the design names is below its contrast (WCAG 2.x, 4.5:1
+  for text, 3:1 for `step` on `ground` and `sheet`). `desktop.json`'s
+  `"theme": { "light": …, "dark": … }` (`desktop.schema.json`) chooses one
+  theme for each appearance of the system; the defaults are light and dark.
+  The theme is made nsh's with `setTheme`; `nsh.json` holds the built-in light
+  and dark themes for the first frame, and a test keeps it equal to them. The
+  terminal follows the theme: it sits on the sheet in the theme's ink.
+- **Fonts and icons.** Geist (OFL) for the interface, Newsreader (OFL) for
+  titles, questions and chat text in the paper themes, JetBrains Mono (OFL)
+  for ids, commands and code ship in `app/fonts/` with their licenses,
+  imported for their side effect. PingFang SC and Songti SC come with macOS;
+  Noto Sans SC and Noto Serif SC follow them in the lists. The icons are the
+  design's set (`design/system/assets/icons`, copied into
+  `src/logic/icons.ts` and kept equal by a test). nsh draws an icon from its
+  SVG text with the theme's colors filled in, so neither color depends on
+  its SVG renderer knowing CSS `var()`; the current page's sidebar icon has
+  its one marked stroke in `now`.
 - **The chat page** (`app/chat.tsx`), one for a bot, project or task. It
   reads the chat, then follows its stream from the read's last event id and
   reconnects with the last id it saw (`src/logic/chatstate.ts`): output
