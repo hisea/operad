@@ -8,16 +8,20 @@ import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
 import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
+  readTailnetSettings,
   startMcpServer,
+  startTailnet,
   startTelegram,
   type BotApi,
   type RetryPolicy,
   type RunningTelegram,
+  type TailscaleBinding,
 } from "../connection/index.ts";
 import type { Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
+import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { openStore } from "../store/index.ts";
 import { openRunner, type Runner } from "../tasks/runner.ts";
@@ -45,6 +49,14 @@ export interface ServeOptions {
         readonly retry?: RetryPolicy | undefined;
       }
     | undefined;
+  /** Test injection for the tailnet node; production uses the real binding. */
+  readonly tailnet?: {
+    readonly binding?: TailscaleBinding | undefined;
+    readonly clock?: (() => number) | undefined;
+    readonly machine?: string | undefined;
+    readonly readAuthKey?: (() => Promise<string | undefined>) | undefined;
+    readonly watchOptions?: FileWatchOptions | undefined;
+  } | undefined;
 }
 
 export interface RunningServe {
@@ -167,6 +179,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     if (!projects.ok) throw new Error(projects.message);
     const homeBots = await readHomeBots(home);
     if (!homeBots.ok) throw new Error(homeBots.message);
+    const tailnetSettings = await readTailnetSettings(home, options.tailnet?.machine);
+    if (!tailnetSettings.ok) throw new Error(tailnetSettings.message);
 
     const ensureBriefs = (paths: readonly string[]): void => {
       for (const path of paths) {
@@ -245,6 +259,25 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
     undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
+    const injected = options.tailnet;
+    const tailnet = await startTailnet({
+      home,
+      store,
+      settings: tailnetSettings.settings,
+      logger: {
+        write: async (text) => {
+          log(text.trimEnd());
+          return text;
+        },
+      },
+      target: async () => ({ target: { host: "127.0.0.1", port } }),
+      ...(injected?.binding === undefined ? {} : { binding: injected.binding }),
+      ...(injected?.clock === undefined ? {} : { clock: injected.clock }),
+      ...(injected?.machine === undefined ? {} : { machine: injected.machine }),
+      ...(injected?.readAuthKey === undefined ? {} : { readAuthKey: injected.readAuthKey }),
+      ...(injected?.watchOptions === undefined ? {} : { watchOptions: injected.watchOptions }),
+    });
+    undo.push(() => tailnet.stop());
     const run: RunFile = { pid: process.pid, port, url: mcp.url };
     writeJsonAtomicSync(runFilePath(home), run);
     undo.push(() => rmSync(runFilePath(home), { force: true }));

@@ -7,7 +7,15 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
 import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
-import { telegramStatus } from "../connection/index.ts";
+import {
+  findLibraryPath,
+  libraryMissingMessage,
+  NODE_ID,
+  NODE_TYPE,
+  nodeDataOf,
+  readTailnetSettings,
+  telegramStatus,
+} from "../connection/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
@@ -39,6 +47,10 @@ export interface DoctorOptions {
   readonly portFree?: ((port: number) => Promise<boolean>) | undefined;
   /** Replaces the question whether this home's serve answers. */
   readonly serveAnswers?: ((url: string) => Promise<boolean>) | undefined;
+  /** The host platform, for a test; defaults to the running one. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** Replaces the check for the built tailnet library. */
+  readonly tailnetLibrary?: (() => string | undefined) | undefined;
 }
 
 export function formatDoctorLine(line: DoctorLine): string {
@@ -89,6 +101,67 @@ function checkStore(home: string): DoctorLine {
   }
 }
 
+function storedTailnetNode(home: string): unknown {
+  const path = storePath(home);
+  if (!existsSync(path)) return undefined;
+  let database: Database | undefined;
+  try {
+    database = new Database(path, { readonly: true });
+    const row = database
+      .query<{ readonly data: string }, [string, string]>(
+        "SELECT data FROM objects WHERE type = ? AND id = ?",
+      )
+      .get(NODE_TYPE, NODE_ID);
+    if (row === null) return undefined;
+    const parsed: unknown = JSON.parse(row.data);
+    return parsed;
+  } catch {
+    return undefined;
+  } finally {
+    database?.close();
+  }
+}
+
+async function tailnetLine(
+  home: string,
+  platform: NodeJS.Platform,
+  library: () => string | undefined,
+): Promise<DoctorLine> {
+  const read = await readTailnetSettings(home);
+  if (!read.ok) return { ok: false, check: "tailnet", detail: read.message };
+  if (platform !== "darwin" && platform !== "linux") {
+    const name = platform === "win32" ? "Windows" : platform;
+    return {
+      ok: !read.settings.enabled,
+      check: "tailnet",
+      detail:
+        read.settings.enabled
+          ? `on, but not available on ${name} yet; it runs on macOS and Linux`
+          : `not available on ${name} yet; it runs on macOS and Linux`,
+    };
+  }
+  const data = nodeDataOf(storedTailnetNode(home));
+  if (data.state === "needs login") {
+    return { ok: true, check: "tailnet", detail: "waiting for login" };
+  }
+  if (data.state === "running") {
+    const address = data.selfAddress ?? data.selfName ?? data.url;
+    return {
+      ok: true,
+      check: "tailnet",
+      detail: address === undefined ? "connected" : `connected, ${address}`,
+    };
+  }
+  if (library() === undefined) {
+    return {
+      ok: true,
+      check: "tailnet",
+      detail: `off; ${libraryMissingMessage()}`,
+    };
+  }
+  return { ok: true, check: "tailnet", detail: "off" };
+}
+
 export async function runDoctor(options: DoctorOptions): Promise<readonly DoctorLine[]> {
   const { home } = options;
   const lines: DoctorLine[] = [];
@@ -103,6 +176,13 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);
   const projects = await readHomeProjects(home);
   add(projects.ok, "projects settings", projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message);
+  lines.push(
+    await tailnetLine(
+      home,
+      options.platform ?? process.platform,
+      options.tailnetLibrary ?? findLibraryPath,
+    ),
+  );
 
   const bots = await readHomeBots(home);
   add(bots.ok, "bots settings", bots.ok ? `valid, ${bots.bots.length} bot(s)` : bots.message);

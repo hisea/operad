@@ -8,4 +8,5 @@ export { CHANNEL_CAPABILITY, CHANNEL_METHOD, type ChannelNotification } from "./
 export { TOOLS, type ServedProject } from "./tools.ts";
 export { API, API_PATH, type ApiDescription } from "./api.ts";
 export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId, type ResourcesOptions } from "./resources.ts";
+export * from "./tailnet/index.ts";
 export * from "./telegram/index.ts";
