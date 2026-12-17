@@ -589,6 +589,9 @@ merge.
 | 261217-amnb-M8 | src/agents/claude/worker.ts | did not remember a refused hook grant, so a later canUseTool spent it again | claude background runs > a background grant is spent once when auto mode did not engage, even if the host refuses it |
 | 261217-amnb-M9 | src/agents/claude/worker.ts | did not log that claude reported another mode | claude background runs > a background init in a mode other than auto logs once and the run goes on |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-x5wp-M1 | src/connection/tools.ts | clipped the task result in read_task again | long results > read_task returns a 20 000-character result and last chat message whole |
+| 261217-x5wp-M2 | src/connection/tools.ts | dropped the read_task note from a cut channel event | long results > the channel event for a long result is cut and names read_task |
+| 261217-x5wp-M3 | src/connection/tools.ts | removed the short-text early return from clipEvent, so a short event grew a cut note | long results > a short result is unchanged in read_task and the channel event |
 | 261217-wtx5-M1 | test/heavy/file-lock.test.ts | a bad start line rejected the waiting test with a generic error instead of the pid message | the lock holder start reader > a bad start line rejects the waiting test with the pid message |
 | 261217-amnb-M10 | src/agents/claude/worker.ts | returned no ask decision from the hook for a profile ask when claude reported default | claude background runs > the hook tells the SDK to ask when canUseTool could be skipped |
 | 261217-amnb-M11 | src/agents/claude/worker.ts | returned undefined from the hook for AskUserQuestion and ExitPlanMode when claude reported default instead of asking the SDK to ask | claude background runs > with claude reported default, AskUserQuestion reaches askQuestion |
@@ -598,3 +601,5 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
