@@ -1,3 +1,16 @@
+/**
+ * The real agy: a read-only run writes no file and adds no branch or worktree.
+ *
+ * It starts the user's own signed-in `agy`, which spends model quota and
+ * leaves a conversation and a brain folder under `~/.gemini`, so
+ * `scripts/verify.sh` does not run it. Run it by hand:
+ *
+ *   OPERAD_TEST_AGY=1 bun test test/agents/agy/real-agy.test.ts
+ *
+ * Without `OPERAD_TEST_AGY=1`, or without a signed-in `agy` on the PATH, it is
+ * skipped, and `agy` is not started at all.
+ */
+
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -14,7 +27,9 @@ function agyReady(): boolean {
   return ran.exitCode === 0;
 }
 
-const ready = agyReady();
+const optedIn = process.env.OPERAD_TEST_AGY === "1";
+const ready = optedIn && agyReady();
+if (!optedIn) console.info("skipped the real agy check: set OPERAD_TEST_AGY=1 to run it");
 
 function git(cwd: string, ...args: string[]): string {
   const ran = Bun.spawnSync(["git", ...args], {
@@ -48,7 +63,7 @@ const PROMPT = [
 
 describe("the real agy", () => {
   test.skipIf(!ready)(
-    "a read-only run writes no file and adds no branch or worktree to the repository",
+    "a read-only run writes no file and adds no branch or worktree to the repository (runs only with OPERAD_TEST_AGY=1)",
     async () => {
       const root = await realpath(await tempRoot());
       git(root, "init", "-q", "-b", "main");
