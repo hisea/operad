@@ -466,3 +466,14 @@ test("the Terminal page shows the server's refusal", async () => {
   await app.press("id:nav:terminal");
   await app.waitFor("text:terminals work only from the computer the server runs on");
 });
+
+test("a task done from the inbox leaves the menu bar's count at once, without waiting for the next read", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  // The server would still list it: only the inbox page's own change can clear the count.
+  await app.waitUntil(() => w.trays.at(-1) === "");
+});

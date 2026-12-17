@@ -46,13 +46,15 @@ describe("the Terminal page's state", () => {
     const sent: string[] = [];
     let release: () => void = () => undefined;
     const slow = new Promise<void>((resolve) => (release = resolve));
+    const both = Promise.withResolvers<void>();
     const fake = fakeClient({
       listTerminals: async () => ({ terminals: [terminal({ command: "bun test", project: "web" })] }),
       terminalEvents: async () => stream.response,
       terminalInput: async (_id, body) => {
         // The first input is slow: the second must still go after it.
-        if (sent.length === 0) await slow;
+        if (body.data === "ls\r") await slow;
         sent.push(body.data);
+        if (sent.length === 2) both.resolve();
         return terminal();
       },
     });
@@ -71,10 +73,11 @@ describe("the Terminal page's state", () => {
     expect(shown.shown()).toBe("$ hello\r\n");
     terminals.type("terminal-1", "ls\r");
     terminals.type("terminal-1", "pwd\r");
+    // The second is not sent while the first is unanswered.
+    await fake.next("terminalInput");
+    expect(fake.of("terminalInput")).toHaveLength(1);
     release();
-    await fake.next("terminalInput");
-    await fake.next("terminalInput");
-    await page.until(() => sent.length === 2);
+    await both.promise;
     expect(sent).toEqual(["ls\r", "pwd\r"]);
   });
 
