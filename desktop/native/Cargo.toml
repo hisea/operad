@@ -1,0 +1,16 @@
+[package]
+name = "operad-desktop-native"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "What Native Shell lacks for the operad desktop app: the keychain and mermaid diagrams."
+keywords = ["nshm"]
+
+# A crate of its own, not part of a parent workspace.
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.0"
+keyring = "=4.2.0"
+merman = { version = "=0.12.5", default-features = false, features = ["all-diagrams", "svg", "layout-dagre", "layout-cytoscape", "layout-elk"] }

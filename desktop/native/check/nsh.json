@@ -1,0 +1,9 @@
+{
+  "name": "operad-native-check",
+  "id": "io.operad.desktop.native-check",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "operad-desktop-native": { "path": ".." }
+  }
+}
