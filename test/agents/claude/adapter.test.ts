@@ -170,6 +170,30 @@ describe("the claude adapter session", () => {
     });
   });
 
+  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        ...streamBlock("text", "First block."),
+        { say: assistant("m1", "First block.") },
+        { hook: "PreToolUse", toolName: "Bash", toolUseId: "tool-1", input: { command: "ls" } },
+        { hook: "PostToolUse", toolName: "Bash", toolUseId: "tool-1", output: "ok" },
+        ...streamBlock("text", "Second block."),
+        { say: assistant("m2", "Second block.") },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start(request(join(h.root, "work")));
+    const { events } = await runSession(session);
+    expect(events.some((event) => event.type === "tool-start")).toBe(true);
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("First block.\n\nSecond block.");
+  });
+
   test("a task's model reaches claude's SDK options", async () => {
     const h = setup({ steps: doneSteps });
     const session = await h.adapter.start({ ...request(join(h.root, "work")), model: "task-model" });

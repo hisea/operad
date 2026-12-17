@@ -29,6 +29,7 @@ import {
   type CallAnswer,
 } from "../runtime/session.ts";
 import type { Clock } from "../../platform/process-group.ts";
+import { TextBlocks } from "../worker/lines.ts";
 import {
   AcpClient,
   type AcpEnd,
@@ -138,6 +139,7 @@ export interface AcpUpdateTrackerOptions {
 /** Turns one ACP `session/update` stream into AgentEvents. */
 export class AcpUpdateTracker {
   private readonly open = new Map<string, { readonly at: number; readonly name: string; denied: boolean }>();
+  private readonly blocks = new TextBlocks();
   private latestContext: { used: number; window?: number } | undefined;
   private readonly options: AcpUpdateTrackerOptions;
 
@@ -155,7 +157,7 @@ export class AcpUpdateTracker {
     if (kind === "agent_message_chunk") {
       const text = acpContentText(update["content"]);
       if (text.length > 0) {
-        const masked = maskSecrets(text, this.options.secrets);
+        const masked = maskSecrets(this.blocks.join(text), this.options.secrets);
         this.options.onText?.(masked);
         this.options.runtime.emit({ type: "text", text: masked });
       }
@@ -172,6 +174,7 @@ export class AcpUpdateTracker {
       return;
     }
     if (kind === "tool_call") {
+      this.blocks.end();
       const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
       const name = acpToolNameOf(update) ?? "tool";
       const raw = update["rawInput"];

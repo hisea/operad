@@ -68,6 +68,31 @@ describe("long results", () => {
     await f.stop();
   });
 
+  test("text blocks around a tool call stay paragraphs in the chat reply, read_task and the channel event", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.text("First block.");
+    session.emit({ type: "tool-start", id: "t1", name: "bash" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash", durationMs: 1 });
+    session.text("Second block.");
+    session.end("done");
+    await round;
+    const messages = await f.chats.messages(task);
+    const reply = messages.findLast((item) => item.role === "agent");
+    expect(reply?.text).toBe("First block.\n\nSecond block.");
+    f.alpha.tasks.finishWork(task, { changed: false, result: reply?.text });
+    f.alpha.tasks.checkPassed(task);
+    f.alpha.tasks.accept(task, "person");
+    const read = await ok(f, "read_task", { task });
+    expect(read.result).toBe("First block.\n\nSecond block.");
+    const stream = await listen(f);
+    const event = await stream.next();
+    expect(event?.content).toBe(`${task} "one" is done\n\nFirst block.\n\nSecond block.`);
+    stream.close();
+    await f.stop();
+  });
+
   test("a short result is unchanged in read_task and the channel event", async () => {
     const f = await fixture();
     const task = await finishedTask(f, SHORT);

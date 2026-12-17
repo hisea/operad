@@ -11,7 +11,8 @@
  * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`.
  *
  * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
- * `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`, `wall`, `no-load`,
+ * `unknown-tool`, `tool-detail`, `text-blocks` (two streamed text blocks with a
+ * tool call between them), `gated`, `cancel`, `stall`, `wall`, `no-load`,
  * `signed-out`, `config-error`.
  */
 
@@ -308,6 +309,31 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
       status: "failed",
       rawOutput: { output: "boom\nSECRET OUTPUT" },
     });
+  }
+
+  if (mode === "text-blocks") {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "r1",
+      name: "read_file",
+      kind: "read",
+      title: "read a file",
+      rawInput: { Path: "/w/notes.txt" },
+    });
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "r1",
+      name: "read_file",
+      status: "completed",
+      rawOutput: "ok",
+    });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
+    finish(id, "end_turn");
+    return;
   }
 
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });

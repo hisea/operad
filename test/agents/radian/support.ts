@@ -419,6 +419,31 @@ async function prompted(id, params) {
     finish(id, "end_turn");
     return;
   }
+  if (mode === "text-blocks") {
+    update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
+    update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update(promptSession, {
+      sessionUpdate: "tool_call",
+      toolCallId: "t1",
+      title: "shell",
+      kind: "execute",
+      status: "in_progress",
+      locations: [],
+      rawInput: { command: "echo hi" },
+    });
+    update(promptSession, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "t1",
+      title: "shell",
+      status: "completed",
+      rawOutput: { text: "hi" },
+    });
+    update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second " } });
+    update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update(promptSession, { sessionUpdate: "usage_update", used: 18, size: 200000 });
+    finish(id, "end_turn");
+    return;
+  }
   update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: process.env.FAKE_RADIAN_TEXT ?? "fake final message" } });
   update(promptSession, { sessionUpdate: "usage_update", used: 18, size: 200000 });
   finish(id, "end_turn");
