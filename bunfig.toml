@@ -1,2 +1,4 @@
 [test]
 preload = ["./test/preload.ts"]
+# The desktop app has its own tests, run inside desktop/ by scripts/verify-desktop.sh.
+root = "test"
