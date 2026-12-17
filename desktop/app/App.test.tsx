@@ -1,6 +1,7 @@
 // `nsh test`: the app headless as a macOS app, with stand-ins for what is
 // outside it: the files, the `operad` command, the keychain, the tray and the
 // server (network routes). The app's clock is manual: waits move it.
+// A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 
 const HOME = "/Users/p";
@@ -26,7 +27,16 @@ interface World {
   readonly items: Map<string, string>;
   readonly ran: string[][];
   readonly trays: string[];
+  /** The tray's menu each time it was set. */
+  readonly menus: TrayItem[][];
   inbox: unknown[];
+  /** The agents' usage rows the server answers with, and how often it was asked. */
+  usage: unknown[];
+  usageReads: number;
+  /** The terminals the server lists, what each stream sends, and the bodies sent to each route. */
+  terminals: unknown[] | { status: number; body: unknown };
+  readonly streams: Map<string, StubResponse>;
+  readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
   readonly takes: Map<string, string>;
   /** What `POST /v1/tasks/<id>/done` answers, by the body sent. */
@@ -43,13 +53,53 @@ function world(): World {
     items: new Map(),
     ran: [],
     trays: [],
+    menus: [],
     inbox: [],
+    usage: [],
+    usageReads: 0,
+    terminals: [],
+    streams: new Map(),
+    sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
     sentDone: [],
     answer: "yes",
     asked: 0,
   };
+}
+
+/** A tray menu item as the stub of `Tray.set` gets it. */
+interface TrayItem {
+  readonly type?: string;
+  readonly label?: string;
+  readonly role?: string;
+  readonly disabled?: boolean;
+  readonly submenu?: TrayItem[];
+  readonly onSelect?: () => void;
+}
+
+function labels(items: readonly TrayItem[]): string[] {
+  return items.map((item) => (item.type === "separator" ? "—" : (item.label ?? "")));
+}
+
+/** A server-sent event of a terminal's stream. */
+function sse(event: unknown): string {
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+const terminal = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  folder: HOME,
+  command: "",
+  cols: 80,
+  rows: 24,
+  state: "running",
+  startedAt: 1,
+  ...extra,
+});
+
+function record(w: World, route: string, body: string | null | undefined): void {
+  w.sent.set(route, [...(w.sent.get(route) ?? []), body ?? ""]);
 }
 
 function authorised(w: World, origin: string, request: StubRequest): boolean {
@@ -67,6 +117,23 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/tasks*`]: guard(() => ({
       body: { tasks: [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")] },
     })),
+    [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
+      w.usageReads += 1;
+      return { body: { usage: w.usage } };
+    }),
+    [`GET ${origin}/v1/terminals`]: guard(() => (Array.isArray(w.terminals) ? { body: { terminals: w.terminals } } : w.terminals)),
+    [`POST ${origin}/v1/terminals`]: guard((request) => {
+      record(w, "start", request.body);
+      const started = terminal("x2", { project: "p1", command: "bun test" });
+      w.terminals = [started];
+      return { status: 201, body: started };
+    }),
+    [`GET ${origin}/v1/terminals/*/events`]: guard((request) => w.streams.get(request.url.split("/").at(-2) ?? "") ?? { status: 404, body: { message: "no such terminal" } }),
+    [`POST ${origin}/v1/terminals/*`]: guard((request) => {
+      const [id, action] = request.url.split("/").slice(-2);
+      record(w, `${action ?? ""}:${id ?? ""}`, request.body);
+      return { body: terminal(id ?? "") };
+    }),
     [`POST ${origin}/v1/tasks/t1/done`]: guard((request) => {
       w.sentDone.push(request.body ?? "");
       return w.done(request.body ?? "");
@@ -114,7 +181,10 @@ async function openApp(w: World) {
         },
       },
       "nsh/desktop": {
-        "Tray.set": (options: { title?: { text: string }[] }) => void w.trays.push((options.title ?? []).map((run) => run.text).join("")),
+        "Tray.set": (options: { title?: { text: string }[]; menu?: TrayItem[] }) => {
+          w.trays.push((options.title ?? []).map((run) => run.text).join(""));
+          w.menus.push(options.menu ?? []);
+        },
       },
     },
   });
@@ -272,4 +342,127 @@ test("a page's link to a chat leads to the chat's placeholder", async () => {
   await app.waitFor("text:Alpha");
   await app.press("id:chat:p1");
   await app.waitFor("text:Chat");
+});
+
+const CLAUDE = {
+  id: "claude",
+  title: "Claude Max",
+  windows: [
+    { label: "5h", leftPercent: 60 },
+    { label: "7d", leftPercent: 20 },
+  ],
+  stale: false,
+};
+const GROK = { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" };
+
+function running(): World {
+  const w = world();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.items.set(LOCAL, "t-local");
+  return w;
+}
+
+test("the menu bar has one row per agent with its tightest window; a failed one keeps its row and says why", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.usage = [CLAUDE, GROK];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1 · 20%");
+  const menu = w.menus.at(-1) ?? [];
+  expect(labels(menu)).toEqual([
+    "Inbox (1)",
+    "task t1",
+    "—",
+    "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 20% left",
+    "Grok · no numbers yet",
+    "  Not current: grok is not logged in",
+    "—",
+    "Open operad",
+    "Quit operad",
+  ]);
+  expect(labels(menu[3]?.submenu ?? [])).toEqual(["5h 60% left", "7d 20% left"]);
+  expect(menu.at(-1)?.role).toBe("quit");
+});
+
+test("the menu bar reads the usage again every 5 minutes on the app's clock, and when the app is reopened", async () => {
+  const w = running();
+  w.usage = [CLAUDE];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "20%");
+  const first = w.usageReads;
+  w.usage = [{ ...CLAUDE, windows: [{ label: "7d", leftPercent: 15 }] }];
+  await app.wait(4 * 60_000);
+  expect(w.usageReads).toBe(first);
+  await app.wait(60_000);
+  await app.waitUntil(() => w.trays.at(-1) === "15%");
+  expect(w.usageReads).toBe(first + 1);
+  await app.reopen();
+  await app.waitUntil(() => w.usageReads === first + 2);
+});
+
+test("the Terminal page shows the output, and Esc, Ctrl+C, Shift+Tab, a paste and Chinese text reach the shell in order", async () => {
+  const w = running();
+  w.terminals = [terminal("x1", { project: "p1", command: "bash" })];
+  w.streams.set("x1", { body: sse({ type: "output", data: "ready$ " }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:bash · p1");
+  await app.waitUntil(() => app.texts().some((line) => line.includes("ready$")));
+  await app.type("id:screen:x1", "ls\r");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("ctrl+c");
+  await app.keyboard.press("shift+tab");
+  await app.paste("id:screen:x1", { text: "echo pasted" });
+  await app.type("id:screen:x1", "你好");
+  const typed = ["l", "s", "\r", "\u001b", "\u0003", "\u001b[Z", "echo pasted", "你", "好"];
+  await app.waitUntil(() => (w.sent.get("input:x1") ?? []).length === typed.length);
+  expect((w.sent.get("input:x1") ?? []).map((body) => (JSON.parse(body) as { data: string }).data)).toEqual(typed);
+  // Its size follows the view, not the 80 by 24 it started at.
+  const sizes = (w.sent.get("resize:x1") ?? []).map((body) => JSON.parse(body) as { cols: number; rows: number });
+  expect(sizes.length).toBe(1);
+  expect(sizes[0]?.cols === 80 && sizes[0]?.rows === 24).toBe(false);
+});
+
+test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
+  const w = running();
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: sse({ type: "output", data: "last words" }), parts: [{ body: sse({ type: "exit", exitCode: 2 }), delay: 10 }] });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  // The server drops a terminal once its end was read.
+  w.terminals = [];
+  await app.waitFor("text:Login shell · Home folder · ended (exit code 2)");
+  await app.press("id:nav:inbox");
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Login shell · Home folder · ended (exit code 2)");
+  await app.waitUntil(() => app.texts().some((line) => line.includes("last words")));
+  await app.press("id:close:x1");
+  await app.waitFor("text:Nothing here");
+  expect(w.sent.get("close:x1")).toBeUndefined();
+});
+
+test("starts a terminal in a project with a command, and closes a running one on the server", async () => {
+  const w = running();
+  w.streams.set("x2", { body: "", open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Nothing here");
+  await app.waitFor("id:where:p1");
+  await app.press("id:where:p1");
+  await app.type("id:command", " bun test ");
+  await app.press("id:new-terminal");
+  await app.waitFor("text:bun test · p1");
+  expect((w.sent.get("start") ?? []).map((body) => JSON.parse(body) as unknown)).toEqual([{ cols: 80, rows: 24, project: "p1", command: "bun test" }]);
+  w.terminals = [];
+  await app.press("id:close:x2");
+  await app.waitFor("text:Nothing here");
+  expect(w.sent.get("close:x2")).toEqual([""]);
+});
+
+test("the Terminal page shows the server's refusal", async () => {
+  const w = running();
+  w.terminals = { status: 403, body: { message: "terminals work only from the computer the server runs on" } };
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:terminals work only from the computer the server runs on");
 });

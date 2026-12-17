@@ -1,0 +1,49 @@
+// The menu bar item on nsh's tray (`../src/logic/tray.ts`): how many things
+// wait and the tightest usage window in its title; the inbox, one row per
+// agent and opening or quitting the app in its menu. It reads on the app's
+// clock (`setTimeout`, which `nsh test` runs on a manual clock), and again
+// when the app is reopened. nsh's tray tells the app of a primary click only
+// in place of opening the menu, so the menu does not read again as it opens.
+import { openUrl } from "nsh";
+import { Application, Tray, windows } from "nsh/desktop";
+import type { OperadClient } from "../src/api/operad-api";
+import type { OpenTarget } from "../src/logic/host";
+import { MenuBar, nativeMenu, systemMenuClock } from "../src/logic/tray";
+
+/** Shows the app's window in front. */
+export function showWindow(): void {
+  windows()
+    .find((window) => window.main)
+    ?.focus();
+}
+
+export function startMenuBar(options: { readonly client: () => OperadClient | undefined; readonly open: (target: OpenTarget) => void }): MenuBar {
+  let title = "";
+  const bar: MenuBar = new MenuBar({
+    port: {
+      setTitle: (next) => (title = next),
+      setMenu: (entries) =>
+        Tray.set({
+          title: [{ text: title }],
+          tooltip: "operad",
+          menu: nativeMenu(entries, (action, data) => bar.choose(action, data)),
+        }),
+    },
+    readInbox: () => options.client()?.readInbox(),
+    readUsage: () => options.client()?.readAgentUsage(),
+    open: (target) => {
+      options.open(target);
+      showWindow();
+    },
+    openLink: (url) => void openUrl(url),
+    // Quitting is the tray's own quit item.
+    quit: () => undefined,
+    clock: systemMenuClock,
+  });
+  Application.on("reopen", () => {
+    showWindow();
+    void bar.opened();
+  });
+  bar.start();
+  return bar;
+}
