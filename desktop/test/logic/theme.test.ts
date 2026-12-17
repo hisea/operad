@@ -237,13 +237,15 @@ describe("nsh's tokens", () => {
     expect(terminalPalette(light)).toEqual({ foreground: "#1a1a1eff", background: "#ffffffff" });
   });
 
-  test("the app's nsh.json theme is the built-in light and dark themes", () => {
-    const set = only({});
-    const nsh = read("app/nsh.json") as { theme: { cssVars: { light: unknown; dark: unknown } } };
-    const light = set.themes.get("light");
-    const dark = set.themes.get("dark");
-    if (light === undefined || dark === undefined) throw new Error("missing");
-    expect(nsh.theme.cssVars.light).toEqual(nshTokens(light));
-    expect(nsh.theme.cssVars.dark).toEqual(nshTokens(dark));
-  });
+  for (const folder of ["app", "chat-check"]) {
+    test(`${folder}/nsh.json's theme is the built-in light and dark themes`, () => {
+      const set = only({});
+      const nsh = read(`${folder}/nsh.json`) as { theme: { cssVars: { light: unknown; dark: unknown } } };
+      const light = set.themes.get("light");
+      const dark = set.themes.get("dark");
+      if (light === undefined || dark === undefined) throw new Error("missing");
+      expect(nsh.theme.cssVars.light).toEqual(nshTokens(light));
+      expect(nsh.theme.cssVars.dark).toEqual(nshTokens(dark));
+    });
+  }
 });
