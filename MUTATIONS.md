@@ -802,3 +802,6 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-hm2q-M13 | src/cli/doctor.ts | left the not-built library line and script out of doctor | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M14 | src/connection/tailnet/ffi.ts | named reinstalling operad instead of the build script when the library is not built | a platform with no shipped library says it is not available there yet |
+| 261217-hm2q-M15 | scripts/build-libtailscale.sh | wrote the library to the old packages folder instead of the native directory | scripts/build-libtailscale.sh > an explicit target builds that native directory and records the pinned commit |
