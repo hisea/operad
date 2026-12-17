@@ -1601,3 +1601,112 @@ describe("task gaps from the T-0006 review", () => {
     }
   });
 });
+
+describe("task ids", () => {
+  test("a new task's id is YYMMDD-xxxx from the local date of the injected clock", async () => {
+    const { tasks, store, setNow } = await setup({ newId: undefined });
+    try {
+      setNow(new Date(2026, 11, 16, 23, 30, 0).getTime());
+      const first = tasks.open({
+        owner: PROJECT,
+        opener: OPENER,
+        message: "first",
+        rules: { queue: "default" },
+      });
+      expect(first.id).toMatch(/^\d{6}-[23456789abcdefghjkmnpqrstuvwxyz]{4}$/);
+      expect(first.id.startsWith("261216-")).toBe(true);
+
+      setNow(new Date(2027, 0, 5, 0, 15, 0).getTime());
+      const second = tasks.open({
+        owner: PROJECT,
+        opener: OPENER,
+        message: "second",
+        rules: { queue: "default" },
+      });
+      expect(second.id).toMatch(/^\d{6}-[23456789abcdefghjkmnpqrstuvwxyz]{4}$/);
+      expect(second.id.startsWith("270105-")).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a collision with an existing id generates another id", async () => {
+    const forced = ["261216-k3m9", "261216-k3m9", "261216-k3m9", "261216-abcd"];
+    let index = 0;
+    const { tasks, store } = await setup({
+      newId: () => {
+        const id = forced[index];
+        index += 1;
+        if (id === undefined) throw new Error("ran out of forced ids");
+        return id;
+      },
+    });
+    try {
+      tasks.open({
+        id: "261216-k3m9",
+        owner: BOT,
+        opener: OPENER,
+        message: "existing",
+        rules: { queue: "bots" },
+      });
+      const next = tasks.open({
+        owner: PROJECT,
+        opener: OPENER,
+        message: "new",
+        rules: { queue: "default" },
+      });
+      expect(next.id).toBe("261216-abcd");
+      expect(tasks.list().map((task) => task.id).sort()).toEqual([
+        "261216-abcd",
+        "261216-k3m9",
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("running out of id attempts fails with a clear error", async () => {
+    const { tasks, store } = await setup({ newId: () => "261216-k3m9" });
+    try {
+      openBasic(tasks, "261216-k3m9");
+      expect(() =>
+        tasks.open({
+          owner: PROJECT,
+          opener: OPENER,
+          message: "new",
+          rules: { queue: "default" },
+        }),
+      ).toThrow("could not generate a unique task id after 100 attempts");
+      expect(tasks.list()).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("an existing task-<uuid> task still reads, replies and closes", async () => {
+    const oldId = "task-38004820-a58c-4988-a3cb-8cb6c7c5a369";
+    const { tasks, store, setNow } = await setup();
+    try {
+      tasks.open({
+        id: oldId,
+        owner: PROJECT,
+        opener: OPENER,
+        message: "old task",
+        rules: { queue: "default" },
+      });
+      setNow(2_000);
+      expect(tasks.get(oldId)?.id).toBe(oldId);
+      const replied = tasks.reply(oldId, "a later message");
+      expect(replied.id).toBe(oldId);
+      expect(replied.messages.map((message) => message.text)).toEqual([
+        "old task",
+        "a later message",
+      ]);
+      const closed = tasks.close(oldId);
+      expect(closed.id).toBe(oldId);
+      expect(closed.state).toBe("closed");
+    } finally {
+      store.close();
+    }
+  });
+});
