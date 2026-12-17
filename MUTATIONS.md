@@ -801,3 +801,15 @@ merge.
 | 261217-f4un-M9 | src/tasks/tasks.ts | did not mark findings dismissed | automatic review > minor findings of an accepted task show as follow-ups and dismiss_findings clears them |
 | 261217-f4un-M10 | src/connection/tools.ts | kept follow-ups after a task came after the accepted task | automatic review > opening a task that comes after an accepted task clears its follow-ups |
 | 261217-f4un-M11 | src/tasks/project-settings.ts | matched ** as one path name instead of any depth | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
+| 261217-f4un-M12 | src/tasks/runner.ts | treated a missing findings block as empty findings and accepted under acceptWhenClean | automatic review > a review with no findings block under acceptWhenClean accepts nothing |
+| 261217-f4un-M13 | src/tasks/runner.ts | auto-accepted a clean review the opener opened itself | automatic review > a review the opener opened is never auto-accepted |
+| 261217-f4un-M14 | src/tasks/runner.ts | auto-accepted a bot task through an automatic review | automatic review > a bot task waits for the person and is never auto-accepted |
+| 261217-f4un-M15 | src/connection/tools.ts | let a relayed accept go past a review's major finding | automatic review > a relayed accept past a review's major finding is refused |
+| 261217-f4un-M16 | src/connection/tools.ts | let a non-opener dismiss findings | automatic review > dismiss_findings by a non-opener is refused |
+| 261217-f4un-M17 | src/projects/review.ts | used rename detection and dropped the old path of a renamed file | automatic review > a renamed file counts by both its old and new paths |
+| 261217-f4un-M18 | src/projects/review.ts | ignored deleted files when listing changed files | automatic review > a deleted file counts as a changed file |
+| 261217-f4un-M19 | src/projects/review.ts | diffed from main's parent and counted a file changed only on main | automatic review > a file changed only on main and merged in does not count as changed |
+| 261217-f4un-M20 | src/tasks/project-settings.ts | did not drop a leading ./ before matching a path | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
+| 261217-f4un-M21 | src/tasks/project-settings.ts | did not refuse .. segments when matching a path | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
+| 261217-f4un-M22 | src/connection/tools.ts | required the opener's authorisation for a relayed accept | automatic review > a relayed accept is the person's decision and needs no opener authorisation |
+| 261217-f4un-M23 | src/tasks/runner.ts | left the failure text out of the reason when the server's accept threw | automatic review > when the server's accept throws the task waits with a reason naming the failure |

@@ -19,17 +19,8 @@
     "review": { "agents": ["claude"], "places": 2 }
   },
   "defaultQueue": "default",
-  "review": { "queue": "review", "rounds": 2, "acceptWhenClean": true },
   "doneBy": "accept",
   "openerMayAccept": true,
-  "acceptByPerson": [
-    "src/agents/access/**",
-    "src/agents/claude/worker.ts",
-    "src/connection/tokens.ts",
-    "src/platform/**",
-    "docs/adr/**",
-    ".operad/**"
-  ],
   "commandTimeoutSecs": 1800,
   "stallSecs": 900
 }

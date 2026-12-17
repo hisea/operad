@@ -842,6 +842,7 @@ class TaskRunner implements Runner {
       const projectPath = served.projects.projectPath;
       const commit = taskCommit(projectPath, reviewed.id);
       if (
+        reviewed.owner.type === "project" &&
         review.acceptWhenClean === true &&
         commit !== undefined &&
         task.review.commit === commit &&
@@ -859,7 +860,15 @@ class TaskRunner implements Runner {
           );
           return;
         }
-        acceptProjectTask(this.tasks, projectPath, reviewed.id, "server");
+        try {
+          acceptProjectTask(this.tasks, projectPath, reviewed.id, "server");
+        } catch (error) {
+          this.tasks.reviewWait(
+            reviewed.id,
+            `could not accept after review: ${oneLine(messageOf(error))}`,
+          );
+          return;
+        }
         this.chats.note(reviewed.id, `Accepted after review ${task.id}.`);
         this.schedule();
         return;

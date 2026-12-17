@@ -258,15 +258,26 @@ export function queueFirstDefaultModel(queue: QueueSettings | undefined): string
   return queueAgentEntries(queue)[0]?.models?.[0];
 }
 
+function normalizeMatchPath(value: string, field: string): string {
+  let normalized = value;
+  while (normalized.startsWith("./")) normalized = normalized.slice(2);
+  if (normalized.split("/").includes("..")) {
+    fail(field, 'must not contain ".." segments');
+  }
+  return normalized;
+}
+
 /** Whether a slash-separated project path matches one glob: `**` any depth, `*` one name. */
 export function fileMatchesGlob(pattern: string, path: string): boolean {
+  const normalizedPattern = normalizeMatchPath(pattern, "pattern");
+  const normalizedPath = normalizeMatchPath(path, "path");
   let source = "^";
-  for (let index = 0; index < pattern.length; ) {
-    const char = pattern[index];
+  for (let index = 0; index < normalizedPattern.length; ) {
+    const char = normalizedPattern[index];
     if (char === "*") {
-      if (pattern[index + 1] === "*") {
-        while (pattern[index] === "*") index += 1;
-        if (pattern[index] === "/") {
+      if (normalizedPattern[index + 1] === "*") {
+        while (normalizedPattern[index] === "*") index += 1;
+        if (normalizedPattern[index] === "/") {
           source += "(?:.*/)?";
           index += 1;
         } else {
@@ -274,7 +285,7 @@ export function fileMatchesGlob(pattern: string, path: string): boolean {
         }
         continue;
       }
-      while (pattern[index] === "*") index += 1;
+      while (normalizedPattern[index] === "*") index += 1;
       source += "[^/]*";
       continue;
     }
@@ -286,7 +297,7 @@ export function fileMatchesGlob(pattern: string, path: string): boolean {
     source += (char ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
     index += 1;
   }
-  return new RegExp(`${source}$`).test(path);
+  return new RegExp(`${source}$`).test(normalizedPath);
 }
 
 /** Whether any of a project's acceptByPerson globs matches the path. */
@@ -816,9 +827,10 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     if (!Array.isArray(raw["acceptByPerson"])) {
       fail("acceptByPerson", "must be an array of glob patterns");
     }
-    acceptByPerson = raw["acceptByPerson"].map((item, index) =>
-      nonEmpty(item, `acceptByPerson[${index}]`),
-    );
+    acceptByPerson = raw["acceptByPerson"].map((item, index) => {
+      const field = `acceptByPerson[${index}]`;
+      return normalizeMatchPath(nonEmpty(item, field), field);
+    });
   }
 
   const { queues, defaultQueue } = queuesOf(raw);

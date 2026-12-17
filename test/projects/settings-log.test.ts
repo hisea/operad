@@ -75,6 +75,17 @@ describe("project settings", () => {
     expect(fileMatchesGlob("**/*.ts", "a.ts")).toBe(true);
     expect(fileMatchesGlob("a/**/b.ts", "a/b.ts")).toBe(true);
     expect(fileMatchesGlob("a/**/b.ts", "a/x/y/b.ts")).toBe(true);
+    expect(validateProjectSettings({ acceptByPerson: ["./src/**"] }).acceptByPerson).toEqual([
+      "src/**",
+    ]);
+    expect(fileMatchesGlob("./docs/*.md", "./docs/a.md")).toBe(true);
+    expect(fileMatchesGlob("./src/**", "src/a/b.ts")).toBe(true);
+    expect(fileMatchesGlob("src/**", "./src/a/b.ts")).toBe(true);
+    expect(() => validateProjectSettings({ acceptByPerson: ["../src/**"] })).toThrow(
+      /acceptByPerson\[0\].*\.\./,
+    );
+    expect(() => fileMatchesGlob("src/../x/**", "src/x/a.ts")).toThrow(/\.\./);
+    expect(() => fileMatchesGlob("src/**", "src/../x/a.ts")).toThrow(/\.\./);
   });
 
   test("validates every project setting and fills defaults", () => {
