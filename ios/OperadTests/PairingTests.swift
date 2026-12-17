@@ -211,6 +211,9 @@ final class PairingAddressTests: XCTestCase {
             "http://10.1.2.3", "http://172.16.0.1", "http://172.31.255.1", "http://192.168.1.5:4242",
             "http://169.254.10.1", "http://[fd12::1]", "http://[fe80::1]",
             "http://mac.local:4242", "http://mac:4242",
+            // Other spellings of loopback and private addresses.
+            "http://0x7f.1", "http://3232235777", "http://[::ffff:127.0.0.1]", "http://[::ffff:7f00:1]",
+            "http://[::ffff:192.168.1.5]",
         ] {
             XCTAssertFalse(needsHTTPS(address), address)
         }
@@ -220,6 +223,7 @@ final class PairingAddressTests: XCTestCase {
         for address in [
             "http://8.8.8.8:4242", "http://172.32.0.1", "http://100.101.102.103", "http://[2001:db8::1]",
             "http://mac.tail1.ts.net", "http://example.com",
+            "http://[::ffff:8.8.8.8]", "http://[::ffff:808:808]",
         ] {
             XCTAssertTrue(needsHTTPS(address), address)
         }

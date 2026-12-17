@@ -32,19 +32,29 @@ enum PairingAddress {
             var address = in6_addr()
             guard name.withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return true }
             let bytes = withUnsafeBytes(of: address) { Array($0) }
+            // An IPv4-mapped address (::ffff:a.b.c.d, in either spelling)
+            // is the IPv4 address it carries.
+            if bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
+                let mapped = bytes[12...].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+                return !onThisNetwork(mapped)
+            }
             let uniqueLocal = bytes[0] & 0xfe == 0xfc
             let linkLocal = bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80
             return !(uniqueLocal || linkLocal)
         }
         if let address = ipv4(name) {
-            let privateOrLinkLocal =
-                address & 0xff00_0000 == 0x0a00_0000 // 10/8
-                || address & 0xfff0_0000 == 0xac10_0000 // 172.16/12
-                || address & 0xffff_0000 == 0xc0a8_0000 // 192.168/16
-                || address & 0xffff_0000 == 0xa9fe_0000 // 169.254/16
-            return !privateOrLinkLocal
+            return !onThisNetwork(address)
         }
         return name.contains(".") && !name.hasSuffix(".local")
+    }
+
+    /// An IPv4 address on this network: loopback, private or link-local.
+    private static func onThisNetwork(_ address: UInt32) -> Bool {
+        address & 0xff00_0000 == 0x7f00_0000 // 127/8
+            || address & 0xff00_0000 == 0x0a00_0000 // 10/8
+            || address & 0xfff0_0000 == 0xac10_0000 // 172.16/12
+            || address & 0xffff_0000 == 0xc0a8_0000 // 192.168/16
+            || address & 0xffff_0000 == 0xa9fe_0000 // 169.254/16
     }
 
     /// Whether `url` names the server on the tailnet: a MagicDNS name under
