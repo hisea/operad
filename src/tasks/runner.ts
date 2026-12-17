@@ -22,7 +22,7 @@ import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMessage, Chats } from "../chats/types.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import { watchFile } from "../platform/watch.ts";
+import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
 import { commitOf, headOf } from "../projects/git.ts";
 import {
   homeProjectsPath,
@@ -72,6 +72,7 @@ export interface RunnerOptions {
   /** The home's agent settings: one limit for each agent across all projects. */
   readonly agents?: AgentsSettings | undefined;
   readonly home?: string | undefined;
+  readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
@@ -186,6 +187,7 @@ class TaskRunner implements Runner {
   readonly served: Served[] = [];
   private readonly store: Store;
   private readonly home: string | undefined;
+  private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
   private readonly adaptersFor:
@@ -195,6 +197,8 @@ class TaskRunner implements Runner {
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
   private readonly byId = new Map<string, Served>();
+  /** Removed projects kept only for tasks that were already working. */
+  private readonly retiredTasks = new Map<string, Served>();
   private readonly projectUnwatches = new Map<string, () => void>();
   private readonly homeUnwatches: (() => void)[] = [];
   private readonly reloads = new Map<string, ReloadState>();
@@ -213,6 +217,7 @@ class TaskRunner implements Runner {
   constructor(options: RunnerOptions) {
     this.store = options.store;
     this.home = options.home;
+    this.watchOptions = options.watchOptions;
     this.env = options.env;
     this.clock = options.clock;
     this.adaptersFor = options.adaptersFor;
@@ -222,7 +227,7 @@ class TaskRunner implements Runner {
     this.agentsSettings = agents;
     const limiter = new AgentLimiter({ settings: agents });
     const projectOf = (task: Task): Projects => {
-      const found = this.byId.get(task.owner.id);
+      const found = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
       if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
       return found.projects;
     };
@@ -300,21 +305,33 @@ class TaskRunner implements Runner {
     if (this.home === undefined) return;
     const home = this.home;
     this.homeUnwatches.push(
-      watchFile(agentsSettingsPath(home), () => {
-        this.queueReload(`agents:${home}`, () => this.reloadAgents(home));
-      }),
-      watchFile(homeProjectsPath(home), () => {
-        this.queueReload(`projects:${home}`, () => this.reloadProjects(home));
-      }),
+      watchFile(
+        agentsSettingsPath(home),
+        () => {
+          this.queueReload(`agents:${home}`, () => this.reloadAgents(home));
+        },
+        this.watchOptions,
+      ),
+      watchFile(
+        homeProjectsPath(home),
+        () => {
+          this.queueReload(`projects:${home}`, () => this.reloadProjects(home));
+        },
+        this.watchOptions,
+      ),
     );
   }
 
   private watchProject(served: Served): void {
-    const stop = watchFile(projectSettingsPath(served.projects.projectPath), () => {
-      this.queueReload(`project:${served.id}:${served.projects.projectPath}`, () =>
-        this.reloadProject(served),
-      );
-    });
+    const stop = watchFile(
+      projectSettingsPath(served.projects.projectPath),
+      () => {
+        this.queueReload(`project:${served.id}:${served.projects.projectPath}`, () =>
+          this.reloadProject(served),
+        );
+      },
+      this.watchOptions,
+    );
     const previous = this.projectUnwatches.get(served.id);
     if (previous !== undefined) previous();
     this.projectUnwatches.set(served.id, stop);
@@ -439,9 +456,9 @@ class TaskRunner implements Runner {
       if (!settingsRead.ok) {
         this.reportInvalid(projectSettingsPath(project.path), settingsRead.message);
       }
-      this.tasks.setProjectSettings(project.id, settingsRead.settings);
       const served = this.openServedProject(project, settingsRead.settings);
       this.byId.set(project.id, served);
+      this.tasks.setProjectSettings(project.id, settingsRead.settings);
       this.served.push(served);
       this.watchProject(served);
     }
@@ -457,6 +474,15 @@ class TaskRunner implements Runner {
       stop();
       this.projectUnwatches.delete(served.id);
     }
+    this.invalidLogged.delete(projectSettingsPath(served.projects.projectPath));
+    for (const task of this.tasks.list({
+      owner: { type: "project", id: served.id },
+      state: "working",
+    })) {
+      this.retiredTasks.set(task.id, served);
+    }
+    this.byId.delete(served.id);
+    if (!this.byId.has(served.id)) this.tasks.unserveProject(served.id);
   }
 
   async reply(taskId: string, text: string): Promise<Task> {
@@ -499,11 +525,13 @@ class TaskRunner implements Runner {
     this.projectUnwatches.clear();
     await Promise.all([...this.rounds.keys()].map((id) => this.chats.stop(id)));
     await Promise.allSettled([...this.drivers.values()]);
+    this.retiredTasks.clear();
   }
 
   private changed(id: string): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
+    if (task?.state !== "working") this.retiredTasks.delete(id);
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -543,7 +571,9 @@ class TaskRunner implements Runner {
 
   private drive(id: string): void {
     if (this.closed || this.drivers.has(id)) return;
-    const project = this.byId.get(this.tasks.get(id)?.owner.id ?? "");
+    const task = this.tasks.get(id);
+    if (task === undefined || task.state !== "working") return;
+    const project = this.retiredTasks.get(id) ?? this.byId.get(task.owner.id);
     if (project === undefined) return;
     const run = this.steps(id, project.projects)
       .catch((error: unknown) => {
@@ -556,6 +586,7 @@ class TaskRunner implements Runner {
         this.drivers.delete(id);
         // A change that came while this driver was ending.
         if (this.tasks.get(id)?.state === "working") this.drive(id);
+        else this.retiredTasks.delete(id);
       });
     this.drivers.set(id, run);
   }

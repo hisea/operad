@@ -617,8 +617,17 @@ merge.
 | 261217-p6rj-M4 | src/tasks/runner.ts | project settings reload applied an invalid file's defaults instead of keeping the last valid settings | live settings changes > an invalid file keeps the old settings and doctor names it |
 | 261217-p6rj-M5 | src/tasks/runner.ts | projects settings reload opened a new project but did not add it to the served list | live settings changes > a new project in projects.json can take a task |
 | 261217-p6rj-M6 | src/tasks/runner.ts | agents settings reload did not apply new session limits to the tasks and chats | live settings changes > raising an agent's session count lets a waiting task start |
-| 261217-p6rj-M7 | src/tasks/runner.ts | projects settings reload did not remove a project that left the file | live settings changes > a new project in projects.json can take a task |
+| 261217-p6rj-M7 | src/tasks/runner.ts | removeServed kept the project in byId, so its queued task no longer said its project was not served | live settings changes > a removed project takes no new task and its working task is not killed |
 | 261217-s2st-M9 | src/connection/bridge.ts | compared only tool names when deciding whether the list changed | the stdio bridge > sends list_changed after a restart when only a tool description changes |
 | 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
 | 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
 | 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-p6rj-M8 | src/tasks/runner.ts | removeServed did not keep the project of a task already working, so its checks and merge had no project | live settings changes > a removed project takes no new task and its working task is not killed |
+| 261217-p6rj-M9 | src/tasks/runner.ts | stop did not stop the home and project watches | live settings changes > watches stop when the server stops |
+| 261217-p6rj-M10 | src/tasks/runner.ts | removeServed did not stop the removed project's watch | live settings changes > a removed project takes no new task and its working task is not killed |
+| 261217-p6rj-M11 | src/platform/watch.ts | watchFile did not set its directory watch up again after the directory was deleted or replaced | watchFile re-arms after its directory is replaced |
+| 261217-p6rj-M12 | src/platform/watch.ts | watchFile ignored the injected clock and used the real fallback timer | watchFile uses the injected clock when no directory event arrives |
+| 261217-p6rj-M13 | src/tasks/runner.ts | project settings reload applied a half-written file's defaults instead of keeping the last valid settings | live settings changes > a half-written file is invalid for that read and the final write applies |
+| 261217-p6rj-M14 | src/platform/watch.ts | watchFile ignored rename events, so a write-and-rename replacement was missed | live settings changes > a file replaced by write-and-rename still applies |
+| 261217-p6rj-M15 | src/tasks/tasks.ts | setProjectSettings kept the existing settings, so a newer quick change was ignored | live settings changes > two quick changes end with the last applied |
+| 261217-p6rj-M16 | src/platform/watch.ts | watchFile did not start its fallback timer | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |

@@ -1,12 +1,28 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ServeAlreadyRunning, startServe } from "../../src/cli/serve.ts";
+import {
+  ServeAlreadyRunning,
+  startServe as openServe,
+  type RunningServe,
+} from "../../src/cli/serve.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+const running: RunningServe[] = [];
+
+afterEach(async () => {
+  for (const serve of running.splice(0)) await serve.stop();
+});
 
 afterAll(cleanupTempRoots);
 
 const quiet = { log: () => undefined };
+
+async function startServe(options: Parameters<typeof openServe>[0]): Promise<RunningServe> {
+  const serve = await openServe(options);
+  running.push(serve);
+  return serve;
+}
 
 describe("startServe", () => {
   test("one serve for each home: a second is refused, and a stopped one gives the home back", async () => {
