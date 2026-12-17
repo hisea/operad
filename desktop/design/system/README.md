@@ -17,7 +17,7 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 - **One solid button.** A view has one `pri` button. Other buttons are `fill` or have no fill.
 - **Space, not lines.** The only lines are the sheet's `edge` and the rows of a table. Groups are separated by 24 to 26px.
 - **Shadow floats.** `pop` is for menus, popovers and dialogs. No gradients, no glow, no icon in a tinted square.
-- **Type.** Geist for the interface, 13px by default, nothing under 12px, weights 400, 500 and 600. The open thing has one `title`. Chats are set in `reading`. JetBrains Mono is only for ids, commands and code.
+- **Type.** Geist for the interface, with PingFang SC for Chinese. Both Chinese faces come with macOS and are not bundled; where they are missing, use Noto Sans SC and Noto Serif SC. Interface text is 13px by default, nothing under 12px, weights 400, 500 and 600. The open thing has one `title`. Chats are set in `reading`. JetBrains Mono is only for ids, commands and code.
 - **Never color alone.** A state always has words beside its color, and a failed step is also broken in two.
 - **Contrast.** Text reads at 4.5:1 or better on the grounds its note names, in all four themes; `step` and the focus ring at 3:1 or better on `ground` and `sheet`. `edge` and `faint` are below that and never carry meaning alone.
 - **Motion.** Nothing moves by itself except the caret of a streaming reply.
@@ -28,7 +28,7 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-dark`. Layout, sizes and components are the same in all four. Never write a hex in a component.
 
 - **Paper** is comonad's Paper brought to operad, in light and dark: warm paper and brown ink, or dark brown paper and cream ink, with a russet primary button.
-- In both paper themes, `title`, `question` and `reading` are set in Newsreader with Songti SC for Chinese, one size larger: `title-paper`, `question-paper`, `reading-paper`. `bundle.css` does this through `--read`. The sidebar, lists, tables and buttons stay in Geist.
+- In both paper themes, `title`, `question` and `reading` are set in Newsreader with Songti SC for Chinese, one size larger and with a 28px line for reading: `title-paper`, `question-paper`, `reading-paper`. `bundle.css` does this through `--read`. The sidebar, lists, tables and buttons stay in Geist.
 - In both paper themes, `step` is ochre. The russet `now` and the red `err` are too close to tell a running step from a failed one.
 - The terminal follows the theme: it sits on `sheet`, with no dark slab in a light theme.
 
@@ -42,7 +42,10 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 
 ## Iconography
 
-- Icons are inline SVG on a 24×24 grid, stroke 1.7, round caps and joins, `currentColor`, shown at 16px. No emoji, no icon font, no filled icons, no icon with a color of its own.
+- Icons are inline SVG on a 24×24 grid: stroke 2.5, round caps and joins, large corners, as little detail as reads at 16px. They are shown at 16px in `currentColor`.
+- Each of the six sidebar icons (`inbox`, `tasks`, `term`, `folder`, `bot`, `gear`) has one stroke that takes `var(--mark, currentColor)`. On the current page's sidebar item `--mark` is `now`, so one stroke is colored; everywhere else the icon is one color. No other icon has a second color.
+- The drawn set, with the sidebar icons first, is in `assets/icons/`, one SVG file for each icon. An icon that is not there comes from Lucide (ISC license, keep its notice) with its stroke set to 2.5.
+- No emoji, no icon font, no filled icons.
 - The product name is set in plain type: "operad".
 
 ## Components
