@@ -54,7 +54,10 @@ export interface AttachmentInput {
   readonly caption?: string | undefined;
 }
 
-/** One message of a chat, stored as a fact. */
+/**
+ * One message of a chat, stored as a fact. The server's `appended` text is
+ * part of what a client shows, as the message's `added` text.
+ */
 export interface ChatMessage {
   readonly id: string;
   readonly role: ChatMessageRole;

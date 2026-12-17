@@ -6,7 +6,7 @@
 
 import type { AgentAnswer } from "../agents/index.ts";
 import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
-import { isRecord, messageOf } from "../platform/support.ts";
+import { messageOf } from "../platform/support.ts";
 import {
   acceptProjectTask,
   diffSummary,
@@ -145,21 +145,6 @@ function fromOf(task: Task, message: ChatMessage): Record<string, string> {
   return { from: "person" };
 }
 
-function taskField(task: Task, key: string): string | undefined {
-  if (!isRecord(task)) return undefined;
-  const value: unknown = task[key];
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** What a task's message says, leaving a server-added brief to its file name. */
-function instructionText(task: Task, index: number, text: string): string {
-  if (index === 0) {
-    const openerText = taskField(task, "openerText");
-    if (openerText !== undefined) return openerText;
-  }
-  return text;
-}
-
 /** Starts what can start now (ADR 0002 D8), so a receipt says what happened. */
 function startWaiting(context: ToolContext, project: ServedProject): void {
   try {
@@ -227,10 +212,11 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(model === undefined ? {} : { model }),
     },
     ...(task.review === undefined ? {} : { review: task.review }),
-    instructions: task.messages.map((message, index) =>
-      instructionText(task, index, message.text),
-    ),
-    ...(taskField(task, "brief") === undefined ? {} : { brief: taskField(task, "brief") }),
+    instructions: task.messages.map((message, index) => ({
+      text: index === 0 && task.openerText !== undefined ? task.openerText : message.text,
+      ...(message.added === undefined ? {} : { added: message.added }),
+    })),
+    ...(task.brief === undefined ? {} : { brief: task.brief }),
     chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
       ...fromOf(task, message),
       text: message.text,

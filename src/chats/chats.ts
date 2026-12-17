@@ -293,9 +293,6 @@ class ChatService implements Chats {
     if (rawAttachments !== undefined && !Array.isArray(rawAttachments)) {
       throw new ChatInputError("a message's attachments must be an array");
     }
-    if (options.appended !== undefined && typeof options.appended !== "string") {
-      throw new ChatInputError("a message's appended text must be a string");
-    }
     const attachmentsInput = rawAttachments ?? [];
     if (text.trim().length === 0 && attachmentsInput.length === 0) {
       throw new ChatInputError("a message needs text or an attachment");

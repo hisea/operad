@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runDoctor, formatDoctorLine, type DoctorOptions } from "../../src/cli/doctor.ts";
 import { readHomeProjects } from "../../src/cli/home-projects.ts";
@@ -93,6 +93,38 @@ describe("doctor", () => {
     expect((await lines(root)).get("agents settings")?.ok).toBe(false);
     writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { nobody: {} } }));
     expect((await lines(root)).get("agent nobody")?.ok).toBe(false);
+  });
+
+  test("the brief line reports readable files, or a missing or unreadable one", async () => {
+    const root = await tempRoot();
+    const repo = join(root, "repo");
+    makeProject(repo, {});
+    writeFileSync(join(root, "projects.json"), JSON.stringify({ projects: { p: { path: "repo" } } }));
+    expect((await lines(root)).get("project p brief")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining(".operad/brief/work.md is missing"),
+    });
+    mkdirSync(join(repo, ".operad", "brief"), { recursive: true });
+    writeFileSync(join(repo, ".operad", "brief", "work.md"), "work\n");
+    writeFileSync(join(repo, ".operad", "brief", "review.md"), "review\n");
+    expect((await lines(root)).get("project p brief")).toMatchObject({
+      ok: true,
+      detail: ".operad/brief/work.md and .operad/brief/review.md are readable",
+    });
+    rmSync(join(repo, ".operad", "brief", "review.md"), { recursive: true });
+    mkdirSync(join(repo, ".operad", "brief", "review.md"));
+    expect((await lines(root)).get("project p brief")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining(".operad/brief/review.md cannot be read"),
+    });
+    rmSync(join(repo, ".operad", "brief", "review.md"), { recursive: true });
+    writeFileSync(join(repo, ".operad", "brief", "review.md"), "review\n");
+    rmSync(join(repo, ".operad", "brief", "work.md"));
+    mkdirSync(join(repo, ".operad", "brief", "work.md"));
+    expect((await lines(root)).get("project p brief")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining(".operad/brief/work.md cannot be read"),
+    });
   });
 
   test("projects: a missing folder, a folder with no repository, a bad settings file, a good one", async () => {

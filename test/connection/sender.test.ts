@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   MESSAGE_FACT,
   createSessionToken,
+  defaultBrief,
   openStore,
   openTasks,
   startMcpServer,
@@ -21,9 +22,9 @@ interface ChatEntry {
   readonly added?: string;
 }
 
-async function runningWorld() {
+async function runningWorld(projectSettings: Record<string, unknown> = { checks: ["true"], openerMayAccept: true }) {
   const root = await tempRoot();
-  makeProject(join(root, "p"), { checks: ["true"], openerMayAccept: true });
+  makeProject(join(root, "p"), projectSettings);
   const w = openWorld({ root });
   const server = startMcpServer({
     store: w.store,
@@ -46,14 +47,40 @@ describe("who sent a task's chat messages", () => {
       expect(session.request.prompt).toContain("Work in this folder");
       const read = await ok(client, "read_task", { task });
       const chat = read.chat as ChatEntry[];
-      expect(read.instructions).toEqual(["do one"]);
-      expect(chat).toEqual([
+      expect(read.instructions).toEqual([
         {
-          from: "opener",
           text: "do one",
           added: "Work in this folder, and commit your changes before you finish.",
         },
       ]);
+      expect(chat).toEqual([
+        {
+          from: "opener",
+          text: `do one\n\n---\n\n${defaultBrief("work")}`,
+          added: "Work in this folder, and commit your changes before you finish.",
+        },
+      ]);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("instructions keep server-added failure text out of the chat slice", async () => {
+    const { w, client, server } = await runningWorld({ checks: ["false"], openerMayAccept: true });
+    try {
+      const task = String(
+        (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
+      );
+      (await w.adapter.session()).end("done");
+      await w.adapter.session();
+      const read = await ok(client, "read_task", { task });
+      const instructions = read.instructions as { text: string; added?: string }[];
+      expect(instructions).toHaveLength(1);
+      expect(instructions[0]?.text).toBe("do one");
+      expect(instructions[0]?.added).toContain("Work in this folder");
+      expect(instructions[0]?.added).toContain("The checks failed");
     } finally {
       await server.stop();
       await w.runner.stop();

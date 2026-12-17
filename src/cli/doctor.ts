@@ -11,6 +11,7 @@ import { readSchemaVersion } from "../platform/sqlite-schema.ts";
 import { messageOf } from "../platform/support.ts";
 import { SCHEMA_VERSION } from "../store/index.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
+import { checkProjectBriefs } from "../projects/brief.ts";
 import { AGENT_PROGRAMS } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { runFilePath, storePath } from "./home.ts";
@@ -131,6 +132,8 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
         ? `${project.path}, settings ${existsSync(projectSettingsPath(project.path)) ? projectSettingsPath(project.path) : "default"}`
         : settings.message,
     );
+    const briefs = checkProjectBriefs(project.path);
+    add(briefs.ok, `project ${project.id} brief`, briefs.detail);
   }
 
   let mine: { readonly url: string; readonly pid: number } | undefined;

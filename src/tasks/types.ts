@@ -78,6 +78,8 @@ export interface TaskMessage {
   readonly time: number;
   /** The session that sent it; absent on messages stored before senders were kept. */
   readonly sender?: TaskMessageSender | undefined;
+  /** Server-written text sent after this message to the agent. */
+  readonly added?: string | undefined;
   /** Internal: a repeat note the server said, not an instruction from a person. */
   readonly note?: boolean | undefined;
   /** Internal: the running session already took it. */
@@ -103,6 +105,10 @@ export interface TaskReview {
 export interface Task {
   readonly id: string;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text of the first message, when a brief was added after it. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
   readonly owner: TaskOwner;
@@ -198,6 +204,10 @@ export interface OpenTaskInput {
   /** Who sent the first message: a session over MCP, or omitted for the person. */
   readonly sender?: TaskMessageSender | undefined;
   readonly title?: string | undefined;
+  /** The brief file added to its first message, relative to the project. */
+  readonly brief?: string | undefined;
+  /** The opener's text before the brief, when a brief was added. */
+  readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
@@ -220,7 +230,7 @@ export type StartDecision =
   | {
       readonly ok: false;
       readonly reason: string;
-      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent";
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent" | "merge";
     };
 
 export interface StartOptions {
@@ -375,6 +385,8 @@ export interface Tasks {
   rename(id: string, title: string): Task;
   /** Records a report on the task; it changes no state. */
   report(id: string, text: string, options?: { readonly silent?: boolean | undefined }): Task;
+  /** Records server-written text sent to the agent after one of the task's messages. */
+  recordAdded(id: string, index: number, text: string): Task;
   /** Runs the checks of the latest work again. */
   recheck(id: string): Task;
   close(id: string): Task;
@@ -387,7 +399,7 @@ export interface Tasks {
     queue: string,
     options?: Pick<StartOptions, "now" | "prepare">,
   ): Task | undefined;
-  /** How many places of a queue are held now (working tasks only). */
+  /** How many places of a queue are held now (working and checking, not merging). */
   queuePlacesUsed(queue: string): number;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { defaultBrief } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, ok, open, refused, runningChat } from "./support.ts";
 
@@ -18,7 +19,7 @@ describe("what a reply returns", () => {
     expect(session.messages).toEqual(["also the docs"]);
     expect(session.stopCalls).toBe(0);
     expect(f.alpha.tasks.get(task)?.messages.map((message) => message.text)).toEqual([
-      "do one",
+      `do one\n\n---\n\n${defaultBrief("work")}`,
       "also the docs",
     ]);
     session.end("done");
