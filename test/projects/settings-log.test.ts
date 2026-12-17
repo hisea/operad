@@ -192,7 +192,7 @@ describe("project settings", () => {
     );
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
-      const projects = openProjects({ store, projectPath: root });
+      const projects = openProjects({ store, projectPath: root, home: join(root, "home") });
       expect(projects.settings().checks).toEqual(["true"]);
       const task = projects.openTask({
         owner: { type: "project", id: root },

@@ -7,7 +7,7 @@
  */
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -46,6 +46,7 @@ import {
   type ResolvedProjectSettings,
 } from "./settings.ts";
 import { readCheckRecord } from "./state.ts";
+import { projectLogDirectoryFor } from "./log.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** How many times a moved main makes a candidate build again. */
@@ -53,6 +54,7 @@ export const MAX_MERGE_ROUNDS = 3;
 
 export interface MergeContext {
   readonly projectPath: string;
+  readonly projectId?: string | undefined;
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
@@ -80,7 +82,7 @@ function contextSettings(context: MergeContext): ResolvedProjectSettings {
 }
 
 function contextLogDirectory(context: MergeContext): string {
-  return context.logDirectory ?? join(context.projectPath, ".operad", "logs");
+  return projectLogDirectoryFor(context);
 }
 
 interface MergeRequest {
@@ -763,6 +765,7 @@ async function entryFor(
 /** The context a merger and check runner share for one project. */
 export function mergeContextOf(options: {
   readonly projectPath: string;
+  readonly projectId?: string | undefined;
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
@@ -772,6 +775,7 @@ export function mergeContextOf(options: {
 }): MergeContext {
   return {
     projectPath: options.projectPath,
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings: options.settings,
     ...(options.store === undefined ? {} : { store: options.store }),
     ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),

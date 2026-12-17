@@ -1,7 +1,7 @@
 /** The MCP tools over a real git repository, and the bridge as its own process. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, ok, open, refused } from "../connection/support.ts";
@@ -32,7 +32,12 @@ function commit(worktree: string, file: string): void {
 describe("MCP over a git project", () => {
   test("a task reads back its check log and diff, and a stale review blocks accepting", async () => {
     const f = await fixture({
-      alpha: { openerMayAccept: true, checks: ["echo checked-here"] },
+      alpha: {
+        openerMayAccept: true,
+        checks: [
+          "echo checked-here; head -c 12000 /dev/zero | tr '\\0' 'x'; printf '\\nchecked-tail-end\\n'",
+        ],
+      },
       prepareFolder: repository,
     });
     const task = await open(f, "one");
@@ -46,7 +51,10 @@ describe("MCP over a git project", () => {
     const read = await ok(f, "read_task", { task });
     expect(read.diff).toContain("feature.txt");
     expect(read.check).toMatchObject({ passed: true, current: true });
-    expect((read.check as { log_tail: string }).log_tail).toContain("checked-here");
+    const tail = (read.check as { log_tail: string }).log_tail;
+    expect(tail.trimEnd().endsWith("checked-tail-end")).toBe(true);
+    expect(existsSync(join(f.root, "home", "logs", "alpha"))).toBe(true);
+    expect(existsSync(join(f.alpha.projectPath, ".operad", "logs"))).toBe(false);
 
     const head = git(worktree.path, ["rev-parse", "HEAD"]);
     const review = await ok(f, "open_review", { task, text: "look for races" });

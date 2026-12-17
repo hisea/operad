@@ -116,6 +116,7 @@ export function openWorld(options: WorldOptions) {
     adapters: [adapter],
     agents: options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } },
     projects: names.map((id) => ({ id, path: join(options.root, id) })),
+    home: join(options.root, "home"),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     log: (line) => logged.push(line),
   });

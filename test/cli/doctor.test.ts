@@ -127,6 +127,21 @@ describe("doctor", () => {
     });
   });
 
+  test("the logs line names the home folder and old logs that can be removed by hand", async () => {
+    const root = await tempRoot();
+    const repo = join(root, "repo");
+    makeProject(repo, {});
+    writeFileSync(join(root, "projects.json"), JSON.stringify({ projects: { p: { path: "repo" } } }));
+    expect((await lines(root)).get("project p logs")).toMatchObject({
+      ok: true,
+      detail: join(root, "logs", "p"),
+    });
+    mkdirSync(join(repo, ".operad", "logs"), { recursive: true });
+    const found = (await lines(root)).get("project p logs");
+    expect(found?.detail).toContain(join(root, "logs", "p"));
+    expect(found?.detail).toContain("can be removed by hand");
+  });
+
   test("projects: a missing folder, a folder with no repository, a bad settings file, a good one", async () => {
     const root = await tempRoot();
     mkdirSync(join(root, "plain"));

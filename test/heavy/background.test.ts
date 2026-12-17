@@ -62,6 +62,7 @@ describe("a background run", () => {
         agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
       },
       projects: [{ id: "p", path: folder }],
+      home: join(root, "home"),
     });
     const server = startMcpServer({
       store,
@@ -148,6 +149,7 @@ describe("a background run", () => {
           agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
         },
         projects: [{ id: "p", path: folder }],
+        home: join(root, "home"),
       });
       const server = startMcpServer({
         store,

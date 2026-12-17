@@ -15,8 +15,42 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+
+/** The home folder: `OPERAD_HOME`, else `~/.operad-next`. */
+export function operadHome(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const given = env["OPERAD_HOME"];
+  return resolve(
+    given !== undefined && given.length > 0 ? given : join(homedir(), ".operad-next"),
+  );
+}
+
+export interface ProjectLogLocation {
+  readonly projectPath: string;
+  readonly projectId?: string | undefined;
+  readonly logDirectory?: string | undefined;
+  readonly home?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+/** Where a project's prepare, check and merge logs go, under the server home. */
+export function projectLogDirectory(home: string, project: string): string {
+  return join(home, "logs", safeLogName(project));
+}
+
+/** A project's log folder from a caller's options, defaulting under the server home. */
+export function projectLogDirectoryFor(options: ProjectLogLocation): string {
+  if (options.logDirectory !== undefined) return options.logDirectory;
+  const home =
+    options.home !== undefined && options.home.length > 0
+      ? resolve(options.home)
+      : operadHome(options.env ?? process.env);
+  return projectLogDirectory(home, options.projectId ?? basename(options.projectPath));
+}
 
 /** The bytes kept from the start of a log. */
 export const LOG_HEAD_BYTES = 2 * 1024 * 1024;

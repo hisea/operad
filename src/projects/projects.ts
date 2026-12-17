@@ -36,6 +36,7 @@ import {
   type RerunCount,
 } from "./flaky.ts";
 import { baseRef, commitOf, git, headOf, noMergeCommits, treeOf } from "./git.ts";
+import { projectLogDirectoryFor } from "./log.ts";
 import {
   createProjectMerger,
   mergeContextOf,
@@ -65,14 +66,10 @@ import {
   type WorktreeResult,
 } from "./worktree.ts";
 
-/** Where a project's check and prepare logs go unless the caller names another folder. */
-export function projectLogDirectory(projectPath: string): string {
-  return join(projectPath, ".operad", "logs");
-}
-
 /** Options shared by the low-level project runners. */
 export interface ProjectRunnerOptions {
   readonly projectPath: string;
+  readonly projectId?: string | undefined;
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
@@ -90,9 +87,10 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
   );
   return mergeContextOf({
     projectPath: options.projectPath,
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings,
     ...(options.store === undefined ? {} : { store: options.store }),
-    logDirectory: options.logDirectory ?? projectLogDirectory(options.projectPath),
+    logDirectory: projectLogDirectoryFor(options),
     ...(options.home === undefined ? {} : { home: options.home }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -178,7 +176,7 @@ export async function runProjectChecks(
   const settings = resolveProjectSettings(
     context.settings ?? loadProjectSettingsSync(options.projectPath),
   );
-  const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
+  const logDirectory = projectLogDirectoryFor(options);
   const now = options.clock ?? Date.now;
   const runId = randomUUID();
   if (context.store !== undefined) {
@@ -352,6 +350,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
       const outcome = await runProjectChecks({
         projectPath: context.projectPath,
         settings: context.settings,
+        ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
         ...(context.store === undefined ? {} : { store: context.store }),
         logDirectory: context.logDirectory,
         ...(context.home === undefined ? {} : { home: context.home }),
@@ -411,7 +410,7 @@ export async function runProjectPrepare(
   const settings = resolveProjectSettings(
     context.settings ?? loadProjectSettingsSync(options.projectPath),
   );
-  const logDirectory = context.logDirectory ?? projectLogDirectory(options.projectPath);
+  const logDirectory = projectLogDirectoryFor(options);
   const ensured = ensureWorktree({
     projectPath: options.projectPath,
     settings,
@@ -579,9 +578,16 @@ export function openProjects(options: ProjectsOptions): Projects {
   let settings = resolveProjectSettings(
     options.settings ?? loadProjectSettingsSync(projectPath),
   );
-  const logDirectory = options.logDirectory ?? projectLogDirectory(projectPath);
+  const logDirectory = projectLogDirectoryFor({
+    projectPath,
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
+    ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
+    ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.env === undefined ? {} : { env: options.env }),
+  });
   const context: MergeContext = {
     projectPath,
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     get settings() {
       return settings;
     },
@@ -595,6 +601,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     async run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> {
       const outcome = await runProjectChecks({
         projectPath,
+        ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         settings,
         store: options.store,
         logDirectory,
@@ -614,6 +621,7 @@ export function openProjects(options: ProjectsOptions): Projects {
   const merger = createProjectMerger(context);
   const runnerOptions: ProjectRunnerOptions = {
     projectPath,
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings,
     store: options.store,
     logDirectory,

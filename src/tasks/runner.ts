@@ -200,6 +200,7 @@ class TaskRunner implements Runner {
         projects: openProjects({
           store: options.store,
           projectPath: project.path,
+          projectId: project.id,
           tasks: this.tasks,
           ...(options.home === undefined ? {} : { home: options.home }),
           ...(options.env === undefined ? {} : { env: options.env }),
