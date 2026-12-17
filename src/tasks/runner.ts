@@ -32,9 +32,10 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
-import { acceptProjectTask } from "../projects/review.ts";
+import { acceptProjectTask, taskCommit } from "../projects/review.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
+import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
 import {
   projectSettingsPath,
@@ -311,6 +312,13 @@ class TaskRunner implements Runner {
         this.restarted.add(task.id);
         this.drive(task.id);
       }
+      for (const task of this.tasks.list({
+        owner: { type: "project", id: project.id },
+      })) {
+        if (task.state === "pending" || (task.review !== undefined && task.state === "done")) {
+          this.advanceReview(task);
+        }
+      }
     }
     this.schedule();
   }
@@ -563,6 +571,7 @@ class TaskRunner implements Runner {
   private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
+    if (task !== undefined) this.advanceReview(task);
     if (task?.state !== "working") this.retiredTasks.delete(id);
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
@@ -579,6 +588,100 @@ class TaskRunner implements Runner {
     }
     if (task?.state === "working") this.drive(id);
     if (schedule) this.schedule();
+  }
+
+  private advanceReview(task: Task): void {
+    try {
+      if (task.review !== undefined) this.finishReview(task);
+      else this.maybeOpenReview(task);
+    } catch (error) {
+      this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
+    }
+  }
+
+  private maybeOpenReview(task: Task): void {
+    if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
+    if (task.changed === false || task.head < 1 || task.checked !== task.head) return;
+    if (task.owner.type !== "project") return;
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const commit = taskCommit(served.projects.projectPath, task.id);
+    if (commit === undefined) return;
+    const opened = this.tasks.list({ owner: task.owner }).some(
+      (candidate) =>
+        candidate.review?.of === task.id && candidate.review.commit === commit,
+    );
+    if (opened) return;
+    served.projects.openTask({
+      owner: task.owner,
+      opener: task.opener,
+      title: `Review of ${task.title ?? task.id}`,
+      message: `Please review this task's latest commit against its brief and messages (task ${task.id}, commit ${commit}).`,
+      sender: { type: "server" },
+      review: { of: task.id, commit },
+      reviewAutomatic: true,
+      rules: { queue: review.queue },
+    });
+    this.schedule();
+  }
+
+  private finishReview(task: Task): void {
+    if (task.review === undefined || task.state !== "done" || task.reviewHandled === true) {
+      return;
+    }
+    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return;
+    const settings = served.projects.settings();
+    const review = settings.review;
+    if (review === undefined) return;
+    const findings = parseFindingsBlock(task.result ?? "");
+    this.tasks.reviewFinished(task.id, findings);
+    if (task.reviewCancelled === true) return;
+    const reviewed = this.tasks.get(task.review.of);
+    if (
+      reviewed === undefined ||
+      reviewed.state !== "pending" ||
+      reviewed.reason !== "waiting for acceptance"
+    ) {
+      return;
+    }
+    if (findings === undefined) {
+      this.tasks.reviewWait(reviewed.id, "review gave no findings");
+      return;
+    }
+    const majors = findings.filter(
+      (finding) => finding.severity === "critical" || finding.severity === "major",
+    );
+    if (majors.length === 0) {
+      this.tasks.reviewWait(reviewed.id, "review is clean");
+      return;
+    }
+    const majorRounds = this.tasks
+      .list({ owner: task.owner })
+      .filter(
+        (candidate) =>
+          candidate.review?.of === reviewed.id &&
+          candidate.reviewCancelled !== true &&
+          candidate.findings?.some(
+            (finding) => finding.severity === "critical" || finding.severity === "major",
+          ) === true,
+      ).length;
+    if (majorRounds >= review.rounds) {
+      this.tasks.reviewWait(
+        reviewed.id,
+        `review found major problems ${majorRounds} times`,
+      );
+      return;
+    }
+    const lines = majors.map(
+      (finding) =>
+        `${finding.severity} ${finding.file}:${finding.line}: ${oneLine(finding.summary)} Fix: ${oneLine(finding.fix)}`,
+    );
+    this.tasks.reply(reviewed.id, lines.join("\n"), { sender: { type: "server" } });
+    this.schedule();
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */

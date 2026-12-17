@@ -690,3 +690,10 @@ merge.
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-rfpr-M1 | src/tasks/runner.ts | opened the automatic review in the default queue instead of the review queue | automatic review > a pending task gets a review opened in the set queue |
+| 261217-rfpr-M2 | src/tasks/runner.ts | stored only major findings on a review, dropping minor and nit findings | automatic review > a clean review leaves the task pending with the clean reason and findings stored |
+| 261217-rfpr-M3 | src/tasks/runner.ts | omitted the Fix: part of an automatic reply line | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261217-rfpr-M4 | src/tasks/runner.ts | said the review found major problems one time too many | automatic review > after two rounds with majors the task waits in the inbox with the reason |
+| 261217-rfpr-M5 | src/tasks/runner.ts | gave a different reason when the review had no parsable findings block | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
+| 261217-rfpr-M6 | src/tasks/runner.ts | opened a review when the project had no review setting | automatic review > no review setting means no review is opened |
+| 261217-rfpr-M7 | src/tasks/tasks.ts | did not stop the automatic review when the opener replied | automatic review > an opener's reply stops the automatic round in progress |
