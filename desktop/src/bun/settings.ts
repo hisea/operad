@@ -10,18 +10,18 @@ export interface SettingsStore {
 }
 
 /**
- * The settings folder of this app, per system. It is not the old app's
- * `operad-desktop` folder: both apps run side by side until the switch, each
- * with its own server.
+ * The settings folder of the old operad-desktop app, per system (the old app is
+ * retired). Its `settings.json` is in the old app's format; this app keeps its
+ * own `desktop.json` beside it and leaves the old app's files alone.
  */
 export function settingsFolder(
   platform: NodeJS.Platform = process.platform,
   env: Readonly<Record<string, string | undefined>> = process.env,
   home: string = homedir(),
 ): string {
-  if (platform === "darwin") return join(home, "Library", "Application Support", "operad-next");
-  if (platform === "win32") return join(env["APPDATA"] ?? join(home, "AppData", "Roaming"), "operad-next");
-  return join(env["XDG_CONFIG_HOME"] ?? join(home, ".config"), "operad-next");
+  if (platform === "darwin") return join(home, "Library", "Application Support", "operad-desktop");
+  if (platform === "win32") return join(env["APPDATA"] ?? join(home, "AppData", "Roaming"), "operad-desktop");
+  return join(env["XDG_CONFIG_HOME"] ?? join(home, ".config"), "operad-desktop");
 }
 
 export function settingsPath(folder: string = settingsFolder()): string {

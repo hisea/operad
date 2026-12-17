@@ -4,7 +4,7 @@ The desktop app (React on Electrobun), rewritten for this repository's fixed
 HTTP interface in step 7 of `docs/backlog/rewrite.md`. It must run on macOS and
 Windows. It is copied from the old operad-desktop app where that was worth
 keeping (the shell, the keychain, updates, the styles' tokens, their tests),
-never imported.
+never imported. The old app is retired.
 
 ## Layout
 
@@ -47,13 +47,17 @@ its link only if it is https (`src/bun/links.ts`). The tray does the same.
   take the token before it is kept.
 
 Tokens are kept where the old app kept them: the macOS login keychain, service
-`io.operad.desktop`, account the server's address. Windows has no `security`
-command; there the tokens are in `%APPDATA%\operad-next\tokens.json`. That
-file's privacy relies only on the ACL of the person's profile folder (the
-person, SYSTEM and the administrators): Windows ignores the file's POSIX mode
-and the app sets no ACL of its own. Elsewhere the file is 0600. The choice of server is in `desktop.json` in the same
-folder (`~/Library/Application Support/operad-next/` on macOS), not in the old
-app's `operad-desktop` folder: both apps run side by side until the switch.
+`io.operad.desktop`, account the server's address. An old app's entry for the
+same address is read as this app's token; a token the server refuses is dropped
+and pairing is shown. Windows has no `security` command; there the tokens are in
+`%APPDATA%\operad-desktop\tokens.json`. That file's privacy relies only on the
+ACL of the person's profile folder (the person, SYSTEM and the administrators):
+Windows ignores the file's POSIX mode and the app sets no ACL of its own.
+Elsewhere the file is 0600. The choice of server is in `desktop.json` in the
+old app's settings folder (`~/Library/Application Support/operad-desktop/` on
+macOS). The old app's files there (`settings.json`, `themes/` and `bin/`) are
+left as they are: this app does not read or overwrite them. The old app is
+retired.
 
 ## Run and check
 

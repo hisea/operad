@@ -1005,3 +1005,7 @@ merge.
 | 261217-ujhf-M33 | ios/Operad/Server/RefuseRedirects.swift | the system session was made without the redirect delegate | PairingTests.testEverySessionTheAppMakesRefusesRedirects |
 | 261217-ujhf-M34 | ios/Operad/Tailscale/TailnetNode.swift | the state directory itself was left unprotected when the node started | TailnetNodeTests.testTheStateDirectoryIsProtectedBeforeTheNodeStarts |
 | 261217-ujhf-M35 | ios/Operad/Pages/ListModels.swift | the inbox login prompt was read as Markdown, so it carried links | InboxTests.testALoginPromptShowsNoLinkOfItsOwn |
+| 261217-wnkn-M1 | desktop/electrobun.config.ts | the name and identifier were the new app's again (`operad next`, `io.operad.next.desktop`) | the app's identity > is the old operad app's, whose app is retired |
+| 261217-wnkn-M2 | desktop/src/bun/settings.ts | the settings folder was the new app's `operad-next` on macOS again | settings > the app's folder is the old app's, per system |
+| 261217-wnkn-M3 | desktop/src/bun/settings.ts | the new app used the old app's `settings.json` instead of `desktop.json` | settings > old app files in the folder are left alone and the app starts |
+| 261217-wnkn-M4 | desktop/src/bun/settings.ts | a settings write also overwrote the old app's `settings.json` | settings > old app files in the folder are left alone and the app starts |

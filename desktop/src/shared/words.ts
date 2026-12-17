@@ -1,7 +1,6 @@
 /**
- * Every word a person sees in the app, in one place. The first group is ADR
- * 0002 D2's; the second holds the words the app needs that D2 does not name,
- * waiting for the owner's agreement (listed in the task's result).
+ * Every word a person sees in the app, in one place: ADR 0002 D2's words, as
+ * the owner approved them on 2026-12-17.
  */
 import type { TaskState, TaskStep } from "../api/operad-api";
 
@@ -40,7 +39,7 @@ export const WORDS = {
   moveToFront: "Move to front",
   runChecksAgain: "Run checks again",
 
-  // Not in D2: for the owner to approve.
+  // ADR 0002 D2: pairing, the chat and inbox controls.
   agent: "Agent",
   server: "Server",
   thisComputer: "This computer",
@@ -67,7 +66,7 @@ export const WORDS = {
   allTasks: "All",
   you: "You",
 
-  // The menu bar's usage rows (not in D2: for the owner to approve).
+  // ADR 0002 D2: the menu bar's usage rows.
   left: "left",
   resetsIn: "resets in",
   lastRead: "read",
@@ -75,7 +74,7 @@ export const WORDS = {
   notCurrent: "Not current",
   noNumbers: "no numbers yet",
 
-  // The Terminal page (the page's name is the owner's, 2026-12-16; the rest is for the owner to approve).
+  // ADR 0002 D2: the Terminal page.
   terminal: "Terminal",
   newTerminal: "New terminal",
   command: "Command",

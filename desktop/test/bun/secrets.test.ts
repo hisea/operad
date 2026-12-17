@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Connection } from "../../src/bun/connection";
 import type { RunResult, Runner } from "../../src/bun/run";
-import { fileSecrets, securityKeychain } from "../../src/bun/secrets";
-import { fileSettings, settingsFolder } from "../../src/bun/settings";
+import { fileSecrets, platformSecrets, securityKeychain, type SecretStore } from "../../src/bun/secrets";
+import { fileSettings, settingsFolder, settingsPath } from "../../src/bun/settings";
 
 // The keychain tests are the old app's keychain.test.ts.
 function recorder(result: Partial<RunResult> = {}) {
@@ -85,10 +86,11 @@ describe("fileSecrets", () => {
 });
 
 describe("settings", () => {
-  test("the app's folder per system, apart from the old app's", () => {
-    expect(settingsFolder("darwin", {}, "/Users/me")).toBe("/Users/me/Library/Application Support/operad-next");
-    expect(settingsFolder("win32", { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, "C:\\Users\\me")).toEndWith("operad-next");
-    expect(settingsFolder("linux", {}, "/home/me")).toBe("/home/me/.config/operad-next");
+  test("the app's folder is the old app's, per system", () => {
+    expect(settingsFolder("darwin", {}, "/Users/me")).toBe("/Users/me/Library/Application Support/operad-desktop");
+    expect(settingsFolder("win32", { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, "C:\\Users\\me")).toEndWith("operad-desktop");
+    expect(settingsFolder("win32", {}, "C:\\Users\\me")).toContain(join("AppData", "Roaming", "operad-desktop"));
+    expect(settingsFolder("linux", {}, "/home/me")).toBe("/home/me/.config/operad-desktop");
   });
 
   test("the choice of server is kept; a missing file is this computer's server", () => {
@@ -99,5 +101,57 @@ describe("settings", () => {
     expect(fileSettings(path).read()).toEqual({ kind: "remote", address: "http://studio.local:8766" });
     settings.write({ kind: "local" });
     expect(fileSettings(path).read()).toEqual({ kind: "local" });
+  });
+
+  test("old app files in the folder are left alone and the app starts", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "desktop-settings-old-"));
+    const oldSettings = `${JSON.stringify({
+      address: "http://old.local:8765",
+      guideDone: true,
+      appearance: { appearance: "dark", theme: "arc", language: "zh-Hans" },
+      sidebar: { collapsed: false, projectsOpen: false, openRepos: ["repo:old"] },
+    }, null, 2)}\n`;
+    const oldThemeSchema = "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\"}\n";
+    const oldTheme = "{\"name\":\"old\",\"basedOn\":\"arc\"}\n";
+    const oldOperad = "#!/bin/sh\necho old operad\n";
+    const oldPi = "#!/bin/sh\necho old pi\n";
+    writeFileSync(join(folder, "settings.json"), oldSettings);
+    mkdirSync(join(folder, "themes"), { recursive: true });
+    writeFileSync(join(folder, "themes", "theme.schema.json"), oldThemeSchema);
+    writeFileSync(join(folder, "themes", "old.json"), oldTheme);
+    mkdirSync(join(folder, "bin"), { recursive: true });
+    writeFileSync(join(folder, "bin", "operad"), oldOperad);
+    writeFileSync(join(folder, "bin", "pi"), oldPi);
+
+    const path = settingsPath(folder);
+    expect(path).toBe(join(folder, "desktop.json"));
+    const settings = fileSettings(path);
+    // The old app's address is in its own settings.json, not in this app's file.
+    expect(settings.read()).toEqual({ kind: "local" });
+
+    const tokens = new Map<string, string>();
+    const secrets: SecretStore = {
+      get: async (account) => tokens.get(account),
+      set: async (account, secret) => void tokens.set(account, secret),
+      delete: async (account) => void tokens.delete(account),
+    };
+    const connection = new Connection({
+      settings,
+      secrets,
+      local: async () => ({ state: "running", url: "http://127.0.0.1:8766", token: "local-token" }),
+      emit: () => undefined,
+    });
+    expect(await connection.start()).toEqual({ state: "running", kind: "local", url: "http://127.0.0.1:8766" });
+
+    settings.write({ kind: "remote", address: "http://studio.local:8766" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ address: "http://studio.local:8766" });
+    await platformSecrets(folder, "linux").set("http://studio.local:8766", "operad_secret");
+    expect(JSON.parse(readFileSync(join(folder, "tokens.json"), "utf8"))).toEqual({ "http://studio.local:8766": "operad_secret" });
+
+    expect(readFileSync(join(folder, "settings.json"), "utf8")).toBe(oldSettings);
+    expect(readFileSync(join(folder, "themes", "theme.schema.json"), "utf8")).toBe(oldThemeSchema);
+    expect(readFileSync(join(folder, "themes", "old.json"), "utf8")).toBe(oldTheme);
+    expect(readFileSync(join(folder, "bin", "operad"), "utf8")).toBe(oldOperad);
+    expect(readFileSync(join(folder, "bin", "pi"), "utf8")).toBe(oldPi);
   });
 });
