@@ -72,7 +72,7 @@ function expandHome(path: string): string {
 /** What an adapter may configure for every pi session it starts. */
 export interface PiAdapterOptions {
   /** The operad home whose plugin folder may hold an installed pi. */
-  readonly home?: string | undefined;
+  readonly home: string;
   /** The pi command: a name on PATH or a path; unset means `pi`. */
   readonly piCommand?: string | undefined;
   readonly model?: string | undefined;
@@ -110,7 +110,7 @@ export class PiAdapter implements AgentAdapter {
   private options: PiAdapterOptions;
   private readonly usedGrants = new Set<string>();
 
-  constructor(options: PiAdapterOptions = {}) {
+  constructor(options: PiAdapterOptions) {
     this.options = options;
   }
 
@@ -146,7 +146,7 @@ export class PiAdapter implements AgentAdapter {
       return createRefusedSession("the pi agent cannot use MCP servers", resumeSession ?? null);
     }
     const options = this.options;
-    const home = options.home ?? process.env["OPERAD_HOME"] ?? join(homedir(), ".operad");
+    const home = options.home;
     const agentDir = options.agentDir ?? join(home, "harness", "pi");
     const sessionDir = options.sessionDir ?? join(agentDir, "sessions");
     const authPath = expandHome(options.authPath ?? DEFAULT_AUTH_PATH);
@@ -228,6 +228,6 @@ export class PiAdapter implements AgentAdapter {
 }
 
 /** Creates a pi adapter with the given configuration. */
-export function createPiAdapter(options: PiAdapterOptions = {}): PiAdapter {
+export function createPiAdapter(options: PiAdapterOptions): PiAdapter {
   return new PiAdapter(options);
 }

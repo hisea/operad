@@ -87,13 +87,15 @@ function openSettingsWorld(options: {
   const adapters = options.adapters ?? [adapter];
   const collector = logCollector();
   const names = options.projects ?? ["p"];
+  const home = options.home ?? join(options.root, "home");
+  mkdirSync(home, { recursive: true });
   const runner = openRunner({
     store,
     adapters,
     ...(options.adaptersFor === undefined ? {} : { adaptersFor: options.adaptersFor }),
     agents: options.agents ?? fakeAgents(),
     projects: names.map((id) => ({ id, path: join(options.root, id) })),
-    ...(options.home === undefined ? {} : { home: options.home }),
+    home,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.watchOptions === undefined ? {} : { watchOptions: options.watchOptions }),
     log: collector.log,
