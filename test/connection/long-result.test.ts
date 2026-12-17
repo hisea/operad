@@ -83,4 +83,94 @@ describe("long results", () => {
     stream.close();
     await f.stop();
   });
+
+  test("a long chat message is cut in the event with its index and returned whole by before", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.text(LONG);
+    session.end("done");
+    await round;
+    for (let index = 0; index < 30; index += 1) {
+      await f.chats.post(task, { text: `later ${index}` });
+    }
+    expect(await f.chats.messages(task)).toHaveLength(32);
+    const stream = await listen(f);
+    f.alpha.tasks.finishWork(task, { changed: false });
+    f.alpha.tasks.checkPassed(task);
+    const event = await stream.next();
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.content).toContain("characters were cut");
+    expect(event?.content).not.toContain(LONG);
+    const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole message");
+    expect(lastLine).toContain("at message 1");
+    expect(lastLine).toContain("before 2");
+    const defaultRead = await ok(f, "read_task", { task });
+    expect(defaultRead.chat_total).toBe(32);
+    expect(JSON.stringify(defaultRead.chat)).not.toContain(LONG);
+    const read = await ok(f, "read_task", { task, before: 2 });
+    expect(read.chat_total).toBe(32);
+    const chat = read.chat as { from: string; text: string }[];
+    expect(chat.at(-1)?.text).toBe(LONG);
+    stream.close();
+    await f.stop();
+  });
+
+  test("read_task gives the last 30 chat messages and the total, and before gives earlier ones", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    for (let index = 0; index < 40; index += 1) {
+      await f.chats.post(task, { text: `message ${index}` });
+    }
+    const read = await ok(f, "read_task", { task });
+    expect(read.chat_total).toBe(40);
+    const chat = read.chat as { text: string }[];
+    expect(chat.map((item) => item.text)).toEqual(
+      Array.from({ length: 30 }, (_, index) => `message ${index + 10}`),
+    );
+    const earlier = await ok(f, "read_task", { task, before: 10 });
+    expect(earlier.chat_total).toBe(40);
+    expect((earlier.chat as { text: string }[]).map((item) => item.text)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `message ${index}`),
+    );
+    await f.stop();
+  });
+
+  test("read_task returns a long question whole", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    const stream = f.chats.stream(task);
+    session.ask({ id: "q1", prompt: LONG, freeText: true });
+    for await (const event of stream) {
+      if (event.type === "question") break;
+    }
+    stream.close();
+    const read = await ok(f, "read_task", { task });
+    expect(read.questions).toEqual([{ id: "q1", text: LONG }]);
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("the cut note of a fallback result says result", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const stream = await listen(f);
+    f.alpha.tasks.finishWork(task, { changed: false, result: LONG });
+    f.alpha.tasks.checkPassed(task);
+    const event = await stream.next();
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.content).toContain("characters were cut");
+    expect(event?.content).not.toContain(LONG);
+    const lastLine = event?.content.split("\n").at(-1) ?? "";
+    expect(lastLine).toContain("whole result");
+    expect(lastLine).not.toContain("whole message");
+    expect(lastLine).toContain("read_task");
+    expect(lastLine).toContain(task);
+    stream.close();
+    await f.stop();
+  });
 });

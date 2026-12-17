@@ -690,3 +690,7 @@ merge.
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-8hpq-M1 | src/connection/tools.ts | ignored before and always returned the last 30 chat messages | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M2 | src/connection/tools.ts | dropped chat_total from read_task | long results > read_task gives the last 30 chat messages and the total, and before gives earlier ones |
+| 261217-8hpq-M3 | src/connection/tools.ts | dropped the message index and before value from a cut message channel event note | long results > a long chat message is cut in the event with its index and returned whole by before |
+| 261217-8hpq-M4 | src/connection/events.ts | used the message note for a fallback result instead of result | long results > the cut note of a fallback result says result |

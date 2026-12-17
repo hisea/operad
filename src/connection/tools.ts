@@ -66,12 +66,29 @@ function list(value: unknown): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
 }
 
-export type CutKind = "message" | "report" | "question";
+function optionalIndex(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new ToolRefused("before must be a message index");
+  }
+  return value;
+}
+
+export type CutKind = "message" | "report" | "question" | "result";
 
 /** A channel event stays short, and when it cuts says where the whole text is. */
-export function clipEvent(value: string, taskId: string, kind: CutKind): string {
+export function clipEvent(
+  value: string,
+  taskId: string,
+  kind: CutKind,
+  messageIndex?: number,
+): string {
   if (value.length <= MESSAGE_CHARS) return value;
-  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut; the whole ${kind} is in read_task for task ${taskId}]`;
+  const where =
+    kind === "message" && messageIndex !== undefined
+      ? `the whole message is in read_task for task ${taskId} at message ${messageIndex} (before ${messageIndex + 1})`
+      : `the whole ${kind} is in read_task for task ${taskId}`;
+  return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut; ${where}]`;
 }
 
 function visible(context: ToolContext): readonly ServedProject[] {
@@ -196,6 +213,12 @@ function listTasks(args: Record<string, unknown>, context: ToolContext): unknown
 async function readTask(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const { task, project } = taskNamed(context, text(args.task));
   const chat = await context.chats.get(task.id);
+  const before = optionalIndex(args.before);
+  const messages = chat?.messages ?? [];
+  const shown =
+    before === undefined
+      ? messages.slice(-CHAT_MESSAGES)
+      : messages.slice(Math.max(0, before - CHAT_MESSAGES), before);
   const path = project.projects.projectPath;
   const check = latestCheck(context.store, path, task.id);
   const diff = diffSummary(path, project.projects.settings(), task.id);
@@ -217,7 +240,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(message.added === undefined ? {} : { added: message.added }),
     })),
     ...(task.brief === undefined ? {} : { brief: task.brief }),
-    chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
+    chat_total: messages.length,
+    chat: shown.map((message) => ({
       ...fromOf(task, message),
       text: message.text,
       ...(message.appended === undefined ? {} : { added: message.appended }),
@@ -512,6 +536,11 @@ const strings = (description: string): PropertySchema => ({
   items: { type: "string" },
 });
 
+const number = (description: string): PropertySchema => ({
+  type: "number",
+  description,
+});
+
 function schema(
   properties: Record<string, PropertySchema>,
   required: readonly string[] = [],
@@ -541,7 +570,10 @@ export const TOOLS: readonly ToolDefinition[] = [
     name: "read_task",
     description:
       "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff.",
-    inputSchema: schema(TASK, ["task"]),
+    inputSchema: schema(
+      { ...TASK, before: number("Read only the chat messages before this message index.") },
+      ["task"],
+    ),
     run: readTask,
   },
   {
