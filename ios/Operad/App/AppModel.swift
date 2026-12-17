@@ -1,0 +1,105 @@
+import Foundation
+import Observation
+
+/// The app's state: whether a server is paired, the server the pages ask,
+/// and the one line the pairing screen shows.
+///
+/// A pairing is the QR code of `operad pair` (or its address and token typed
+/// in): the token goes into the Keychain through `PairingStore`. A request the
+/// server refuses with 401 means the token was revoked: the pair is deleted
+/// and the app goes back to pairing with that reason.
+@MainActor
+@Observable
+final class AppModel {
+    private let store: PairingStore
+    private let makeServer: (Credentials, AppModel) -> any OperadServer
+
+    private(set) var credentials: Credentials?
+    private(set) var server: (any OperadServer)?
+    /// Why the last pairing did not happen, or why the pair was dropped.
+    private(set) var pairingMessage: String?
+    /// Changes with every pair, so pages made for an older pair are made again.
+    private(set) var pairCount = 0
+
+    /// The tailnet node of Settings; `nil` in a test that does not need one.
+    let tailnet: TailnetNodeManager?
+
+    init(
+        store: PairingStore = PairingStore(),
+        tailnet: TailnetNodeManager? = nil,
+        makeServer: ((Credentials, AppModel) -> any OperadServer)? = nil
+    ) {
+        self.store = store
+        self.tailnet = tailnet
+        self.makeServer = makeServer ?? { credentials, model in
+            RoutedServer(
+                credentials: credentials,
+                dialer: TailnetDialer(systemSession: .shared, node: tailnet),
+                onRefusedToken: { [weak model] in
+                    _Concurrency.Task { @MainActor in model?.tokenRefused(credentials) }
+                }
+            )
+        }
+        if let stored = store.read() {
+            use(stored)
+        }
+    }
+
+    /// The live app: the stored pair and the tailnet node.
+    static func live() -> AppModel {
+        AppModel(tailnet: TailnetNodeManager(network: NetworkPathMonitor.shared))
+    }
+
+    /// Pairs from a scanned payload. Returns whether the app is now paired.
+    @discardableResult
+    func pair(scanned payload: String) -> Bool {
+        pair(PairingCode.parse(payload))
+    }
+
+    /// Pairs from a typed address and token, with the same rules.
+    @discardableResult
+    func pair(urlText: String, token: String) -> Bool {
+        pair(PairingCode.parse(urlText: urlText, token: token))
+    }
+
+    private func pair(_ result: Result<PairingCode, PairingCodeError>) -> Bool {
+        switch result {
+        case let .failure(error):
+            pairingMessage = error.localizedDescription
+            return false
+        case let .success(code):
+            let credentials = Credentials(url: code.url, token: code.token)
+            do {
+                try store.write(credentials)
+            } catch {
+                pairingMessage = error.localizedDescription
+                return false
+            }
+            pairingMessage = nil
+            use(credentials)
+            return true
+        }
+    }
+
+    func unpair() {
+        store.delete()
+        credentials = nil
+        server = nil
+        if let tailnet {
+            _Concurrency.Task { await tailnet.stopForUnpair() }
+        }
+    }
+
+    /// The server refused `refused`'s token. A pair made since then stays.
+    func tokenRefused(_ refused: Credentials) {
+        guard credentials == refused else { return }
+        unpair()
+        pairingMessage = Words.tokenRefused
+    }
+
+    private func use(_ credentials: Credentials) {
+        self.credentials = credentials
+        server = makeServer(credentials, self)
+        pairCount += 1
+    }
+}
