@@ -55,6 +55,19 @@
     }
   },
   "properties": {
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Rules added to the access profile of every task agent of the project.",
+      "properties": {
+        "denyPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "denyCommands": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "askCommands": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "askPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "readPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "allowMcp": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
     "$schema": { "type": "string" },
     "name": { "type": "string", "minLength": 1 },
     "remote": {
@@ -83,7 +96,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/checkCommand" },
       "default": [],
-      "description": "The checks a task gets when it names none. A task that changes code always has at least one check."
+      "description": "The checks a task gets when it names none. A project may have none; its tasks then merge once accepted."
     },
     "mergedCheck": {
       "type": "object",

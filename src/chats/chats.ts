@@ -10,10 +10,12 @@
 import { randomUUID } from "node:crypto";
 import {
   AgentSessions,
+  agentPlaceClaimed,
   defaultAccess,
   type AgentAdapter,
   type AgentAnswer,
   type AgentEndReason,
+  type AgentPlace,
   type AgentQuestion,
   type AgentSession,
 } from "../agents/index.ts";
@@ -65,6 +67,10 @@ interface ActiveRun {
   readonly delivering: Set<Promise<void>>;
   readonly questions: Map<string, PendingQuestion>;
   readonly agentClosed: Set<string>;
+  readonly abort: AbortController;
+  /** Resolves if the round has to wait for a free agent place. */
+  readonly queued: Promise<undefined>;
+  readonly markQueued: () => void;
   ended: boolean;
 }
 
@@ -164,6 +170,8 @@ class ChatService implements Chats {
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
   private readonly ready: Promise<void>;
+  private readonly stopping = new Set<string>();
+  private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
 
   constructor(options: ChatsOptions) {
     if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
@@ -177,6 +185,7 @@ class ChatService implements Chats {
     this.adapters = adapters;
     this.attachmentsDir = options.attachmentsDir;
     this.sessions = options.sessions ?? new AgentSessions();
+    this.placeFor = options.placeFor;
     this.clock = options.clock ?? Date.now;
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
@@ -244,6 +253,27 @@ class ChatService implements Chats {
   }
 
   async sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage> {
+    const message = await this.post(id, input);
+    const outcome = this.waitForMessageOutcome(id, message.id);
+    const draining = this.ensureDrain(id);
+    void draining.catch((error: unknown) => {
+      const key = this.waiterKey(id, message.id);
+      const waiter = this.messageWaiters.get(key);
+      if (waiter === undefined) return;
+      this.messageWaiters.delete(key);
+      try {
+        this.recordThrowReply(id, [message.id], message.seq, error);
+      } catch {
+        // The sender must still be told the round failed.
+      }
+      waiter.reject(error);
+    });
+    await this.deliverMidRun(id, message);
+    await outcome;
+    return message;
+  }
+
+  async post(id: string, input: SendMessageInput): Promise<ChatMessage> {
     await this.requireChat(id);
     if (!isRecord(input)) throw new ChatInputError("a message must be an object");
     const rawText = input.text;
@@ -266,6 +296,7 @@ class ChatService implements Chats {
       role: "person",
       text,
       attachments,
+      ...(input.newSession === true ? { newSession: true } : {}),
     });
     const result = this.store.append([
       {
@@ -282,25 +313,10 @@ class ChatService implements Chats {
       role: "person",
       text,
       attachments,
+      ...(input.newSession === true ? { newSession: true } : {}),
       time: fact.time,
       seq: fact.seq,
     };
-    const outcome = this.waitForMessageOutcome(id, message.id);
-    const draining = this.ensureDrain(id);
-    void draining.catch((error: unknown) => {
-      const key = this.waiterKey(id, message.id);
-      const waiter = this.messageWaiters.get(key);
-      if (waiter === undefined) return;
-      this.messageWaiters.delete(key);
-      try {
-        this.recordThrowReply(id, [message.id], message.seq, error);
-      } catch {
-        // The sender must still be told the round failed.
-      }
-      waiter.reject(error);
-    });
-    await this.deliverMidRun(id, message);
-    await outcome;
     return message;
   }
 
@@ -310,7 +326,8 @@ class ChatService implements Chats {
     const active = this.active.get(id);
     if (active === undefined || active.ended) return false;
     const attempt = (async (): Promise<boolean> => {
-      const session = active.session ?? (await active.sessionReady);
+      // A round waiting for a place takes nothing; the caller must not wait with it.
+      const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
       if (session === undefined || active.ended) return false;
       try {
         if (!(await session.sendMessage(message))) return false;
@@ -349,8 +366,64 @@ class ChatService implements Chats {
   }
 
   async run(id: string): Promise<void> {
-    await this.requireChat(id);
-    await this.ensureDrain(id);
+    // The drain exists before anything is awaited, so a stop right after finds it.
+    await this.ensureDrain(requireText(id, "chat id"));
+  }
+
+  async stop(id: string): Promise<void> {
+    const drain = this.drains.get(id);
+    if (drain === undefined) return;
+    this.stopping.add(id);
+    try {
+      const active = this.active.get(id);
+      if (active !== undefined) {
+        active.abort.abort();
+        const session = active.session ?? (await active.sessionReady);
+        await session?.stop();
+      }
+      await drain.catch(() => undefined);
+    } finally {
+      this.stopping.delete(id);
+    }
+  }
+
+  note(id: string, text: string): void {
+    if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) throw new ChatNotFoundError(id);
+    this.store.append([
+      {
+        kind: MESSAGE_FACT,
+        payload: messageFactPayload({
+          id: this.newMessageId(),
+          role: "note",
+          text: requireText(text, "note"),
+          attachments: [],
+        }),
+        cause: "chats:note",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+  }
+
+  configure(id: string, input: Omit<OpenChatInput, "id">): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    const agent = requireText(input.agent, "agent");
+    if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    const meta = decodeChatMeta(stored);
+    const next: ChatMeta = {
+      agent,
+      folder: requireText(input.folder, "folder"),
+      access: input.access ?? defaultAccess(),
+      // Another agent cannot resume this one's session.
+      ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
+      createdAt: meta.createdAt,
+      updatedAt: this.clock(),
+    };
+    const data = encodeChatMeta(next);
+    if (JSON.stringify(data) === JSON.stringify(encodeChatMeta({ ...meta, updatedAt: next.updatedAt }))) {
+      return;
+    }
+    this.store.put(CHAT_OBJECT_TYPE, id, data, "chats:configure");
   }
 
   async answerQuestion(id: string, questionId: string, answer: AgentAnswer): Promise<boolean> {
@@ -530,11 +603,21 @@ class ChatService implements Chats {
   }
 
   private async drainLoop(chatId: string): Promise<void> {
+    await this.ready;
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) throw new ChatNotFoundError(chatId);
     for (;;) {
       const facts = await this.readFacts(chatId);
       const read = readChatFacts(facts);
       const unanswered = unansweredMessages(read.messages);
       if (unanswered.length === 0) return;
+      if (this.stopping.has(chatId)) {
+        this.rejectMessageWaiters(
+          chatId,
+          unanswered.map((message) => message.id),
+          new ChatError(`chat "${chatId}" was stopped`),
+        );
+        return;
+      }
       await this.runRound(chatId, unanswered, read.messages);
     }
   }
@@ -622,6 +705,10 @@ class ChatService implements Chats {
     const sessionReady = new Promise<AgentSession | undefined>((resolve) => {
       resolveSession = resolve;
     });
+    let markQueued: () => void = () => undefined;
+    const queued = new Promise<undefined>((resolve) => {
+      markQueued = () => resolve(undefined);
+    });
     const active: ActiveRun = {
       chatId,
       session: undefined,
@@ -631,9 +718,13 @@ class ChatService implements Chats {
       delivering: new Set(),
       questions: new Map(),
       agentClosed: new Set(),
+      abort: new AbortController(),
+      queued,
+      markQueued,
       ended: false,
     };
     this.active.set(chatId, active);
+    if (this.stopping.has(chatId)) active.abort.abort();
     let replyText = "";
     let endSessionId: string | undefined;
     let endMessage: string | undefined;
@@ -646,24 +737,38 @@ class ChatService implements Chats {
       const meta = decodeChatMeta(stored);
       const adapter = this.adapters.get(meta.agent);
       if (adapter === undefined) throw new UnknownAgentError(meta.agent);
-      const sessionId = currentSessionId(meta, messages);
+      const sessionId = pending.some((message) => message.newSession === true)
+        ? undefined
+        : currentSessionId(meta, messages);
       const request = {
         cwd: meta.folder,
         prompt: promptFor(pending),
         access: meta.access,
       };
+      const held = this.placeFor?.(chatId);
+      const options = {
+        holder: chatId,
+        signal: active.abort.signal,
+        onWait: () => active.markQueued(),
+        ...(held !== undefined && held.agent === adapter.name && !agentPlaceClaimed(held)
+          ? { place: held }
+          : {}),
+      };
       const session =
         sessionId === undefined
-          ? await this.sessions.start(adapter, request, { holder: chatId })
-          : await this.sessions.resume(
-              adapter,
-              { ...request, sessionId },
-              { holder: chatId },
-            );
-      if (session === undefined) throw new ChatError(`chat "${chatId}" did not get an agent session`);
+          ? await this.sessions.start(adapter, request, options)
+          : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+      if (session === undefined) {
+        if (!active.abort.signal.aborted) {
+          throw new ChatError(`chat "${chatId}" did not get an agent session`);
+        }
+        reason = "cancelled";
+      }
       active.session = session;
       active.resolveSession(session);
-      for await (const event of session.events) {
+      // A stop that came while the session was starting.
+      if (active.abort.signal.aborted) void session?.stop().catch(() => undefined);
+      for await (const event of session?.events ?? []) {
         if (event.type === "text") {
           replyText += event.text;
         } else if (event.type === "question") {

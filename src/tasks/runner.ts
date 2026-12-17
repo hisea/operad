@@ -1,0 +1,528 @@
+/**
+ * Runs started tasks (ADR 0002 D3, D5, D6, D9): the worktree, the prepare
+ * commands, the agent session in the task's chat, the checks and the merge.
+ * Each working task has one driver that reads the task and does its current
+ * step. Everything a driver needs is stored, so after a restart the drivers of
+ * the working tasks just start again.
+ */
+
+import {
+  AgentLimiter,
+  AgentSessions,
+  withDefaultAccess,
+  type AccessProfile,
+  type AgentAdapter,
+  type AgentsSettings,
+} from "../agents/index.ts";
+import { openChats } from "../chats/chats.ts";
+import { unansweredMessages } from "../chats/persistence.ts";
+import type { ChatMessage, Chats } from "../chats/types.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
+import { commitOf, headOf } from "../projects/git.ts";
+import { openProjects, type Projects } from "../projects/projects.ts";
+import { acceptProjectTask } from "../projects/review.ts";
+import { latestCheck } from "../projects/work.ts";
+import type { JsonObject, Store } from "../store/index.ts";
+import { TASK_OBJECT_TYPE } from "./persistence.ts";
+import { loadProjectSettingsSync, type ResolvedProjectSettings } from "./project-settings.ts";
+import { openTasks } from "./tasks.ts";
+import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
+
+/** The store object of what a task's agent was already given. */
+const RUN_OBJECT_TYPE = "task-run";
+
+/** How many cancelled rounds in a row are continued before a person is asked. */
+const MAX_CONTINUES = 3;
+
+/** How much of the end of a check log the agent gets with a failure. */
+const FAILURE_LOG_CHARS = 2000;
+
+const CONTINUE_PROMPT = "Continue the task.";
+const COMMIT_LINE = "Work in this folder, and commit your changes before you finish.";
+
+export interface RunnerProject {
+  readonly id: string;
+  readonly path: string;
+}
+
+export interface RunnerOptions {
+  readonly store: Store;
+  /** The projects of the home. */
+  readonly projects: readonly RunnerProject[];
+  readonly adapters: readonly AgentAdapter[];
+  /** The home's agent settings: one limit for each agent across all projects. */
+  readonly agents?: AgentsSettings | undefined;
+  readonly home?: string | undefined;
+  readonly attachmentsDir?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly maxCheckFailures?: number | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+}
+
+export interface RunnerDoneOptions {
+  /** Who accepts; only a person's client passes "person". */
+  readonly by: TaskAcceptActor;
+  /** The person confirmed merging although the checks failed. */
+  readonly pastFailedChecks?: boolean | undefined;
+}
+
+export interface Runner {
+  readonly tasks: Tasks;
+  readonly chats: Chats;
+  /** The projects as the connection module serves them. */
+  readonly served: readonly { readonly id: string; readonly projects: Projects }[];
+  /** A reply to a task: to its running session when the agent takes it. */
+  reply(taskId: string, text: string): Promise<Task>;
+  /** Accept a pending task as done, which merges it. */
+  done(taskId: string, options: RunnerDoneOptions): Task;
+  /** Opens due repeat runs and starts what can start now. */
+  tick(): void;
+  /** Stops the running sessions and waits for the drivers to end. */
+  stop(): Promise<void>;
+}
+
+/** What a task's agent was given last. */
+interface RunRecord {
+  /** How many of the task's messages the agent has. */
+  readonly sent: number;
+  /** How many failed check runs the agent was told of. */
+  readonly failures: number;
+  /** The revision the last prompt worked towards. */
+  readonly head: number;
+  readonly agent: string;
+  /** The chat message of the last prompt. */
+  readonly posted: string;
+  readonly continues: number;
+}
+
+function readRecord(store: Store, id: string): RunRecord | undefined {
+  const data = store.get(RUN_OBJECT_TYPE, id)?.data;
+  if (!isRecord(data)) return undefined;
+  const { sent, failures, head, agent, posted, continues } = data;
+  if (
+    typeof sent !== "number" ||
+    typeof failures !== "number" ||
+    typeof head !== "number" ||
+    typeof agent !== "string" ||
+    typeof posted !== "string" ||
+    typeof continues !== "number"
+  ) {
+    return undefined;
+  }
+  return { sent, failures, head, agent, posted, continues };
+}
+
+function writeRecord(store: Store, id: string, record: RunRecord): void {
+  const data: JsonObject = { ...record };
+  store.put(RUN_OBJECT_TYPE, id, data, "tasks:run");
+}
+
+/** The task's messages the agent does not have yet. */
+function unsent(task: Task, record: RunRecord | undefined): readonly TaskMessage[] {
+  return task.messages
+    .slice(record?.sent ?? 0)
+    .filter((message) => message.note !== true && message.delivered !== true);
+}
+
+function sessionOf(messages: readonly ChatMessage[]): string | undefined {
+  return messages.findLast((item) => item.role === "agent" && item.sessionId !== undefined)
+    ?.sessionId;
+}
+
+/** The access profile of a task's agent: the default denies and the project's rules. */
+export function taskAccess(settings: ResolvedProjectSettings, review: boolean): AccessProfile {
+  // A task's agent edits without asking; a project adds asks when it wants them.
+  return withDefaultAccess({
+    ...settings.access,
+    defaultAsks: false,
+    ...(review ? { readOnly: true } : {}),
+  });
+}
+
+interface Served {
+  readonly id: string;
+  readonly projects: Projects;
+}
+
+class TaskRunner implements Runner {
+  readonly tasks: Tasks;
+  readonly chats: Chats;
+  readonly served: readonly Served[];
+  private readonly store: Store;
+  private readonly adapters: readonly AgentAdapter[];
+  private readonly log: (message: string) => void;
+  private readonly drivers = new Map<string, Promise<void>>();
+  /** How many of a task's messages the running round has, by task. */
+  private readonly rounds = new Map<string, number>();
+  /** Tasks that were working when this runner opened and were not resumed yet. */
+  private readonly restarted = new Set<string>();
+  private readonly unwatch: () => void;
+  private readonly unwatchPlaces: () => void;
+  private scheduling = false;
+  private closed = false;
+
+  constructor(options: RunnerOptions) {
+    this.store = options.store;
+    this.adapters = options.adapters;
+    this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
+    const agents = options.agents ?? { agents: {} };
+    const limiter = new AgentLimiter({ settings: agents });
+    const byId = new Map<string, Served>();
+    const projectOf = (task: Task): Projects => {
+      const found = byId.get(task.owner.id);
+      if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
+      return found.projects;
+    };
+    const settings = Object.fromEntries(
+      options.projects.map((project) => [project.id, loadProjectSettingsSync(project.path)]),
+    );
+    this.tasks = openTasks({
+      store: options.store,
+      limiter,
+      agentsSettings: agents,
+      projectSettings: settings,
+      checks: { run: (task, signal) => projectOf(task).checkRunner.run(task, signal) },
+      merge: {
+        merge: (task, signal, commit) => projectOf(task).merger.merge(task, signal, commit),
+      },
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(options.maxCheckFailures === undefined
+        ? {}
+        : { maxCheckFailures: options.maxCheckFailures }),
+    });
+    for (const project of options.projects) {
+      byId.set(project.id, {
+        id: project.id,
+        projects: openProjects({
+          store: options.store,
+          projectPath: project.path,
+          tasks: this.tasks,
+          ...(options.home === undefined ? {} : { home: options.home }),
+          ...(options.env === undefined ? {} : { env: options.env }),
+          ...(options.clock === undefined ? {} : { clock: options.clock }),
+        }),
+      });
+    }
+    this.served = [...byId.values()];
+    this.chats = openChats({
+      store: options.store,
+      adapters: options.adapters,
+      sessions: new AgentSessions({ limiter, settings: agents }),
+      placeFor: (id) => this.tasks.agentPlace(id),
+      ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
+    });
+    // A place can free after the last task fact, and a queued task may wait for it.
+    this.unwatchPlaces = limiter.onRelease(() => this.schedule());
+    this.unwatch = this.store.watch((fact) => {
+      if (fact.object?.type !== TASK_OBJECT_TYPE) return;
+      const id = fact.object.id;
+      queueMicrotask(() => this.changed(id));
+    });
+    for (const project of this.served) {
+      for (const task of this.tasks.list({
+        owner: { type: "project", id: project.id },
+        state: "working",
+      })) {
+        this.restarted.add(task.id);
+        this.drive(task.id);
+      }
+    }
+    this.schedule();
+  }
+
+  async reply(taskId: string, text: string): Promise<Task> {
+    const task = this.tasks.get(taskId);
+    let delivered = false;
+    if (task?.state === "working" && task.step === "work") {
+      if ((await this.chats.get(taskId)) !== undefined) {
+        delivered = await this.chats.deliver(taskId, text);
+      }
+    }
+    return this.tasks.reply(taskId, text, { delivered });
+  }
+
+  done(taskId: string, options: RunnerDoneOptions): Task {
+    const task = this.tasks.get(taskId);
+    const project = this.served.find((item) => item.id === task?.owner.id);
+    if (project === undefined) return this.tasks.accept(taskId, options.by, options);
+    return acceptProjectTask(
+      this.tasks,
+      project.projects.projectPath,
+      taskId,
+      options.by,
+      options,
+    );
+  }
+
+  tick(): void {
+    if (this.closed) return;
+    this.tasks.fireRepeats();
+    this.schedule();
+  }
+
+  async stop(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.unwatch();
+    this.unwatchPlaces();
+    await Promise.all([...this.rounds.keys()].map((id) => this.chats.stop(id)));
+    await Promise.allSettled([...this.drivers.values()]);
+  }
+
+  private changed(id: string): void {
+    if (this.closed) return;
+    const task = this.tasks.get(id);
+    const sent = this.rounds.get(id);
+    // The running reply is out of date: the task left its work step, or got a
+    // message the session did not take.
+    if (
+      sent !== undefined &&
+      (task?.state !== "working" ||
+        task.step !== "work" ||
+        task.messages.slice(sent).some((item) => item.note !== true && item.delivered !== true))
+    ) {
+      void this.chats.stop(id).catch((error: unknown) => {
+        this.log(`stopping the reply of task ${id} failed: ${messageOf(error)}`);
+      });
+    }
+    if (task?.state === "working") this.drive(id);
+    this.schedule();
+  }
+
+  /** Starts every queued task that can start now (ADR 0002 D8). */
+  private schedule(): void {
+    if (this.scheduling || this.closed) return;
+    this.scheduling = true;
+    queueMicrotask(() => {
+      this.scheduling = false;
+      if (this.closed) return;
+      for (const project of this.served) {
+        try {
+          this.tasks.startQueued(undefined, {
+            owner: { type: "project", id: project.id },
+            prepare: project.projects.settings().prepare.length > 0,
+          });
+        } catch (error) {
+          this.log(`starting queued tasks of ${project.id} failed: ${messageOf(error)}`);
+        }
+      }
+    });
+  }
+
+  private drive(id: string): void {
+    if (this.closed || this.drivers.has(id)) return;
+    const project = this.served.find((item) => item.id === this.tasks.get(id)?.owner.id);
+    if (project === undefined) return;
+    const run = this.steps(id, project.projects)
+      .catch((error: unknown) => {
+        this.log(`task ${id} failed: ${messageOf(error)}`);
+        if (!this.closed && this.tasks.get(id)?.state === "working") {
+          this.tasks.stepFailed(id, messageOf(error));
+        }
+      })
+      .finally(() => {
+        this.drivers.delete(id);
+        // A change that came while this driver was ending.
+        if (this.tasks.get(id)?.state === "working") this.drive(id);
+      });
+    this.drivers.set(id, run);
+  }
+
+  private async steps(id: string, project: Projects): Promise<void> {
+    for (;;) {
+      const task = this.tasks.get(id);
+      if (this.closed || task === undefined || task.state !== "working") return;
+      await this.ensureChat(task, project);
+      // The task may have changed while the chat was read.
+      const current = this.tasks.get(id);
+      if (this.closed || current?.state !== "working") return;
+      if (current.step === "prepare") await this.prepare(current, project);
+      else if (current.step === "work") await this.work(current, project);
+      else if (current.step === "check") await this.tasks.runChecks(id);
+      else await this.merge(current, project);
+    }
+  }
+
+  /** The folder a task's agent works in: a review works in the reviewed task's. */
+  private folderOf(task: Task, project: Projects): string {
+    return project.worktreePath(task.review?.of ?? task.id);
+  }
+
+  private agentOf(task: Task): string {
+    const agent = task.agent ?? this.adapters[0]?.name;
+    if (agent === undefined || !this.adapters.some((adapter) => adapter.name === agent)) {
+      throw new Error(`there is no agent "${agent ?? ""}" here`);
+    }
+    return agent;
+  }
+
+  private async ensureChat(task: Task, project: Projects): Promise<void> {
+    const input = {
+      agent: this.agentOf(task),
+      folder: this.folderOf(task, project),
+      access: taskAccess(project.settings(), task.review !== undefined),
+    };
+    if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
+    else this.chats.configure(task.id, input);
+  }
+
+  private async prepare(task: Task, project: Projects): Promise<void> {
+    if (task.review !== undefined) {
+      this.tasks.finishPrepare(task.id, task.prepareRun);
+      return;
+    }
+    const outcome = await project.runPrepare(task.id);
+    if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
+  }
+
+  private async work(task: Task, project: Projects): Promise<void> {
+    const id = task.id;
+    const worktree = project.ensureWorktree(task.review?.of ?? id, {
+      // A first round with no prepare step makes the worktree from the latest main.
+      fetch: task.review === undefined && task.head === 0,
+      mergeMain: false,
+    });
+    if (worktree.kind !== "ready") throw new Error(worktree.message);
+    let commit: string | undefined;
+    if (task.review !== undefined) {
+      commit = headOf(worktree.path) ?? commitOf(project.projectPath, task.review.commit);
+    }
+
+    const agent = this.agentOf(task);
+    const record = readRecord(this.store, id);
+    const messages = (await this.chats.get(id))?.messages ?? [];
+    const session = sessionOf(messages);
+    const unanswered = unansweredMessages(messages);
+    const fresh = unsent(task, record);
+    const failures = task.failures ?? 0;
+    const failed = task.lastFailure !== undefined && failures > (record?.failures ?? 0);
+    const news = fresh.length > 0 || failed;
+    // Kept until a round of this task ends well, so a failed resume is seen.
+    const restarted = this.restarted.has(id);
+    let again = false;
+    let continues = 0;
+
+    if (!news && unanswered.length === 0 && record !== undefined && record.head === task.head) {
+      const reply = messages.findLast(
+        (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
+      );
+      if (reply !== undefined && reply.failed !== true) {
+        this.restarted.delete(id);
+        this.tasks.finishWork(id, {
+          result: reply.text.length > 0 ? reply.text : undefined,
+          ...(task.review === undefined ? {} : { changed: false }),
+        });
+        return;
+      }
+      if (reply !== undefined) {
+        if (reply.failureReason === "cancelled" && record.continues < MAX_CONTINUES) {
+          continues = record.continues + 1;
+        } else if (restarted && reply.text.length === 0 && session !== undefined) {
+          // The agent could not resume its session: start again from the record.
+          again = true;
+          this.restarted.delete(id);
+        } else {
+          const detail = reply.failureMessage === undefined ? "" : `: ${reply.failureMessage}`;
+          this.tasks.stepFailed(id, `the agent stopped (${reply.failureReason ?? "failed"})${detail}`);
+          return;
+        }
+      }
+    }
+
+    // Messages still unanswered are answered first, in the session they can
+    // resume; without one, only a first round holds everything recorded.
+    const answeredBefore = messages.some((item) => item.role === "agent");
+    let posted = record?.posted ?? "";
+    let sent = record?.sent ?? 0;
+    const changedAgent = record !== undefined && record.agent !== agent;
+    const full = again || changedAgent || session === undefined;
+    const run = unanswered.length > 0 && !news && !changedAgent && (session !== undefined || !answeredBefore);
+    if (!run) {
+      const parts = full
+        ? task.messages.filter((item) => item.note !== true).map((item) => item.text)
+        : fresh.map((item) => item.text);
+      // A new session is told of the last failure again.
+      if (failed || (full && task.lastFailure !== undefined)) {
+        parts.push(this.failureText(task, project));
+      }
+      if (parts.length === 0) parts.push(CONTINUE_PROMPT);
+      // Only a new session reads from the start: what is committed afterwards,
+      // or before it goes on, may never be read, so the record keeps this one.
+      if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
+      if (full) {
+        parts.push(
+          task.review === undefined
+            ? COMMIT_LINE
+            : `Read only: change no file. The commit to review is ${commit ?? task.review.commit}.`,
+        );
+      }
+      const message = await this.chats.post(id, {
+        text: parts.join("\n\n---\n\n"),
+        ...(full && session !== undefined ? { newSession: true } : {}),
+      });
+      posted = message.id;
+      sent = task.messages.length;
+    } else if (posted === "") {
+      posted = unanswered.at(-1)?.id ?? "";
+      sent = task.messages.length;
+    }
+    writeRecord(this.store, id, { sent, failures, head: task.head, agent, posted, continues });
+
+    // The task may have changed while the message was stored.
+    const current = this.tasks.get(id);
+    if (
+      this.closed ||
+      current?.state !== "working" ||
+      current.step !== "work" ||
+      unsent(current, readRecord(this.store, id)).length > 0
+    ) {
+      return;
+    }
+    this.rounds.set(id, sent);
+    try {
+      await this.chats.run(id);
+    } catch (error) {
+      // The chat holds the failed reply; the next pass reads it.
+      this.log(`the reply of task ${id} failed: ${messageOf(error)}`);
+      if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
+    } finally {
+      this.rounds.delete(id);
+    }
+  }
+
+  private failureText(task: Task, project: Projects): string {
+    const tail = latestCheck(this.store, project.projectPath, task.id)?.logTail;
+    const log =
+      tail === undefined || tail.length === 0
+        ? ""
+        : `\n\nThe end of the log:\n${tail.slice(-FAILURE_LOG_CHARS)}`;
+    return `The checks failed: ${task.lastFailure ?? "no reason"}. Fix it and commit.${log}`;
+  }
+
+  private async merge(task: Task, project: Projects): Promise<void> {
+    let merged: Task;
+    try {
+      merged = await this.tasks.runMerge(task.id);
+    } catch (error) {
+      if (this.tasks.get(task.id)?.state === "working") {
+        this.tasks.stepFailed(task.id, `merge failed: ${messageOf(error)}`);
+      }
+      return;
+    }
+    if (merged.state !== "done") return;
+    const main = project.settings().mainBranch;
+    this.chats.note(
+      task.id,
+      merged.unchecked === merged.head
+        ? `Merged into ${main} without passing its checks.`
+        : `Merged into ${main}.`,
+    );
+  }
+}
+
+/** Opens the runner: the home's projects, their tasks and the agents' chats. */
+export function openRunner(options: RunnerOptions): Runner {
+  return new TaskRunner(options);
+}

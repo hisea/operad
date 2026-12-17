@@ -72,6 +72,8 @@ export interface TaskMessage {
   readonly time: number;
   /** Internal: a repeat note the server said, not an instruction from a person. */
   readonly note?: boolean | undefined;
+  /** Internal: the running session already took it. */
+  readonly delivered?: boolean | undefined;
 }
 
 export type AcceptedBy = "person" | "opener" | "itself";
@@ -114,6 +116,14 @@ export interface Task {
   readonly fails: number;
   /** The last failed check's reason, when one failed. */
   readonly lastFailure?: string | undefined;
+  /** How many check runs ever failed. */
+  readonly failures?: number | undefined;
+  /** The latest revision whose checks failed. */
+  readonly failedRevision?: number | undefined;
+  /** A reply came that no finished round has worked on yet. */
+  readonly unworked?: boolean | undefined;
+  /** The revision a person accepted although its checks failed (ADR 0002 D5). */
+  readonly unchecked?: number | undefined;
   /** The closed earlier task ids a person said to go on without. */
   readonly waived: readonly string[];
   /** True once the task was accepted (by a person, opener, or itself). */
@@ -237,6 +247,14 @@ export interface TaskMerger {
 }
 
 export type TaskAcceptActor = "person" | "opener";
+
+export interface AcceptOptions {
+  /**
+   * A person confirmed, on a client, that a task whose checks failed merges
+   * without passing them. No agent may (ADR 0002 D5).
+   */
+  readonly pastFailedChecks?: boolean | undefined;
+}
 
 /** A project's queues, or one project's settings in a map keyed by project id. */
 export type ProjectSettingsSource =
@@ -366,9 +384,13 @@ export interface Tasks {
   checkPassed(id: string, revision?: number): Task;
   checkFailed(id: string, reason: string, revision?: number): Task;
   runChecks(id: string): Promise<Task>;
-  accept(id: string, by: TaskAcceptActor): Task;
+  accept(id: string, by: TaskAcceptActor, options?: AcceptOptions): Task;
   completeMerge(id: string, revision?: number): Task;
   mergeConflicted(id: string, conflict: string, revision?: number): Task;
+  /** A step could not run; a working task waits for a person with the reason. */
+  stepFailed(id: string, reason: string): Task;
+  /** Records the commit a review reads (ADR 0002 D6). */
+  reviewRead(id: string, commit: string): Task;
   runMerge(id: string): Promise<Task>;
 }
 

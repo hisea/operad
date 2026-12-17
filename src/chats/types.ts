@@ -1,6 +1,13 @@
 /** The public shapes of the chats module: messages, questions, attachments and events. */
 
-import type { AgentAdapter, AgentAnswer, AgentEndReason, AgentQuestion, AgentSessions } from "../agents/index.ts";
+import type {
+  AgentAdapter,
+  AgentAnswer,
+  AgentEndReason,
+  AgentPlace,
+  AgentQuestion,
+  AgentSessions,
+} from "../agents/index.ts";
 import type { AccessProfile } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 
@@ -16,8 +23,8 @@ export const QUESTION_FACT = "chat.question";
 /** The fact kind of a question that was answered or closed. */
 export const QUESTION_END_FACT = "chat.question-end";
 
-/** Who wrote a message. */
-export type ChatMessageRole = "person" | "agent";
+/** Who wrote a message; a note is a line the server adds, which no agent answers. */
+export type ChatMessageRole = "person" | "agent" | "note";
 
 /** One file stored with a message. */
 export interface Attachment {
@@ -57,6 +64,8 @@ export interface ChatMessage {
   readonly failureReason?: AgentEndReason | undefined;
   /** The detail the agent gave for a failed round, when it gave one. */
   readonly failureMessage?: string | undefined;
+  /** The round answering this message starts a new agent session. */
+  readonly newSession?: boolean | undefined;
   readonly time: number;
   readonly seq: number;
 }
@@ -99,6 +108,8 @@ export interface OpenChatInput {
 export interface SendMessageInput {
   readonly text?: string | undefined;
   readonly attachments?: readonly AttachmentInput[] | undefined;
+  /** Start a new agent session for this message, not resume the earlier one. */
+  readonly newSession?: boolean | undefined;
 }
 
 /** One event of a chat's live stream. */
@@ -133,6 +144,8 @@ export interface ChatsOptions {
   readonly attachmentsDir?: string | undefined;
   /** The limits and places sessions run under; defaults to a new AgentSessions. */
   readonly sessions?: AgentSessions | undefined;
+  /** The agent place a chat's owner already holds for it, if any. */
+  readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
   readonly clock?: (() => number) | undefined;
   /** Generates a chat id; defaults to a random id. */
   readonly newId?: (() => string) | undefined;
@@ -159,8 +172,16 @@ export interface Chats {
    * False stores nothing and starts no session.
    */
   deliver(id: string, text: string): Promise<boolean>;
+  /** Stores a person's message without starting a round; `run` answers it. */
+  post(id: string, input: SendMessageInput): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
+  /** Stops the running reply, if any, and resolves when its round has ended. */
+  stop(id: string): Promise<void>;
+  /** Adds a line of the server to the chat. */
+  note(id: string, text: string): void;
+  /** Changes the agent, folder or access of later rounds. */
+  configure(id: string, input: Omit<OpenChatInput, "id">): void;
   /**
    * Answers a pending question on the running session. False when the chat is
    * not running, the question is not open, or the agent refused the answer.

@@ -80,6 +80,7 @@ function decodeMessages(value: unknown): TaskMessage[] {
       text: text(item.text, "message.text"),
       time: number(item.time, "message.time"),
       ...(item.note === true ? { note: true } : {}),
+      ...(item.delivered === true ? { delivered: true } : {}),
     });
   }
   return messages;
@@ -129,6 +130,9 @@ function decodeTask(stored: StoredObject): Task {
   const result = optionalText(data.result);
   const mergingRevision = optionalNumber(data.mergingRevision);
   const prepareRun = optionalNumber(data.prepareRun) ?? 0;
+  const failures = optionalNumber(data.failures);
+  const failedRevision = optionalNumber(data.failedRevision);
+  const unchecked = optionalNumber(data.unchecked);
   const prepareCancelled = data.prepareCancelled === true ? true : undefined;
   const prepareAgain = data.prepareAgain === true ? true : undefined;
   const changed = typeof data.changed === "boolean" ? data.changed : undefined;
@@ -183,6 +187,10 @@ function decodeTask(stored: StoredObject): Task {
     ...(lastRunId === undefined ? {} : { lastRunId }),
     ...(lastSkip === undefined ? {} : { lastSkip }),
     ...(queueFront === undefined ? {} : { queueFront }),
+    ...(failures === undefined ? {} : { failures }),
+    ...(failedRevision === undefined ? {} : { failedRevision }),
+    ...(unchecked === undefined ? {} : { unchecked }),
+    ...(data.unworked === true ? { unworked: true } : {}),
   };
 }
 
@@ -213,6 +221,7 @@ function encodeTask(task: Task): JsonObject {
       text: message.text,
       time: message.time,
       ...(message.note === true ? { note: true } : {}),
+      ...(message.delivered === true ? { delivered: true } : {}),
     })),
     head: task.head,
     checked: task.checked,
@@ -243,6 +252,10 @@ function encodeTask(task: Task): JsonObject {
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;
   if (task.lastSkip !== undefined) data.lastSkip = task.lastSkip;
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;
+  if (task.failures !== undefined) data.failures = task.failures;
+  if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
+  if (task.unchecked !== undefined) data.unchecked = task.unchecked;
+  if (task.unworked === true) data.unworked = true;
   return data;
 }
 
