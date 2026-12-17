@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ServeAlreadyRunning,
+  readServeStopping,
+  serveStoppingPath,
   startServe as openServe,
+  writeServeStopping,
   type RunningServe,
 } from "../../src/cli/serve.ts";
 import { defaultBrief } from "../../src/index.ts";
@@ -23,6 +26,20 @@ async function startServe(options: Parameters<typeof openServe>[0]): Promise<Run
   const serve = await openServe(options);
   running.push(serve);
   return serve;
+}
+
+async function startSlowStop(home: string): Promise<{
+  readonly serve: RunningServe;
+  readonly release: () => void;
+}> {
+  const serve = await openServe({ home, port: 0, ...quiet });
+  const release = Promise.withResolvers<void>();
+  const original = serve.runner.stop.bind(serve.runner);
+  serve.runner.stop = async () => {
+    await release.promise;
+    await original();
+  };
+  return { serve, release: () => release.resolve() };
 }
 
 describe("startServe", () => {
@@ -96,5 +113,61 @@ describe("startServe", () => {
     await held.stop(true);
     expect(existsSync(join(root, "serve.json"))).toBe(false);
     await (await startServe({ home: root, port: 0, ...quiet })).stop();
+  });
+
+  test("a stale stopping marker from a crashed serve is cleared when the next serve takes the lock", async () => {
+    const root = await tempRoot();
+    const crashed = Bun.spawn({
+      cmd: [process.execPath, "-e", "0"],
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const dead = crashed.pid;
+    await crashed.exited;
+    writeServeStopping(root, dead);
+    expect(readServeStopping(root)).toBe(dead);
+    const serve = await startServe({ home: root, port: 0, ...quiet });
+    try {
+      expect(readServeStopping(root)).toBeUndefined();
+      expect(existsSync(serveStoppingPath(root))).toBe(false);
+      expect(existsSync(join(root, "serve.json"))).toBe(true);
+    } finally {
+      await serve.stop();
+    }
+  });
+
+  test("stop writes the stopping marker and removes it when the stop finishes", async () => {
+    const home = await tempRoot();
+    const { serve, release } = await startSlowStop(home);
+    try {
+      const stopping = serve.stop();
+      expect(readServeStopping(home)).toBe(process.pid);
+      expect(existsSync(serveStoppingPath(home))).toBe(true);
+      release();
+      await stopping;
+      expect(readServeStopping(home)).toBeUndefined();
+      expect(existsSync(serveStoppingPath(home))).toBe(false);
+    } finally {
+      release();
+      await serve.stop();
+    }
+  });
+
+  test("the run file is removed only after the stop finishes", async () => {
+    const home = await tempRoot();
+    const { serve, release } = await startSlowStop(home);
+    try {
+      expect(existsSync(join(home, "serve.json"))).toBe(true);
+      const stopping = serve.stop();
+      await Promise.resolve();
+      expect(existsSync(join(home, "serve.json"))).toBe(true);
+      release();
+      await stopping;
+      expect(existsSync(join(home, "serve.json"))).toBe(false);
+    } finally {
+      release();
+      await serve.stop();
+    }
   });
 });
