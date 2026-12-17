@@ -27,7 +27,7 @@ function TerminalView(props: {
   readonly client: OperadClient;
   readonly terminal: Terminal;
   readonly openScreen: OpenScreen;
-  readonly onExit: () => void;
+  readonly onExit: (exitCode: number | undefined) => void;
 }): ReactNode {
   const { client, openScreen, onExit } = props;
   const id = props.terminal.id;
@@ -49,7 +49,7 @@ function TerminalView(props: {
       const response = await client.terminalEvents(id, stop.signal);
       for await (const event of readEvents<TerminalEvent>(response)) {
         if (event.data.type === "output") opened.write(event.data.data);
-        else onExit();
+        else onExit(event.data.exitCode);
       }
     };
     void openScreen(element).then(
@@ -110,8 +110,13 @@ export function TerminalPage(props: PageProps & { readonly openScreen?: OpenScre
   const [project, setProject] = useState("");
   const [command, setCommand] = useState("");
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  // The server drops a terminal once its end was read: the page keeps it, with its screen, until it is closed.
+  const [ended, setEnded] = useState<readonly Terminal[]>([]);
 
-  const list = terminals.loaded.state === "loaded" ? terminals.loaded.value.terminals : [];
+  const served = terminals.loaded.state === "loaded" ? terminals.loaded.value.terminals : [];
+  const list = [...served.filter((terminal) => !ended.some((item) => item.id === terminal.id)), ...ended].sort(
+    (left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id),
+  );
   const shown = list.find((terminal) => terminal.id === chosen) ?? list[0];
 
   const start = async (): Promise<void> => {
@@ -123,15 +128,26 @@ export function TerminalPage(props: PageProps & { readonly openScreen?: OpenScre
         ...(command.trim() === "" ? {} : { command: command.trim() }),
       });
       setCommand("");
-      terminals.set({ terminals: [...list, started] });
+      terminals.set({ terminals: [...served, started] });
       setChosen(started.id);
     } catch (error) {
       setRefusal(messageOf(error));
     }
   };
 
+  const exited = (terminal: Terminal, exitCode: number | undefined): void => {
+    const done: Terminal = { ...terminal, state: "ended", ...(exitCode === undefined ? {} : { exitCode }) };
+    setEnded((now) => [...now.filter((item) => item.id !== terminal.id), done]);
+  };
+
   const close = async (id: string): Promise<void> => {
     setRefusal(undefined);
+    if (ended.some((item) => item.id === id)) {
+      // The server already dropped it.
+      setEnded((now) => now.filter((item) => item.id !== id));
+      terminals.reload();
+      return;
+    }
     try {
       await client.closeTerminal(id);
       terminals.reload();
@@ -198,7 +214,7 @@ export function TerminalPage(props: PageProps & { readonly openScreen?: OpenScre
                   </span>
                 ))}
               </div>
-              <TerminalView key={shown.id} client={client} terminal={shown} openScreen={openScreen} onExit={terminals.reload} />
+              <TerminalView key={shown.id} client={client} terminal={shown} openScreen={openScreen} onExit={(exitCode) => exited(shown, exitCode)} />
             </>
           )
         }

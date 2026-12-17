@@ -271,18 +271,21 @@
     "/v1/terminals": {
       "get": {
         "operationId": "listTerminals",
-        "summary": "The terminals the server keeps for the Terminal page. Every terminal request is refused (403) unless it comes straight from the computer the server runs on.",
+        "summary": "The terminals the server keeps for the Terminal page. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "responses": {
           "200": { "description": "The terminals.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalList" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       },
       "post": {
         "operationId": "startTerminal",
-        "summary": "Start a command, or the person's login shell when the command is empty or absent, on a new terminal in a project's folder, or in the person's home without a project.",
+        "summary": "Start a command, or the person's login shell when the command is empty or absent, on a new terminal in a project's folder, or in the person's home without a project. At most 8 terminals are kept at once, ended ones included; past that the start is refused with 409. An ended terminal leaves the list once a stream has sent its end, or an hour after it ended. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartTerminal" } } } },
         "responses": {
           "201": { "description": "The terminal started.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -290,11 +293,13 @@
     "/v1/terminals/{terminal}/input": {
       "post": {
         "operationId": "terminalInput",
-        "summary": "Type into a running terminal: what the person types or pastes, as text.",
+        "summary": "Type into a running terminal: what the person types or pastes, as text. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "parameters": [{ "$ref": "#/components/parameters/terminal" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalInput" } } } },
         "responses": {
           "200": { "description": "The terminal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -302,11 +307,13 @@
     "/v1/terminals/{terminal}/resize": {
       "post": {
         "operationId": "resizeTerminal",
-        "summary": "Change a terminal's size, 1 to 1000 columns and rows.",
+        "summary": "Change a terminal's size, 1 to 1000 columns and rows. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "parameters": [{ "$ref": "#/components/parameters/terminal" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TerminalSize" } } } },
         "responses": {
           "200": { "description": "The terminal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -314,10 +321,11 @@
     "/v1/terminals/{terminal}/close": {
       "post": {
         "operationId": "closeTerminal",
-        "summary": "Stop a terminal's command and everything it started, and take it off the list.",
+        "summary": "Stop a terminal's command and everything it started, and take it off the list. Revoking the token of the app that started a terminal closes it too. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "parameters": [{ "$ref": "#/components/parameters/terminal" }],
         "responses": {
           "200": { "description": "The terminal as it was closed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Terminal" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -325,10 +333,11 @@
     "/v1/terminals/{terminal}/events": {
       "get": {
         "operationId": "terminalEvents",
-        "summary": "A terminal's output as server-sent events. Each event's data is one TerminalEvent: first the last output the server kept, then each piece as it comes, and exit when the command ends, after which the stream ends. Events have no id: a client that connects again clears its screen and gets the kept output anew.",
+        "summary": "A terminal's output as server-sent events. Each event's data is one TerminalEvent: first the last output the server kept, then each piece as it comes, and exit when the command ends, after which the stream ends. Events have no id: a client that connects again clears its screen and gets the kept output anew. The stream closes when the client's token is revoked. Local only: refused with 403 unless the request comes straight from the computer the server runs on.",
         "parameters": [{ "$ref": "#/components/parameters/terminal" }],
         "responses": {
           "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/TerminalEvent" } } } },
+          "403": { "$ref": "#/components/responses/LocalOnly" },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -350,6 +359,14 @@
     "responses": {
       "Refusal": {
         "description": "The request was refused or failed.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Refusal" } } }
+      },
+      "LocalOnly": {
+        "description": "Refused: the request did not come straight from the computer the server runs on.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Refusal" } } }
+      },
+      "TooLarge": {
+        "description": "Refused before the whole body was read: it is larger than 512 KiB.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Refusal" } } }
       }
     },
@@ -825,7 +842,7 @@
       },
       "TerminalInput": {
         "type": "object",
-        "properties": { "data": { "type": "string" } },
+        "properties": { "data": { "type": "string", "maxLength": 65536, "description": "What is typed, at most 65536 characters; a longer input is refused with 400." } },
         "required": ["data"],
         "additionalProperties": false
       },

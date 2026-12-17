@@ -953,3 +953,16 @@ merge.
 | 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
 | 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
+| 261217-84y6-M9 | src/connection/terminals.ts | a terminal's stream stayed open after its client's token was revoked | the terminals over HTTP > a terminal's stream closes when its token is revoked |
+| 261217-84y6-M10 | src/connection/http.ts | revoking an app's token left the terminals it started running | the terminals over HTTP > revoking an app's token hangs up the terminals it started, and only those |
+| 261217-84y6-M11 | src/connection/api.ts | a string longer than its maxLength passed the schema check | the terminals over HTTP > an input past its length and a body past the limit are refused in one line |
+| 261217-84y6-M12 | src/connection/http.ts | a terminal request's body was read whole whatever its size | the terminals over HTTP > an input past its length and a body past the limit are refused in one line |
+| 261217-84y6-M13 | src/connection/terminals.ts | a ninth terminal was started | terminals > at most 8 terminals are kept at once |
+| 261217-84y6-M14 | src/connection/terminals.ts | an ended terminal stayed on the list after a stream read its end | terminals > a client that follows an ended terminal reads its end, and the terminal leaves the list |
+| 261217-84y6-M15 | src/connection/terminals.ts | an ended terminal nobody followed stayed on the list past the hour | terminals > an ended terminal nobody followed stays an hour on the clock, then leaves the list |
+| 261217-84y6-M16 | src/connection/terminals.ts | a request naming a foreign Host was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M17 | src/connection/terminals.ts | a request with a Forwarded header was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M18 | src/connection/terminals.ts | a request with an X-Real-IP header was taken for this machine | the terminals over HTTP > a request with a foreign Host, or a Forwarded or X-Real-IP header, is refused though its token is good |
+| 261217-84y6-M19 | src/connection/terminals.ts | stopping the terminals hung up none of them | terminals > stop hangs up every terminal |
+| 261217-84y6-M20 | src/connection/terminals.ts | the shell was given the server's whole environment | a real terminal > a variable of the server's environment outside the list does not reach the shell |
+| 261217-84y6-M21 | desktop/src/mainview/pages/terminal.tsx | an ended terminal the server dropped vanished from the page with its screen | the Terminal page > follows the box's size; an ended terminal stays until it is closed, though the server dropped it |

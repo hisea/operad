@@ -12,13 +12,43 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { spawnPty, systemClock, type Clock, type Exit } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
 import { HttpRefusal } from "./resources.ts";
+import { CLIENT_TOKEN_OBJECT_TYPE, CLIENT_TOKEN_RENAMED_CAUSE, CLIENT_TOKEN_REVOKED_CAUSE } from "./tokens.ts";
 
 /** How much output a terminal keeps for a client that connects later. */
 export const KEPT_CHARACTERS = 256 * 1024;
 
 /** The largest width or height a terminal takes. */
 export const MAX_SIZE = 1000;
+
+/** The most terminals the server keeps at once, ended ones included. */
+export const MAX_TERMINALS = 8;
+
+/** The longest input one request types, in characters. */
+export const MAX_INPUT = 64 * 1024;
+
+/** The largest body a terminal request may send, in bytes: the longest input, escaped. */
+export const TERMINAL_BODY_BYTES = 512 * 1024;
+
+/** How long an ended terminal nobody read the end of stays on the list. */
+export const ENDED_KEPT_MS = 60 * 60 * 1000;
+
+/**
+ * The variables a terminal's shell starts with; the login shell builds the
+ * rest. Nothing else of the server's environment (its tokens, its settings)
+ * reaches a terminal.
+ */
+export const TERMINAL_ENV_NAMES: readonly string[] = ["HOME", "PATH", "SHELL", "USER", "LOGNAME", "LANG", "TERM", "TMPDIR"];
+
+/** The environment a terminal's shell starts with: the listed variables and every `LC_*`. */
+export function terminalEnv(from: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(from)) {
+    if (value !== undefined && (TERMINAL_ENV_NAMES.includes(name) || name.startsWith("LC_"))) env[name] = value;
+  }
+  return { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" };
+}
 
 /** What a request from anywhere but this machine is told. */
 export const REMOTE_REFUSAL = "terminals work only from the computer the server runs on";
@@ -59,6 +89,7 @@ export interface StartProcess {
   readonly cwd: string;
   readonly cols: number;
   readonly rows: number;
+  /** The whole environment: nothing else is inherited. */
   readonly env: Readonly<Record<string, string>>;
   readonly onData: (bytes: Uint8Array) => void;
 }
@@ -71,6 +102,10 @@ export interface TerminalsOptions {
   /** The login shell; `$SHELL` by default. */
   readonly shell?: string | undefined;
   readonly start?: ((input: StartProcess) => TerminalProcess) | undefined;
+  /** The server's environment, which a terminal's is taken from (`terminalEnv`); `process.env` by default. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** Runs the hour after which an ended terminal is dropped; a test injects its own. */
+  readonly clock?: Clock | undefined;
   readonly now?: (() => number) | undefined;
   readonly keep?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
@@ -81,6 +116,13 @@ export interface StartTerminal {
   readonly command?: string | undefined;
   readonly cols: number;
   readonly rows: number;
+}
+
+/** The app whose token started a terminal: revoking that token closes it. */
+export interface TerminalStarter {
+  readonly client: string;
+  /** True while the token that started it still works. */
+  readonly authorised: () => boolean;
 }
 
 /** The person's login shell, or the system's usual one when the environment names none. */
@@ -118,7 +160,7 @@ const defaultStart = (input: StartProcess): TerminalProcess =>
     cwd: input.cwd,
     cols: input.cols,
     rows: input.rows,
-    env: input.env,
+    baseEnv: input.env,
     onData: input.onData,
   });
 
@@ -134,8 +176,10 @@ class Terminal {
   constructor(
     readonly id: string,
     private readonly input: StartTerminal & { readonly folder: string; readonly command: string },
-    private readonly options: { shell: string; start: (input: StartProcess) => TerminalProcess; now: () => number; keep: number },
+    private readonly options: Settings,
     private readonly startedAt: number,
+    readonly starter: TerminalStarter | undefined,
+    private readonly onEnd: () => void,
   ) {
     this.cols = input.cols;
     this.rows = input.rows;
@@ -144,7 +188,7 @@ class Terminal {
       cwd: input.folder,
       cols: input.cols,
       rows: input.rows,
-      env: { TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env: terminalEnv(options.env),
       onData: (bytes) => this.output(this.decoder.decode(bytes, { stream: true })),
     });
     void this.process.exited.then(
@@ -201,32 +245,50 @@ class Terminal {
     this.output(this.decoder.decode());
     this.end = { ...(exit.code === null ? {} : { exitCode: exit.code }), at: this.options.now() };
     const event: TerminalEvent = { type: "exit", ...(exit.code === null ? {} : { exitCode: exit.code }) };
-    for (const send of [...this.followers]) send(event);
+    const followers = [...this.followers];
     this.followers.clear();
+    for (const send of followers) send(event);
+    this.onEnd();
   }
+}
+
+interface Settings {
+  readonly shell: string;
+  readonly start: (input: StartProcess) => TerminalProcess;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly now: () => number;
+  readonly keep: number;
 }
 
 /** The terminals one server keeps. */
 export class Terminals {
   private readonly terminals = new Map<string, Terminal>();
   private count = 0;
-  private readonly settings: { shell: string; start: (input: StartProcess) => TerminalProcess; now: () => number; keep: number };
+  /** The timers that drop ended terminals, by id. */
+  private readonly drops = new Map<string, unknown>();
+  private readonly settings: Settings;
+  private readonly clock: Clock;
 
   constructor(private readonly options: TerminalsOptions) {
     this.settings = {
       shell: options.shell ?? loginShell(),
       start: options.start ?? defaultStart,
+      env: options.env ?? process.env,
       now: options.now ?? Date.now,
       keep: options.keep ?? KEPT_CHARACTERS,
     };
+    this.clock = options.clock ?? systemClock;
   }
 
   list(): readonly TerminalInfo[] {
     return [...this.terminals.values()].map((terminal) => terminal.info());
   }
 
-  start(input: StartTerminal): TerminalInfo {
+  start(input: StartTerminal, starter?: TerminalStarter): TerminalInfo {
     checkSize(input.cols, input.rows);
+    if (this.terminals.size >= MAX_TERMINALS) {
+      throw new HttpRefusal(409, `at most ${MAX_TERMINALS} terminals are kept at once: close one first`);
+    }
     let folder: string;
     if (input.project !== undefined) {
       const found = this.options.projectFolder(input.project);
@@ -245,6 +307,8 @@ export class Terminals {
         { ...input, folder, command: (input.command ?? "").trim() },
         this.settings,
         this.settings.now(),
+        starter,
+        () => this.ended(id),
       );
     } catch (error) {
       throw new HttpRefusal(409, `the terminal did not start: ${messageOf(error)}`);
@@ -254,6 +318,7 @@ export class Terminals {
   }
 
   input(id: string, data: string): TerminalInfo {
+    if (data.length > MAX_INPUT) throw new HttpRefusal(413, `one input may have at most ${MAX_INPUT} characters`);
     const terminal = this.named(id);
     terminal.write(data);
     return terminal.info();
@@ -268,7 +333,7 @@ export class Terminals {
   /** Stops the terminal's command and everything it started, and takes it off the list. */
   async close(id: string): Promise<TerminalInfo> {
     const terminal = this.named(id);
-    this.terminals.delete(id);
+    this.drop(id);
     try {
       await terminal.process.hangUp();
     } catch (error) {
@@ -277,13 +342,42 @@ export class Terminals {
     return terminal.info();
   }
 
+  /** Sends a terminal's output; once the end is sent, the terminal leaves the list. */
   follow(id: string, send: (event: TerminalEvent) => void): () => void {
-    return this.named(id).follow(send);
+    return this.named(id).follow((event) => {
+      send(event);
+      if (event.type === "exit") this.drop(id);
+    });
+  }
+
+  /** Closes every terminal whose starting app's token no longer works. */
+  async closeRevoked(): Promise<void> {
+    const revoked = [...this.terminals.values()].filter((terminal) => terminal.starter?.authorised() === false);
+    await Promise.all(revoked.map((terminal) => this.close(terminal.id)));
   }
 
   /** Stops every terminal; the server is stopping. */
   async stop(): Promise<void> {
     await Promise.all([...this.terminals.keys()].map((id) => this.close(id)));
+  }
+
+  /** An ended terminal nobody read the end of is dropped after `ENDED_KEPT_MS`. */
+  private ended(id: string): void {
+    if (!this.terminals.has(id)) return;
+    this.drops.set(
+      id,
+      this.clock.setTimeout(() => {
+        this.drops.delete(id);
+        this.terminals.delete(id);
+      }, ENDED_KEPT_MS),
+    );
+  }
+
+  private drop(id: string): void {
+    this.terminals.delete(id);
+    const timer = this.drops.get(id);
+    if (timer !== undefined) this.clock.clearTimeout(timer);
+    this.drops.delete(id);
   }
 
   private named(id: string): Terminal {
@@ -329,6 +423,9 @@ export interface TerminalStreamInput {
   readonly clock?: Clock | undefined;
   readonly heartbeatMs?: number | undefined;
   readonly limitBytes?: number | undefined;
+  readonly store: Store;
+  /** True while the client's token still works. */
+  readonly authorised: () => boolean;
   /** Called with the stream's close once it is open, and its forget when it ends. */
   readonly track: (stream: { close(): void }) => () => void;
 }
@@ -337,7 +434,9 @@ export interface TerminalStreamInput {
  * A terminal's output as server-sent events (`terminalEvents` in `api.json`):
  * the kept output first, then each piece as it comes, and `exit` when the
  * command ends, after which the stream ends. A client further behind than the
- * limit is closed and connects again, getting the kept output anew.
+ * limit is closed and connects again, getting the kept output anew. The
+ * stream closes when its client's token is revoked or renamed away, as a
+ * chat's stream does.
  */
 export function terminalEventStream(input: TerminalStreamInput): Response {
   const clock = input.clock ?? systemClock;
@@ -351,11 +450,13 @@ export function terminalEventStream(input: TerminalStreamInput): Response {
   let open = true;
   let beat: unknown;
   let forget: (() => void) | undefined;
+  let stopTokens: (() => void) | undefined;
   const end = (): void => {
     if (!open) return;
     open = false;
     if (beat !== undefined) clock.clearTimeout(beat);
     stopFollow();
+    stopTokens?.();
     forget?.();
   };
   const body = new ReadableStream<Uint8Array>(
@@ -384,6 +485,13 @@ export function terminalEventStream(input: TerminalStreamInput): Response {
           if (open) beat = clock.setTimeout(heartbeat, heartbeatMs);
         };
         forget = input.track({ close });
+        const stopTokensNow = input.store.watch((fact) => {
+          if (fact.object?.type !== CLIENT_TOKEN_OBJECT_TYPE) return;
+          if (fact.cause !== CLIENT_TOKEN_REVOKED_CAUSE && fact.cause !== CLIENT_TOKEN_RENAMED_CAUSE) return;
+          if (!input.authorised()) close();
+        });
+        if (open) stopTokens = stopTokensNow;
+        else stopTokensNow();
         write(": open\n\n");
         beat = clock.setTimeout(heartbeat, heartbeatMs);
         deliver = send;

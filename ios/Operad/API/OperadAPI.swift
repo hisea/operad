@@ -780,6 +780,7 @@ public struct StartTerminal: Codable, Sendable, Equatable {
 }
 
 public struct TerminalInput: Codable, Sendable, Equatable {
+    /// What is typed, at most 65536 characters; a longer input is refused with 400.
     public var data: String
 
     public init(data: String) {
@@ -938,7 +939,9 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/close", query: [], body: Optional<NoBody>.none)
     }
 
-    /// Stop a terminal's command and everything it started, and take it off the list.
+    /// Stop a terminal's command and everything it started, and take it off the list. Revoking
+    /// the token of the app that started a terminal closes it too. Local only: refused with 403
+    /// unless the request comes straight from the computer the server runs on.
     public func closeTerminal(terminal: String) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/close", query: [], body: Optional<NoBody>.none)
     }
@@ -976,8 +979,8 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/tasks", query: Self.query([("project", project), ("bot", bot), ("state", state?.rawValue)]), body: Optional<NoBody>.none)
     }
 
-    /// The terminals the server keeps for the Terminal page. Every terminal request is refused
-    /// (403) unless it comes straight from the computer the server runs on.
+    /// The terminals the server keeps for the Terminal page. Local only: refused with 403 unless
+    /// the request comes straight from the computer the server runs on.
     public func listTerminals() async throws -> TerminalList {
         try await send("GET", path: "/v1/terminals", query: [], body: Optional<NoBody>.none)
     }
@@ -1035,7 +1038,8 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/clients/\(Self.segment(client))/rename", query: [], body: body)
     }
 
-    /// Change a terminal's size, 1 to 1000 columns and rows.
+    /// Change a terminal's size, 1 to 1000 columns and rows. Local only: refused with 403 unless
+    /// the request comes straight from the computer the server runs on.
     public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/resize", query: [], body: body)
     }
@@ -1062,7 +1066,11 @@ public struct OperadAPI: Sendable {
     }
 
     /// Start a command, or the person's login shell when the command is empty or absent, on a new
-    /// terminal in a project's folder, or in the person's home without a project.
+    /// terminal in a project's folder, or in the person's home without a project. At most 8
+    /// terminals are kept at once, ended ones included; past that the start is refused with 409.
+    /// An ended terminal leaves the list once a stream has sent its end, or an hour after it
+    /// ended. Local only: refused with 403 unless the request comes straight from the computer
+    /// the server runs on.
     public func startTerminal(body: StartTerminal) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals", query: [], body: body)
     }
@@ -1070,7 +1078,9 @@ public struct OperadAPI: Sendable {
     /// A terminal's output as server-sent events. Each event's data is one TerminalEvent: first
     /// the last output the server kept, then each piece as it comes, and exit when the command
     /// ends, after which the stream ends. Events have no id: a client that connects again clears
-    /// its screen and gets the kept output anew.
+    /// its screen and gets the kept output anew. The stream closes when the client's token is
+    /// revoked. Local only: refused with 403 unless the request comes straight from the computer
+    /// the server runs on.
     public func terminalEventsRequest(terminal: String) -> URLRequest {
         var request = makeRequest("GET", path: "/v1/terminals/\(Self.segment(terminal))/events", query: [])
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -1078,7 +1088,8 @@ public struct OperadAPI: Sendable {
         return request
     }
 
-    /// Type into a running terminal: what the person types or pastes, as text.
+    /// Type into a running terminal: what the person types or pastes, as text. Local only:
+    /// refused with 403 unless the request comes straight from the computer the server runs on.
     public func terminalInput(terminal: String, body: TerminalInput) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/input", query: [], body: body)
     }

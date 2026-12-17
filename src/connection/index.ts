@@ -11,7 +11,13 @@ export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId, type Re
 export * from "./tailnet/index.ts";
 export * from "./telegram/index.ts";
 export {
+  ENDED_KEPT_MS,
   KEPT_CHARACTERS,
+  MAX_INPUT,
+  MAX_TERMINALS,
+  TERMINAL_BODY_BYTES,
+  terminalEnv,
+  type TerminalStarter,
   REMOTE_REFUSAL,
   Terminals,
   isLocalRequest,

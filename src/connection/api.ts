@@ -3,7 +3,7 @@
  * the server's routes come from it, its request bodies are checked against
  * its schemas, and the clients' types and requests are generated from it.
  * Only the part of JSON Schema the generator turns into types is used: named
- * objects, arrays, strings (with enum and minLength), integers, numbers,
+ * objects, arrays, strings (with enum, minLength and maxLength), integers, numbers,
  * booleans, `$ref`, and `oneOf` with a discriminator.
  */
 
@@ -23,6 +23,7 @@ export interface Schema {
   readonly items?: Schema;
   readonly enum?: readonly string[];
   readonly minLength?: number;
+  readonly maxLength?: number;
   readonly oneOf?: readonly Schema[];
   readonly discriminator?: { readonly propertyName: string };
 }
@@ -197,6 +198,9 @@ export function schemaProblem(
       }
       if (schema.minLength !== undefined && value.trim().length < schema.minLength) {
         return `${where} must not be empty`;
+      }
+      if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+        return `${where} must have at most ${schema.maxLength} characters`;
       }
       return undefined;
     case "integer":

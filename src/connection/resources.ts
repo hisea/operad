@@ -29,7 +29,7 @@ import {
   type ClientGrant,
   type SessionGrant,
 } from "./tokens.ts";
-import { REMOTE_REFUSAL, type Terminals } from "./terminals.ts";
+import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
 import { answerFor, startWaiting, type ServedProject } from "./tools.ts";
 
 /** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
@@ -87,6 +87,8 @@ export interface HandlerInput {
   readonly request: Request;
   /** True when the request came straight from this machine (`isLocalRequest`). */
   readonly local: boolean;
+  /** The app whose token made the request. */
+  readonly starter: TerminalStarter;
 }
 
 /** A handler's answer: a JSON value sent with the operation's success status, or a whole response. */
@@ -621,11 +623,14 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   startTerminal: (input, options) => {
     const terminals = terminalsFor(input, options);
     const given = body(input);
-    return terminals.start({
-      ...terminalSize(input),
-      ...(typeof given.project === "string" ? { project: given.project } : {}),
-      ...(typeof given.command === "string" ? { command: given.command } : {}),
-    });
+    return terminals.start(
+      {
+        ...terminalSize(input),
+        ...(typeof given.project === "string" ? { project: given.project } : {}),
+        ...(typeof given.command === "string" ? { command: given.command } : {}),
+      },
+      input.starter,
+    );
   },
   terminalInput: (input, options) =>
     terminalsFor(input, options).input(param(input, "terminal"), String(body(input).data)),

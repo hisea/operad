@@ -92,11 +92,11 @@ describe("the Terminal page", () => {
     ]);
   });
 
-  test("follows the box's size, and an exit reads the list again", async () => {
+  test("follows the box's size; an ended terminal stays until it is closed, though the server dropped it", async () => {
     const stream = fakeStream<TerminalEvent>();
-    let state: Terminal = terminal();
+    let served: Terminal[] = [terminal()];
     const fake = fakeClient({
-      listTerminals: async () => ({ terminals: [state] }),
+      listTerminals: async () => ({ terminals: served }),
       listProjects: async () => ({ projects: [] }),
       terminalEvents: async () => stream.response,
       resizeTerminal: async (_id, size) => terminal(size),
@@ -108,10 +108,15 @@ describe("the Terminal page", () => {
     shown.boxIs({ cols: 120, rows: 40 });
     expect((await fake.next("resizeTerminal")).args.slice(0, 2)).toEqual(["terminal-1", { cols: 120, rows: 40 }]);
     expect(shown.sizes.at(-1)).toEqual({ cols: 120, rows: 40 });
-    state = terminal({ state: "ended", exitCode: 2 });
+    // The server drops a terminal once its end was read.
+    served = [];
     stream.push({ type: "exit", exitCode: 2 });
     stream.end();
     expect(await text("Login shell · Home folder · ended (exit code 2)")).toBeDefined();
+    fireEvent.click(await button("Close terminal Login shell · Home folder · ended (exit code 2)"));
+    expect(await text("Nothing here")).toBeDefined();
+    // Nothing is left to close on the server.
+    expect(fake.of("closeTerminal")).toEqual([]);
   });
 
   test("starts a terminal in a project with a command, and closes one", async () => {

@@ -88,7 +88,12 @@ own.
 (`src/connection/terminals.ts`): a terminal in a project's folder or the home
 folder, running a command or the login shell, kept by the server while the app
 is closed. The server serves terminals only to a request straight from its own
-computer, so the page works only against this computer's server. The screen is
+computer, so the page works only against this computer's server. It keeps at
+most 8 terminals, starts each shell with a reduced environment (HOME, PATH,
+SHELL, USER, LOGNAME, LANG, LC_*, TERM, TMPDIR), hangs up the terminals an app
+started when that app's token is revoked, and drops an ended terminal once a
+stream read its end (or an hour after it ended); the page then keeps the ended
+terminal's screen until it is closed. The screen is
 xterm.js (`src/mainview/xtermscreen.ts`, loaded when the page opens a
 terminal); the page's tests pass a fake screen. Narrower than the old app's: no
 groups, split panes, themes or WebGL, and the server keeps the last 256 KiB of
