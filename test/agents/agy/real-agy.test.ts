@@ -15,7 +15,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { AgyAdapter } from "../../../src/agents/agy/index.ts";
+import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -71,6 +71,9 @@ describe("the real agy", () => {
       git(root, "add", ".");
       git(root, "-c", "user.name=probe", "-c", "user.email=probe@example.invalid", "commit", "-q", "-m", "init");
       const before = repositoryState(root);
+      // The shipped tool table was read from this agy version; a newer agy needs it read again.
+      const version = Bun.spawnSync(["agy", "--version"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      expect(version.stdout.toString().trim()).toBe(AGY_TOOL_TABLE.agyVersion);
 
       const adapter = new AgyAdapter();
       const { end } = await runSession(
