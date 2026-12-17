@@ -4,6 +4,7 @@ import {
   launchAgentText,
   restartService,
   serviceFilePath,
+  servicePath,
   serviceStatus,
   stopService,
   systemdUnitText,
@@ -108,6 +109,20 @@ WantedBy=default.target
     expect(text).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
     expect(text).toContain("<Command>C:\\bun\\bun.exe</Command>");
     expect(text).toContain(`<Arguments>C:\\op\\bin\\operad.ts serve --home &quot;C:\\Users\\me\\op home&quot; --port 8766</Arguments>`);
+  });
+
+  test("each service file keeps only absolute PATH folders, in order, without duplicates", () => {
+    const unix = "./bin::.:rel/path:/usr/bin:/opt/bin:/usr/bin:/opt/bin";
+    expect(launchAgentText(spec("darwin", { path: unix }))).toContain(`  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/opt/bin</string>
+  </dict>`);
+    expect(systemdUnitText(spec("linux", { path: unix }))).toContain('Environment="PATH=/usr/bin:/opt/bin"');
+
+    const windows = ["C:\\bin", "", ".", "rel\\bin", "C:\\bin", "D:\\tools", "C:\\bin"].join(";");
+    expect(servicePath(windows, "win32")).toBe("C:\\bin;D:\\tools");
+    expect(taskXmlText(spec("win32", { path: windows }))).toBe(taskXmlText(spec("win32", { path: "C:\\bin;D:\\tools" })));
   });
 
   test("the files are in the user's service folders", () => {

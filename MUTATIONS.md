@@ -1069,3 +1069,4 @@ merge.
 | 261217-5fb8-M9 | desktop/app/chat.tsx | left an answered question open instead of showing it read only with its answer | chat-check/Chat.test.tsx › a question is answered in place and stays, read only, with its answer (nsh test) |
 | 261217-5fb8-M10 | desktop/app/chat.tsx | stayed on the chat when a reply opened a new task | chat-check/Chat.test.tsx › a reply is sent once and shown once; a reply that opened a new task opens its chat (nsh test) |
 | 261217-5fb8-M11 | desktop/app/App.tsx | showed a placeholder for a link to a chat instead of the chat page | App.test.tsx › a page's link to a chat opens the chat page, read and then live (nsh test) |
+| 261217-bwy6-M1 | src/cli/service.ts | kept empty, relative and duplicate PATH folders in service files | each service file keeps only absolute PATH folders, in order, without duplicates |

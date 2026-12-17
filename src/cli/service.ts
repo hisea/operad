@@ -8,7 +8,7 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 
 export const DEFAULT_SERVICE_LABEL = "io.operad.next";
 
@@ -79,10 +79,26 @@ function escapeXml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
+/** The PATH written into a service: absolute folders only, in order, without duplicates. */
+export function servicePath(path: string, platform: NodeJS.Platform): string {
+  const windows = platform === "win32";
+  const delimiter = windows ? ";" : ":";
+  const isAbsolute = windows ? win32.isAbsolute : posix.isAbsolute;
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const entry of path.split(delimiter)) {
+    if (!isAbsolute(entry) || seen.has(entry)) continue;
+    seen.add(entry);
+    kept.push(entry);
+  }
+  return kept.join(delimiter);
+}
+
 export function launchAgentText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)];
   const items = command.map((item) => `    <string>${escapeXml(item)}</string>`).join("\n");
   const log = escapeXml(join(spec.home, "serve.log"));
+  const path = escapeXml(servicePath(spec.path, spec.platform));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -96,7 +112,7 @@ ${items}
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>${escapeXml(spec.path)}</string>
+    <string>${path}</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -117,12 +133,13 @@ function systemdQuote(item: string): string {
 
 export function systemdUnitText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)].map(systemdQuote).join(" ");
+  const path = servicePath(spec.path, spec.platform).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `[Unit]
 Description=operad server (${spec.label})
 
 [Service]
 ExecStart=${command}
-Environment="PATH=${spec.path.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"
+Environment="PATH=${path}"
 Restart=always
 RestartSec=2
 
