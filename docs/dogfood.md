@@ -128,7 +128,7 @@ ln -sfn "$PWD/skills/lead" ~/.claude/skills/lead
 ```
 
 Then start a Claude Code session in `~/Code/operad-next`. Ask it to use the
-`lead` skill, list the project's tasks and pending items, and lead the work
+`lead` skill, list the project's tasks and inbox items, and lead the work
 through the operad tools. The server also opens an event stream on the same
 URL: tasks the session opened report pending, done, closed and reports as
 channel messages.
@@ -148,7 +148,7 @@ channel messages.
 4. Stop the old task so two workers cannot change the same branch: close it in
    the old system or pause it there. Do not run the old and new task on the
    same checkout at once.
-5. Follow the new task with `read_task` and `list_pending`. When it waits for
+5. Follow the new task with `read_task` and `list_inbox`. When it waits for
    acceptance, open a review in the `review` queue, read it, and reply with
    what to change or accept it when the review has no open major finding.
 

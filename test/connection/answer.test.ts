@@ -71,15 +71,15 @@ describe("waiting questions", () => {
     await f.stop();
   });
 
-  test("list_pending and read_task give the question id", async () => {
+  test("list_inbox and read_task give the question id", async () => {
     const f = await fixture();
     const task = await open(f, "one");
     const { session, round } = await runningChat(f, task);
     const stream = f.chats.stream(task);
     session.ask({ id: "q1", prompt: "Which branch?", freeText: true });
     expect((await nextQuestion(stream)).id).toBe("q1");
-    const pending = (await ok(f, "list_pending")).pending as Record<string, unknown>[];
-    expect(pending).toEqual([
+    const inbox = (await ok(f, "list_inbox")).inbox as Record<string, unknown>[];
+    expect(inbox).toEqual([
       {
         task,
         project: "alpha",

@@ -91,7 +91,7 @@ describe("the protocol", () => {
       "close_task",
       "move_task_to_front",
       "run_checks_again",
-      "list_pending",
+      "list_inbox",
     ]);
     const notified = await post(f.server.url, f.token, {
       jsonrpc: "2.0",
@@ -130,7 +130,7 @@ describe("tools", () => {
     f.alpha.tasks.finishWork(task);
     f.alpha.tasks.checkPassed(task);
     expect(await refused(f, "accept_task", { task })).toContain("not authorised");
-    expect((await ok(f, "list_pending")).pending).toEqual([
+    expect((await ok(f, "list_inbox")).inbox).toEqual([
       {
         task,
         project: "alpha",
@@ -148,7 +148,7 @@ describe("tools", () => {
     const task = await open(f, "one");
     f.alpha.tasks.finishWork(task);
     f.alpha.tasks.checkPassed(task);
-    expect(((await ok(f, "list_pending")).pending as { waits_for: string }[])[0]?.waits_for).toBe("you");
+    expect(((await ok(f, "list_inbox")).inbox as { waits_for: string }[])[0]?.waits_for).toBe("you");
     const other = createSessionToken(f.store, { session: "other", projects: ["alpha"] }).token;
     expect(await refused(f, "accept_task", { task }, other)).toContain("only the opener");
     expect(await refused(f, "move_task_to_front", { task }, other)).toContain("only the opener");
@@ -196,6 +196,53 @@ describe("tools", () => {
       instructions: ["do one"],
       reports: [{ text: "half way", silent: false }],
     });
+    await f.stop();
+  });
+
+  test("the inbox lists a pending task and an open question, and list_pending is gone", async () => {
+    const f = await fixture();
+    const waiting = await open(f, "waiting");
+    f.alpha.tasks.finishWork(waiting);
+    f.alpha.tasks.checkPassed(waiting);
+    const asking = await open(f, "asking");
+    const { session, round } = await runningChat(f, asking);
+    const stream = f.chats.stream(asking);
+    session.ask({ id: "q1", prompt: "Which branch?", freeText: true });
+    for await (const event of stream) {
+      if (event.type === "question") break;
+    }
+    const inbox = await ok(f, "list_inbox");
+    const items = inbox.inbox as Record<string, unknown>[];
+    expect(items).toHaveLength(2);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        {
+          task: asking,
+          project: "alpha",
+          title: "asking",
+          state: "working",
+          step: "work",
+          question: "Which branch?",
+          question_id: "q1",
+          waits_for: "person",
+        },
+        {
+          task: waiting,
+          project: "alpha",
+          title: "waiting",
+          state: "pending",
+          reason: "waiting for acceptance",
+          waits_for: "person",
+        },
+      ]),
+    );
+    const listed = (await (
+      await post(f.server.url, f.token, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    ).json()) as { result: { tools: { name: string }[] } };
+    expect(listed.result.tools.map((tool) => tool.name)).not.toContain("list_pending");
+    stream.close();
+    session.end("done");
+    await round;
     await f.stop();
   });
 });

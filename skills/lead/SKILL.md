@@ -13,8 +13,8 @@ them in the task, not only in prose.
 Use `list_projects`, `list_tasks`, `read_task`, `open_task`, `open_review`,
 `reply_to_task`, `answer_question`, `rename_task`, `report_on_task`,
 `accept_task`, `close_task`, `move_task_to_front`, `run_checks_again` and
-`list_pending`. Read before you act: `read_task` returns the rules, state, step,
-chat, reports, check result, diff and any review. `list_pending` shows what
+`list_inbox`. Read before you act: `read_task` returns the rules, state, step,
+chat, reports, check result, diff and any review. `list_inbox` shows what
 waits for the person or for you. When a task's brief changed and its title no
 longer says what the task does, call `rename_task` with the new title.
 
@@ -63,7 +63,7 @@ longer says what the task does, call `rename_task` with the new title.
 
 Stop and ask the person, with the reason in one short sentence, when:
 
-- a task waits for the person (`list_pending` says `waits_for: "person"`), asks
+- a task waits for the person (`list_inbox` says `waits_for: "person"`), asks
   a question in its chat, or asks for an answer only the person can give;
 - the work needs a decision the brief or the project settings do not give:
   changing an ADR, a word a person sees, adding a dependency, deleting data or
