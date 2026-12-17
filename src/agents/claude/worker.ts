@@ -905,28 +905,38 @@ class ClaudeSession {
           turn.continued = true;
           return "stop";
         }
+        if (message.subtype === "status") {
+          if (liveAccess(turn.profile).background === true) {
+            this.followReportedMode(turn, message.permissionMode);
+          }
+          break;
+        }
         if (message.subtype === "init") {
-          if (liveAccess(turn.profile).background === true && this.taskMode === undefined) {
-            const reported =
-              typeof message.permissionMode === "string" && message.permissionMode.length > 0
-                ? message.permissionMode
-                : "no mode";
-            if (message.permissionMode === "auto") {
-              this.taskMode = "auto";
-            } else if (message.permissionMode === "default") {
-              this.taskMode = "default";
-              const reason = oneLine(
-                `claude reported ${reported} instead of auto mode; the task will ask the person when a call needs an answer`,
-              );
-              turn.io.log(reason);
-              turn.io.line({ type: "log", text: reason });
+          if (liveAccess(turn.profile).background === true) {
+            if (this.taskMode === undefined) {
+              const reported =
+                typeof message.permissionMode === "string" && message.permissionMode.length > 0
+                  ? message.permissionMode
+                  : "no mode";
+              if (message.permissionMode === "auto") {
+                this.taskMode = "auto";
+              } else if (message.permissionMode === "default") {
+                this.taskMode = "default";
+                const reason = oneLine(
+                  `claude reported ${reported} instead of auto mode; the task will ask the person when a call needs an answer`,
+                );
+                turn.io.log(reason);
+                turn.io.line({ type: "log", text: reason });
+              } else {
+                this.taskMode = "other";
+                const reason = oneLine(
+                  `claude reported ${reported} instead of auto mode; the task refuses calls that need an answer`,
+                );
+                turn.io.log(reason);
+                turn.io.line({ type: "log", text: reason });
+              }
             } else {
-              this.taskMode = "other";
-              const reason = oneLine(
-                `claude reported ${reported} instead of auto mode; the task refuses calls that need an answer`,
-              );
-              turn.io.log(reason);
-              turn.io.line({ type: "log", text: reason });
+              this.followReportedMode(turn, message.permissionMode);
             }
           }
           turn.io.log(`claude ${message.claude_code_version}`);
@@ -1240,6 +1250,18 @@ class ClaudeSession {
   /** Whether a task's claude reported default mode, so its asks wait for the person. */
   private taskAsksPerson(): boolean {
     return this.taskMode === "default";
+  }
+
+  /** Switches an ask-person task to refusing when claude later reports another mode. */
+  private followReportedMode(turn: Turn, mode: unknown): void {
+    if (this.taskMode !== "default" || mode === "default") return;
+    const reported = typeof mode === "string" && mode.length > 0 ? mode : "no mode";
+    this.taskMode = "other";
+    const reason = oneLine(
+      `claude reported ${reported} instead of default mode; the task refuses calls that need an answer`,
+    );
+    turn.io.log(reason);
+    turn.io.line({ type: "log", text: reason });
   }
 
   /** The hook's earlier grant decision for this call, consumed once. */

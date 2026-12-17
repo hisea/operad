@@ -24,6 +24,53 @@ function tempDir(): string {
 
 const autoInit = (): Record<string, unknown> => systemInit(SESSION, undefined, "auto");
 
+function initWithoutMode(): Record<string, unknown> {
+  const init = { ...systemInit(SESSION, undefined, "default") };
+  Reflect.deleteProperty(init, "permissionMode");
+  return init;
+}
+
+function systemStatus(permissionMode: string): Record<string, unknown> {
+  return {
+    type: "system",
+    subtype: "status",
+    status: null,
+    permissionMode,
+    uuid: "00000000-0000-4000-8000-000000000002",
+    session_id: SESSION,
+  };
+}
+
+async function runWithMessages(
+  messages: readonly Record<string, unknown>[],
+): Promise<{ readonly code: number; readonly logs: string[] }> {
+  const logs: string[] = [];
+  const query = ((params: { readonly options?: Options }) => {
+    void params;
+    const stream = (async function* () {
+      for (const message of messages) yield message as unknown as SDKMessage;
+      yield result() as unknown as SDKMessage;
+    })();
+    return Object.assign(stream, {
+      initializationResult: async () => ({ account: {} }),
+      streamInput: async () => undefined,
+      close: () => undefined,
+    });
+  }) as unknown as NonNullable<WorkerHooks["query"]>;
+  const code = await runWorker(
+    { prompt: "hello", cwd: tempDir(), access: { background: true } },
+    { line: () => undefined, log: (text) => logs.push(text) },
+    new AbortController().signal,
+    {
+      query,
+      spawnClaudeCodeProcess: (() => {
+        throw new Error("the fake query must not spawn claude");
+      }) as unknown as WorkerHooks["spawnClaudeCodeProcess"],
+    },
+  );
+  return { code, logs };
+}
+
 function fakeQuery(captured: Options[]): NonNullable<WorkerHooks["query"]> {
   const fake = (params: { readonly options?: Options }) => {
     if (params.options !== undefined) captured.push(params.options);
@@ -528,10 +575,168 @@ describe("claude background runs", () => {
     }
   });
 
+  test("dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode", async () => {
+    const cases: ReadonlyArray<{
+      readonly label: string;
+      readonly init: () => Record<string, unknown>;
+      readonly expectedInLog: string;
+    }> = [
+      { label: "dontAsk", init: () => systemInit(SESSION, undefined, "dontAsk"), expectedInLog: "dontAsk" },
+      { label: "plan", init: () => systemInit(SESSION, undefined, "plan"), expectedInLog: "plan" },
+      {
+        label: "unknown mode",
+        init: () => systemInit(SESSION, undefined, "mysteryMode"),
+        expectedInLog: "mysteryMode",
+      },
+      { label: "no mode", init: initWithoutMode, expectedInLog: "no mode" },
+    ];
+    for (const item of cases) {
+      const { code, logs } = await runWithMessages([item.init()]);
+      expect(code).toBe(0);
+      const warnings = logs.filter((line) => line.startsWith("claude reported"));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(item.expectedInLog);
+      expect(warnings[0]).toContain("refuses");
+
+      const h = harness(tempDir(), {
+        steps: [
+          { say: item.init() },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines()).decision).toBe("deny");
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+      expect(askAnswer(h.lines()).behavior).toBe("deny");
+      expect(questions).toEqual([]);
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("a call before the first init is refused, not asked", async () => {
+    const h = harness(tempDir(), {
+      steps: [
+        {
+          hook: "PreToolUse",
+          toolName: "Bash",
+          toolUseId: "tool-1",
+          input: { command: "git push origin main" },
+        },
+        {
+          ask: {
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+        },
+        { say: result() },
+      ],
+    });
+    const session = await h.adapter.start({
+      cwd: h.work,
+      prompt: "hello",
+      access: { background: true, askCommands: ["git push"] },
+    });
+    const questions: AgentQuestion[] = [];
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    for await (const event of session.events) {
+      if (event.type === "question") {
+        questions.push(event.question);
+        expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+      }
+      if (event.type === "end") end = event;
+    }
+    expect(hookDecision(h.lines()).decision).toBe("deny");
+    expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+    expect(askAnswer(h.lines()).behavior).toBe("deny");
+    expect(questions).toEqual([]);
+    expect(end?.reason).toBe("done");
+  });
+
+  test("a later bypassPermissions report makes the next profile ask refused", async () => {
+    const { code, logs } = await runWithMessages([
+      systemInit(SESSION, undefined, "default"),
+      systemStatus("bypassPermissions"),
+    ]);
+    expect(code).toBe(0);
+    const warnings = logs.filter((line) => line.startsWith("claude reported"));
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toContain("bypassPermissions");
+    expect(warnings[1]).toContain("refuses");
+
+    for (const report of [systemStatus("bypassPermissions"), systemInit(SESSION, undefined, "bypassPermissions")]) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, "default") },
+          { say: report },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines()).decision).toBe("deny");
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+      expect(askAnswer(h.lines()).behavior).toBe("deny");
+      expect(questions).toEqual([]);
+      expect(end?.reason).toBe("done");
+    }
+  });
+
   test("only the first init message latches the task's mode", async () => {
     const cases = [
-      { first: "default", second: "auto", expectedQuestions: 1, expectedBehavior: "allow" },
       { first: "auto", second: "default", expectedQuestions: 0, expectedBehavior: "deny" },
+      { first: "bypassPermissions", second: "default", expectedQuestions: 0, expectedBehavior: "deny" },
     ] as const;
     for (const item of cases) {
       const h = harness(tempDir(), {
