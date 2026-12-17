@@ -2,10 +2,16 @@
   "version": 2,
   "packages": [
     {
-      "name": "operad-desktop-native",
+      "name": "nsh-keychain",
       "version": "0.1.0",
-      "path": "../native",
-      "module": "operad-desktop-native"
+      "path": "../native/nsh-keychain",
+      "module": "nsh-keychain"
+    },
+    {
+      "name": "nsh-mermaid",
+      "version": "0.1.0",
+      "path": "../native/nsh-mermaid",
+      "module": "nsh-mermaid"
     }
   ]
 }

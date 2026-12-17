@@ -1095,3 +1095,8 @@ merge.
 | 261217-5fb8-M19 | desktop/app/chat.tsx | never showed Reconnecting… while the stream was down | chat-check/Chat.test.tsx › after the stream ends it reconnects with the last id it saw and applies what came after (nsh test) |
 | 261217-5fb8-M20 | desktop/app/chat.tsx | cleared the draft when the server refused the reply | chat-check/Chat.test.tsx › a refused reply shows the server's line and keeps the draft (nsh test) |
 | 261217-5fb8-M21 | desktop/app/chat.tsx | kept following the stream after the page was left (no abort on cleanup) | chat-check/Chat.test.tsx › a page left mid-stream asks for nothing more (nsh test) |
+| 261217-49ae-M1 | desktop/native/nsh-mermaid/src/mermaid.rs | let more drawings run than the in-flight cap | drawings_in_flight_are_capped_so_a_timed_out_drawing_refuses_a_new_one (cargo test, tests/mermaid.rs) |
+| 261217-49ae-M2 | desktop/native/nsh-keychain/src/keychain.rs | kept a fixed io.operad.desktop service instead of the caller's | keeps_the_secret_under_the_callers_service_and_account (cargo test, tests/keychain.rs) |
+| 261217-49ae-M3 | desktop/native/nsh-keychain/src/lib.rs | made Keychain.get return none instead of reading the keychain | the_modules_real_exports_give_fixed_texts_without_the_secret (cargo test, tests/keychain.rs) |
+| 261217-49ae-M4 | desktop/app/ports.ts | passed the keychain a service other than io.operad.desktop | App.test.tsx › on first open with no server, asks once, registers the service and waits for it (nsh test) |
+| 261217-49ae-M5 | desktop/native/nsh-keychain/check/App.tsx | passed the keychain another service than the app chose | App.test.tsx › keeps, reads and removes a secret by service and account (nsh test, desktop/native/nsh-keychain/check) |

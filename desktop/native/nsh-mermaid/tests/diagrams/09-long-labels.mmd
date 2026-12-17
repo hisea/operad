@@ -1,0 +1,6 @@
+flowchart LR
+  A[这是一个非常长的中文标签，用来检查 Mermaid 渲染器在节点内部自动换行和布局计算是否正确，尤其是桌面端窄窗口里的显示效果] --> B{是否需要在所有平台保持一致的外观和字体度量}
+  B -->|是，而且还要支持子图、样式、边标签以及超长文本的自动换行| C[渲染为 SVG 图片并交给 Native Shell 的 Image 控件显示]
+  B -->|否| D[保留源码块并在需要时展开查看]
+  C --> E["A long English label with several words that should wrap inside the box without overflowing its border or colliding with nearby edges"]
+  E --> F[Done]

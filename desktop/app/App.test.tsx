@@ -189,10 +189,19 @@ async function openApp(w: World) {
           return { code: 0, stdout: "t-local\n", stderr: "" };
         },
       },
-      "operad-desktop-native": {
-        "Keychain.get": (server: string) => w.items.get(server) ?? null,
-        "Keychain.set": (server: string, token: string) => void w.items.set(server, token),
-        "Keychain.delete": (server: string) => void w.items.delete(server),
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => {
+          expect(service).toBe("io.operad.desktop");
+          return w.items.get(account) ?? null;
+        },
+        "Keychain.set": (service: string, account: string, token: string) => {
+          expect(service).toBe("io.operad.desktop");
+          w.items.set(account, token);
+        },
+        "Keychain.delete": (service: string, account: string) => {
+          expect(service).toBe("io.operad.desktop");
+          w.items.delete(account);
+        },
       },
       "nsh/base": {
         "AlertDialog.show": () => {

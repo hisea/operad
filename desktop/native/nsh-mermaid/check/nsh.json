@@ -1,0 +1,11 @@
+{
+  "name": "nsh-mermaid-check",
+  "id": "dev.nsh.mermaid-check",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-mermaid": {
+      "path": ".."
+    }
+  }
+}

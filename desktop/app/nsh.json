@@ -4,15 +4,55 @@
   "version": "0.7.0",
   "build": 1,
   "dependencies": {
-    "operad-desktop-native": { "path": "../native" }
+    "nsh-mermaid": {
+      "path": "../native/nsh-mermaid"
+    },
+    "nsh-keychain": {
+      "path": "../native/nsh-keychain"
+    }
   },
   "capabilities": {
     "application": true,
     "homeDir": true,
-    "windows": { "kinds": ["normal"] },
-    "network": { "http": [{ "host": "*", "schemes": ["http", "https"], "pathPrefixes": ["/v1/"] }] },
-    "fs": { "read": ["${homeDir}"], "write": ["${homeDir}"] },
-    "process": { "execute": ["operad"], "env": ["OPERAD_HOME"] },
-    "openUrl": { "schemes": ["https"] }
+    "windows": {
+      "kinds": [
+        "normal"
+      ]
+    },
+    "network": {
+      "http": [
+        {
+          "host": "*",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "pathPrefixes": [
+            "/v1/"
+          ]
+        }
+      ]
+    },
+    "fs": {
+      "read": [
+        "${homeDir}"
+      ],
+      "write": [
+        "${homeDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "operad"
+      ],
+      "env": [
+        "OPERAD_HOME"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    }
   }
 }

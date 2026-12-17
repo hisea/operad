@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "operad-desktop-native",
+      "name": "nsh-mermaid",
       "version": "0.1.0",
       "path": "..",
-      "module": "operad-desktop-native"
+      "module": "nsh-mermaid"
     }
   ]
 }
