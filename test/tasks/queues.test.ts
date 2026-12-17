@@ -201,6 +201,9 @@ describe("a project's queue settings", () => {
     const queue = schema.properties?.queues?.additionalProperties?.properties;
     expect(queue?.["agents"]).toBeDefined();
     expect(
+      (queue?.["agents"] as { description?: string }).description,
+    ).toContain("only once");
+    expect(
       (queue?.["agents"] as { items?: { oneOf?: unknown[] } }).items?.oneOf,
     ).toHaveLength(2);
     expect(queue?.["places"]).toMatchObject({ minimum: 1, default: 1 });
@@ -236,6 +239,13 @@ describe("a project's queue settings", () => {
       ["unknown key", { agent: "claude", models: ["sonnet"], extra: 1 }],
       ["duplicate model", { agent: "claude", models: ["sonnet", "sonnet"] }],
       ["duplicate agent", ["claude", { agent: "claude", models: ["sonnet"] }]],
+      [
+        "duplicate object agent",
+        [
+          { agent: "claude", models: ["opus"] },
+          { agent: "claude", models: ["sonnet"] },
+        ],
+      ],
     ];
     for (const [title, agents] of bad) {
       const root = await tempRoot();
@@ -396,6 +406,108 @@ describe("queue places, order and agents", () => {
       expect(afterPending.started.map((task) => [task.id, task.agent])).toEqual([
         ["c", "claude"],
       ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a task naming a model waits for the busy agent that lists it, not a free agent that does not", async () => {
+    const settings: ProjectSettings = {
+      defaultQueue: "default",
+      queues: {
+        default: {
+          agents: [
+            { agent: "claude", models: ["claude-model"] },
+            { agent: "fake", models: ["fake-model"] },
+          ],
+          places: 2,
+        },
+      },
+    };
+    const { tasks, store } = await setup({
+      projectSettings: settings,
+      agents: agentSettings({ claude: { sessions: 1 }, fake: { sessions: 1 } }),
+    });
+    try {
+      openTask(tasks, "busy");
+      const first = tasks.tick().started;
+      expect(first.map((task) => [task.id, task.agent, task.agentModel])).toEqual([
+        ["busy", "claude", "claude-model"],
+      ]);
+      tasks.open({
+        id: "waiting",
+        owner: PROJECT,
+        opener: OPENER,
+        message: "do waiting",
+        model: "claude-model",
+        rules: { queue: "default", checks: ["check"], doneBy: "checks" },
+      });
+      const decision = tasks.canStart("waiting");
+      expect(decision.ok).toBe(false);
+      if (!decision.ok) {
+        expect(decision.blockedBy).toBe("agent");
+        expect(decision.reason).toContain('queue "default"');
+        expect(decision.reason).toContain("claude");
+        expect(decision.reason).not.toContain("fake");
+        expect(decision.reason.includes("\n")).toBe(false);
+      }
+      expect(tasks.tick().started).toEqual([]);
+      expect(tasks.get("waiting")?.state).toBe("queued");
+      expect(tasks.get("waiting")?.agent).toBeUndefined();
+      expect(tasks.get("waiting")?.reason).toContain("claude");
+
+      tasks.close("busy");
+      const next = tasks.tick().started;
+      expect(next.map((task) => [task.id, task.agent, task.agentModel])).toEqual([
+        ["waiting", "claude", "claude-model"],
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a task whose named model no agent in its queue lists waits with the reason", async () => {
+    const { tasks, store } = await setup({
+      projectSettings: {
+        defaultQueue: "default",
+        queues: {
+          default: {
+            agents: [{ agent: "claude", models: ["old-model"] }],
+            places: 1,
+          },
+        },
+      },
+      agents: agentSettings({ claude: { sessions: 1 } }),
+    });
+    try {
+      tasks.open({
+        id: "waiting",
+        owner: PROJECT,
+        opener: OPENER,
+        message: "do waiting",
+        model: "old-model",
+        rules: { queue: "default", checks: ["check"], doneBy: "checks" },
+      });
+      tasks.setProjectSettings("p1", {
+        defaultQueue: "default",
+        queues: {
+          default: {
+            agents: [
+              { agent: "claude", models: ["new-model"] },
+              { agent: "fake", models: ["other-model"] },
+            ],
+            places: 2,
+          },
+        },
+      });
+      expect(tasks.canStart("waiting")).toEqual({
+        ok: false,
+        reason:
+          'no agent in queue "default" allows model "old-model"; allowed models: new-model, other-model',
+        blockedBy: "agent",
+      });
+      expect(() => tasks.start("waiting")).toThrow(TaskStartRefusedError);
+      expect(tasks.get("waiting")?.state).toBe("queued");
     } finally {
       store.close();
     }

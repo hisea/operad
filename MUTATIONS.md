@@ -611,3 +611,12 @@ merge.
 | 261217-azuv-M6 | src/connection/tools.ts | summaryOf dropped the task's model | a task's model > a task naming an allowed model starts with it, and read_task and list_tasks show it |
 | 261217-azuv-M7 | src/tasks/tasks.ts | setProjectSettings ignored a project's new settings | a task's model > a settings change applies the new queue model to a task that starts afterwards |
 | 261217-azuv-M8 | src/tasks/project-settings.ts | parsing a queue agent entry kept only its first model | a project's queue settings > reads a queue agent entry with its allowed models and refuses malformed entries |
+| 261217-azuv-M9 | src/agents/claude/index.ts | dropped the task's model from claude's SDK options | the claude adapter session > a task's model reaches claude's SDK options |
+| 261217-azuv-M10 | src/agents/codex/index.ts | dropped the task's model from codex's thread and turn requests | the codex adapter > a task's model reaches codex's thread and turn requests |
+| 261217-azuv-M11 | src/agents/pi/index.ts | dropped the task's model from pi's session | the pi adapter session > a task's model reaches pi's session over the adapter's own model |
+| 261217-azuv-M12 | src/agents/grok/index.ts | dropped the task's model from grok's session config | the grok adapter > a task's model reaches grok's session config |
+| 261217-azuv-M13 | src/agents/agy/index.ts | dropped the task's model from agy's session config | the agy adapter > a task's model reaches agy's session config |
+| 261217-azuv-M14 | src/agents/radian/index.ts | dropped the task's model from radian's command flag | the radian adapter > a task's model reaches radian as its --model flag |
+| 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
+| 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
+| 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |

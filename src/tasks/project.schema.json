@@ -192,7 +192,7 @@
               ]
             },
             "default": [],
-            "description": "The agents that work on this queue, in the order they are tried. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name."
+            "description": "The agents that work on this queue, in the order they are tried. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name. An agent may appear only once."
           },
           "places": {
             "type": "integer",
