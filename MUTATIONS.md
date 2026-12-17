@@ -912,6 +912,12 @@ merge.
 | 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
+| 261217-5n4w-M1 | src/cli/main.ts | reported a gone server as a timeout instead of waiting until it exited | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds; serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
+| 261217-5n4w-M2 | src/cli/main.ts | dropped the one line saying a slow server is still stopping | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds |
+| 261217-5n4w-M3 | src/cli/main.ts | said the server did not stop when the bound passed instead of that it is still stopping and what it waits for | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-5n4w-M4 | src/cli/main.ts | bounded the wait below the server's 30-minute command timeout | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-5n4w-M5 | src/cli/serve.ts | always said a server already runs when its lock was held, ignoring that it was stopping | serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
+| 261217-5n4w-M6 | src/cli/main.ts | did not mark the server stopping before asking it to stop | serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
 | 261217-t4sx-M20 | src/tasks/persistence.ts | did not read a stored task's localOnly mark back | the localOnly mark on stored inbox items > a localOnly task saves and reloads marked, and a task without the flag reloads unmarked |
 | 261217-t4sx-M21 | src/chats/persistence.ts | did not read a stored question's localOnly mark back | the localOnly mark on stored inbox items > a localOnly question saves and reloads marked, and a question without the flag reloads unmarked |
 | 261217-t4sx-M22 | src/tasks/tasks.ts | read localOnly from the caller's task input instead of only the server option | localOnly stays off caller-facing inputs > an open carries localOnly only through the server-only option, never through the task input |
@@ -932,3 +938,10 @@ merge.
 | 261217-yyvz-M42 | desktop/src/bun/links.ts | an item name other than the login item still opened the server's link | opening an inbox item's link > opens nothing the server did not give: no login item, another item, no server, a failed read |
 | 261217-yyvz-M43 | desktop/src/bun/tray.ts | the tray opened the URL in the menu entry instead of the server's link | the tray > shows how many things wait in the inbox and lists each, opening its chat |
 | 261217-yyvz-M44 | desktop/src/mainview/pages/lists.tsx | the inbox page sent the login's URL to the shell | the inbox page > a login link waiting in the inbox names the item to the shell, never its URL |
+| 261217-5n4w-M7 | src/cli/serve.ts | did not clear a stale stopping marker when the next serve took the lock | startServe > a stale stopping marker from a crashed serve is cleared when the next serve takes the lock |
+| 261217-5n4w-M8 | src/cli/serve.ts | stop() did not write and remove the stopping marker | startServe > stop writes the stopping marker and removes it when the stop finishes |
+| 261217-5n4w-M9 | src/cli/main.ts | kept the stopping marker when stopping the service failed | serve stop > the stopping marker is cleared when stopping the service fails |
+| 261217-5n4w-M10 | src/cli/main.ts | kept the stopping marker when sending the stop signal failed | serve stop > the stopping marker is cleared when sending the stop signal fails |
+| 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
+| 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
+| 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
