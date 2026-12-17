@@ -123,11 +123,33 @@ enum TailnetStateDirectory {
         return URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
     }
 
-    /// Creates the directory and marks it excluded from backup.
+    /// The file protection of the node's state: readable once the phone was
+    /// unlocked after a restart, so the node can start in the background then,
+    /// and never before. New files take the directory's class.
+    static let protection = FileProtectionType.completeUntilFirstUserAuthentication
+
+    /// Gives one file or directory the state's protection.
+    static func protect(_ url: URL) throws {
+        try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: url.path)
+    }
+
+    /// Creates the directory, marks it excluded from backup, and gives it and
+    /// every file already in it the protection above. `protect` is the seam a
+    /// test records: the simulator has no data protection to read back.
     @discardableResult
-    static func make(in base: URL, fileManager: FileManager = .default) throws -> URL {
+    static func make(
+        in base: URL,
+        fileManager: FileManager = .default,
+        protect: (URL) throws -> Void = TailnetStateDirectory.protect
+    ) throws -> URL {
         let directory = base.appendingPathComponent(name, isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try protect(directory)
+        if let files = fileManager.enumerator(at: directory, includingPropertiesForKeys: nil) {
+            for case let file as URL in files {
+                try protect(file)
+            }
+        }
         var url = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

@@ -239,7 +239,9 @@ final class TailscaleKitNode: TailnetNodeBackend {
         // An `up()` task of a node that has since been stopped or replaced
         // must not publish a stop for the node that is current now.
         guard self.generation == generation, node != nil else { return }
-        NSLog("tailnet: %@", error.localizedDescription)
+        // Tailscale's own text can carry addresses and names: the log gets the
+        // error's type only.
+        NSLog("tailnet: the node stopped after an error (%@)", String(describing: type(of: error)))
         onStartFailure?(error.localizedDescription)
         onStateChange?(.stopped)
     }

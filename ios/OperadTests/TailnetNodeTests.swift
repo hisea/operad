@@ -896,6 +896,21 @@ final class TailnetNodeTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
+    func testTheStateAndItsFilesAreProtectedUntilTheFirstUnlock() throws {
+        let earlier = base.appendingPathComponent("tailscale", isDirectory: true)
+        try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: earlier.appendingPathComponent("tailscaled.state"))
+        var protected: [String] = []
+
+        let directory = try TailnetStateDirectory.make(in: base) { url in
+            protected.append(url.lastPathComponent)
+        }
+
+        XCTAssertEqual(directory.lastPathComponent, "tailscale")
+        XCTAssertEqual(protected, ["tailscale", "tailscaled.state"])
+        XCTAssertEqual(TailnetStateDirectory.protection, .completeUntilFirstUserAuthentication)
+    }
+
     /// A dropped session cancels only a chat's live stream; other requests
     /// finish on the session they started on.
     func testOnlyAChatStreamIsCancelledWithADroppedSession() {
