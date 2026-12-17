@@ -1,5 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -109,6 +117,47 @@ test("watchFile reports nothing on a quiet fallback tick", () => {
   clock.advance(25);
   expect(changes).toBe(1);
   stop();
+});
+
+test("watchFile reports an in-place edit that keeps size and mtime from the directory event", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-edit-"));
+  directories.push(directory);
+  const file = join(directory, "settings.json");
+  writeFileSync(file, "aaaa");
+  const fixed = new Date(1_700_000_000_000);
+  utimesSync(file, fixed, fixed);
+  const before = statSync(file, { bigint: true });
+  let fallbacks = 0;
+  let wake: (() => void) | undefined;
+  const changed = new Promise<void>((resolve) => {
+    wake = resolve;
+  });
+  const stop = watchFile(
+    file,
+    () => {
+      const resolve = wake;
+      wake = undefined;
+      resolve?.();
+    },
+    {
+      repeat: () => {
+        fallbacks += 1;
+        return () => undefined;
+      },
+    },
+  );
+  try {
+    writeFileSync(file, "bbbb");
+    utimesSync(file, fixed, fixed);
+    await changed;
+    const after = statSync(file, { bigint: true });
+    expect(after.ino).toBe(before.ino);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeNs).toBe(before.mtimeNs);
+    expect(fallbacks).toBe(1);
+  } finally {
+    stop();
+  }
 });
 
 test("watchFile re-arms after its directory is replaced", async () => {
