@@ -145,7 +145,13 @@ function normalizeRules(
   };
 }
 
+/**
+ * What stands for a task's result when its agent said nothing. A review has
+ * none: its messages are the brief and the server's, never the reviewer's
+ * reply, and findings are read from a result only.
+ */
 function lastMessage(task: Task): string {
+  if (task.review !== undefined) return "";
   const last = task.messages[task.messages.length - 1];
   return last?.text ?? "";
 }
