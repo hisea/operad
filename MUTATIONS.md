@@ -475,3 +475,8 @@ merge.
 | T-0018-M1 | src/agents/settings.ts | dropped the model from an agent's settings | reading the home's agents settings > a valid file keeps every field and fills omitted ones with the defaults |
 | T-0018-M2 | src/cli/adapters.ts | ignored the configured model when making an adapter | making an agent adapter > passes the configured model to each adapter and the home to pi |
 | T-0018-M3 | src/projects/project.schema.json | dropped openerMayAccept from the project schema | project settings > the shipped schema is valid JSON and names the settings file |
+| task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M1 | src/tasks/tasks.ts | used `Date.now()` instead of the injected clock for the id date | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
+| task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M2 | src/tasks/tasks.ts | generated the old `task-<uuid>` id instead of `YYMMDD-xxxx` | task ids > a new task's id is YYMMDD-xxxx from the local date of the injected clock |
+| task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M3 | src/tasks/tasks.ts | used an id that already exists instead of generating another | task ids > a collision with an existing id generates another id |
+| task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M4 | src/tasks/tasks.ts | returned a duplicate id when the attempts ran out instead of throwing | task ids > running out of id attempts fails with a clear error |
+| task-38004820-a58c-4988-a3cb-8cb6c7c5a369-M5 | src/tasks/tasks.ts | stopped reading a task with an old `task-<uuid>` id | task ids > an existing task-<uuid> task still reads, replies and closes |
