@@ -583,3 +583,4 @@ merge.
 | 261217-amnb-M7 | src/agents/claude/worker.ts | sent every background call through the auto-mode refusal path even when auto mode did not engage | claude background runs > a call that would ask becomes a question when auto mode did not engage |
 | 261217-amnb-M8 | src/agents/claude/worker.ts | did not remember a refused hook grant, so a later canUseTool spent it again | claude background runs > a background grant is spent once when auto mode did not engage, even if the host refuses it |
 | 261217-amnb-M9 | src/agents/claude/worker.ts | did not log that claude reported another mode | claude background runs > a background init in a mode other than auto logs once and the run goes on |
+| 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
