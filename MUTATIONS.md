@@ -912,6 +912,8 @@ merge.
 | 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
+| 261217-h9we-M1 | src/platform/watch.ts | watchFile's fallback reported a changed file after its directory was replaced but did not re-arm the directory watch | watchFile fallback re-arms after its directory is replaced when no event arrives |
+| 261217-h9we-M2 | src/platform/watch.ts | watchDirectory parent mode scheduled no fallback check while the directory was missing | watchDirectory parent mode uses the injected clock when a missing directory appears without an event |
 | 261217-5n4w-M1 | src/cli/main.ts | reported a gone server as a timeout instead of waiting until it exited | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds; serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
 | 261217-5n4w-M2 | src/cli/main.ts | dropped the one line saying a slow server is still stopping | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds |
 | 261217-5n4w-M3 | src/cli/main.ts | said the server did not stop when the bound passed instead of that it is still stopping and what it waits for | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
@@ -945,3 +947,5 @@ merge.
 | 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
 | 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
 | 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |
+| 261217-h9we-M3 | src/platform/watch.ts | plain watchDirectory ignored the injected watch and used the platform watch | a change in the directory is reported with its entry name |
+| 261217-h9we-M4 | src/platform/watch.ts | watchFile's fallback did not re-arm when the directory identity changed from missing | watchFile fallback re-arms when a missing directory is created without an event |

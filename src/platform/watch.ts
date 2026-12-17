@@ -80,8 +80,9 @@ export interface DirectoryWatchOptions {
  * when the platform reports one. Returns a stop function; watching a missing
  * directory does nothing and still returns a stop function unless `parent` is
  * set. A watcher that loses its directory is set up again and reports one
- * change. Plain mode has no fallback timer; parent mode has one while the
- * directory exists, and watches its nearest existing parent while it is missing.
+ * change. Plain mode has no fallback timer; parent mode has one whether the
+ * directory exists or is missing, and watches its nearest existing parent
+ * while it is missing.
  */
 export function watchDirectory(
   directory: string,
@@ -89,6 +90,7 @@ export function watchDirectory(
   options: DirectoryWatchOptions = {},
 ): () => void {
   if (options.parent === true) return watchDirectoryWithParent(directory, onChange, options);
+  const customWatch = options.watch;
   let stopped = false;
   let generation = 0;
   let closeCurrent: (() => void) | undefined;
@@ -98,6 +100,13 @@ export function watchDirectory(
     const mine = generation;
     closeCurrent?.();
     closeCurrent = undefined;
+    if (customWatch !== undefined) {
+      closeCurrent = customWatch(directory, (filename) => {
+        if (stopped || mine !== generation) return;
+        onChange(filename);
+      });
+      return;
+    }
     const handle = rawWatch(
       directory,
       (_eventType, filename) => {
@@ -138,11 +147,10 @@ function directorySignature(directory: string): string {
  * The parent mode of `watchDirectory`: while the directory is missing, watch
  * the nearest existing ancestor, and re-arm after it is created, removed or
  * renamed. Every re-arm finishes before the change is reported, so a caller
- * that checks its condition on each report sees the newly armed watch. Once
- * the directory exists, a fallback check scheduled through the injected clock
- * (or a real timer when none is given) covers a change the platform watch
- * misses, as every other watcher in this module does; while it is missing,
- * the ancestor watch alone wakes the wait.
+ * that checks its condition on each report sees the newly armed watch. A
+ * fallback check scheduled through the injected clock (or a real timer when
+ * none is given) covers a change or appearance the platform watch misses,
+ * whether the directory exists or is missing.
  */
 function watchDirectoryWithParent(
   directory: string,
@@ -203,6 +211,16 @@ function watchDirectoryWithParent(
       missing.unshift(basename(existing));
       existing = parent;
     }
+    const startFallback = (): void => {
+      signature = directorySignature(directory);
+      stopFallback = repeat(pollMs, () => {
+        if (stopped || mine !== generation) return;
+        const now = directorySignature(directory);
+        if (now === signature) return;
+        arm();
+        onChange(null);
+      });
+    };
     const first = missing[0];
     if (first !== undefined) {
       watchOne(existing, (filename) => {
@@ -224,6 +242,7 @@ function watchDirectoryWithParent(
           onChange(null);
         });
       }
+      startFallback();
       return;
     }
     watchOne(directory, (filename) => {
@@ -243,14 +262,7 @@ function watchDirectoryWithParent(
         onChange(null);
       });
     }
-    signature = directorySignature(directory);
-    stopFallback = repeat(pollMs, () => {
-      if (stopped || mine !== generation) return;
-      const now = directorySignature(directory);
-      if (now === signature) return;
-      arm();
-      onChange(null);
-    });
+    startFallback();
   };
   arm();
   return () => {
@@ -380,7 +392,8 @@ function fileStat(path: string): string {
  * directory is watched, so a rename that replaces the file is seen too. When
  * the parent folder is missing or replaced, its nearest existing ancestor is
  * watched until it appears again. A fallback timer reports changes a missed
- * directory event would otherwise hide. Returns a stop function.
+ * directory event would otherwise hide and re-arms the watch when the
+ * directory's identity changes. Returns a stop function.
  */
 export function watchFile(
   path: string,
@@ -403,6 +416,7 @@ export function watchFile(
   let generation = 0;
   const currentCloses: (() => void)[] = [];
   let lastStat = fileStat(path);
+  let directoryIdentity: string | undefined;
   openFileWatches += 1;
 
   const report = (): void => {
@@ -419,6 +433,8 @@ export function watchFile(
     generation += 1;
     const mine = generation;
     closeWatcher();
+    const identity = identityOf(directory);
+    directoryIdentity = identity;
 
     const watchOne = (
       watchDirectoryPath: string,
@@ -449,7 +465,7 @@ export function watchFile(
       if (handle !== undefined) currentCloses.push(handle.close);
     };
 
-    if (identityOf(directory) === undefined) {
+    if (identity === undefined) {
       let existing = directory;
       const missing: string[] = [];
       while (identityOf(existing) === undefined) {
@@ -473,7 +489,6 @@ export function watchFile(
       return;
     }
 
-    const identity = identityOf(directory);
     watchOne(directory, (eventType, filename) => {
       const current = identityOf(directory);
       if (current === undefined || (identity !== undefined && current !== identity)) {
@@ -504,6 +519,11 @@ export function watchFile(
   if (follow) attach();
   const stopFallback = repeat(pollMs, () => {
     if (stopped) return;
+    if (identityOf(directory) !== directoryIdentity) {
+      attach();
+      report();
+      return;
+    }
     if (fileStat(path) === lastStat) return;
     report();
   });
