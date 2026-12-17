@@ -11,7 +11,13 @@ import {
   openWorld,
   type WorldOptions,
 } from "../fixtures/runner-world.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import {
+  cleanupTempRoots,
+  tempRoot,
+  waitForFile,
+  waitForGone,
+  waitForPid,
+} from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -363,6 +369,176 @@ describe("the commit a review read", () => {
     (await again.adapter.session()).end("done");
     expect((await again.reach(w.review.id, done)).review?.commit).toBe(w.read);
     await again.runner.stop();
+  });
+});
+
+describe("after the server is stopped", () => {
+  test("a prepare cut off by the stop stays at prepare and runs again after a restart", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "prepare-started");
+    const pidFile = join(root, "prepare.pid");
+    const ran = join(root, "prepare-ran");
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    makeProject(folder, { prepare: [script], checks: ["true"], doneBy: "accept" });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    try {
+      await waitForFile(started);
+      const pid = await waitForPid(pidFile);
+      await w.runner.stop();
+      await waitForGone(pid);
+      const stopped = w.runner.tasks.get(task.id);
+      expect(stopped).toMatchObject({ state: "working", step: "prepare" });
+      expect(stopped?.lastFailure).toBeUndefined();
+      expect(stopped?.reason).toBeUndefined();
+      expect(stopped?.messages).toHaveLength(1);
+      w.store.close();
+
+      const again = openWorld({ root });
+      try {
+        const session = await again.adapter.session();
+        expect(session.request.cwd).toBe(again.project().worktreePath(task.id));
+        expect(again.runner.tasks.get(task.id)?.step).toBe("work");
+        expect(readFileSync(ran, "utf8")).toBe("ran\n");
+      } finally {
+        await again.runner.stop();
+        again.store.close();
+      }
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a check cut off by the stop stays at check and runs again after a restart", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "check-started");
+    const pidFile = join(root, "check.pid");
+    const ran = join(root, "check-ran");
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    makeProject(folder, { checks: [script], doneBy: "accept" });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      session.end("done");
+      await waitForFile(started);
+      const pid = await waitForPid(pidFile);
+      await w.runner.stop();
+      await waitForGone(pid);
+      const stopped = w.runner.tasks.get(task.id);
+      expect(stopped).toMatchObject({ state: "working", step: "check", checked: -1, fails: 0 });
+      expect(stopped?.lastFailure).toBeUndefined();
+      expect(stopped?.messages.some((message) => message.text.includes("checks failed"))).toBe(false);
+      w.store.close();
+
+      const again = openWorld({ root });
+      try {
+        const checked = await again.reach(task.id, (current) => current.state === "pending");
+        expect(checked.reason).toBe("waiting for acceptance");
+        expect(checked.checked).toBe(checked.head);
+        expect(readFileSync(ran, "utf8")).toBe("ran\n");
+      } finally {
+        await again.runner.stop();
+        again.store.close();
+      }
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a merge cut off by the stop is redone once after a restart", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    const started = join(root, "merge-started");
+    const pidFile = join(root, "merge.pid");
+    const ran = join(root, "merge-ran");
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: [script], batch: 1 },
+      doneBy: "checks",
+    });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      const before = git(folder, ["rev-list", "--count", "main"]);
+      session.end("done");
+      await waitForFile(started);
+      const pid = await waitForPid(pidFile);
+      await w.runner.stop();
+      await waitForGone(pid);
+      const stopped = w.runner.tasks.get(task.id);
+      expect(stopped).toMatchObject({ state: "working", step: "merge", merged: -1 });
+      expect(stopped?.messages.some((message) => message.text.includes("check of the merged branch failed"))).toBe(false);
+      expect(existsSync(join(folder, "feature.txt"))).toBe(false);
+      w.store.close();
+
+      const again = openWorld({ root });
+      try {
+        const doneTask = await again.reach(task.id, (current) => current.state === "done");
+        expect(doneTask.merged).toBe(doneTask.head);
+        expect(onMain(folder, "feature.txt")).toBe("work");
+        expect(readFileSync(ran, "utf8")).toBe("ran\n");
+        expect(git(folder, ["rev-list", "--count", "main"])).toBe(String(Number(before) + 2));
+        expect(
+          doneTask.messages.some((message) =>
+            message.text.includes("check of the merged branch failed"),
+          ),
+        ).toBe(false);
+      } finally {
+        await again.runner.stop();
+        again.store.close();
+      }
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a merge whose main was already written finishes on restart without applying it again", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, {
+      checks: ["true"],
+      mergedCheck: { commands: ["false"], batch: 1 },
+      doneBy: "accept",
+    });
+    const w = openWorld({ root });
+    const task = w.open("one");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      const commit = git(session.request.cwd, ["rev-parse", "HEAD"]);
+      session.end("done");
+      await w.reach(task.id, pending);
+      w.runner.tasks.accept(task.id, "person");
+      await w.runner.stop();
+      expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "merge" });
+      git(folder, ["merge", "--no-ff", "-m", "merge feature", commit]);
+      const mergedCount = git(folder, ["rev-list", "--count", "main"]);
+      w.store.close();
+
+      const again = openWorld({ root });
+      try {
+        const doneTask = await again.reach(task.id, (current) => current.state === "done");
+        expect(doneTask.merged).toBe(doneTask.head);
+        expect(onMain(folder, "feature.txt")).toBe("work");
+        expect(git(folder, ["rev-list", "--count", "main"])).toBe(mergedCount);
+      } finally {
+        await again.runner.stop();
+        again.store.close();
+      }
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
   });
 });
 
