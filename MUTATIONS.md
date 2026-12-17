@@ -734,6 +734,13 @@ merge.
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
+| 261217-rfpr-M1 | src/tasks/runner.ts | opened the automatic review in the default queue instead of the review queue | automatic review > a pending task gets a review opened in the set queue |
+| 261217-rfpr-M2 | src/tasks/runner.ts | stored only major findings on a review, dropping minor and nit findings | automatic review > a clean review leaves the task pending with the clean reason and findings stored |
+| 261217-rfpr-M3 | src/tasks/runner.ts | omitted the Fix: part of an automatic reply line | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261217-rfpr-M4 | src/tasks/runner.ts | said the review found major problems one time too many | automatic review > after two rounds with majors the task waits in the inbox with the reason |
+| 261217-rfpr-M5 | src/tasks/runner.ts | gave a different reason when the review had no parsable findings block | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
+| 261217-rfpr-M6 | src/tasks/runner.ts | opened a review when the project had no review setting | automatic review > no review setting means no review is opened |
+| 261217-rfpr-M7 | src/tasks/tasks.ts | did not stop the automatic review when the opener replied | automatic review > an opener's reply stops the automatic round in progress |
 | 261217-s76j-M38 | src/connection/stream.ts | left the store watcher registered when the stream closed during its replay | a chat's stream > a resume whose backlog is over the limit closes during the replay and releases both watchers |
 | 261217-s76j-M39 | src/connection/stream.ts | closed a stream as soon as one event took it past the limit, though its client reads | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
 | 261217-s76j-M40 | src/connection/stream.ts | sent the agent's output as one event whatever its size | a chat's stream > a reply over the limit reaches a client that reads, in pieces |
@@ -747,3 +754,20 @@ merge.
 | 261217-8hpq-M5 | src/connection/tools.ts | allowed before 0 and above the message count | long results > read_task refuses before outside a message index from 1 to the total |
 | 261217-8hpq-M6 | src/connection/tools.ts | refused an empty chat before with the range message | long results > read_task refuses before on an empty chat with no messages |
 | 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-rfpr-M8 | src/tasks/runner.ts | did not treat an existing opener-opened review at the commit as already opened | automatic review > no second review when the opener already opened one at that commit |
+| 261217-rfpr-M9 | src/tasks/runner.ts | ignored an existing automatic review at the commit when deciding to open one | automatic review > no duplicate review after a restart; automatic review > no duplicate review after a settings reread |
+| 261217-rfpr-M10 | src/tasks/runner.ts | opened a review for a task that changed no code | automatic review > no review for a task that changed no code |
+| 261217-rfpr-M11 | src/tasks/runner.ts | opened a review for a task whose checks did not pass | automatic review > no review for a task whose checks did not pass |
+| 261217-rfpr-M12 | src/tasks/findings.ts | accepted a finding with an unknown severity | automatic review > a findings block with a bad severity is not parsed |
+| 261217-rfpr-M13 | src/tasks/findings.ts | treated a findings block that is not a list as empty findings | automatic review > a findings block that is not a list is not parsed |
+| 261217-rfpr-M14 | src/tasks/findings.ts | treated a missing findings block as empty findings | automatic review > a review with no parsable findings block waits with its reason and sends nothing |
+| 261217-rfpr-M15 | src/tasks/findings.ts | used the first findings block instead of the last | automatic review > the last findings block wins over an earlier quoted one |
+| 261217-rfpr-M16 | src/projects/review.ts | stopped refusing acceptance for a major or critical finding | automatic review > a person accepts past major or critical findings, the opener cannot |
+| 261217-rfpr-M17 | src/projects/review.ts | let an opener accept past findings with the confirmation flag | automatic review > a person accepts past major or critical findings, the opener cannot |
+| 261217-rfpr-M18 | src/projects/review.ts | stopped refusing acceptance when the review read an older commit | automatic review > accepting is refused when the latest review read an older commit |
+| 261217-rfpr-M19 | src/tasks/runner.ts | recorded the server's reply without the server as its sender | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M20 | src/tasks/runner.ts | passed a finding's file through without cleaning its control characters | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M21 | src/tasks/tasks.ts | did not reset the review series on a reply from the opener or the person | automatic review > the round count resets when the opener or the person replies |
+| 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
+| 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |

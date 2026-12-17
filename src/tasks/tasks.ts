@@ -66,6 +66,7 @@ import type {
   TaskCheckRunner,
   TaskDoneRule,
   TaskFilter,
+  TaskFinding,
   TaskMerger,
   TaskMessage,
   TaskOwner,
@@ -530,6 +531,10 @@ class TaskService implements Tasks {
     }
     const now = at ?? this.clock();
     const map = taskMap(this.store);
+    const maxOrder = [...map.values()].reduce(
+      (max, item) => Math.max(max, item.createdOrder ?? 0),
+      0,
+    );
     let id: string;
     if (input.id !== undefined) {
       assertName(input.id, "task id");
@@ -557,6 +562,9 @@ class TaskService implements Tasks {
               commit: requireText(input.review.commit, "review.commit"),
             },
           }),
+      ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+      ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
+      createdOrder: maxOrder + 1,
       owner: input.owner,
       opener: input.opener,
       rules,
@@ -935,6 +943,8 @@ class TaskService implements Tasks {
     const message = requireText(text, "reply");
     const now = this.clock();
     const sender = options.sender;
+    const fromPersonOrOpener = sender?.type !== "server";
+    if (fromPersonOrOpener) this.cancelAutomaticRound(task, now);
     const posted = {
       text: message,
       time: now,
@@ -949,6 +959,9 @@ class TaskService implements Tasks {
       acceptedBy: undefined,
       unchecked: undefined,
       unworked: true,
+      ...(fromPersonOrOpener && task.review === undefined
+        ? { reviewSeries: (task.reviewSeries ?? 0) + 1 }
+        : {}),
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
@@ -1809,6 +1822,46 @@ class TaskService implements Tasks {
       review: { of: task.review.of, commit: requireText(commit, "commit") },
     });
     return saveTask(this.store, next, "tasks:review-read");
+  }
+
+  reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task {
+    const task = this.requireTask(id);
+    if (task.review === undefined) throw new TaskStateError(`task "${id}" is not a review`);
+    const next = changeTask(task, this.clock(), {
+      ...(findings === undefined
+        ? {}
+        : { findings: findings.map((finding) => ({ ...finding })) }),
+      reviewHandled: true,
+    });
+    return saveTask(this.store, next, "tasks:review-findings");
+  }
+
+  reviewWait(id: string, reason: string): Task {
+    const task = this.requireTask(id);
+    const text = requireText(reason, "reason");
+    if (task.state !== "pending" || task.reason === text) return task;
+    const next = changeTask(task, this.clock(), { reason: text });
+    return saveTask(this.store, next, "tasks:review-wait");
+  }
+
+  private cancelAutomaticRound(task: Task, now: number): void {
+    if (task.review !== undefined) return;
+    for (const candidate of taskMap(this.store).values()) {
+      if (candidate.review?.of !== task.id) continue;
+      if (candidate.reviewAutomatic !== true) continue;
+      if (candidate.reviewCancelled === true) continue;
+      if (candidate.reviewHandled === true) continue;
+      if (candidate.state === "closed") continue;
+      if (candidate.state === "done") {
+        saveTask(
+          this.store,
+          changeTask(candidate, now, { reviewCancelled: true }),
+          "tasks:review-stopped",
+        );
+        continue;
+      }
+      this.close(candidate.id);
+    }
   }
 
   async runMerge(id: string): Promise<Task> {

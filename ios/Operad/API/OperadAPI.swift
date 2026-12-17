@@ -253,9 +253,12 @@ public struct OpenTask: Codable, Sendable, Equatable {
 public struct Done: Codable, Sendable, Equatable {
     /// The person confirmed merging although the task's checks failed.
     public var pastFailedChecks: Bool?
+    /// The person confirmed accepting although the latest review has a major or critical finding.
+    public var pastReviewFindings: Bool?
 
-    public init(pastFailedChecks: Bool? = nil) {
+    public init(pastFailedChecks: Bool? = nil, pastReviewFindings: Bool? = nil) {
         self.pastFailedChecks = pastFailedChecks
+        self.pastReviewFindings = pastReviewFindings
     }
 }
 
@@ -746,7 +749,8 @@ public struct OperadAPI: Sendable {
     }
 
     /// Done: accept the task, which merges what it changed. A task whose checks failed is merged
-    /// only with pastFailedChecks.
+    /// only with pastFailedChecks, and a task whose latest review has a major or critical finding
+    /// is accepted only with pastReviewFindings.
     public func doneTask(task: String, body: Done? = nil) async throws -> TaskSummary {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/done", query: [], body: body ?? Done())
     }
