@@ -11,6 +11,7 @@ export * from "./flaky.ts";
 export * from "./commands.ts";
 export * from "./worktree.ts";
 export * from "./state.ts";
+export * from "./home-projects.ts";
 export * from "./merge.ts";
 export * from "./projects.ts";
 export * from "./review.ts";

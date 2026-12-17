@@ -299,4 +299,24 @@ describe("project log folders", () => {
       expect(folder).not.toContain("\\");
     }
   });
+
+  test("distinct project ids give distinct folders and safe names stay as they are", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const long = "x".repeat(120);
+    const ids = [
+      "a/b",
+      "a\\b",
+      "a_b",
+      ".x",
+      "_x",
+      `${long}-one`,
+      `${long}-two`,
+      "",
+    ];
+    const folders = ids.map((id) => basename(projectLogDirectory(home, id)));
+    expect(new Set(folders).size).toBe(ids.length);
+    expect(projectLogDirectory(home, "a_b")).toBe(join(home, "logs", "a_b"));
+    expect(projectLogDirectory(home, "_x")).toBe(join(home, "logs", "_x"));
+  });
 });

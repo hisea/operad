@@ -22,7 +22,7 @@ export interface ProjectLogLocation {
   readonly projectPath: string;
   readonly projectId?: string | undefined;
   readonly logDirectory?: string | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
 }
 
 /** Where a project's prepare, check and merge logs go, under the server home. */
@@ -38,9 +38,6 @@ export function projectLogDirectory(home: string, project: string): string {
 /** A project's log folder from a caller's options, defaulting under the server home. */
 export function projectLogDirectoryFor(options: ProjectLogLocation): string {
   if (options.logDirectory !== undefined) return options.logDirectory;
-  if (options.home === undefined || options.home.length === 0) {
-    throw new Error("project logs need the server home");
-  }
   return projectLogDirectory(options.home, options.projectId ?? basename(options.projectPath));
 }
 
@@ -159,13 +156,14 @@ export interface ProjectLogger {
 
 /** A name safe for a log file or folder, bounded so a long task id cannot break the filesystem. */
 export function safeLogName(name: string): string {
+  if (name.length > 0 && name.length <= 100 && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) {
+    return name;
+  }
   const cleaned = name.replace(/[^A-Za-z0-9._-]/g, "_");
   const safe = cleaned.replace(/^\.+/, (dots) => "_".repeat(dots.length)) || "_";
-  if (safe.length <= 100) return safe;
-  const hash = createHash("sha256").update(safe).digest("hex").slice(0, 8);
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 8);
   return `${safe.slice(0, 90)}-${hash}`;
 }
-
 /**
  * Creates a log file under `directory` and returns a writer that appends to it
  * and caps it when it grows past the head and tail limits.

@@ -1,7 +1,7 @@
 /** In auto mode a background task asks nothing: its refused command adds no question to the inbox. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ClaudeAdapter,
@@ -16,6 +16,12 @@ import { makeProject, until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
+
+function writeHome(home: string, folder: string, agents: Record<string, unknown>): void {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: folder } } }));
+  writeFileSync(join(home, "agents.json"), JSON.stringify(agents));
+}
 
 describe("a background run", () => {
   test("refuses a call that would ask and adds no question to list_inbox", async () => {
@@ -55,14 +61,17 @@ describe("a background run", () => {
       ),
     });
     const store = openStore({ path: join(root, "store.sqlite") });
+    const home = join(root, "home");
+    const agents = {
+      agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
+    };
+    writeHome(home, folder, agents);
     const runner = openRunner({
       store,
       adapters: [adapter],
-      agents: {
-        agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
-      },
+      agents,
       projects: [{ id: "p", path: folder }],
-      home: join(root, "home"),
+      home,
     });
     const server = startMcpServer({
       store,
@@ -142,14 +151,17 @@ describe("a background run", () => {
         ),
       });
       const store = openStore({ path: join(root, "store.sqlite") });
+      const home = join(root, "home");
+      const agents = {
+        agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
+      };
+      writeHome(home, folder, agents);
       const runner = openRunner({
         store,
         adapters: [adapter],
-        agents: {
-          agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
-        },
+        agents,
         projects: [{ id: "p", path: folder }],
-        home: join(root, "home"),
+        home,
       });
       const server = startMcpServer({
         store,

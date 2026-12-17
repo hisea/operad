@@ -73,7 +73,7 @@ export interface ProjectRunnerOptions {
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
 }
@@ -91,7 +91,7 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     settings,
     ...(options.store === undefined ? {} : { store: options.store }),
     ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
-    ...(options.home === undefined ? {} : { home: options.home }),
+    home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
@@ -139,7 +139,7 @@ function passedCheck(log = "", changed?: boolean): CheckRunOutcome {
 async function clearCheckGates(
   projectPath: string,
   parentGate: string,
-  home: string | undefined,
+  home: string,
   keepRunId: string,
 ): Promise<void> {
   let entries: string[] = [];
@@ -353,7 +353,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
         ...(context.store === undefined ? {} : { store: context.store }),
         ...(context.logDirectory === undefined ? {} : { logDirectory: context.logDirectory }),
-        ...(context.home === undefined ? {} : { home: context.home }),
+        home: context.home,
         ...(context.env === undefined ? {} : { env: context.env }),
         ...(context.clock === undefined ? {} : { clock: context.clock }),
         task,
@@ -538,7 +538,7 @@ export interface ProjectsOptions {
   /** An already opened tasks module; otherwise one is opened with these runners. */
   readonly tasks?: Tasks | undefined;
   readonly settings?: ProjectSettings | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
   readonly logDirectory?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
@@ -559,6 +559,8 @@ export interface Projects {
   readonly checkRunner: TaskCheckRunner;
   readonly merger: TaskMerger;
   settings(): ResolvedProjectSettings;
+  /** Uses already validated settings for opens, prepares, checks and merges after this call. */
+  applySettings(settings: ResolvedProjectSettings): void;
   reloadSettings(): Promise<ResolvedProjectSettings>;
   openTask(input: ProjectTaskInput): Task;
   ensureWorktree(taskId: string, options?: Partial<EnsureWorktreeOptions>): WorktreeResult;
@@ -588,7 +590,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
     store: options.store,
     ...(logDirectory === undefined ? {} : { logDirectory }),
-    ...(options.home === undefined ? {} : { home: options.home }),
+    home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   };
@@ -600,7 +602,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         settings,
         store: options.store,
         ...(logDirectory === undefined ? {} : { logDirectory }),
-        ...(options.home === undefined ? {} : { home: options.home }),
+        home: options.home,
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         task,
@@ -620,7 +622,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     settings,
     store: options.store,
     ...(logDirectory === undefined ? {} : { logDirectory }),
-    ...(options.home === undefined ? {} : { home: options.home }),
+    home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   };
@@ -659,6 +661,10 @@ export function openProjects(options: ProjectsOptions): Projects {
     checkRunner,
     merger,
     settings: () => settings,
+    applySettings(next) {
+      settings = resolveProjectSettings(next);
+      if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
+    },
     async reloadSettings() {
       settings = resolveProjectSettings(await loadProjectSettings(projectPath));
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);

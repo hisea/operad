@@ -230,7 +230,7 @@ export type StartDecision =
   | {
       readonly ok: false;
       readonly reason: string;
-      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent" | "merge";
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent" | "merge" | "project";
     };
 
 export interface StartOptions {
@@ -368,6 +368,8 @@ export interface Tasks {
   confirmRepeating(id: string): Task;
   /** Uses new project queue settings for later starts and opens. */
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void;
+  /** A project left the home: clear its settings and leave its queued tasks waiting. */
+  unserveProject(projectId: string): void;
   /** Uses new project queue settings for every project. */
   setQueues(settings: ProjectSettings): void;
   /** Uses new home agent settings for later starts. */

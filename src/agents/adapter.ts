@@ -186,6 +186,8 @@ export interface AgentSession {
 export interface AgentAdapter {
   /** The name the home's settings use for this agent. */
   readonly name: string;
+  /** Changes the model later sessions use; a running session keeps its own. */
+  setModel?(model: string | undefined): void;
   start(request: AgentStartRequest): Promise<AgentSession>;
   resume(request: AgentResumeRequest): Promise<AgentSession>;
 }

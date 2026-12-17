@@ -304,6 +304,7 @@ class TaskService implements Tasks {
   private homeAgents: AgentsSettings;
   private readonly agentPlaces = new Map<string, AgentPlace>();
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
+  private readonly unservedProjects = new Set<string>();
   private globalProjectSettings: ProjectSettings | undefined;
   private readonly active = new Map<string, AbortController>();
   private frontCounter = 0;
@@ -403,6 +404,20 @@ class TaskService implements Tasks {
 
   private settingsFor(task: Task): ProjectSettings | undefined {
     return this.settingsForOwner(task.owner);
+  }
+
+  private unservedReason(task: Task): string | undefined {
+    return task.owner.type === "project" && this.unservedProjects.has(task.owner.id)
+      ? `project "${task.owner.id}" is not served`
+      : undefined;
+  }
+
+  private queuedReasonFor(
+    task: Task,
+    map: ReadonlyMap<string, Task>,
+    now: number,
+  ): string {
+    return this.unservedReason(task) ?? queuedReason(task, map, now);
   }
 
   private queueConfigForOwner(owner: TaskOwner, queue: string): QueueSettings | undefined {
@@ -758,7 +773,9 @@ class TaskService implements Tasks {
       ...(last === undefined ? {} : { repeatAfter: last }),
     });
     if (next.state === "queued") {
-      next = changeTask(next, now, { reason: queuedReason(next, taskMap(this.store), now) });
+      next = changeTask(next, now, {
+        reason: this.queuedReasonFor(next, taskMap(this.store), now),
+      });
     }
     return saveTask(this.store, next, "tasks:confirmed");
   }
@@ -776,7 +793,23 @@ class TaskService implements Tasks {
       this.globalProjectSettings = settings;
       return;
     }
+    this.unservedProjects.delete(projectId);
     this.projectSettingsByOwner.set(projectId, settings);
+  }
+
+  unserveProject(projectId: string): void {
+    this.projectSettingsByOwner.delete(projectId);
+    this.projectSettingsByOwner.delete(`project:${projectId}`);
+    this.unservedProjects.add(projectId);
+    const now = this.clock();
+    const map = taskMap(this.store);
+    for (const task of map.values()) {
+      if (task.owner.type !== "project" || task.owner.id !== projectId) continue;
+      if (task.state !== "queued") continue;
+      const reason = this.queuedReasonFor(task, map, now);
+      if (task.reason === reason) continue;
+      saveTask(this.store, changeTask(task, now, { reason }), "tasks:waiting");
+    }
   }
 
   setQueues(settings: ProjectSettings): void {
@@ -879,7 +912,7 @@ class TaskService implements Tasks {
       return changeTask(invalidated, now, {
         state: "queued",
         step: undefined,
-        reason: queuedReason(task, map, now),
+        reason: this.queuedReasonFor(task, map, now),
         agent: undefined,
       });
     }
@@ -1075,6 +1108,14 @@ class TaskService implements Tasks {
         ok: false,
         reason: `task is ${task.state}`,
         blockedBy: "state",
+      };
+    }
+    const unserved = this.unservedReason(task);
+    if (unserved !== undefined) {
+      return {
+        ok: false,
+        reason: unserved,
+        blockedBy: "project",
       };
     }
     if (isRepeatTemplate(task)) {
@@ -1928,6 +1969,10 @@ class TaskService implements Tasks {
     afterChanged = false,
   ): Task {
     if (task.state === "queued") {
+      const unserved = this.unservedReason(task);
+      if (unserved !== undefined) {
+        return changeTask(task, now, { reason: unserved });
+      }
       const closed = unwaivedClosedAfter(task, map);
       if (closed.length > 0) {
         return changeTask(task, now, {
@@ -1956,7 +2001,7 @@ class TaskService implements Tasks {
         return changeTask(task, now, {
           state: "queued",
           step: undefined,
-          reason: queuedReason(task, map, now),
+          reason: this.queuedReasonFor(task, map, now),
           mergingRevision: undefined,
         });
       }
@@ -2030,6 +2075,10 @@ class TaskService implements Tasks {
         readonly reason: string;
         readonly blockedBy: "queue" | "agent";
       } {
+    const unserved = this.unservedReason(task);
+    if (unserved !== undefined) {
+      return { ok: false, reason: unserved, blockedBy: "queue" };
+    }
     if (mergesOnStart(task)) return { ok: true };
     if (this.queueConfigFor(task) === undefined) {
       const settings = this.settingsFor(task);

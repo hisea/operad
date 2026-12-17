@@ -58,7 +58,7 @@ export interface MergeContext {
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
@@ -121,10 +121,10 @@ export async function recreateGateWorktree(
   projectPath: string,
   gate: string,
   base: string,
-  home: string | undefined,
+  home: string,
 ): Promise<string | undefined> {
   if (existsSync(gate) || isRegistered(projectPath, gate)) {
-    if (home !== undefined) await releaseFolder(home, gate);
+    await releaseFolder(home, gate);
     if (isRegistered(projectPath, gate)) {
       const removed = git(projectPath, ["worktree", "remove", "--force", gate]);
       if (!removed.ok) {
@@ -147,9 +147,9 @@ export async function recreateGateWorktree(
 async function removeGate(
   projectPath: string,
   gate: string,
-  home: string | undefined,
+  home: string,
 ): Promise<void> {
-  if (home !== undefined) await releaseFolder(home, gate);
+  await releaseFolder(home, gate);
   if (isRegistered(projectPath, gate)) {
     const removed = git(projectPath, ["worktree", "remove", "--force", gate]);
     if (!removed.ok) {
@@ -769,7 +769,7 @@ export function mergeContextOf(options: {
   readonly settings?: ProjectSettings | undefined;
   readonly store?: Store | undefined;
   readonly logDirectory?: string | undefined;
-  readonly home?: string | undefined;
+  readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
 }): MergeContext {
@@ -779,7 +779,7 @@ export function mergeContextOf(options: {
     settings: options.settings,
     ...(options.store === undefined ? {} : { store: options.store }),
     ...(options.logDirectory === undefined ? {} : { logDirectory: options.logDirectory }),
-    ...(options.home === undefined ? {} : { home: options.home }),
+    home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   };
