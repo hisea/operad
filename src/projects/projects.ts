@@ -520,6 +520,7 @@ export function openProjectTask(
     ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
     ...(input.review === undefined ? {} : { review: input.review }),
     ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+    ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
     ...(input.model === undefined ? {} : { model: input.model }),
     owner: input.owner,
     opener: input.opener,

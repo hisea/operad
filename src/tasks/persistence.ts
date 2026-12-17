@@ -197,6 +197,7 @@ function decodeTask(stored: StoredObject): Task {
   const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
   const findings = decodeFindings(data.findings);
+  const reviewSeries = optionalNumber(data.reviewSeries);
   const createdOrder = optionalNumber(data.createdOrder);
   const reports = decodeReports(data.reports);
   return {
@@ -209,6 +210,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
     ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
     ...(data.reviewCancelled === true ? { reviewCancelled: true } : {}),
+    ...(reviewSeries === undefined ? {} : { reviewSeries }),
     ...(createdOrder === undefined ? {} : { createdOrder }),
     ...(reports === undefined ? {} : { reports }),
     owner: {
@@ -307,6 +309,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.reviewAutomatic === true) data.reviewAutomatic = true;
   if (task.reviewHandled === true) data.reviewHandled = true;
   if (task.reviewCancelled === true) data.reviewCancelled = true;
+  if (task.reviewSeries !== undefined) data.reviewSeries = task.reviewSeries;
   if (task.createdOrder !== undefined) data.createdOrder = task.createdOrder;
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;

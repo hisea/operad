@@ -127,8 +127,10 @@ export interface Task {
   readonly reviewAutomatic?: boolean | undefined;
   /** Internal: the server already read this review's result. */
   readonly reviewHandled?: boolean | undefined;
-  /** Internal: an opener reply stopped this review's automatic round. */
+  /** Internal: an opener or person reply stopped this review's automatic round. */
   readonly reviewCancelled?: boolean | undefined;
+  /** Internal: the series of automatic review rounds; a reply starts a new one. */
+  readonly reviewSeries?: number | undefined;
   /** Internal: creation order, used to pick the latest review. */
   readonly createdOrder?: number | undefined;
   readonly reports?: readonly TaskReport[] | undefined;
@@ -232,6 +234,8 @@ export interface OpenTaskInput {
   readonly review?: TaskReview | undefined;
   /** Internal: the server opens this review itself. */
   readonly reviewAutomatic?: boolean | undefined;
+  /** Internal: the reviewed task's review series when the server opened this review. */
+  readonly reviewSeries?: number | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
   readonly rules: TaskRuleInput;
@@ -310,6 +314,11 @@ export interface AcceptOptions {
    * without passing them. No agent may (ADR 0002 D5).
    */
   readonly pastFailedChecks?: boolean | undefined;
+  /**
+   * A person confirmed, on a client, accepting a task past a critical or major
+   * review finding. No agent may (ADR 0002 D6).
+   */
+  readonly pastReviewFindings?: boolean | undefined;
 }
 
 /** A project's queues, or one project's settings in a map keyed by project id. */

@@ -58,10 +58,11 @@ export function acceptProjectTask(
     if (
       latest?.findings?.some(
         (finding) => finding.severity === "critical" || finding.severity === "major",
-      ) === true
+      ) === true &&
+      !(by === "person" && options.pastReviewFindings === true)
     ) {
       throw new TaskStateError(
-        `the latest review of task "${taskId}" has major or critical findings; reply to the task to fix them`,
+        `the latest review of task "${taskId}" has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them`,
       );
     }
   }

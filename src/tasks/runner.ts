@@ -89,6 +89,8 @@ export interface RunnerDoneOptions {
   readonly by: TaskAcceptActor;
   /** The person confirmed merging although the checks failed. */
   readonly pastFailedChecks?: boolean | undefined;
+  /** The person confirmed accepting past a critical or major review finding. */
+  readonly pastReviewFindings?: boolean | undefined;
 }
 
 export interface Runner {
@@ -167,8 +169,19 @@ export function taskAccess(settings: ResolvedProjectSettings, review: boolean): 
   });
 }
 
+export const MAX_FINDING_FIELD_CHARS = 200;
+
 function oneLine(text: string): string {
-  return text.replace(/\r?\n/g, " ").trim();
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findingField(text: string): string {
+  const line = oneLine(text);
+  if (line.length <= MAX_FINDING_FIELD_CHARS) return line;
+  return `${line.slice(0, MAX_FINDING_FIELD_CHARS - 1)}…`;
 }
 
 function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
@@ -623,6 +636,7 @@ class TaskRunner implements Runner {
       sender: { type: "server" },
       review: { of: task.id, commit },
       reviewAutomatic: true,
+      reviewSeries: task.reviewSeries ?? 0,
       rules: { queue: review.queue },
     });
     this.schedule();
@@ -639,6 +653,7 @@ class TaskRunner implements Runner {
     if (review === undefined) return;
     const findings = parseFindingsBlock(task.result ?? "");
     this.tasks.reviewFinished(task.id, findings);
+    if (task.reviewAutomatic !== true) return;
     if (task.reviewCancelled === true) return;
     const reviewed = this.tasks.get(task.review.of);
     if (
@@ -664,6 +679,8 @@ class TaskRunner implements Runner {
       .filter(
         (candidate) =>
           candidate.review?.of === reviewed.id &&
+          candidate.reviewAutomatic === true &&
+          (candidate.reviewSeries ?? 0) === (reviewed.reviewSeries ?? 0) &&
           candidate.reviewCancelled !== true &&
           candidate.findings?.some(
             (finding) => finding.severity === "critical" || finding.severity === "major",
@@ -678,9 +695,12 @@ class TaskRunner implements Runner {
     }
     const lines = majors.map(
       (finding) =>
-        `${finding.severity} ${finding.file}:${finding.line}: ${oneLine(finding.summary)} Fix: ${oneLine(finding.fix)}`,
+        `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
     );
-    this.tasks.reply(reviewed.id, lines.join("\n"), { sender: { type: "server" } });
+    const header = `These are findings from the review of task ${reviewed.id}:`;
+    this.tasks.reply(reviewed.id, `${header}\n${lines.join("\n")}`, {
+      sender: { type: "server" },
+    });
     this.schedule();
   }
 

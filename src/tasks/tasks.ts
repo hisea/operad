@@ -563,6 +563,7 @@ class TaskService implements Tasks {
             },
           }),
       ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+      ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
       createdOrder: maxOrder + 1,
       owner: input.owner,
       opener: input.opener,
@@ -942,7 +943,8 @@ class TaskService implements Tasks {
     const message = requireText(text, "reply");
     const now = this.clock();
     const sender = options.sender;
-    if (sender?.type !== "server") this.cancelAutomaticRound(task, now);
+    const fromPersonOrOpener = sender?.type !== "server";
+    if (fromPersonOrOpener) this.cancelAutomaticRound(task, now);
     const posted = {
       text: message,
       time: now,
@@ -957,6 +959,9 @@ class TaskService implements Tasks {
       acceptedBy: undefined,
       unchecked: undefined,
       unworked: true,
+      ...(fromPersonOrOpener && task.review === undefined
+        ? { reviewSeries: (task.reviewSeries ?? 0) + 1 }
+        : {}),
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
