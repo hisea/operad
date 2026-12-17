@@ -112,6 +112,29 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** Every running attempt, so a runner's stop can wait for its commands and gate. */
+const landingAttempts = new Set<Promise<AttemptResult>>();
+
+function trackAttempt(promise: Promise<AttemptResult>): Promise<AttemptResult> {
+  landingAttempts.add(promise);
+  void promise.then(
+    () => {
+      landingAttempts.delete(promise);
+    },
+    () => {
+      landingAttempts.delete(promise);
+    },
+  );
+  return promise;
+}
+
+/** Waits until every merge attempt has stopped its commands and removed its gate. */
+export async function waitForMergeAttempts(): Promise<void> {
+  while (landingAttempts.size > 0) {
+    await Promise.allSettled([...landingAttempts]);
+  }
+}
+
 /** One signal that aborts when any request's signal aborts. */
 function combineAbortSignals(signals: readonly AbortSignal[]): {
   readonly signal: AbortSignal;
@@ -379,12 +402,13 @@ async function attemptLand(
             ? undefined
             : readCheckRecord(context.store, projectPath, entry.task.id);
         const work = record?.work ?? [];
+        const branchHead = commitOf(projectPath, workBranch(entry.task.id)) ?? entry.sha;
+        const landed = (commit: string): boolean =>
+          commit === base || isAncestor(projectPath, commit, base);
         const allMerged =
-          work.length > 0 &&
-          work.every(
-            (commit) =>
-              commit === base || isAncestor(projectPath, commit, base),
-          );
+          work.length > 0
+            ? work.every(landed)
+            : branchHead.length > 0 && landed(branchHead);
         if (allMerged) {
           // Every recorded commit already reached main: a retry after main was
           // written, or the commits were merged by hand or another task.
@@ -561,11 +585,13 @@ async function processSingle(entry: MergeEntry): Promise<void> {
   }
   let attempt: AttemptResult;
   try {
-    attempt = await attemptLand(
-      [entry],
-      contextSettings(request.context),
-      request.context,
-      `merge-${entry.task.id}-r${request.task.head}`,
+    attempt = await trackAttempt(
+      attemptLand(
+        [entry],
+        contextSettings(request.context),
+        request.context,
+        `merge-${entry.task.id}-r${request.task.head}`,
+      ),
     );
   } catch (error) {
     rejectRequest(request, error);
@@ -606,7 +632,7 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   const logName = `merge-batch-${entries.length}-${leader.task.id}`;
   let attempt: AttemptResult;
   try {
-    attempt = await attemptLand(entries, settings, context, logName);
+    attempt = await trackAttempt(attemptLand(entries, settings, context, logName));
   } catch (error) {
     for (const entry of entries) rejectRequest(entry.request, error);
     return;

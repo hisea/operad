@@ -13,11 +13,13 @@ import {
   openStore,
   prepareNothingAnswer,
   readCheckRecord,
+  recreateGateWorktree,
   runCheckCommands,
   runPrepareCommands,
   runProjectChecks,
+  saveCheckRecord,
 } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitUntil } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -1199,7 +1201,7 @@ describe("projects rework fixes", () => {
       });
       expect(outcome.passed).toBe(false);
       expect(outcome.reason).toBe("cancelled");
-      expect(readCheckRecord(store, repo, "t1")?.passed).toBe(false);
+      expect(readCheckRecord(store, repo, "t1")).toBeUndefined();
     } finally {
       store.close();
     }
@@ -1408,6 +1410,128 @@ describe("projects rework fixes", () => {
       expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();
+    }
+  });
+
+  test("a prepare already aborted before it starts runs no command", async () => {
+    const { root, repo } = await makeRepo();
+    const marker = join(root, "prepared");
+    writeSettings(repo, {
+      prepare: [`touch '${marker}'`],
+      checks: ["true"],
+      doneBy: "checks",
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      const controller = new AbortController();
+      controller.abort();
+      const outcome = await projects.runPrepare("t1", controller.signal);
+      expect(outcome.kind).toBe("skipped");
+      expect(existsSync(marker)).toBe(false);
+      expect(projects.tasks.get("t1")).toMatchObject({ state: "working", step: "prepare" });
+    } finally {
+      store.close();
+    }
+  });
+
+  test("aborting one request in a merge batch cancels the batch command and checks the rest alone", async () => {
+    const { root, repo } = await makeRepo();
+    const started = join(root, "started");
+    const aborted = join(root, "aborted");
+    const release = join(root, "release");
+    const countFile = join(root, "count");
+    const script = [
+      `n=$(cat '${countFile}' 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > '${countFile}'`,
+      `if [ "$n" = 1 ]; then`,
+      `  trap 'touch "${aborted}"; exit 143' TERM`,
+      `  touch '${started}'`,
+      `  while [ ! -f '${release}' ]; do sleep 0.02; done`,
+      "  exit 1",
+      "fi",
+      "exit 0",
+    ].join("\n");
+    writeSettings(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: [script], batch: 2 },
+      queues: { default: { places: 2 } },
+      doneBy: "checks",
+      check: { rerun: 0, flakyTask: 2 },
+    });
+    const { store, projects } = openProject(root, repo);
+    try {
+      await prepareTaskForMerge(projects, "a", "a.txt");
+      await prepareTaskForMerge(projects, "b", "b.txt");
+      const first = projects.runMerge("a");
+      const second = projects.runMerge("b");
+      await waitForFile(started);
+      projects.tasks.reply("b", "later");
+      let failure: unknown;
+      try {
+        await waitUntil(() => existsSync(aborted), 3_000);
+      } catch (error) {
+        failure = error;
+      }
+      writeFileSync(release, "go\n");
+      const [a, b] = await Promise.all([first, second]);
+      if (failure !== undefined) throw failure;
+      expect(a.state).toBe("done");
+      expect(b.state).toBe("queued");
+      expect(readFileSync(countFile, "utf8").trim()).toBe("2");
+      expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("line\n");
+      expect(existsSync(join(repo, "b.txt"))).toBe(false);
+    } finally {
+      writeFileSync(release, "go\n");
+      store.close();
+    }
+  });
+
+  test("recreateGateWorktree removes a leftover gate and its uncommitted files", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, { checks: ["true"], doneBy: "checks" });
+    const home = join(root, "home");
+    const { store, projects } = openProject(root, repo, home);
+    try {
+      const base = git(repo, ["rev-parse", "HEAD"]);
+      const gate = gateWorktreePath(repo, projects.settings(), "merge-queue");
+      mkdirSync(join(gate, ".."), { recursive: true });
+      git(repo, ["worktree", "add", "--detach", gate, base]);
+      writeFileSync(join(gate, "leftover.txt"), "leftover\n");
+      expect(await recreateGateWorktree(repo, gate, base, home)).toBeUndefined();
+      expect(git(gate, ["rev-parse", "HEAD"])).toBe(base);
+      expect(existsSync(join(gate, "leftover.txt"))).toBe(false);
+      expect(git(repo, ["worktree", "list", "--porcelain"]).split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("missing or empty check work falls back to the branch head's ancestry", async () => {
+    for (const variant of ["missing", "empty"] as const) {
+      const { root, repo } = await makeRepo();
+      writeSettings(repo, {
+        checks: ["true"],
+        mergedCheck: { commands: ["false"], batch: 1 },
+        doneBy: "checks",
+        check: { rerun: 0, flakyTask: 2 },
+      });
+      const { store, projects } = openProject(root, repo);
+      try {
+        const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
+        if (variant === "missing") {
+          store.remove("project-check", `${repo}/t1`, "test:remove-check-record");
+        } else {
+          const record = readCheckRecord(store, repo, "t1");
+          if (record === undefined) throw new Error("missing check record");
+          saveCheckRecord(store, repo, { ...record, work: [] });
+        }
+        git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
+        const result = await projects.runMerge("t1");
+        expect(result.state).toBe("done");
+        expect(result.merged).toBe(1);
+      } finally {
+        store.close();
+      }
     }
   });
 

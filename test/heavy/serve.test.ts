@@ -196,6 +196,68 @@ describe("operad serve", () => {
     }
   });
 
+  test("serve waits for a merge command that ignores TERM before it exits", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const repo = join(root, "repo");
+    const pidFile = join(root, "merge.pid");
+    const childPidFile = join(root, "merge-child.pid");
+    const marker = join(root, "merge.started");
+    const script = [
+      "trap '' TERM",
+      `echo $$ > '${pidFile}'`,
+      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `echo $! > '${childPidFile}'`,
+      `touch '${marker}'`,
+      "wait",
+    ].join("\n");
+    makeProject(repo, {
+      checks: ["true"],
+      mergedCheck: { commands: [script], batch: 1 },
+      doneBy: "checks",
+    });
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
+    const port = freePort();
+    const first = await startServe(home, port);
+    let commandPid: number | undefined;
+    let childPid: number | undefined;
+    try {
+      const made = await output(operad(home, ["serve", "token", "--project", "p"], port));
+      expect(made.code).toBe(0);
+      const token = made.out.trim();
+      const client = { server: { url: `http://127.0.0.1:${port}/mcp` }, token } as unknown as Fixture;
+      const receipt = await ok(client, "open_task", { project: "p", title: "one", text: "do one" });
+      expect(String(receipt.task)).toMatch(/^\d{6}-/);
+      await waitForFile(marker);
+      commandPid = await waitForPid(pidFile);
+      childPid = await waitForPid(childPidFile);
+
+      const startedAt = Date.now();
+      first.kill("SIGTERM");
+      await waitUntil(() => first.exitCode !== null, 4_000);
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      expect(await first.exited).toBe(0);
+      expect(existsSync(join(repo, ".operad-worktrees", ".gates", "merge-queue"))).toBe(false);
+      await waitForGone(commandPid, 250);
+      await waitForGone(childPid, 250);
+      expect(existsSync(join(home, "serve.json"))).toBe(false);
+    } finally {
+      for (const pid of [commandPid, childPid]) {
+        if (pid === undefined) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      if (first.exitCode === null) {
+        first.kill("SIGKILL");
+        await first.exited;
+      }
+    }
+  });
+
   test("doctor lines on a home with a broken projects file", async () => {
     const root = await tempRoot();
     writeFileSync(join(root, "projects.json"), "{ nope");
