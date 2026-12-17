@@ -262,7 +262,14 @@ export interface InboxQuestion {
   readonly task?: TaskSummary;
 }
 
-export type InboxItem = InboxTask | InboxQuestion;
+/** A Tailscale login link waiting for the person. */
+export interface InboxLogin {
+  readonly kind: "login";
+  readonly prompt: string;
+  readonly url: string;
+}
+
+export type InboxItem = InboxTask | InboxQuestion | InboxLogin;
 
 export interface Inbox {
   readonly items: readonly InboxItem[];
@@ -478,7 +485,10 @@ export interface OperadClient {
    * follow it from.
    */
   readChat(chat: string, signal?: AbortSignal): Promise<Chat>;
-  /** The inbox: pending tasks and the questions agents ask the person. */
+  /**
+   * The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link
+   * when the tailnet node waits for one.
+   */
   readInbox(signal?: AbortSignal): Promise<Inbox>;
   /** One project. */
   readProject(project: string, signal?: AbortSignal): Promise<Project>;

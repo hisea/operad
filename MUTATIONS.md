@@ -772,6 +772,18 @@ merge.
 | 261217-zxrq-M6 | src/tasks/tasks.ts | opened a proposed task queued instead of waiting in the inbox for the person | a bot's chat memory and tasks > a bot can propose a task that waits in the inbox until the person accepts it |
 | 261217-zxrq-M7 | src/cli/doctor.ts | accepted a missing bot folder and only reported its missing memory | doctor > doctor names a bot with a missing folder |
 | 261217-zrt9-M1 | scripts/measure/lib.ts | returned the lower middle sample for an even list instead of their average | measurement helpers > median reads odd and even samples |
+| 261217-hm2q-M1 | src/connection/tailnet/settings.ts | made a missing tailnet.json mean the node is on | the home settings file is off when missing and validates its fields |
+| 261217-hm2q-M2 | src/connection/tailnet/settings.ts | accepted a non-boolean enabled in tailnet.json | the home settings file is off when missing and validates its fields |
+| 261217-hm2q-M3 | src/cli/serve.ts | started serve's tailnet node with enabled forced off | the tailnet node > serve turns the node on from tailnet.json, serves through it, and keeps it off when missing |
+| 261217-hm2q-M4 | src/connection/resources.ts | left the tailnet login link out of the HTTP inbox | the tailnet node > a login link from the fake library reaches the inbox over HTTP and MCP |
+| 261217-hm2q-M5 | src/connection/tools.ts | left the tailnet login link out of list_inbox | the tailnet node > a login link from the fake library reaches the inbox over HTTP and MCP |
+| 261217-hm2q-M6 | src/connection/tailnet/proxy.ts | let any tailnet login pass the allow check | the tailnet node > the owner reaches the HTTP interface and MCP; a non-owner and a request without a token are refused |
+| 261217-hm2q-M7 | src/connection/http.ts | skipped the client token check for a forwarded tailnet request | the tailnet node > the owner reaches the HTTP interface and MCP; a non-owner and a request without a token are refused |
+| 261217-hm2q-M8 | src/connection/tailnet/status.ts | ignored ts.net certificates and stayed on plain HTTP | HTTPS certificates make the node serve :443 and show an https URL |
+| 261217-hm2q-M9 | src/connection/tailnet/index.ts | follow-up edits of tailnet.json never synced the running node | turning the node on and off in tailnet.json starts and closes it |
+| 261217-hm2q-M10 | src/cli/doctor.ts | reported a node waiting for login as off | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M11 | src/cli/doctor.ts | left the address out of the connected doctor line | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M12 | src/cli/doctor.ts | reported Windows as an off node instead of saying it is not available there | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
 | 261217-84te-M2 | src/platform/watch.ts | parent mode returned while the directory was missing instead of watching its nearest existing parent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch; watchDirectory in parent mode waits for a missing directory and re-arms on its replacement |
 | 261217-zxrq-M8 | src/tasks/tasks.ts | defaulted a bot's task to done when its checks pass instead of waiting for the person | a bot's chat memory and tasks > a bot's task with no checks waits for the person instead of passing checks that never ran |
 | 261217-zxrq-M9 | src/tasks/runner.ts | ran a bot task's checks outside the bot's folder | a bot's chat memory and tasks > a bot's task runs its own checks in the bot's folder and ends without a merge |
@@ -802,6 +814,9 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-hm2q-M13 | src/cli/doctor.ts | left the not-built library line and script out of doctor | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
+| 261217-hm2q-M14 | src/connection/tailnet/ffi.ts | named reinstalling operad instead of the build script when the library is not built | a platform with no shipped library says it is not available there yet |
+| 261217-hm2q-M15 | scripts/build-libtailscale.sh | wrote the library to the old packages folder instead of the native directory | scripts/build-libtailscale.sh > an explicit target builds that native directory and records the pinned commit |
 | 261217-255t-M11 | src/cli/main.ts | always gave pair the default client name, so a second pair replaced the first token | operad pair > a second pair gets its own name and keeps the first token working |
 | 261217-255t-M12 | src/cli/main.ts | let pair replace an existing client named with --name | operad pair > a second pair gets its own name and keeps the first token working |
 | 261217-255t-M13 | src/connection/tokens.ts | read and wrote the whole client token row to record last use, overwriting a pair that landed between | token store writes > recording last use keeps a token paired at the same moment |
@@ -843,3 +858,9 @@ merge.
 | 261217-f4un-M21 | src/tasks/project-settings.ts | did not refuse .. segments when matching a path | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
 | 261217-f4un-M22 | src/connection/tools.ts | required the opener's authorisation for a relayed accept | automatic review > a relayed accept is the person's decision and needs no opener authorisation |
 | 261217-f4un-M23 | src/tasks/runner.ts | left the failure text out of the reason when the server's accept threw | automatic review > when the server's accept throws the task waits with a reason naming the failure |
+| 261217-hm2q-M16 | src/connection/tools.ts | put the tailnet login link back in a project session's list_inbox | the tailnet node > a login link from the fake library reaches the HTTP inbox and not a project session's list_inbox |
+| 261217-hm2q-M17 | src/connection/tailnet/ffi.ts | let OPERAD_TAILSCALE_LIB choose the library path again | OPERAD_TAILSCALE_LIB has no effect on where the library is found |
+| 261217-hm2q-M18 | src/connection/tailnet/native.ts | opened the log file as group and world readable | the state folder, log folder and log file are private to the owner |
+| 261217-hm2q-M19 | src/connection/tailnet/runtime.ts | trusted the Tailscale-User-Login header without confirming it with whois | only the owner, listed users and listed tags pass the proxy |
+| 261217-hm2q-M20 | src/connection/tailnet/proxy.ts | used the first client-sent X-Forwarded-For address instead of the one Tailscale appended | only the owner, listed users and listed tags pass the proxy |
+| 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
