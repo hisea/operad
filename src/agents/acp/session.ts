@@ -435,6 +435,8 @@ export interface AcpRunOptions {
   readonly config?: readonly { readonly configId: string; readonly value: string }[] | undefined;
   readonly mcpServers?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly resumeSession?: string | undefined;
+  /** A command the agent must offer before the prompt is sent (`AcpClientOptions.requireCommand`). */
+  readonly requireCommand?: string | undefined;
   readonly secrets?: readonly string[] | undefined;
   readonly now: () => number;
   readonly clock: Clock;
@@ -555,6 +557,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       ...(options.resumeSession === undefined ? {} : { resumeSession: options.resumeSession }),
       ...(options.config === undefined ? {} : { config: options.config }),
       ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
+      ...(options.requireCommand === undefined ? {} : { requireCommand: options.requireCommand }),
       clientName: "operad",
       clientVersion: "0.1.0",
       onReady: (sessionId) => {

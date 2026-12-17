@@ -13,9 +13,9 @@
   "groups": [],
   "lastChange": {
     "by": "Yinghai",
-    "at": "2026-12-17T19:25:28Z",
+    "at": "2026-12-17T22:10:42Z",
     "via": "Claude Code",
-    "note": "New design language: one sheet on a quiet ground; light, dark, paper and paper dark themes"
+    "note": "The list is on the ground again; terminal colors, id in the toolbar, one field while a question is open"
   },
   "layout": "files",
   "libraries": [],

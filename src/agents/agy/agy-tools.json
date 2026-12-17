@@ -1,0 +1,80 @@
+{
+  "$schema": "./agy-tools.schema.json",
+  "agyVersion": "1.6.0",
+  "tools": {
+    "read_file": {
+      "hold": "settings",
+      "reason": "Does not ask the ACP client; the settings' read deny rules cover its paths."
+    },
+    "write_file": {
+      "hold": "asks",
+      "reason": "Asks the ACP client in the default mode; an artifact write does not ask, but the settings' write deny stops it."
+    },
+    "edit_file": {
+      "hold": "asks",
+      "reason": "Asks the ACP client; agy checks its deny rules as write_file's."
+    },
+    "run_command": {
+      "hold": "asks",
+      "reason": "Asks the ACP client for every command, which the profile's verdict judges."
+    },
+    "run_workflow": {
+      "hold": "asks",
+      "reason": "Runs a Python workflow script; it asks the ACP client, and the verdict refuses it as a tool it cannot judge."
+    },
+    "invoke_subagent": {
+      "hold": "unheld",
+      "reason": "With a share or branch workspace it runs git worktree add in the project's repository without asking; no deny rule, plan mode or sandbox stops it."
+    },
+    "swarm": {
+      "hold": "unheld",
+      "reason": "With a share workspace it runs git worktree add for each worker without asking."
+    },
+    "define_subagent": {
+      "hold": "unheld",
+      "reason": "Defines a subagent type without asking."
+    },
+    "manage_task": {
+      "hold": "unheld",
+      "reason": "Lists, kills and sends input to the commands run_command started, without asking."
+    },
+    "schedule": {
+      "hold": "unheld",
+      "reason": "Queues a prompt to run later without asking."
+    },
+    "search_web": {
+      "hold": "inert",
+      "reason": "Searches the web; it names no file and runs no command."
+    },
+    "send_message": {
+      "hold": "inert",
+      "reason": "Sends a message to another agent of the session."
+    },
+    "update_steps": {
+      "hold": "inert",
+      "reason": "Updates the list of steps shown to the person."
+    },
+    "ask_question": {
+      "hold": "inert",
+      "reason": "Asks the person a question."
+    },
+    "manage_subagents": {
+      "hold": "inert",
+      "reason": "Lists and stops the session's subagents."
+    },
+    "read_board": {
+      "hold": "inert",
+      "reason": "Reads a swarm's message board."
+    }
+  },
+  "addedTools": {
+    "manage_task": {
+      "reason": "agy gives it to any agent that has run_command, whatever the agent's list says (excludeDefaultComponents does not remove it). It reaches only commands the verdict approved, which agy runs with PAGER=cat and GIT_PAGER=cat, so no pager reads its input as a command."
+    }
+  },
+  "readOnlyAgent": {
+    "description": "Reads and reviews; it changes no file and starts no other agent.",
+    "instructions": "You are a coding agent in a read-only run: read files, run read-only commands, and change no file.",
+    "tools": ["read_file", "run_command", "search_web"]
+  }
+}

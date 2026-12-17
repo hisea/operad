@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/agy-tools.schema.json",
+  "title": "agy's tools",
+  "description": "The tools of the agy version named here, as read from the real agy, how each one is held, and the agent a read-only run gets. Shipped with operad in src/agents/agy/agy-tools.json; when agy changes, a person edits that file. The rules that make a read-only run safe stay in code whatever this file says.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["agyVersion", "tools", "addedTools", "readOnlyAgent"],
+  "$defs": {
+    "toolName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One line on why the tool is held as it is."
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "agyVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "The agy version this table was read from."
+    },
+    "tools": {
+      "type": "object",
+      "description": "Every tool agy offers its default agent, keyed by name.",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/toolName" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hold", "reason"],
+        "properties": {
+          "hold": {
+            "enum": ["asks", "settings", "unheld", "inert"],
+            "description": "asks: the call asks the ACP client, so the profile judges it. settings: it does not ask, but the settings' deny rules stop it. unheld: nothing operad controls stops it. inert: it neither runs a command nor changes a file."
+          },
+          "reason": { "$ref": "#/$defs/reason" }
+        }
+      }
+    },
+    "addedTools": {
+      "type": "object",
+      "description": "The tools agy gives an agent beside the list the agent names, keyed by name; each is also in tools.",
+      "propertyNames": { "$ref": "#/$defs/toolName" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "properties": {
+          "reason": { "$ref": "#/$defs/reason" }
+        }
+      }
+    },
+    "readOnlyAgent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "instructions", "tools"],
+      "description": "The agent a read-only run starts.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The agent's description in its Markdown file."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The agent's system prompt."
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/toolName" },
+          "description": "The agent's tools; each must be in tools and held asks, settings or inert."
+        }
+      }
+    }
+  }
+}
