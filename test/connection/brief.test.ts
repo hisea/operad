@@ -6,7 +6,7 @@ import {
   defaultBrief,
   startMcpServer,
 } from "../../src/index.ts";
-import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { fixture, ok, type Fixture } from "./support.ts";
 
@@ -86,7 +86,14 @@ describe("the brief in a task's first message", () => {
 
       const review = await ok(client, "open_review", { task, text: "look" });
       const reviewTask = String(review.task);
-      const opener = `Review task ${task} at commit ${String(review.commit)}. Do not change any file.\n\nlook`;
+      const commit = String(review.commit);
+      const base = git(folder, ["merge-base", "main", commit]);
+      const range = [
+        `The whole change to review is from the merge base ${base} with the main branch to commit ${commit}.`,
+        `Read it with \`git diff ${base}...${commit}\` and \`git log ${base}..${commit}\`.`,
+        "A later commit that only adds tests or mutation rows does not stand for the work before it.",
+      ].join("\n");
+      const opener = `Review task ${task} at commit ${commit}. Do not change any file.\n\n${range}\n\nlook`;
       expect(w.project().tasks.get(reviewTask)?.messages[0]?.text).toBe(
         `${opener}\n\n---\n\nREVIEW RULES\n`,
       );
@@ -94,7 +101,7 @@ describe("the brief in a task's first message", () => {
       expect(read.instructions).toEqual([
         {
           text: opener,
-          added: `Read only: change no file. The commit to review is ${String(review.commit)}.`,
+          added: `Read only: change no file. The commit to review is ${commit}.`,
         },
       ]);
       expect(read.brief).toBe(".operad/brief/review.md");

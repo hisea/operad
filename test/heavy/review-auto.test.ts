@@ -182,8 +182,17 @@ describe("automatic review", () => {
       expect(review.opener).toEqual(task.opener);
       expect(review.brief).toBe(".operad/brief/review.md");
       expect(review.messages[0]?.text).toContain(
-        "review this task's latest commit against its brief and messages",
+        "review this task's whole change against its brief and messages",
       );
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const base = git(w.folder, ["merge-base", "main", commit]);
+      expect(review.messages[0]?.text).toContain(`merge base ${base}`);
+      expect(review.messages[0]?.text).toContain(`to commit ${commit}`);
+      expect(review.messages[0]?.text).toContain(`git diff ${base}...${commit}`);
+      expect(review.messages[0]?.text).toContain(`git log ${base}..${commit}`);
+      expect(review.messages[0]?.text).toContain("does not stand for the work before it");
+      expect(review.messages[0]?.text).not.toContain("The previous review read commit");
       expect(reviewer.request.cwd).toBe(w.project().worktreePath(task.id));
       reviewer.text(findingsText([]));
       reviewer.end("done");
@@ -251,7 +260,16 @@ describe("automatic review", () => {
       if (second === undefined) throw new Error("no second review");
       expect(second.review?.commit).not.toBe(first.review?.commit);
       expect(second.rules.queue).toBe("review");
-      expect(secondReviewer.request.prompt).toContain("review this task's latest commit");
+      const secondCommit = second.review?.commit ?? "";
+      const firstCommit = first.review?.commit ?? "";
+      const base = git(w.folder, ["merge-base", "main", secondCommit]);
+      expect(second.messages[0]?.text).toContain(`merge base ${base}`);
+      expect(second.messages[0]?.text).toContain(`to commit ${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`git diff ${base}...${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`git log ${base}..${secondCommit}`);
+      expect(second.messages[0]?.text).toContain(`previous review read commit ${firstCommit}`);
+      expect(second.messages[0]?.text).toContain("review the whole change above");
+      expect(secondReviewer.request.prompt).toContain("review this task's whole change");
       secondReviewer.text(findingsText([]));
       secondReviewer.end("done");
       await w.reach(task.id, (found) => found.reason === "review is clean");
