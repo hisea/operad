@@ -16,7 +16,7 @@ import {
   openWaitHandleCount,
   withLockFile,
 } from "../../src/platform/index.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -50,7 +50,7 @@ async function deadPid(): Promise<number> {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const pid = child.pid;
+  const pid = checkedPid(child.pid, "the dead pid child");
   await child.exited;
   return pid;
 }
@@ -116,7 +116,7 @@ function startQueue(
           text = text.slice(newline + 1);
           if (!line.startsWith("start ")) continue;
           sawStart = true;
-          const pid = Number(line.slice("start ".length));
+          const pid = checkedPid(line.slice("start ".length), "a lock holder's start line");
           const waiter = waiting.shift();
           if (waiter === undefined) starts.push(pid);
           else waiter.resolve(pid);
@@ -215,7 +215,7 @@ describe("the lock file", () => {
     });
     try {
       lockTestHooks.withoutProc = true;
-      expect(await startQueue([child])()).toBe(child.pid);
+      expect(await startQueue([child])()).toBe(checkedPid(child.pid, "the holder child"));
       expect(JSON.parse(readFileSync(lock, "utf8"))).toMatchObject({
         startedAt: null,
         startedAtUtc: expect.any(Number),

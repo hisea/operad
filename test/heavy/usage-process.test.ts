@@ -15,8 +15,16 @@ import {
   type Source,
   type SourceEnv,
 } from "../../src/agents/index.ts";
-import { startProgram } from "../../src/platform/index.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { KILL_GRACE_MS, startProgram, type Clock } from "../../src/platform/index.ts";
+import {
+  alive,
+  checkedPid,
+  cleanupTempRoots,
+  manualClock,
+  tempRoot,
+  waitForFile,
+  waitForPid,
+} from "../support.ts";
 
 const fakes = join(import.meta.dir, "..", "agents", "usage", "fakes");
 const root = await tempRoot("operad-usage-process-");
@@ -43,8 +51,28 @@ function realEnv(overrides: Partial<SourceEnv> = {}): SourceEnv {
     grokCommand: "grok",
     claudeCommand: "claude",
     runner: platformCommandRunner,
+    clock: manualClock(),
     ...overrides,
   });
+}
+
+/** A clock whose grace waits end when the test releases them. */
+function gatedClock(): { readonly clock: Clock; readonly release: () => void } {
+  const timers = manualClock();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    clock: {
+      setTimeout: (handler, ms) => timers.setTimeout(handler, ms),
+      clearTimeout: (handle) => timers.clearTimeout(handle),
+      sleep: async () => {
+        await gate;
+      },
+    },
+    release: () => release(),
+  };
 }
 
 describe("the platform command runner", () => {
@@ -61,6 +89,28 @@ describe("the platform command runner", () => {
     const failing = script("agy-failing", `#!/bin/sh\n${windows}\necho 'not signed in; run agy login' >&2\nexit 1\n`);
     const failed = await sourceOf("agy").read(realEnv({ agyCommand: failing }));
     expect(failed).toEqual({ windows: [], error: "agy usage: not signed in; run agy login" });
+  });
+
+  test("stops a command that ignores TERM when its timeout fires on the injected clock", async () => {
+    const ready = join(root, "grok-stuck.ready");
+    const stuck = script(
+      "grok-stuck-wrapper",
+      `#!/bin/sh\nexec '${join(fakes, "grok-stuck")}' --ready-file '${ready}' "$@"\n`,
+    );
+    const clock = manualClock();
+    const reading = sourceOf("grok").read(
+      realEnv({ grokCommand: stuck, timeoutMs: 300, clock }),
+    );
+    const pid = await waitForPid(ready);
+    try {
+      await clock.when(() => clock.pending > 0);
+      clock.fireTimeouts();
+      expect(await reading).toEqual({ windows: [], error: "grok usage: the command took too long" });
+      expect(clock.sleeps).toBeGreaterThan(0);
+      expect(alive(pid)).toBe(false);
+    } finally {
+      if (alive(pid)) process.kill(checkedPid(pid, "the grok child pid"), "SIGKILL");
+    }
   });
 
   test("starts a program with stdin and stdout pipes and stderr ignored", async () => {
@@ -95,19 +145,9 @@ describe("the real codex app-server process", () => {
   });
 
   test("keeps an answer that arrives after the app-server itself exits", async () => {
-    const trigger = join(root, "late.trigger");
-    const ready = join(root, "late.ready");
-    const late = script(
-      "codex-late",
-      `#!/bin/sh\n(\n  while [ ! -f '${trigger}' ]; do sleep 0.01; done\n` +
-        `  printf '%s\\n' '{"id":1,"result":{"userAgent":"late"}}'\n` +
-        `  printf '%s\\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797152609},"secondary":{"usedPercent":33,"windowDurationMins":10080,"resetsAt":1797655112},"planType":"plus","rateLimitReachedType":null}}}'\n` +
-        `) &\necho ready > '${ready}'\nexit 0\n`,
+    const snapshot = await sourceOf("codex").read(
+      realEnv({ codexCommand: join(fakes, "codex-late"), timeoutMs: 30_000 }),
     );
-    const reading = sourceOf("codex").read(realEnv({ codexCommand: late, timeoutMs: 30_000 }));
-    await waitForFile(ready, Date.now() + 5_000);
-    writeFileSync(trigger, "go\n");
-    const snapshot = await reading;
     expect(snapshot.plan).toBe("plus");
     expect(snapshot.windows).toEqual([
       { label: "5h", usedPercent: 0, resetsAt: 1797152609000 },
@@ -117,24 +157,40 @@ describe("the real codex app-server process", () => {
 
   test("stops an app-server that ignores TERM by killing its group", async () => {
     const pidFile = join(root, "stubborn.pid");
-    const trigger = join(root, "stubborn.trigger");
     const wrapper = script(
       "codex-stubborn-wrapper",
-      `#!/bin/sh\nexec '${join(fakes, "codex-stubborn")}' --pid-file '${pidFile}' --trigger-file '${trigger}' "$@"\n`,
+      `#!/bin/sh\nexec '${join(fakes, "codex-stubborn")}' --pid-file '${pidFile}' "$@"\n`,
     );
-    const reading = sourceOf("codex").read(realEnv({ codexCommand: wrapper, timeoutMs: 30_000 }));
+    const clock = manualClock();
+    let markClosed: () => void = () => undefined;
+    const closed = new Promise<void>((resolve) => {
+      markClosed = resolve;
+    });
+    let markAnswered: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      markAnswered = resolve;
+    });
+    const started = platformCommandRunner.start({
+      argv: [wrapper, "app-server"],
+      cwd: root,
+      clock,
+      onLine: (line) => {
+        const message = JSON.parse(line) as { id?: number };
+        if (message.id === 2) markAnswered();
+      },
+      onClose: () => markClosed(),
+    });
     const pid = await waitForPid(pidFile);
     try {
-      writeFileSync(trigger, "go\n");
-      const snapshot = await reading;
-      expect(snapshot.plan).toBe("plus");
-      await waitForGone(pid, 2_000);
+      started.writeLine(JSON.stringify({ id: 1, method: "initialize", params: {} }));
+      started.writeLine(JSON.stringify({ id: 2, method: "account/rateLimits/read" }));
+      await answered;
+      await started.stop();
+      await closed;
+      expect(clock.sleeps).toBe(Math.ceil(KILL_GRACE_MS / 10));
+      expect(alive(pid)).toBe(false);
     } finally {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
+      if (alive(pid)) process.kill(checkedPid(pid, "the codex child pid"), "SIGKILL");
     }
   }, 20_000);
 
@@ -144,8 +200,16 @@ describe("the real codex app-server process", () => {
       "codex-pipe-watch-wrapper",
       `#!/bin/sh\nexec '${join(fakes, "codex-pipe-watch")}' --eof-file '${eof}' "$@"\n`,
     );
-    const snapshot = await sourceOf("codex").read(realEnv({ codexCommand: wrapper, timeoutMs: 30_000 }));
+    const gated = gatedClock();
+    const reading = sourceOf("codex").read(
+      realEnv({ codexCommand: wrapper, timeoutMs: 30_000, clock: gated.clock }),
+    );
+    try {
+      await waitForFile(eof);
+    } finally {
+      gated.release();
+    }
+    const snapshot = await reading;
     expect(snapshot.plan).toBe("plus");
-    await waitForFile(eof, Date.now() + 3_000);
   }, 20_000);
 });

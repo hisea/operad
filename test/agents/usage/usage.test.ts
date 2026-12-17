@@ -59,36 +59,53 @@ const ANSWER_SETTINGS: AgentsSettings = {
   },
 };
 
+const HOME_AGENTS: AgentsSettings = {
+  agents: {
+    claude: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
+    codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
+    pi: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
+    grok: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
+    agy: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
+    radian: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
+  },
+};
+
 describe("the providers the home's agents use have sources", () => {
   test("every provider of every home agent has a usage source", () => {
-    const agents = ["claude", "codex", "pi", "grok", "agy", "radian"];
-    const models: Readonly<Record<string, string>> = {
-      pi: "opencode-go/deepseek",
-      radian: "opencode-go/deepseek",
-    };
-    const providers = agents.map((agent) => providerOfAgent(agent, models[agent]));
-    expect(providers).toEqual(["claude", "codex", "opencode-go", "grok", "agy", "opencode-go"]);
-    for (const provider of new Set(providers)) {
-      expect(sourceForProvider(provider)).toBeDefined();
-      expect(SOURCES.some((source) => source.id === provider)).toBe(true);
+    const agents = [...defaultAgentNames(), ...defaultAgentNames(HOME_AGENTS)];
+    const providers: string[] = [];
+    for (const agent of agents) {
+      const provider = providerOfAgent(agent, HOME_AGENTS.agents[agent]?.model);
+      providers.push(provider);
+      if (sourceForProvider(provider) === undefined) {
+        throw new Error(`the agent ${agent} uses provider ${provider}, which has no usage source`);
+      }
+      expect(
+        SOURCES.some((source) => source.id === provider),
+        `the agent ${agent} uses provider ${provider}, which is not in SOURCES`,
+      ).toBe(true);
     }
+    expect(providers).toEqual([
+      "claude",
+      "opencode-go",
+      "codex",
+      "claude",
+      "codex",
+      "opencode-go",
+      "grok",
+      "agy",
+      "opencode-go",
+    ]);
     expect(USAGE_PROVIDERS.every((provider) => sourceForProvider(provider) !== undefined)).toBe(true);
   });
 
   test("the default home agents and a settings home map to sources", () => {
-    const settings: AgentsSettings = {
-      agents: {
-        claude: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-        pi: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
-        codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-        grok: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-        agy: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-      },
-    };
-    for (const agent of [...defaultAgentNames(), ...defaultAgentNames(settings)]) {
-      const model = settings.agents[agent]?.model;
+    for (const agent of [...defaultAgentNames(), ...defaultAgentNames(HOME_AGENTS)]) {
+      const model = HOME_AGENTS.agents[agent]?.model;
       const provider = providerOfAgent(agent, model);
-      expect(sourceForProvider(provider, SOURCES)).toBeDefined();
+      if (sourceForProvider(provider, SOURCES) === undefined) {
+        throw new Error(`the agent ${agent} uses provider ${provider}, which has no usage source`);
+      }
     }
   });
 

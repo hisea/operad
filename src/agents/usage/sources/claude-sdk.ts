@@ -73,7 +73,7 @@ export interface ClaudeStart {
 }
 
 /** The one call that starts a session; a test replaces it with a fake. */
-export type ClaudeQuery = (start: ClaudeStart) => Promise<ClaudeSession>;
+export type ClaudeQuery = (start: ClaudeStart, clock: Clock) => Promise<ClaudeSession>;
 
 /** The part of the SDK module this file calls; the rest of its types stay in the SDK. */
 interface ClaudeSdk {
@@ -205,7 +205,7 @@ export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
     }
     let session: ClaudeSession;
     try {
-      session = await start({ sdkEntry, executable });
+      session = await start({ sdkEntry, executable }, clock);
     } catch {
       throw new ClaudeAskError("start", "claude could not be started");
     }
@@ -235,12 +235,14 @@ export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
 }
 
 /** Waits until no process carries the marker, or the bound is past. */
-async function carriersGone(marker: string, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
+async function carriersGone(marker: string, timeoutMs: number, clock: Clock): Promise<boolean> {
+  let waited = 0;
   for (;;) {
     if ((await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length === 0) return true;
-    if (Date.now() >= deadline) return false;
-    await systemClock.sleep(10);
+    if (waited >= timeoutMs) return false;
+    const step = Math.min(10, timeoutMs - waited);
+    await clock.sleep(step);
+    waited += step;
   }
 }
 
@@ -257,13 +259,13 @@ async function signalCarriers(marker: string, signal: NodeJS.Signals): Promise<v
  * claude that outlived it is asked to end, and killed after the grace. A
  * process already gone is passed over; a zombie is no process at all.
  */
-export async function stopClaudeSession(marker: string): Promise<void> {
+export async function stopClaudeSession(marker: string, clock: Clock = systemClock): Promise<void> {
   try {
     if ((await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length === 0) return;
     await signalCarriers(marker, "SIGTERM");
-    if (await carriersGone(marker, KILL_GRACE_MS)) return;
+    if (await carriersGone(marker, KILL_GRACE_MS, clock)) return;
     await signalCarriers(marker, "SIGKILL");
-    await carriersGone(marker, KILL_GRACE_MS);
+    await carriersGone(marker, KILL_GRACE_MS, clock);
   } catch {
     // The reading has ended; a table that cannot be read leaves the close's own work.
   }
@@ -311,6 +313,7 @@ export function spawnClaudeInJob(
 export async function startClaudeSession(
   { sdkEntry, executable }: ClaudeStart,
   environment: ClaudeSpawnEnvironment = {},
+  clock: Clock = systemClock,
 ): Promise<ClaudeSession> {
   const module: unknown = await import(pathToFileURL(sdkEntry).href);
   if (!isRecord(module) || typeof module.query !== "function") {
@@ -347,7 +350,7 @@ export async function startClaudeSession(
     close: async () => {
       session.close();
       if (platform !== "win32") {
-        await stopClaudeSession(marker);
+        await stopClaudeSession(marker, clock);
         return;
       }
       // The job is the handle: ending it ends the claude and what it started.
@@ -357,4 +360,6 @@ export async function startClaudeSession(
 }
 
 /** The real ask, through the user's own Claude Code. */
-export const askClaudeUsage: ClaudeUsageAsk = createClaudeAsk(startClaudeSession);
+export const askClaudeUsage: ClaudeUsageAsk = createClaudeAsk((start, clock) =>
+  startClaudeSession(start, {}, clock),
+);
