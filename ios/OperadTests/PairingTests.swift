@@ -80,6 +80,40 @@ final class PairingTests: XCTestCase {
         XCTAssertNil(tokens.get())
     }
 
+    func testASecondScanWhileOnePairingWaitsSendsNoSecondRequest() async throws {
+        let model = makeModel()
+        fake.hold("listProjects")
+        let first = Task { await model.pair(scanned: scanned) }
+        let held = await fake.nextHeldCall()
+        XCTAssertEqual(held, "listProjects")
+        XCTAssertTrue(model.isPairing)
+
+        // The camera reports the same code again while the first one waits.
+        // Whichever comes first is the outcome: the second scan ends, or it
+        // sends a request of its own, which is held too.
+        let (outcomes, outcome) = AsyncStream<String>.makeStream()
+        let second = Task {
+            let paired = await model.pair(scanned: scanned)
+            outcome.yield(paired ? "paired" : "refused")
+            return paired
+        }
+        let fake = self.fake!
+        let watcher = Task {
+            if let held = await fake.nextHeldCall() { outcome.yield("held \(held)") }
+        }
+        var events = outcomes.makeAsyncIterator()
+        let happened = await events.next()
+        watcher.cancel()
+
+        XCTAssertEqual(happened, "refused")
+        fake.release("listProjects")
+        _ = await second.value
+        let firstPaired = await first.value
+        XCTAssertTrue(firstPaired)
+        XCTAssertEqual(fake.calls, [.listProjects])
+        XCTAssertEqual(madeFor.count, 1)
+    }
+
     func testATokenTheServerRefusesIsNotKept() async {
         let model = makeModel()
         fake.refuse("listProjects", with: OperadAPIError(status: 401, message: "the token is not valid"))

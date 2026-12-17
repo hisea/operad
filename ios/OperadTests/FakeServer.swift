@@ -33,11 +33,21 @@ final class FakeServer: OperadServer, @unchecked Sendable {
     private var recorded: [Call] = []
     private var answers: [String: Any] = [:]
     private var refusals: [String: Error] = [:]
+    /// Requests held open until the test releases them, by name.
+    private var holds: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private let heldStream: AsyncStream<String>
+    private let heldCall: AsyncStream<String>.Continuation
+    private var heldIterator: AsyncStream<String>.Iterator
     private let opened: AsyncStream<Connection>
     private let open: AsyncStream<Connection>.Continuation
     private var openedIterator: AsyncStream<Connection>.Iterator
 
     init() {
+        let (held, heldContinuation) = AsyncStream<String>.makeStream()
+        heldStream = held
+        heldCall = heldContinuation
+        heldIterator = held.makeAsyncIterator()
         let (stream, continuation) = AsyncStream<Connection>.makeStream()
         opened = stream
         open = continuation
@@ -81,7 +91,44 @@ final class FakeServer: OperadServer, @unchecked Sendable {
         return output
     }
 
-    func listProjects() async throws -> ProjectList { try respond("listProjects", .listProjects) }
+    /// Holds every request named `name` open until `release(name)`.
+    func hold(_ name: String) {
+        lock.lock()
+        holds.insert(name)
+        lock.unlock()
+    }
+
+    /// Lets the held requests named `name` answer, and later ones too.
+    func release(_ name: String) {
+        lock.lock()
+        holds.remove(name)
+        let held = waiting.removeValue(forKey: name) ?? []
+        lock.unlock()
+        for continuation in held { continuation.resume() }
+    }
+
+    /// The name of the next request that is held open, once it is.
+    func nextHeldCall() async -> String? {
+        await heldIterator.next()
+    }
+
+    private func gate(_ name: String) async {
+        lock.lock()
+        let held = holds.contains(name)
+        lock.unlock()
+        guard held else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            waiting[name, default: []].append(continuation)
+            lock.unlock()
+            heldCall.yield(name)
+        }
+    }
+
+    func listProjects() async throws -> ProjectList {
+        await gate("listProjects")
+        return try respond("listProjects", .listProjects)
+    }
     func listBots() async throws -> BotList { try respond("listBots", .listBots) }
     func listTasks(project: String?, bot: String?, state: TaskState?) async throws -> TaskList {
         try respond("listTasks", .listTasks(project: project, bot: bot, state: state))

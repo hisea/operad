@@ -999,3 +999,4 @@ merge.
 | 261217-ujhf-M27 | ios/Operad/Tailscale/TailnetNode.swift | the node's existing state files were left without file protection | TailnetNodeTests.testTheStateAndItsFilesAreProtectedUntilTheFirstUnlock |
 | 261217-ujhf-M28 | ios/Operad/Server/RefuseRedirects.swift | the session followed a redirect to another origin | StreamTests.testARedirectToAnotherOriginIsNotFollowed |
 | 261217-ujhf-M29 | ios/Operad/Server/OperadServer.swift | the chat stream followed a redirect | StreamTests.testTheStreamFollowsNoRedirect |
+| 261217-ujhf-M30 | ios/Operad/App/AppModel.swift | a second scan while one pairing waited sent its own request | PairingTests.testASecondScanWhileOnePairingWaitsSendsNoSecondRequest |

@@ -79,8 +79,9 @@ final class AppModel {
             isPairing = true
             defer { isPairing = false }
             let credentials = Credentials(url: code.url, token: code.token)
+            let candidate = makeServer(credentials, self)
             do {
-                _ = try await makeServer(credentials, self).listProjects()
+                _ = try await candidate.listProjects()
             } catch let refusal as OperadAPIError where refusal.status == 401 {
                 pairingMessage = Words.tokenRefused
                 return false
@@ -95,7 +96,7 @@ final class AppModel {
                 return false
             }
             pairingMessage = nil
-            use(credentials)
+            use(credentials, server: candidate)
             return true
         }
     }
@@ -116,9 +117,9 @@ final class AppModel {
         pairingMessage = Words.tokenRefused
     }
 
-    private func use(_ credentials: Credentials) {
+    private func use(_ credentials: Credentials, server: (any OperadServer)? = nil) {
         self.credentials = credentials
-        server = makeServer(credentials, self)
+        self.server = server ?? makeServer(credentials, self)
         pairCount += 1
     }
 }
