@@ -1,8 +1,76 @@
 # desktop
 
-The desktop app (Electrobun + React), rewritten for this repository's fixed
-HTTP interface in step 7 of `docs/backlog/rewrite.md`. It has its own
-`package.json` (an Electrobun app) and must run on macOS and Windows. Nothing
-here yet.
+The desktop app (React on Electrobun), rewritten for this repository's fixed
+HTTP interface in step 7 of `docs/backlog/rewrite.md`. It must run on macOS and
+Windows. It is copied from the old operad-desktop app where that was worth
+keeping (the shell, the keychain, updates, the styles' tokens, their tests),
+never imported.
 
-`src/api/operad-api.ts` is generated from `src/connection/api.json` and is compiled by the root `tsconfig.json` for now; the desktop task moves its compilation into `desktop/`'s own tsconfig and removes `desktop/src/api` from the root include.
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
+| `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates |
+| `src/shared/host.ts` | what the window and the shell say to each other |
+| `src/shared/words.ts` | every word a person sees |
+| `src/mainview/` | the window (React): one page per fixed resource and one chat page |
+| `test/` | `bun:test`: `test/bun/` the shell, `test/view/` the window on happy-dom with a fake of the generated client |
+
+Only `src/bun/index.ts`, `src/mainview/electrobun.ts` and `src/mainview/main.tsx`
+import Electrobun; everything they call is a plain module with tests.
+
+## How the window reaches the server
+
+The window builds every request with the generated client. Its `fetch` hands
+the request to the shell over Electrobun's RPC (the page is on another origin
+than the server, which sends no CORS headers); the shell sends it to the server
+in use with the token, so the token never reaches the window. The shell
+sends only paths under `/v1/` on the server's own origin, and refuses any other. A chat's stream
+comes back as `chunk` events and is read with the generated `readEvents`.
+
+The window never asks the shell to open a URL. For the inbox's login link it
+names the item; the shell reads that item from the server itself and opens
+its link only if it is https (`src/bun/links.ts`). The tray does the same.
+
+## The server and pairing
+
+- **This computer**: the shell reads `serve.json` in the server's home
+  (`OPERAD_HOME`, else `~/.operad-next`) and asks that address. When none
+  answers it starts `operad serve` detached (it outlives the app), in the
+  person's home folder (the repository's root when run from source), its output in
+  the home's `desktop-serve.log`. `operad` is the command on the login shell's
+  PATH, else this repository's `bin/operad.ts` when the app runs from source.
+  The app's token is made with `operad serve token --client "operad desktop"`.
+- **Another computer**: paste the link `operad pair` shows there
+  (`operad://pair?url=…&token=…`), or its address and a token. The server must
+  take the token before it is kept.
+
+Tokens are kept where the old app kept them: the macOS login keychain, service
+`io.operad.desktop`, account the server's address. Windows has no `security`
+command; there the tokens are in `%APPDATA%\operad-next\tokens.json`. That
+file's privacy relies only on the ACL of the person's profile folder (the
+person, SYSTEM and the administrators): Windows ignores the file's POSIX mode
+and the app sets no ACL of its own. Elsewhere the file is 0600. The choice of server is in `desktop.json` in the same
+folder (`~/Library/Application Support/operad-next/` on macOS), not in the old
+app's `operad-desktop` folder: both apps run side by side until the switch.
+
+## Run and check
+
+```sh
+bash scripts/verify-desktop.sh   # from the root: install, type check, bun test
+cd desktop && hutch run start    # build the window with Vite and open the app
+```
+
+Electrobun comes from hutch (as in the old app), not from npm: `hutch electrobun
+prepare` writes its SDK to `.hutch/devkit`, which `tsconfig.shell.json` and
+`vite.config.ts` read. `tsconfig.json` checks everything else without it.
+
+`src/api/operad-api.ts` is also compiled by the root `tsconfig.json`, because
+the server's tests use the generated client.
+
+## Left for later
+
+The usage menu bar panel (it replaces the tray's menu in `src/bun/tray.ts`) and
+the Terminal page (a route in `src/mainview/ui.tsx` and an entry of `NAV` in
+`App.tsx`) are a separate task.

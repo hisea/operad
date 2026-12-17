@@ -1,0 +1,463 @@
+/**
+ * The source side of Telegram: long-polls `getUpdates` and turns a private
+ * message from an allowed Telegram chat into a message to the bot that chat is
+ * bound to. A message from another chat is ignored. Files are fetched into the
+ * bot chat's attachment folder and an album becomes one message.
+ */
+
+import { findBot } from "../../bots/index.ts";
+import type { AttachmentInput, Chats } from "../../chats/index.ts";
+import { messageOf } from "../../platform/support.ts";
+import type { Store } from "../../store/index.ts";
+import type { BotApi, TelegramMessage, TelegramUpdate } from "./api.ts";
+import { bindChat, botForChat } from "./bindings.ts";
+import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
+import type { PendingResponder } from "./pending.ts";
+import {
+  readAlbums,
+  readOffset,
+  wasHandled,
+  markHandled,
+  writeAlbum,
+  writeLastError,
+  writeOffset,
+} from "./state.ts";
+import { delay } from "./wait.ts";
+
+/** The reaction that says a message was received. */
+export const RECEIVED_REACTION = "👀";
+
+/** How long an album waits for the next item before it becomes one message. */
+export const ALBUM_QUIET_MS = 300;
+
+/** How one failing update is retried before it is skipped. */
+export interface UpdateRetryPolicy {
+  readonly attempts: number;
+  readonly baseMs: number;
+  readonly maxMs: number;
+}
+
+export const DEFAULT_UPDATE_RETRY: UpdateRetryPolicy = { attempts: 3, baseMs: 1_000, maxMs: 30_000 };
+
+export interface TelegramSourceOptions {
+  readonly api: BotApi;
+  readonly store: Store;
+  readonly chats: Chats;
+  readonly home: string;
+  /** The Telegram chat ids allowed to write to a bot. */
+  readonly allowed: readonly number[];
+  /** The bot a new Telegram chat binds to. */
+  readonly defaultBot: string;
+  /** The id of the token's bot, which the offset and handled ids count for. */
+  readonly botId?: string | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly longPollSecs?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
+  /** Retries for one failing update before its offset is advanced past it. */
+  readonly updateRetry?: UpdateRetryPolicy | undefined;
+  readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
+  readonly pending?: PendingResponder | undefined;
+  /** Called after files are downloaded and before their message is stored; a test stops here. */
+  readonly afterDownload?: ((messageId: number) => void | Promise<void>) | undefined;
+  readonly log?: ((line: string) => void) | undefined;
+  /** Removes any secret from a line before it is logged or stored. */
+  readonly redact?: ((line: string) => string) | undefined;
+}
+
+/** The message text the source reads: text, else a caption. */
+function messageText(message: TelegramMessage): string | undefined {
+  const text = (message.text ?? message.caption ?? "").trim();
+  return text.length === 0 ? undefined : text;
+}
+
+/** The target one message belongs to: its private chat. */
+function targetOfMessage(message: TelegramMessage): { readonly chatId: number } {
+  return { chatId: message.chat.id };
+}
+
+export class TelegramSource {
+  private readonly api: BotApi;
+  private readonly store: Store;
+  private readonly chats: Chats;
+  private readonly home: string;
+  private readonly allowedIds: readonly number[];
+  private readonly defaultBot: string;
+  private readonly botId: string | undefined;
+  private readonly clock: () => number;
+  private readonly longPollSecs: number;
+  private readonly pollIntervalMs: number;
+  private readonly updateRetry: UpdateRetryPolicy;
+  private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly pending: PendingResponder | undefined;
+  private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
+  private readonly logLine: (line: string) => void;
+  private readonly redact: (line: string) => string;
+  private readonly controller = new AbortController();
+
+  constructor(options: TelegramSourceOptions) {
+    this.api = options.api;
+    this.store = options.store;
+    this.chats = options.chats;
+    this.home = options.home;
+    this.allowedIds = [...new Set(options.allowed)];
+    this.defaultBot = options.defaultBot;
+    this.botId = options.botId;
+    this.clock = options.clock ?? Date.now;
+    this.longPollSecs = options.longPollSecs ?? 30;
+    this.pollIntervalMs = options.pollIntervalMs ?? 1_000;
+    const retry = options.updateRetry ?? DEFAULT_UPDATE_RETRY;
+    this.updateRetry = {
+      attempts: Math.max(1, Math.floor(retry.attempts)),
+      baseMs: Math.max(0, retry.baseMs),
+      maxMs: Math.max(0, retry.maxMs),
+    };
+    this.wait = options.wait ?? delay;
+    this.pending = options.pending;
+    this.afterDownload = options.afterDownload;
+    this.logLine = options.log ?? (() => undefined);
+    this.redact = options.redact ?? ((line) => line);
+  }
+
+  /** Reads every update after the recorded offset once and handles it. */
+  async poll(): Promise<readonly TelegramUpdate[]> {
+    const offset = readOffset(this.home, this.botId);
+    const updates = [
+      ...(await this.api.getUpdates({
+        offset,
+        timeoutSecs: this.longPollSecs,
+        signal: this.controller.signal,
+      })),
+    ];
+    const albums = new Map<string, TelegramUpdate[]>();
+    const addAlbum = (update: TelegramUpdate): string | undefined => {
+      const key = this.albumKeyOf(update);
+      if (key === undefined) return undefined;
+      const group = albums.get(key) ?? [];
+      group.push(update);
+      albums.set(key, group);
+      return key;
+    };
+    for (const update of updates) addAlbum(update);
+    if (albums.size > 0) {
+      const seen = new Set(updates.map((update) => update.update_id));
+      while (!this.controller.signal.aborted) {
+        await this.wait(ALBUM_QUIET_MS, this.controller.signal);
+        if (this.controller.signal.aborted) break;
+        const more = await this.api.getUpdates({
+          offset,
+          timeoutSecs: 0,
+          signal: this.controller.signal,
+        });
+        const fresh = more.filter((update) => !seen.has(update.update_id));
+        if (fresh.length === 0) break;
+        for (const update of fresh) {
+          seen.add(update.update_id);
+          updates.push(update);
+          addAlbum(update);
+        }
+      }
+    }
+    const handled = new Set<number>();
+    const seenAlbums = new Set<string>();
+    for (const update of updates) {
+      if (this.controller.signal.aborted) break;
+      const key = this.albumKeyOf(update);
+      if (key === undefined) {
+        const done = await this.handleUpdate([update.update_id], () => this.handle(update));
+        if (!done) break;
+        handled.add(update.update_id);
+      } else if (!seenAlbums.has(key)) {
+        seenAlbums.add(key);
+        const group = albums.get(key) ?? [update];
+        const done = await this.handleUpdate(
+          group.map((item) => item.update_id),
+          () => this.handleMedia(group),
+        );
+        if (!done) break;
+        for (const item of group) handled.add(item.update_id);
+      }
+    }
+    let confirmed = offset;
+    for (const update of [...updates].sort((left, right) => left.update_id - right.update_id)) {
+      if (!handled.has(update.update_id)) break;
+      confirmed = Math.max(confirmed, update.update_id + 1);
+    }
+    if (confirmed > offset) writeOffset(this.home, confirmed, this.clock(), this.botId);
+    writeLastError(this.home, undefined);
+    return updates;
+  }
+
+  /** Retries one update with growing waits; after the last try, skips it with one line. */
+  private async handleUpdate(updateIds: readonly number[], work: () => Promise<void>): Promise<boolean> {
+    const { attempts, baseMs, maxMs } = this.updateRetry;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      if (this.controller.signal.aborted) return false;
+      try {
+        await work();
+        return true;
+      } catch (error) {
+        if (this.controller.signal.aborted) return false;
+        lastError = error;
+        if (attempt < attempts) {
+          const waitMs = Math.min(maxMs, baseMs * 2 ** (attempt - 1));
+          await this.wait(waitMs, this.controller.signal);
+          if (this.controller.signal.aborted) return false;
+        }
+      }
+    }
+    await this.log(
+      `update ${updateIds.join(",")} was skipped after ${attempts} failed tries: ${messageOf(lastError)}`,
+    );
+    for (const id of updateIds) markHandled(this.home, String(id), this.clock(), this.botId);
+    return true;
+  }
+
+  /** The long-poll loop; `stop` ends it and aborts a request in flight. */
+  start(): { stop(): Promise<void> } {
+    let stopped = false;
+    const loop = async (): Promise<void> => {
+      while (!stopped && !this.controller.signal.aborted) {
+        let failed = false;
+        try {
+          await this.poll();
+        } catch (error) {
+          if (stopped || this.controller.signal.aborted) return;
+          failed = true;
+          const line = this.redact(messageOf(error));
+          writeLastError(this.home, line);
+          await this.log(`could not read updates: ${line}`);
+        }
+        if (stopped || this.controller.signal.aborted) return;
+        if (failed) await this.wait(this.pollIntervalMs, this.controller.signal);
+      }
+    };
+    const running = loop();
+    return {
+      stop: async () => {
+        stopped = true;
+        this.controller.abort();
+        await running;
+      },
+    };
+  }
+
+  private async log(message: string): Promise<void> {
+    this.logLine(this.redact(message));
+  }
+
+  private isAllowed(message: TelegramMessage): boolean {
+    if (message.chat.type !== "private") return false;
+    const from = message.from?.id;
+    return (
+      (from !== undefined && this.allowedIds.includes(from)) ||
+      this.allowedIds.includes(message.chat.id)
+    );
+  }
+
+  private isForwarded(message: TelegramMessage): boolean {
+    return message.forward_origin !== undefined || message.forward_date !== undefined;
+  }
+
+  private async handle(update: TelegramUpdate): Promise<void> {
+    const key = String(update.update_id);
+    if (wasHandled(this.home, key, this.botId)) return;
+    if (update.callback_query !== undefined) {
+      await this.pending?.handleCallback(update.callback_query);
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    const message = update.message;
+    if (message === undefined) {
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    if (this.isForwarded(message)) {
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    const raw = messageText(message);
+    const media = mediaOf(message);
+    if (!this.isAllowed(message) || (raw === undefined && media.length === 0)) {
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    if (this.pending !== undefined && message.reply_to_message !== undefined) {
+      const handled = await this.pending.handleReply(message);
+      if (handled !== false) {
+        markHandled(this.home, key, this.clock(), this.botId);
+        return;
+      }
+    }
+    if (media.length > 0) {
+      await this.handleMedia([update]);
+      return;
+    }
+    if (raw === undefined) {
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
+    await this.sendText(message, raw);
+    await this.react(message);
+    markHandled(this.home, key, this.clock(), this.botId);
+  }
+
+  private async openBotChat(telegramChatId: number): Promise<string> {
+    const botId = botForChat(this.home, telegramChatId, this.defaultBot);
+    const bot = findBot(this.store, botId);
+    if (bot === undefined) throw new Error(`there is no bot "${botId}"`);
+    const chatId = `bot-${bot.id}`;
+    if ((await this.chats.get(chatId)) === undefined) {
+      this.chats.open({
+        id: chatId,
+        agent: bot.agent,
+        folder: bot.folder,
+        ...(bot.model === undefined ? {} : { model: bot.model }),
+      });
+    }
+    bindChat(this.home, telegramChatId, bot.id);
+    return chatId;
+  }
+
+  private async sendText(message: TelegramMessage, text: string): Promise<void> {
+    const chatId = await this.openBotChat(message.chat.id);
+    if (await this.chats.deliver(chatId, text)) return;
+    await this.chats.post(chatId, { text }, { sender: { type: "person" } });
+    void this.chats.run(chatId).catch((error: unknown) => {
+      void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
+    });
+  }
+
+  private albumKeyOf(update: TelegramUpdate): string | undefined {
+    const message = update.message;
+    if (message === undefined || message.media_group_id === undefined) return undefined;
+    if (!this.isAllowed(message)) return undefined;
+    if (mediaOf(message).length === 0) return undefined;
+    const from = message.from?.id ?? message.chat.id;
+    return `${message.chat.id}:${from}:${message.media_group_id}`;
+  }
+
+  private async handleMedia(updates: readonly TelegramUpdate[]): Promise<void> {
+    const items: { readonly update: TelegramUpdate; readonly message: TelegramMessage }[] = [];
+    for (const update of updates) {
+      if (update.message !== undefined) items.push({ update, message: update.message });
+    }
+    items.sort((left, right) => left.message.message_id - right.message.message_id);
+    const first = items[0];
+    if (first === undefined) return;
+    if (!this.isAllowed(first.message) || items.some((item) => this.isForwarded(item.message))) {
+      for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+      return;
+    }
+    const keys = items.map((item) => String(item.update.update_id));
+    if (keys.every((key) => wasHandled(this.home, key, this.botId))) return;
+    const albumKey = this.albumKeyOf(first.update);
+    const highest = Math.max(...items.map((item) => item.update.update_id));
+    if (albumKey !== undefined) {
+      const handled = readAlbums(this.home, this.botId)[albumKey];
+      if (handled !== undefined && highest <= handled.max) {
+        for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+        return;
+      }
+    }
+    const target = targetOfMessage(first.message);
+    const said = items.find((item) => messageText(item.message) !== undefined);
+    const caption = said === undefined ? undefined : messageText(said.message);
+    const replied = items.find((item) => item.message.reply_to_message !== undefined);
+    const replyTo = said?.message.reply_to_message ?? replied?.message.reply_to_message;
+    if (this.pending !== undefined && replyTo !== undefined && replied !== undefined) {
+      const handled = await this.pending.handleReply({
+        ...(said?.message ?? replied.message),
+        ...(caption === undefined ? {} : { caption }),
+        reply_to_message: replyTo,
+      });
+      if (handled !== false) {
+        if (handled === "answered") {
+          await this.sendLine(target.chatId, "The caption was taken as your answer; the file was not passed on.");
+        }
+        for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+        this.rememberAlbum(albumKey, highest);
+        return;
+      }
+    }
+    const attachments: AttachmentInput[] = [];
+    const lines: string[] = [];
+    for (const item of items) {
+      for (const media of mediaOf(item.message)) {
+        const outcome = await downloadMedia({
+          api: this.api,
+          media,
+          messageId: item.message.message_id,
+          signal: this.controller.signal,
+          log: async (line) => {
+            await this.log(line);
+          },
+        });
+        if (outcome.ok) {
+          attachments.push({ bytes: outcome.bytes, name: outcome.name, type: outcome.type });
+        } else {
+          lines.push(outcome.reason === "too-large" ? tooLargeLine(outcome.name) : failedLine(outcome.name));
+        }
+      }
+    }
+    if (attachments.length > 0) await this.afterDownload?.(first.message.message_id);
+    if (this.controller.signal.aborted) throw new Error("the Telegram source stopped");
+    if (caption === undefined && attachments.length === 0) {
+      for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+      this.rememberAlbum(albumKey, highest);
+      await this.sendLines(target.chatId, lines);
+      return;
+    }
+    const chatId = await this.openBotChat(target.chatId);
+    await this.chats.post(
+      chatId,
+      { text: caption ?? "", attachments },
+      { sender: { type: "person" } },
+    );
+    void this.chats.run(chatId).catch((error: unknown) => {
+      void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
+    });
+    for (const item of items) {
+      await this.react(item.message);
+    }
+    for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+    this.rememberAlbum(albumKey, highest);
+    await this.sendLines(target.chatId, lines);
+  }
+
+  private rememberAlbum(key: string | undefined, highest: number): void {
+    if (key === undefined) return;
+    writeAlbum(this.home, key, highest, this.clock(), this.botId);
+  }
+
+  private async sendLine(chatId: number, text: string): Promise<void> {
+    try {
+      await this.api.sendMessage({ chatId, text, signal: this.controller.signal });
+    } catch (error) {
+      if (!this.controller.signal.aborted) {
+        await this.log(`could not tell chat ${chatId} about a file: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  private async sendLines(chatId: number, lines: readonly string[]): Promise<void> {
+    for (const line of lines) {
+      if (this.controller.signal.aborted) return;
+      await this.sendLine(chatId, line);
+    }
+  }
+
+  private async react(message: TelegramMessage): Promise<void> {
+    try {
+      await this.api.setMessageReaction({
+        chatId: message.chat.id,
+        messageId: message.message_id,
+        reaction: RECEIVED_REACTION,
+        signal: this.controller.signal,
+      });
+    } catch (error) {
+      if (this.controller.signal.aborted) return;
+      await this.log(`could not react to message ${message.message_id}: ${messageOf(error)}`);
+    }
+  }
+}

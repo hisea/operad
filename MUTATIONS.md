@@ -814,6 +814,18 @@ merge.
 | 261217-rfpr-M22 | src/tasks/runner.ts | acted on a review the opener opened itself | automatic review > an opener-opened review is the opener's to act on |
 | 261217-rfpr-M23 | src/tasks/runner.ts | left the review findings line off the server's reply | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
 | 261217-rfpr-M24 | src/tasks/runner.ts | did not cap a finding field's length | automatic review > the server's reply is cleaned, capped and recorded as sent by the server |
+| 261217-t4sx-M1 | src/connection/telegram/service.ts | threw when no token was set instead of staying off | the Telegram token and the service > without a token the service is off and doctor says so without the token |
+| 261217-t4sx-M2 | src/connection/telegram/status.ts | put the bot token into the status doctor prints | Telegram status and doctor > doctor has a telegram line that says off, connected or not connected, never the token |
+| 261217-t4sx-M3 | src/connection/telegram/api.ts | left the token in Bot API error messages instead of redacting it | the Telegram token and the service > the token lives in the home secret, never in the settings file, state or a log |
+| 261217-t4sx-M4 | src/connection/telegram/replies.ts | sent replies to no Telegram chat | a Telegram chat message and its reply > an allowed chat message reaches the bound bot and its reply is sent back |
+| 261217-t4sx-M5 | src/connection/telegram/source.ts | accepted every message whatever the allowed chat ids were | a Telegram chat message and its reply > a message from a chat that is not allowed is ignored |
+| 261217-t4sx-M6 | src/connection/telegram/files.ts | dropped a photo from the media a message carries | a file in a private message > a photo's largest size is downloaded into the chat's attachment folder and its caption is the message |
+| 261217-t4sx-M7 | src/connection/telegram/pending.ts | sent no message for a pending task in the inbox | the inbox in Telegram > a pending task in the inbox is sent to the owner's Telegram chat in one message |
+| 261217-t4sx-M8 | src/connection/telegram/pending.ts | sent a question with no choice buttons | the inbox in Telegram > an inbox question is sent with buttons and a button answer reaches the running session |
+| 261217-t4sx-M9 | src/connection/telegram/pending.ts | did not recognise a button tap's option data | the inbox in Telegram > an inbox question is sent with buttons and a button answer reaches the running session |
+| 261217-t4sx-M10 | src/connection/telegram/pending.ts | sent a text reply as a skipped answer instead of the owner's words | the inbox in Telegram > a text reply to a question message answers the waiting session and is not sent to the bot |
+| 261217-t4sx-M11 | src/cli/serve.ts | did not start the Telegram connection from serve | Telegram in serve > a message in an allowed chat reaches its bot, whose reply is sent back |
+| 261217-t4sx-M12 | src/connection/telegram/replies.ts | forgot what was sent and sent a reply again after a restart | sending a reply > a new agent reply is sent once to the bound Telegram chat, and a restart does not resend it |
 | 261217-hm2q-M13 | src/cli/doctor.ts | left the not-built library line and script out of doctor | doctor > tailnet reports off, waiting for login, connected with the address, and Windows has none |
 | 261217-hm2q-M14 | src/connection/tailnet/ffi.ts | named reinstalling operad instead of the build script when the library is not built | a platform with no shipped library says it is not available there yet |
 | 261217-hm2q-M15 | scripts/build-libtailscale.sh | wrote the library to the old packages folder instead of the native directory | scripts/build-libtailscale.sh > an explicit target builds that native directory and records the pinned commit |
@@ -834,6 +846,35 @@ merge.
 | 261217-255t-M25 | src/connection/tokens.ts | created a client token with put instead of insert, replacing an existing name | token store writes > creating a client token fails when its name exists and keeps the first token |
 | 261217-255t-M26 | src/connection/server.ts | closed a session stream on its last-use fact | events > a session last-use fact leaves its open stream open |
 | 261217-255t-M27 | src/store/sqlite.ts | did not increment an object's version on update | Store.update > a change writes one fact and one version |
+| 261217-yyvz-M1 | desktop/src/mainview/ui.tsx | Move to front called Close's request | the tasks page > each action calls its request and shows the task the server answers |
+| 261217-yyvz-M2 | desktop/src/mainview/ui.tsx | a refused Done over failed checks offered no confirmation | the tasks page > a refused Done that a person may confirm asks once more and sends the confirmation |
+| 261217-yyvz-M3 | desktop/src/mainview/ui.tsx | a working task showed its reason instead of its step | the tasks page > shows each task's state, the reason beside queued and pending, the step beside working |
+| 261217-yyvz-M4 | desktop/src/mainview/pages/lists.tsx | the state filter was left out of the tasks request | the tasks page > a state filter reads only the tasks in that state |
+| 261217-yyvz-M5 | desktop/src/mainview/pages/lists.tsx | a project's Tasks opened every task | the projects page > lists the projects and opens a project's chat and tasks |
+| 261217-yyvz-M6 | desktop/src/mainview/pages/lists.tsx | a bot opened a chat named by the bot's id | the bots page > lists the bots with their agent and model, and opens a bot's chat |
+| 261217-yyvz-M7 | desktop/src/mainview/ui.tsx | a choice was answered as text | the inbox page > shows pending tasks and questions, and answers a question with a choice |
+| 261217-yyvz-M8 | desktop/src/mainview/ui.tsx | the No button answered allow true | the inbox page > a yes or no question sends allow |
+| 261217-yyvz-M9 | desktop/src/mainview/pages/lists.tsx | an answered question stayed in the inbox | the inbox page > shows pending tasks and questions, and answers a question with a choice |
+| 261217-yyvz-M10 | desktop/src/mainview/chatstate.ts | output was appended without cutting at from | the chat page > shows the chat as read and applies the stream's events in order |
+| 261217-yyvz-M11 | desktop/src/mainview/chatstate.ts | the agent's message left the reply so far | the chat page > shows the chat as read and applies the stream's events in order |
+| 261217-yyvz-M12 | desktop/src/mainview/chatstate.ts | a reconnect followed from the read's event id, not the last seen | the chat page > after a reconnect it follows from the last event id and applies what came after |
+| 261217-yyvz-M13 | desktop/src/mainview/chatstate.ts | a message seen twice was shown twice | the chat's events > are applied in order: output grows and is cut, the agent's message replaces it |
+| 261217-yyvz-M14 | desktop/src/mainview/pages/chat.tsx | an answered question stayed open in the chat | the chat page > a question is answered in place and stays, read only, with its answer |
+| 261217-yyvz-M15 | desktop/src/mainview/pages/chat.tsx | a reply that opened a new task stayed in the old chat | the chat page > a reply is sent to the chat; a reply that opened a new task opens its chat |
+| 261217-yyvz-M16 | desktop/src/mainview/client.ts | chunks before the answer's head were dropped | the window's client > a stream's chunks, even those before the answer, are read as its events until its end |
+| 261217-yyvz-M17 | desktop/src/mainview/client.ts | the window sent its own authorization header | the window's client > hands each request of the generated client to the shell, without a token |
+| 261217-yyvz-M18 | desktop/src/mainview/pages/server.tsx | pairing ignored the pairing link | the app > without a token it asks to pair, and pairs with the link |
+| 261217-yyvz-M19 | desktop/src/mainview/App.tsx | the tray's open was ignored | the app > the tray opens a chat, and a waiting update offers a restart |
+| 261217-yyvz-M20 | desktop/src/bun/secrets.ts | tokens kept under another keychain service than the old app's | pairing > stores the token in the keychain where the old app stored it, and remembers the server |
+| 261217-yyvz-M21 | desktop/src/bun/connection.ts | pairing kept a token without asking the server | pairing > a token the server refuses is not kept |
+| 261217-yyvz-M22 | desktop/src/bun/connection.ts | the window's authorization header won over the shell's token | the window's requests > go to the server in use with the shell's token, never the window's |
+| 261217-yyvz-M23 | desktop/src/bun/connection.ts | a stream's chunks were not forwarded | the window's requests > a stream's body comes as chunk events, then its end |
+| 261217-yyvz-M24 | desktop/src/bun/local.ts | a refused keychain token was used anyway | this computer's server > without a token the server takes, it makes the app's token and keeps it in the keychain |
+| 261217-yyvz-M25 | desktop/src/bun/local.ts | no serve was started when none answered | this computer's server > with no server running it starts operad serve for the home and waits until it answers |
+| 261217-yyvz-M26 | desktop/src/bun/local.ts | a serve that stopped as it started was waited for | this computer's server > a server that stops as it starts says why, from its log |
+| 261217-yyvz-M27 | desktop/src/bun/tray.ts | the tray never showed the inbox count | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M28 | desktop/src/bun/pairing.ts | the link's address was not normalized | what a person gives to pair > the pairing link of operad pair gives the address and the token |
+| 261217-yyvz-M29 | desktop/src/bun/secrets.ts | the Windows token file was readable by others | fileSecrets > keeps tokens by address in a file only the person reads |
 | 261217-84te-M3 | src/platform/watch.ts | parent mode dropped the directory fallback check when an event was missed | watchDirectory parent mode uses the injected clock for a missed directory event |
 | 261217-f4un-M1 | src/tasks/runner.ts | ignored acceptWhenClean when accepting a clean review | automatic review > a clean review of a task touching no listed file merges it and records the acceptance |
 | 261217-f4un-M2 | src/tasks/runner.ts | ignored an acceptByPerson match and accepted a task that changed a listed file | automatic review > a task touching a listed file waits for the person with the reason |
@@ -858,6 +899,13 @@ merge.
 | 261217-f4un-M21 | src/tasks/project-settings.ts | did not refuse .. segments when matching a path | project settings > acceptByPerson globs and review.acceptWhenClean validate and fill defaults |
 | 261217-f4un-M22 | src/connection/tools.ts | required the opener's authorisation for a relayed accept | automatic review > a relayed accept is the person's decision and needs no opener authorisation |
 | 261217-f4un-M23 | src/tasks/runner.ts | left the failure text out of the reason when the server's accept threw | automatic review > when the server's accept throws the task waits with a reason naming the failure |
+| 261217-t4sx-M13 | src/connection/telegram/settings.ts | accepted a secret file wider than 0600 instead of refusing the token | the Telegram token > a 0644 secret file is refused, keeps Telegram off, and is named in the log and doctor without the token |
+| 261217-t4sx-M14 | src/connection/telegram/api.ts | ignored a content-length over the download byte limit | the Bot API > downloadFile refuses a file past its byte limit, cancelling a body with no reported size |
+| 261217-t4sx-M15 | src/connection/telegram/api.ts | read the whole download body past the byte limit instead of cancelling it | the Bot API > downloadFile refuses a file past its byte limit, cancelling a body with no reported size |
+| 261217-t4sx-M16 | src/connection/telegram/source.ts | treated a forwarded message as the person's own message | a Telegram chat message and its reply > a forwarded message is dropped with no reply, by forward_origin or forward_date |
+| 261217-t4sx-M17 | src/connection/telegram/pending.ts | ignored the localOnly mark and sent a local inbox item to Telegram | inbox messages in Telegram > an inbox item marked localOnly stays local and is never sent to Telegram |
+| 261217-t4sx-M18 | src/connection/telegram/source.ts | retried a failing update without its growing capped waits | reading updates > an update that keeps failing is retried with growing capped waits and skipped with one line |
+| 261217-t4sx-M19 | src/connection/telegram/source.ts | did not remember a skipped update, so a later read handled it again | reading updates > an update that keeps failing is retried with growing capped waits and skipped with one line |
 | 261217-hm2q-M16 | src/connection/tools.ts | put the tailnet login link back in a project session's list_inbox | the tailnet node > a login link from the fake library reaches the HTTP inbox and not a project session's list_inbox |
 | 261217-hm2q-M17 | src/connection/tailnet/ffi.ts | let OPERAD_TAILSCALE_LIB choose the library path again | OPERAD_TAILSCALE_LIB has no effect on where the library is found |
 | 261217-hm2q-M18 | src/connection/tailnet/native.ts | opened the log file as group and world readable | the state folder, log folder and log file are private to the owner |
@@ -866,3 +914,36 @@ merge.
 | 261217-hm2q-M21 | src/connection/tailnet/runtime.ts | logged a login with its control characters still in it | only the owner, listed users and listed tags pass the proxy |
 | 261217-h9we-M1 | src/platform/watch.ts | watchFile's fallback reported a changed file after its directory was replaced but did not re-arm the directory watch | watchFile fallback re-arms after its directory is replaced when no event arrives |
 | 261217-h9we-M2 | src/platform/watch.ts | watchDirectory parent mode scheduled no fallback check while the directory was missing | watchDirectory parent mode uses the injected clock when a missing directory appears without an event |
+| 261217-5n4w-M1 | src/cli/main.ts | reported a gone server as a timeout instead of waiting until it exited | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds; serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
+| 261217-5n4w-M2 | src/cli/main.ts | dropped the one line saying a slow server is still stopping | serve stop > waits for a fake server that takes a while to exit, says once that it is stopping, then succeeds |
+| 261217-5n4w-M3 | src/cli/main.ts | said the server did not stop when the bound passed instead of that it is still stopping and what it waits for | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-5n4w-M4 | src/cli/main.ts | bounded the wait below the server's 30-minute command timeout | serve stop > a fake server that never exits gets the bounded message that it is still stopping |
+| 261217-5n4w-M5 | src/cli/serve.ts | always said a server already runs when its lock was held, ignoring that it was stopping | serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
+| 261217-5n4w-M6 | src/cli/main.ts | did not mark the server stopping before asking it to stop | serve stop > a real child process that stops slowly is waited for, and a start beside it says it is stopping |
+| 261217-t4sx-M20 | src/tasks/persistence.ts | did not read a stored task's localOnly mark back | the localOnly mark on stored inbox items > a localOnly task saves and reloads marked, and a task without the flag reloads unmarked |
+| 261217-t4sx-M21 | src/chats/persistence.ts | did not read a stored question's localOnly mark back | the localOnly mark on stored inbox items > a localOnly question saves and reloads marked, and a question without the flag reloads unmarked |
+| 261217-t4sx-M22 | src/tasks/tasks.ts | read localOnly from the caller's task input instead of only the server option | localOnly stays off caller-facing inputs > an open carries localOnly only through the server-only option, never through the task input |
+| 261217-t4sx-M23 | src/chats/persistence.ts | read localOnly from the agent's question instead of only the server option | localOnly stays off caller-facing inputs > an agent question carrying localOnly true is stored and read as unmarked |
+| 261217-t4sx-M24 | src/connection/telegram/source.ts | stored a file attachment even when the file was too large | a file in a private message > a too-large file leaves no file in the chat's attachment folder |
+| 261217-yyvz-M30 | desktop/src/bun/connection.ts | the address was not checked for the server's origin and /v1/ | the window's requests > a path outside /v1/ is refused, also through dot segments; a query may hold anything |
+| 261217-yyvz-M31 | desktop/src/bun/connection.ts | a path with // @ or a backslash before the query was sent | the window's requests > a path that names another host is refused, and the token goes nowhere |
+| 261217-yyvz-M32 | desktop/src/mainview/ui.tsx | the review refusal was matched by the word review anywhere, the task id included | confirming a refused Done > a task id with review or checks in it does not change the choice |
+| 261217-yyvz-M33 | desktop/src/bun/local.ts | the serve was started in the app's own folder | this computer's server > with no server running it starts operad serve for the home and waits until it answers |
+| 261217-yyvz-M34 | desktop/src/bun/local.ts | serve token ran in the app's own folder | this computer's server > without a token the server takes, it makes the app's token and keeps it in the keychain |
+| 261217-yyvz-M35 | desktop/src/bun/local.ts | relative PATH entries were kept | this computer's server > the login PATH keeps only absolute folders |
+| 261217-yyvz-M36 | desktop/src/bun/local.ts | a relative answer of which was taken | this computer's server > a relative answer of which is not taken |
+| 261217-yyvz-M37 | desktop/src/bun/secrets.ts | an existing token file kept its wider mode | fileSecrets > an existing file others could read is made 0600 before a token is written |
+| 261217-yyvz-M38 | desktop/src/bun/secrets.ts | a failed keychain write carried security's output | securityKeychain > an error never carries what security printed, which could hold the token |
+| 261217-yyvz-M39 | desktop/src/mainview/pages/lists.tsx | the inbox's login link opened nothing | the inbox page > a login link waiting in the inbox opens in the browser |
+| 261217-yyvz-M40 | desktop/src/bun/tray.ts | the tray opened a link that is not http or https | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M41 | desktop/src/bun/links.ts | a link of any scheme the server gave was opened | opening an inbox item's link > opens only https, whatever the server gives |
+| 261217-yyvz-M42 | desktop/src/bun/links.ts | an item name other than the login item still opened the server's link | opening an inbox item's link > opens nothing the server did not give: no login item, another item, no server, a failed read |
+| 261217-yyvz-M43 | desktop/src/bun/tray.ts | the tray opened the URL in the menu entry instead of the server's link | the tray > shows how many things wait in the inbox and lists each, opening its chat |
+| 261217-yyvz-M44 | desktop/src/mainview/pages/lists.tsx | the inbox page sent the login's URL to the shell | the inbox page > a login link waiting in the inbox names the item to the shell, never its URL |
+| 261217-5n4w-M7 | src/cli/serve.ts | did not clear a stale stopping marker when the next serve took the lock | startServe > a stale stopping marker from a crashed serve is cleared when the next serve takes the lock |
+| 261217-5n4w-M8 | src/cli/serve.ts | stop() did not write and remove the stopping marker | startServe > stop writes the stopping marker and removes it when the stop finishes |
+| 261217-5n4w-M9 | src/cli/main.ts | kept the stopping marker when stopping the service failed | serve stop > the stopping marker is cleared when stopping the service fails |
+| 261217-5n4w-M10 | src/cli/main.ts | kept the stopping marker when sending the stop signal failed | serve stop > the stopping marker is cleared when sending the stop signal fails |
+| 261217-5n4w-M11 | src/cli/serve.ts | removed the run file before the stop's running work finished | startServe > the run file is removed only after the stop finishes |
+| 261217-5n4w-M12 | src/cli/main.ts | bounded the wait by the default command timeout instead of the largest served project's | serve stop > the bound follows a project's longer command timeout |
+| 261217-5n4w-M13 | src/cli/main.ts | wrote the stopping marker before the stop signal was sent | serve stop > a stop that sent no signal leaves no stopping marker, so the next serve says the server runs |

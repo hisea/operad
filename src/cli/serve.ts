@@ -3,13 +3,18 @@
  * the HTTP resources and MCP endpoint, and holds the home's lock so only one serve runs per home.
  */
 
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
 import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   readTailnetSettings,
   startMcpServer,
   startTailnet,
+  startTelegram,
+  type BotApi,
+  type RetryPolicy,
+  type RunningTelegram,
   type TailscaleBinding,
 } from "../connection/index.ts";
 import type { Clock } from "../platform/process-group.ts";
@@ -35,6 +40,15 @@ export interface ServeOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The clock of settings and tasks; a clock with timers also drives the repeat tick. */
   readonly clock?: (() => number) | Clock | undefined;
+  /** Test injection for Telegram; production reads the home's token and uses the real API. */
+  readonly telegram?:
+    | {
+        readonly api?: BotApi | undefined;
+        readonly clock?: (() => number) | undefined;
+        readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
+        readonly retry?: RetryPolicy | undefined;
+      }
+    | undefined;
   /** Test injection for the tailnet node; production uses the real binding. */
   readonly tailnet?: {
     readonly binding?: TailscaleBinding | undefined;
@@ -52,6 +66,7 @@ export interface RunningServe {
   readonly tasks: Tasks;
   readonly chats: Chats;
   readonly bots: Bots;
+  readonly telegram: RunningTelegram;
   /** Opens due repeat runs and starts what can start now. */
   tick(): void;
   /** Stops the sessions, the endpoint and the store, and gives the lock back. */
@@ -63,6 +78,35 @@ export interface RunFile {
   readonly pid: number;
   readonly port: number;
   readonly url: string;
+}
+
+/** The file a stopping serve leaves while it finishes its running work. */
+export const SERVE_STOPPING_FILE = "serve-stopping.json";
+
+export function serveStoppingPath(home: string): string {
+  return join(home, SERVE_STOPPING_FILE);
+}
+
+/** The pid of the serve that is stopping, when the marker is readable. */
+export function readServeStopping(home: string): number | undefined {
+  try {
+    const value: unknown = JSON.parse(readFileSync(serveStoppingPath(home), "utf8"));
+    if (typeof value !== "object" || value === null) return undefined;
+    const pid = (value as Record<string, unknown>).pid;
+    return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeServeStopping(home: string, pid: number): void {
+  writeJsonAtomicSync(serveStoppingPath(home), { pid });
+}
+
+/** Removes the marker; with a pid, only when it still names that process. */
+export function clearServeStopping(home: string, pid?: number): void {
+  if (pid !== undefined && readServeStopping(home) !== pid) return;
+  rmSync(serveStoppingPath(home), { force: true });
 }
 
 /** The running serve of a home as its run file says; the file may be stale. */
@@ -79,10 +123,22 @@ export function readRunFile(text: string): RunFile | undefined {
 }
 
 export class ServeAlreadyRunning extends Error {
-  constructor(home: string) {
-    super(`a server already runs on ${home}`);
+  constructor(home: string, message = `a server already runs on ${home}`) {
+    super(message);
     this.name = "ServeAlreadyRunning";
   }
+}
+
+export class ServeStopping extends ServeAlreadyRunning {
+  constructor(home: string) {
+    super(home, `a server is still stopping on ${home}`);
+    this.name = "ServeStopping";
+  }
+}
+
+function holderPid(error: LockTimeoutError): number | undefined {
+  const match = /^pid (\d+)$/.exec(error.holder);
+  return match === null ? undefined : Number(match[1]);
 }
 
 function clockFunction(clock: ServeOptions["clock"]): (() => number) | undefined {
@@ -134,13 +190,26 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
   const lockRun = withLockFile(
     lockPath(home),
     () => {
+      // Taking the lock again means no earlier serve is stopping; drop a
+      // marker a crashed stop may have left behind.
+      clearServeStopping(home);
       acquired.resolve();
       return held.promise;
     },
     { timeoutMs: 0, label: "serve", onLog: log },
   );
   lockRun.catch((error: unknown) => {
-    acquired.reject(error instanceof LockTimeoutError ? new ServeAlreadyRunning(home) : error);
+    if (!(error instanceof LockTimeoutError)) {
+      acquired.reject(error);
+      return;
+    }
+    const stopping = readServeStopping(home);
+    const holder = holderPid(error);
+    acquired.reject(
+      stopping !== undefined && (holder === undefined || holder === stopping)
+        ? new ServeStopping(home)
+        : new ServeAlreadyRunning(home),
+    );
   });
   await acquired.promise;
 
@@ -153,6 +222,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         log(`stopping: ${messageOf(error)}`);
       }
     }
+    // The run file stays while the server stops, so a start beside it is
+    // told that a server is still stopping rather than that none runs.
+    rmSync(runFilePath(home), { force: true });
     held.resolve();
     await lockRun;
   };
@@ -206,6 +278,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       projects: projects.projects,
       bots,
       home,
+      attachmentsDir: join(home, "attachments"),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       log,
     });
@@ -226,6 +299,22 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       },
     });
     undo.push(() => mcp.stop());
+    const telegram = await startTelegram({
+      home,
+      store,
+      chats: runner.chats,
+      tasks: runner.tasks,
+      log,
+      ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),
+      ...(options.telegram?.clock !== undefined
+        ? { clock: options.telegram.clock }
+        : clockFunction(options.clock) !== undefined
+          ? { clock: clockFunction(options.clock) }
+          : {}),
+      ...(options.telegram?.wait === undefined ? {} : { wait: options.telegram.wait }),
+      ...(options.telegram?.retry === undefined ? {} : { retry: options.telegram.retry }),
+    });
+    undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
     const injected = options.tailnet;
     const tailnet = await startTailnet({
@@ -248,7 +337,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     undo.push(() => tailnet.stop());
     const run: RunFile = { pid: process.pid, port, url: mcp.url };
     writeJsonAtomicSync(runFilePath(home), run);
-    undo.push(() => rmSync(runFilePath(home), { force: true }));
 
     let stopping: Promise<void> | undefined;
     return {
@@ -258,8 +346,17 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       tasks: runner.tasks,
       chats: runner.chats,
       bots,
+      telegram,
       tick: () => runner.tick(),
-      stop: () => (stopping ??= unwind()),
+      stop: () =>
+        (stopping ??= (async () => {
+          writeServeStopping(home, process.pid);
+          try {
+            await unwind();
+          } finally {
+            clearServeStopping(home, process.pid);
+          }
+        })()),
     };
   } catch (error) {
     await unwind();
