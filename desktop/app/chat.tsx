@@ -7,7 +7,7 @@
 import { cleanup, Image, List, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
-import { Mermaid } from "operad-desktop-native";
+import { Mermaid } from "nsh-mermaid";
 import type { Message, OperadClient } from "../src/api/operad-api";
 import { chatRows, chatTitle, draftToSend, isDiagram, speakerOf, svgSource, withSent, type ChatRow } from "../src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";

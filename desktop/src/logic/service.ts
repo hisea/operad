@@ -37,7 +37,7 @@ export interface CommandResult {
   readonly stderr: string;
 }
 
-/** The keychain of the desktop's own module (`operad-desktop-native`). */
+/** The keychain the app uses (`nsh-keychain`, under its own service and each server's address). */
 export interface Keychain {
   get(server: string): Promise<string | null>;
   set(server: string, token: string): Promise<void>;

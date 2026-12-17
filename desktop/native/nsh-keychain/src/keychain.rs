@@ -1,12 +1,7 @@
-//! The token of each server in the system's keychain. The service and the
-//! account are those of the earlier app (`desktop/src/bun/secrets.ts`): the
-//! service `io.operad.desktop` and the server's address, so the tokens it
-//! kept stay readable.
+//! Secrets in the system's keychain, by the caller's service and account.
+//! The caller chooses both; this module has no service of its own.
 
-/// The keychain service the earlier app kept its tokens under.
-pub const SERVICE: &str = "io.operad.desktop";
-
-/// The error texts. They are fixed: an error never carries a token or the
+/// The error texts. They are fixed: an error never carries a secret or the
 /// platform's own message, which could hold one.
 pub const READ_FAILED: &str = "the keychain could not be read";
 pub const WRITE_FAILED: &str = "the keychain could not be written";
@@ -28,32 +23,44 @@ pub trait SecretStore {
     fn delete(&self, service: &str, account: &str) -> Result<(), StoreError>;
 }
 
-/// The token kept for `server`, or `None` when there is none.
-pub fn get(store: &impl SecretStore, server: &str) -> Result<Option<String>, &'static str> {
-    if server.is_empty() {
+/// The secret kept for `service` and `account`, or `None` when there is none.
+pub fn get(
+    store: &impl SecretStore,
+    service: &str,
+    account: &str,
+) -> Result<Option<String>, &'static str> {
+    if service.is_empty() || account.is_empty() {
         return Err(READ_FAILED);
     }
-    match store.get(SERVICE, server) {
-        Ok(token) => Ok(Some(token)),
+    match store.get(service, account) {
+        Ok(secret) => Ok(Some(secret)),
         Err(StoreError::NotFound) => Ok(None),
         Err(StoreError::Failed) => Err(READ_FAILED),
     }
 }
 
-/// Keeps `token` for `server`, replacing the one kept before.
-pub fn set(store: &impl SecretStore, server: &str, token: &str) -> Result<(), &'static str> {
-    if server.is_empty() {
+/// Keeps `secret` for `service` and `account`, replacing the one kept before.
+pub fn set(
+    store: &impl SecretStore,
+    service: &str,
+    account: &str,
+    secret: &str,
+) -> Result<(), &'static str> {
+    if service.is_empty() || account.is_empty() {
         return Err(WRITE_FAILED);
     }
-    store.set(SERVICE, server, token).map_err(|_| WRITE_FAILED)
+    store
+        .set(service, account, secret)
+        .map_err(|_| WRITE_FAILED)
 }
 
-/// Removes the token kept for `server`; nothing kept is not an error.
-pub fn delete(store: &impl SecretStore, server: &str) -> Result<(), &'static str> {
-    if server.is_empty() {
+/// Removes the secret kept for `service` and `account`; nothing kept is not
+/// an error.
+pub fn delete(store: &impl SecretStore, service: &str, account: &str) -> Result<(), &'static str> {
+    if service.is_empty() || account.is_empty() {
         return Err(DELETE_FAILED);
     }
-    match store.delete(SERVICE, server) {
+    match store.delete(service, account) {
         Ok(()) | Err(StoreError::NotFound) => Ok(()),
         Err(StoreError::Failed) => Err(DELETE_FAILED),
     }

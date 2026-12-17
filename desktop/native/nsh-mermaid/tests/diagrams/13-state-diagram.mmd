@@ -1,0 +1,17 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Running : start
+  state Running {
+    [*] --> Preparing
+    Preparing --> Executing
+    Executing --> Reviewing
+    Reviewing --> Executing : rework
+    Reviewing --> [*]
+  }
+  Running --> Waiting : needs input
+  Waiting --> Running : answered
+  Running --> Done : success
+  Running --> Failed : error
+  Failed --> Running : retry
+  Done --> [*]
+  note right of Waiting : A person answers in any client

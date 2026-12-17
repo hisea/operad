@@ -1,9 +1,9 @@
 //! Mermaid source to SVG with merman in its resvg-safe mode: no
-//! `<foreignObject>`, no animation, no web fonts, so Native Shell's resvg
-//! draws it (the choice of `desktop/research/mermaid/`). Bad input gives a
-//! short fixed text, never a crash, and the input, the time and the output
-//! are bounded.
+//! `<foreignObject>`, no animation, no web fonts, so resvg draws it. Bad input
+//! gives a short fixed text, never a crash, and the input, the time, the
+//! output and the drawings in flight are bounded.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -32,6 +32,42 @@ pub const LIMITS: Limits = Limits {
     time: Duration::from_secs(5),
 };
 
+/// The most drawings that may run at once. A drawing that timed out keeps its
+/// place until its thread finishes, so a new drawing past the cap is refused
+/// with [`TOO_SLOW`].
+pub const MAX_IN_FLIGHT: usize = 4;
+
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// A place among the drawings in flight, freed when the drawing's thread ends.
+struct Slot;
+
+impl Slot {
+    fn acquire() -> Option<Slot> {
+        let mut current = IN_FLIGHT.load(Ordering::Acquire);
+        loop {
+            if current >= MAX_IN_FLIGHT {
+                return None;
+            }
+            match IN_FLIGHT.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(Slot),
+                Err(actual) => current = actual,
+            }
+        }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::Release);
+    }
+}
+
 /// The SVG of `source`, within [`LIMITS`].
 pub fn render(source: &str) -> Result<String, &'static str> {
     render_with(source, &LIMITS, draw)
@@ -50,7 +86,9 @@ pub fn draw(source: String) -> Option<String> {
 /// The SVG `draw` makes of `source`, within `limits`. `draw` runs on a thread
 /// of its own, so a panic in it is a [`NOT_DRAWN`] and not a crash; when it
 /// takes longer than `limits.time` the answer is [`TOO_SLOW`] and the thread
-/// is left to finish on its own, its result dropped.
+/// is left to finish on its own, its result dropped. The thread keeps its
+/// place among the [`MAX_IN_FLIGHT`] drawings until it ends; past the cap a
+/// new drawing is [`TOO_SLOW`] at once.
 pub fn render_with<F>(source: &str, limits: &Limits, draw: F) -> Result<String, &'static str>
 where
     F: FnOnce(String) -> Option<String> + Send + 'static,
@@ -61,13 +99,18 @@ where
     if source.trim().is_empty() {
         return Err(NOT_DRAWN);
     }
+    let Some(slot) = Slot::acquire() else {
+        return Err(TOO_SLOW);
+    };
     let (sender, receiver) = mpsc::sync_channel(1);
     let owned = source.to_owned();
     thread::Builder::new()
         .name("mermaid".into())
         .spawn(move || {
+            let result = draw(owned);
+            drop(slot);
             // The receiver is gone when the drawing took too long.
-            let _ = sender.send(draw(owned));
+            let _ = sender.send(result);
         })
         .map_err(|_| NOT_DRAWN)?;
     match receiver.recv_timeout(limits.time) {

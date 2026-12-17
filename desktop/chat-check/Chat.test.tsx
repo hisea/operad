@@ -62,7 +62,7 @@ async function openChat(w: World, drawing?: Drawing) {
       ? {}
       : {
           modules: {
-            "operad-desktop-native": {
+            "nsh-mermaid": {
               "Mermaid.render": (source: string) => {
                 drawing.sources.push(source);
                 return drawing.draw(source);

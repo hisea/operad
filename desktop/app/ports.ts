@@ -1,15 +1,15 @@
 // What the app reaches outside itself, each through a capability nsh.json
 // lists: the settings file in the old operad-desktop folder, the server
-// home's serve.json, the `operad` command (./operad.ts), the keychain of the desktop's own
-// module, the person (a dialog) and time. The logic in ../src/logic takes
-// these as ports; the tests stand in for the modules themselves.
+// home's serve.json, the `operad` command (./operad.ts), the keychain module,
+// the person (a dialog) and time. The logic in ../src/logic takes these as
+// ports; the tests stand in for the modules themselves.
 import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
-import { Keychain } from "operad-desktop-native";
+import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { Choice } from "../src/logic/host";
-import { ensureService, serverHome, type CommandResult, type LocalResult } from "../src/logic/service";
+import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import { askedOf, choiceOf, settingsFileIn, settingsFolderOf, withAsked, withChoice } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
@@ -64,6 +64,16 @@ async function askToRegister(): Promise<boolean> {
   return answer.action === "yes";
 }
 
+/** The keychain service the earlier app kept its tokens under. */
+const KEYCHAIN_SERVICE = "io.operad.desktop";
+
+/** The app's keychain: its service and each server's address as the account. */
+const keychain: Keychain = {
+  get: (server) => NativeKeychain.get(KEYCHAIN_SERVICE, server),
+  set: (server, token) => NativeKeychain.set(KEYCHAIN_SERVICE, server, token),
+  delete: (server) => NativeKeychain.delete(KEYCHAIN_SERVICE, server),
+};
+
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** This computer's server; asks the person only when `ask` is true and they were never asked. */
@@ -78,7 +88,7 @@ async function local(ask: boolean): Promise<LocalResult> {
         await writeSettings(withAsked(await readSettings()));
         return askToRegister();
       },
-      keychain: Keychain,
+      keychain,
       fetch: (url, init) => fetch(url, init),
       wait,
     },
@@ -94,7 +104,7 @@ export async function mayAsk(): Promise<boolean> {
 export const sessionPorts: SessionPorts = {
   readChoice: async (): Promise<Choice> => choiceOf(await readSettings()),
   writeChoice: async (choice) => writeSettings(withChoice(await readSettings(), choice)),
-  keychain: Keychain,
+  keychain,
   local,
   fetch: (url, init) => fetch(url, init),
 };

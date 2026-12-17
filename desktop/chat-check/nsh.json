@@ -4,11 +4,26 @@
   "version": "0.1.0",
   "build": 1,
   "dependencies": {
-    "operad-desktop-native": { "path": "../native" }
+    "nsh-mermaid": {
+      "path": "../native/nsh-mermaid"
+    }
   },
   "capabilities": {
-    "host": ["call", "post", "event", "go"],
-    "windows": { "kinds": ["normal"] },
-    "openUrl": { "schemes": ["https"] }
+    "host": [
+      "call",
+      "post",
+      "event",
+      "go"
+    ],
+    "windows": {
+      "kinds": [
+        "normal"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    }
   }
 }

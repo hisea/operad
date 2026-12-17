@@ -14,7 +14,8 @@ never imported. The old app is retired.
 | `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
 | `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
 | `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
-| `native/` | the desktop's own nsh module (Rust): the keychain and mermaid |
+| `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
+| `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
 | `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates (to be removed) |
 | `src/mainview/` | the Electrobun window (React): one page per fixed resource and one chat page (to be removed) |
 | `test/` | `bun:test`: `test/logic/` the shared logic, `test/bun/` the shell, `test/view/` the window on happy-dom with a fake of the generated client |
@@ -42,8 +43,8 @@ later task removes the Electrobun code. It keeps the identity
   host's PATH as it is, relative entries included. A person who said no
   pairs, or presses This computer on the server page.
 - **Pairing.** By the pasted link or an address and a token. The token is kept
-  in the keychain through `operad-desktop-native`, and only after the server
-  took it.
+  in the keychain through `nsh-keychain` (service `io.operad.desktop`, account
+  the server's address), and only after the server took it.
 - **Requests.** Only the generated client forms them, through `serverFetch`:
   only to the paired server's origin under `/v1/`, never following a redirect.
 - **Pages.** Inbox, projects, bots, tasks and Terminal, with a task's actions
