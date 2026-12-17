@@ -196,6 +196,39 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   return bot;
 }
 
+/** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
+export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
+  validateBotName(input.name);
+  const existing = findBot(options.store, input.name);
+  const agent = requireName(input.agent, "agent");
+  if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
+  const folder = resolveFolder(options.home, input.name, input.folder);
+  const now = (options.clock ?? Date.now)();
+  const next: Bot = {
+    id: input.name,
+    name: input.name,
+    folder,
+    agent,
+    ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
+    ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
+    skillPaths: [...(input.skillPaths ?? [])],
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
+  mkdirSync(folder, { recursive: true });
+  ensureMemoryLayout(memoryDirectory(folder));
+  mkdirSync(skillsDirectory(folder), { recursive: true });
+  mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
+  const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
+  options.store.put(
+    BOT_OBJECT_TYPE,
+    bot.id,
+    encodeBot(bot),
+    existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`,
+  );
+  return bot;
+}
+
 /** Changes a bot's settings; memory and skills change only by approved proposals. */
 export function updateBot(store: Store, id: string, changes: BotUpdateInput, now: number = Date.now()): Bot {
   const bot = getBot(store, id);
@@ -350,6 +383,11 @@ export class Bots {
         ? { clock: this.options.clock }
         : {}),
     });
+  }
+
+  /** Applies a bot read from the home settings; returns the stored bot. */
+  apply(input: CreateBotInput): Bot {
+    return saveBot(this.options, input);
   }
 }
 

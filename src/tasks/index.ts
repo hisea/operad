@@ -8,4 +8,5 @@ export * from "./types.ts";
 export * from "./rules.ts";
 export * from "./tasks.ts";
 export * from "./project-settings.ts";
+export * from "./findings.ts";
 export { TASK_OBJECT_TYPE } from "./persistence.ts";

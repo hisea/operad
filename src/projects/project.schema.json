@@ -146,6 +146,27 @@
         "batch": 1
       }
     },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Automatic reviews: when a task that changed code waits for acceptance, the server opens its review in this queue.",
+      "properties": {
+        "queue": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The queue that reviews tasks for this project."
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "How many rounds with major findings the server sends back before the task waits in the inbox."
+        }
+      },
+      "required": [
+        "queue"
+      ]
+    },
     "queues": {
       "type": "object",
       "minProperties": 1,

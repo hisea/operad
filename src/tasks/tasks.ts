@@ -66,6 +66,7 @@ import type {
   TaskCheckRunner,
   TaskDoneRule,
   TaskFilter,
+  TaskFinding,
   TaskMerger,
   TaskMessage,
   TaskOwner,
@@ -493,11 +494,22 @@ class TaskService implements Tasks {
     return this.openAt(input, undefined);
   }
 
+  propose(input: OpenTaskInput): Task {
+    if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
+      throw new TaskRuleError("propose does not accept seriesId or waived");
+    }
+    return this.openAt(input, undefined, undefined, { proposed: true });
+  }
+
   private openAt(
     input: OpenTaskInput,
     at: number | undefined,
     seededMessages?: readonly TaskMessage[],
-    internal: { readonly seriesId?: string | undefined; readonly waived?: readonly string[] | undefined } = {},
+    internal: {
+      readonly seriesId?: string | undefined;
+      readonly waived?: readonly string[] | undefined;
+      readonly proposed?: boolean | undefined;
+    } = {},
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
@@ -530,6 +542,10 @@ class TaskService implements Tasks {
     }
     const now = at ?? this.clock();
     const map = taskMap(this.store);
+    const maxOrder = [...map.values()].reduce(
+      (max, item) => Math.max(max, item.createdOrder ?? 0),
+      0,
+    );
     let id: string;
     if (input.id !== undefined) {
       assertName(input.id, "task id");
@@ -557,11 +573,14 @@ class TaskService implements Tasks {
               commit: requireText(input.review.commit, "review.commit"),
             },
           }),
+      ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
+      ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
+      createdOrder: maxOrder + 1,
       owner: input.owner,
       opener: input.opener,
       rules,
       ...(model === undefined ? {} : { model }),
-      state: "queued",
+      state: internal.proposed === true ? "pending" : "queued",
       messages:
         seededMessages !== undefined
           ? [...seededMessages]
@@ -576,9 +595,13 @@ class TaskService implements Tasks {
       createdAt: now,
       updatedAt: now,
       ...(repeating ? { confirmed: false } : {}),
+      ...(internal.proposed === true ? { proposed: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
     };
-    const initial = this.refreshDependencyState(task, map, now);
+    const initial =
+      internal.proposed === true
+        ? changeTask(task, now, { reason: "waiting for acceptance" })
+        : this.refreshDependencyState(task, map, now);
     return saveTask(this.store, initial, "tasks:open");
   }
 
@@ -935,6 +958,8 @@ class TaskService implements Tasks {
     const message = requireText(text, "reply");
     const now = this.clock();
     const sender = options.sender;
+    const fromPersonOrOpener = sender?.type !== "server";
+    if (fromPersonOrOpener) this.cancelAutomaticRound(task, now);
     const posted = {
       text: message,
       time: now,
@@ -949,6 +974,9 @@ class TaskService implements Tasks {
       acceptedBy: undefined,
       unchecked: undefined,
       unworked: true,
+      ...(fromPersonOrOpener && task.review === undefined
+        ? { reviewSeries: (task.reviewSeries ?? 0) + 1 }
+        : {}),
     });
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
@@ -1588,6 +1616,22 @@ class TaskService implements Tasks {
 
   async runChecks(id: string): Promise<Task> {
     const task = this.requireWorkingStep(id, "check");
+    // ADR 0002 D6: the server enforces only the checks. A bot task with no
+    // checks has no check that can pass on its behalf, so it never becomes
+    // done unseen by a pass that ran nothing; it waits for the person (D3).
+    if (task.owner.type === "bot" && task.rules.checks.length === 0) {
+      const now = this.clock();
+      const next = changeTask(task, now, {
+        state: "pending",
+        step: undefined,
+        reason: "waiting for acceptance",
+        agent: undefined,
+        mergingRevision: undefined,
+      });
+      const saved = saveTask(this.store, next, "tasks:awaiting-acceptance");
+      this.leaveWorking(id);
+      return saved;
+    }
     const runner = this.checks;
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
@@ -1626,13 +1670,36 @@ class TaskService implements Tasks {
     if (task.state !== "pending") {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
+    if (task.proposed === true) {
+      if (by !== "person" && !(by === "opener" && task.rules.openerAuthorised)) {
+        throw new TaskAuthorisationError(
+          `only a person can accept proposed task "${id}"`,
+        );
+      }
+      this.assertDependenciesDone(task);
+      const now = this.clock();
+      const map = taskMap(this.store);
+      const accepting = changeTask(task, now, {
+        proposed: undefined,
+        state: "queued",
+        step: undefined,
+        reason: undefined,
+        ...(task.rules.start?.kind === "repeat" ? { confirmed: true } : {}),
+      });
+      map.set(id, accepting);
+      const opened = changeTask(accepting, now, {
+        reason: this.queuedReasonFor(accepting, map, now),
+      });
+      return saveTask(this.store, opened, "tasks:proposed-opened");
+    }
     if (task.unworked === true) {
       throw new TaskStateError(
         `no work has answered the latest reply to task "${id}"; reply again to have it done`,
       );
     }
-    const passed = task.head > 0 && task.checked === task.head;
-    const failed = !passed && task.head > 0 && task.failedRevision === task.head;
+    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
+    const passed = noChecks || (task.head > 0 && task.checked === task.head);
+    const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
     if (failed && by !== "person") {
       throw new TaskAuthorisationError(
         `the checks of task "${id}" failed; only a person can accept it without them`,
@@ -1809,6 +1876,46 @@ class TaskService implements Tasks {
       review: { of: task.review.of, commit: requireText(commit, "commit") },
     });
     return saveTask(this.store, next, "tasks:review-read");
+  }
+
+  reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task {
+    const task = this.requireTask(id);
+    if (task.review === undefined) throw new TaskStateError(`task "${id}" is not a review`);
+    const next = changeTask(task, this.clock(), {
+      ...(findings === undefined
+        ? {}
+        : { findings: findings.map((finding) => ({ ...finding })) }),
+      reviewHandled: true,
+    });
+    return saveTask(this.store, next, "tasks:review-findings");
+  }
+
+  reviewWait(id: string, reason: string): Task {
+    const task = this.requireTask(id);
+    const text = requireText(reason, "reason");
+    if (task.state !== "pending" || task.reason === text) return task;
+    const next = changeTask(task, this.clock(), { reason: text });
+    return saveTask(this.store, next, "tasks:review-wait");
+  }
+
+  private cancelAutomaticRound(task: Task, now: number): void {
+    if (task.review !== undefined) return;
+    for (const candidate of taskMap(this.store).values()) {
+      if (candidate.review?.of !== task.id) continue;
+      if (candidate.reviewAutomatic !== true) continue;
+      if (candidate.reviewCancelled === true) continue;
+      if (candidate.reviewHandled === true) continue;
+      if (candidate.state === "closed") continue;
+      if (candidate.state === "done") {
+        saveTask(
+          this.store,
+          changeTask(candidate, now, { reviewCancelled: true }),
+          "tasks:review-stopped",
+        );
+        continue;
+      }
+      this.close(candidate.id);
+    }
   }
 
   async runMerge(id: string): Promise<Task> {
