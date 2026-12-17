@@ -412,7 +412,7 @@ describe("the five states and the rules from the TLA+ pass", () => {
     }
   });
 
-  test("a reply before the merge wrote main stops the merge and sends the task back to working", async () => {
+  test("a reply before the merge wrote main stops the merge and returns the task to its queue", async () => {
     let release: ((result: MergeRunResult) => void) | undefined;
     let sawAbort = false;
     const merger: TaskMerger = {
@@ -436,19 +436,21 @@ describe("the five states and the rules from the TLA+ pass", () => {
       const running = tasks.runMerge("a");
       expect(release).toBeDefined();
       const replied = tasks.reply("a", "change the wording first");
-      expect(replied.state).toBe("working");
-      expect(replied.step).toBe("work");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
+      expect(replied.reason).toBe('waiting for a place in queue "default"');
       expect(replied.mergingRevision).toBeUndefined();
       expect(replied.merged).toBe(-1);
       expect(sawAbort).toBe(true);
 
       release?.({ ok: true });
       const afterMerge = await running;
-      expect(afterMerge.state).toBe("working");
-      expect(afterMerge.step).toBe("work");
+      expect(afterMerge.state).toBe("queued");
+      expect(afterMerge.step).toBeUndefined();
       expect(afterMerge.merged).toBe(-1);
-      expect(tasks.get("a")?.state).toBe("working");
+      expect(tasks.get("a")?.state).toBe("queued");
 
+      tasks.start("a");
       tasks.finishWork("a");
       expect(tasks.get("a")?.head).toBe(2);
       tasks.checkPassed("a");
@@ -573,16 +575,18 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
     }
   });
 
-  test("a merge conflict is not done: it goes back to work with the conflict as a message", async () => {
+  test("a merge conflict is not done: it goes back to its queue with the conflict as a message", async () => {
     const { tasks, store } = await setup();
     try {
       openBasic(tasks, "a");
       driveToMerge(tasks, "a");
       const conflicted = tasks.mergeConflicted("a", "conflict in src/x.ts");
-      expect(conflicted.state).toBe("working");
-      expect(conflicted.step).toBe("work");
+      expect(conflicted.state).toBe("queued");
+      expect(conflicted.step).toBeUndefined();
+      expect(conflicted.reason).toBe('waiting for a place in queue "default"');
       expect(conflicted.merged).toBe(-1);
       expect(conflicted.messages.at(-1)?.text).toBe("conflict in src/x.ts");
+      expect(tasks.start("a")).toMatchObject({ state: "working", step: "work" });
       tasks.finishWork("a");
       expect(tasks.get("a")?.head).toBe(2);
       tasks.checkPassed("a");
@@ -600,10 +604,11 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
       openBasic(tasks, "a");
       driveToMerge(tasks, "a");
       const replied = tasks.reply("a", "new instruction");
-      expect(replied.step).toBe("work");
+      expect(replied.state).toBe("queued");
+      expect(replied.step).toBeUndefined();
       expect(() => tasks.completeMerge("a", 1)).toThrow(TaskStateError);
       expect(() => tasks.completeMerge("a")).toThrow(TaskStateError);
-      expect(tasks.get("a")?.state).toBe("working");
+      expect(tasks.get("a")?.state).toBe("queued");
     } finally {
       store.close();
     }
@@ -806,7 +811,7 @@ describe("start times, repeats and the queue functions left for D8", () => {
 });
 
 describe("rework regressions", () => {
-  test("accepting a pending task waits for a queue place instead of exceeding the queue cap", async () => {
+  test("accepting a pending task merges without taking a queue place", async () => {
     const { tasks, store } = await setup({ queuePlaces: { q: 1 } });
     try {
       openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
@@ -819,19 +824,18 @@ describe("rework regressions", () => {
       tasks.start("b");
       expect(tasks.queuePlacesUsed("q")).toBe(1);
       const accepted = tasks.accept("a", "person");
-      expect(accepted.state).toBe("queued");
+      expect(accepted.state).toBe("working");
+      expect(accepted.step).toBe("merge");
       expect(accepted.accepted).toBe(true);
+      expect(accepted.agent).toBeUndefined();
       expect(tasks.queuePlacesUsed("q")).toBe(1);
-      expect(() => tasks.start("a")).toThrow(TaskStartRefusedError);
 
+      expect(tasks.completeMerge("a").state).toBe("done");
+      expect(tasks.get("b")?.state).toBe("working");
+      expect(tasks.queuePlacesUsed("q")).toBe(1);
       tasks.finishWork("b");
       tasks.checkPassed("b");
       expect(tasks.completeMerge("b").state).toBe("done");
-      const started = tasks.startNext("q");
-      expect(started?.id).toBe("a");
-      expect(started?.step).toBe("merge");
-      expect(started?.mergingRevision).toBe(1);
-      expect(tasks.completeMerge("a").state).toBe("done");
       expect(tasks.queuePlacesUsed("q")).toBe(0);
     } finally {
       store.close();
@@ -1219,6 +1223,7 @@ describe("rework 3 regressions", () => {
       openBasic(tasks, "after-conflict");
       driveToMerge(tasks, "after-conflict");
       tasks.mergeConflicted("after-conflict", "conflict");
+      tasks.start("after-conflict");
       tasks.finishWork("after-conflict", { changed: false });
       expect(tasks.get("after-conflict")?.changed).toBe(true);
       expect(tasks.checkPassed("after-conflict").step).toBe("merge");
@@ -1464,20 +1469,22 @@ describe("task gaps from the T-0006 review", () => {
     }
   });
 
-  test("a check change on an accepted task waiting for a place keeps a check step", async () => {
+  test("a check change on an accepted task waiting to merge keeps a check step", async () => {
     const { tasks, store } = await setup({ queuePlaces: { q: 1 } });
     try {
       openBasic(tasks, "a", { queue: "q", doneBy: "accept" });
-      openBasic(tasks, "b", { queue: "q" });
+      openBasic(tasks, "c", { queue: "q" });
       tasks.start("a");
       tasks.finishWork("a");
       expect(tasks.checkPassed("a").state).toBe("pending");
-      tasks.start("b");
+      tasks.start("c");
+      tasks.finishWork("c");
+      expect(tasks.checkPassed("c").step).toBe("merge");
 
       const accepted = tasks.accept("a", "person");
       expect(accepted.state).toBe("queued");
+      expect(accepted.reason).toBe("waiting to merge");
       expect(accepted.accepted).toBe(true);
-      expect(tasks.queuePlacesUsed("q")).toBe(1);
 
       const changed = tasks.updateRules("a", { checks: ["new check"] });
       expect(changed.state).toBe("queued");
@@ -1486,7 +1493,7 @@ describe("task gaps from the T-0006 review", () => {
       expect(changed.checked).toBe(-1);
       expect(changed.accepted).toBe(false);
 
-      tasks.close("b");
+      tasks.close("c");
       const started = tasks.startNext("q");
       expect(started?.id).toBe("a");
       expect(started?.step).toBe("check");

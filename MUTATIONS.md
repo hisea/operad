@@ -589,6 +589,9 @@ merge.
 | 261217-amnb-M8 | src/agents/claude/worker.ts | did not remember a refused hook grant, so a later canUseTool spent it again | claude background runs > a background grant is spent once when auto mode did not engage, even if the host refuses it |
 | 261217-amnb-M9 | src/agents/claude/worker.ts | did not log that claude reported another mode | claude background runs > a background init in a mode other than auto logs once and the run goes on |
 | 261217-9ctk-M1 | src/connection/tools.ts | renamed the inbox tool back to list_pending | the inbox lists a pending task and an open question, and list_pending is gone |
+| 261217-vfrf-M1 | src/tasks/tasks.ts | counted a merging task as holding a queue place | a task's merge takes no queue place or agent > with every place of the queue taken by working tasks, an accepted task merges at once |
+| 261217-vfrf-M2 | src/tasks/tasks.ts | treated the project's merge as free while another merge was in progress | a task's merge takes no queue place or agent > two accepted tasks of one project merge one after the other |
+| 261217-vfrf-M3 | src/tasks/tasks.ts | gave a task waiting to merge the queue-full reason | a task's merge takes no queue place or agent > the queued reason of a task waiting to merge names the merge, not the queue |
 | 261217-x5wp-M1 | src/connection/tools.ts | clipped the task result in read_task again | long results > read_task returns a 20 000-character result and last chat message whole |
 | 261217-x5wp-M2 | src/connection/tools.ts | dropped the read_task note from a cut channel event | long results > the channel event for a long result is cut and names read_task |
 | 261217-x5wp-M3 | src/connection/tools.ts | removed the short-text early return from clipEvent, so a short event grew a cut note | long results > a short result is unchanged in read_task and the channel event |
@@ -601,6 +604,11 @@ merge.
 | 261217-amnb-M15 | src/agents/claude/worker.ts | made taskAsksPerson true for a non-default reported mode | claude background runs > dontAsk, plan, an unknown mode and no mode refuse asks and log the reported mode |
 | 261217-amnb-M16 | src/agents/claude/worker.ts | made taskAsksPerson true before the first init | claude background runs > a call before the first init is refused, not asked |
 | 261217-amnb-M17 | src/agents/claude/worker.ts | did not lower an ask-person task when claude later reported bypassPermissions | claude background runs > a later bypassPermissions report makes the next profile ask refused |
+| 261217-vfrf-M4 | src/tasks/tasks.ts | sent a failed merge straight back to working instead of its queue | a task's merge takes no queue place or agent > a merge conflict or a failed merged check goes back to the queue and starts when the queue has a place |
+| 261217-vfrf-M5 | src/tasks/runner.ts | did not schedule the queue when a merge ended | a started task > two accepted tasks merge one after the other with no running task or other event |
+| 261217-x5wp-M4 | src/connection/tools.ts | cut a long report in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-x5wp-M5 | src/connection/tools.ts | cut a long instruction in read_task at 4 000 characters | long results > read_task returns a long report and instruction whole, and its cut event names read_task |
+| 261217-vfrf-M6 | src/tasks/tasks.ts | sent a reply to a merging task straight back to working instead of its queue | a task's merge takes no queue place or agent > a reply to a merging task goes to the queue and it starts only when a place is free |
 | 261217-s2st-M1 | src/connection/mcp.ts | declared the tools capability without listChanged | the protocol > initialize declares the channel, lists the tools and accepts notifications |
 | 261217-s2st-M2 | src/connection/bridge.ts | did not ask for the tool list again when the event stream came back | the stdio bridge > asks for the tool list again after a restart and sends list_changed once when it differs |
 | 261217-s2st-M3 | src/connection/bridge.ts | kept the old tool list after noticing a change, so a second notice repeated | the stdio bridge > asks again and tells the client when the server says its tools changed |
@@ -642,3 +650,5 @@ merge.
 | 261217-azuv-M15 | src/agents/radian/index.ts | let a --model in radian's extra arguments win over the task's model | the radian adapter > a task's model replaces a --model in radian's extra arguments |
 | 261217-azuv-M16 | src/tasks/tasks.ts | agentEntriesFor dropped the filter for the task's named model | queue places, order and agents > a task naming a model waits for the busy agent that lists it, not a free agent that does not |
 | 261217-azuv-M17 | src/tasks/tasks.ts | noModelAgentReason dropped the allowed models list | queue places, order and agents > a task whose named model no agent in its queue lists waits with the reason |
+| 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
+| 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |

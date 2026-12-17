@@ -211,7 +211,7 @@ export type StartDecision =
   | {
       readonly ok: false;
       readonly reason: string;
-      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent";
+      readonly blockedBy: "state" | "after" | "closed" | "start" | "queue" | "agent" | "merge";
     };
 
 export interface StartOptions {
@@ -378,7 +378,7 @@ export interface Tasks {
     queue: string,
     options?: Pick<StartOptions, "now" | "prepare">,
   ): Task | undefined;
-  /** How many places of a queue are held now (working tasks only). */
+  /** How many places of a queue are held now (working and checking, not merging). */
   queuePlacesUsed(queue: string): number;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;

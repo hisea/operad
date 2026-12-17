@@ -1,7 +1,9 @@
 ---------------------------- MODULE Tasks ----------------------------
 (* A model of the task rules in ADR 0002 of the rewrite (adr-0002-core-boundary.md).
    States: queued, working, checking, pending, merging, done, closed.
-   A task starts only when the tasks it comes after are done (D5). *)
+   A task starts only when the tasks it comes after are done (D5).
+   A task holds a queue place while it is working or checking; merging takes
+   no place (D8). *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Tasks, After, Queue, Cap, Preauth, MaxRev, MaxFail, Holding
@@ -72,14 +74,21 @@ Accept(t) ==
   /\ UNCHANGED <<head, checked, base, mainVer, merged, fails, waived>>
 
 (* D3: a reply changes what it does. A queued task stays queued (its first
-   message changes, nothing else). A reply while the merge has not yet written
-   main cancels the merge and sends the task back to work. *)
+   message changes, nothing else). A reply to a working or checking task keeps
+   its place at work. A reply while the merge has not yet written main cancels
+   the merge and sends the task back to its queue for a place (D8). *)
 Message(t) ==
-  \/ /\ st[t] \notin Ended \cup {"queued"}
-     /\ ~(st[t] = "pending" /\ head[t] = 0 /\ \E d \in After[t] : st[d] = "closed")
+  \/ /\ st[t] \in {"working", "checking"}
      /\ st' = [st EXCEPT ![t] = "working"]
+     /\ accepted' = [accepted EXCEPT ![t] = FALSE]
      /\ mergingRev' = [mergingRev EXCEPT ![t] = -1]
-     /\ UNCHANGED <<head, checked, base, mainVer, merged, accepted, fails, waived>>
+     /\ UNCHANGED <<head, checked, base, mainVer, merged, fails, waived>>
+  \/ /\ st[t] \in {"pending", "merging"}
+     /\ ~(st[t] = "pending" /\ head[t] = 0 /\ \E d \in After[t] : st[d] = "closed")
+     /\ st' = [st EXCEPT ![t] = "queued"]
+     /\ accepted' = [accepted EXCEPT ![t] = FALSE]
+     /\ mergingRev' = [mergingRev EXCEPT ![t] = -1]
+     /\ UNCHANGED <<head, checked, base, mainVer, merged, fails, waived>>
   \* A reply to a task held by a closed earlier task means: go on without it.
   \* It goes back to its queue; it does not start at once.
   \/ /\ st[t] = "pending" /\ head[t] = 0 /\ \E d \in After[t] : st[d] = "closed"
@@ -105,13 +114,15 @@ MergeOk(t) ==
   /\ mergingRev' = [mergingRev EXCEPT ![t] = -1]
   /\ UNCHANGED <<head, checked, base, accepted, fails, waived>>
 
-(* Merge conflict: back to working with the conflict as a message. *)
+(* Merge conflict: back to the queue with the conflict as a message; it starts
+   again only when its queue has a place. *)
 MergeConflict(t) ==
   /\ st[t] = "merging" /\ base[t] < mainVer
-  /\ st' = [st EXCEPT ![t] = "working"]
+  /\ st' = [st EXCEPT ![t] = "queued"]
   /\ base' = [base EXCEPT ![t] = mainVer]
+  /\ accepted' = [accepted EXCEPT ![t] = FALSE]
   /\ mergingRev' = [mergingRev EXCEPT ![t] = -1]
-  /\ UNCHANGED <<head, checked, mainVer, merged, accepted, fails, waived>>
+  /\ UNCHANGED <<head, checked, mainVer, merged, fails, waived>>
 
 Close(t) ==
   /\ st[t] \notin Ended
