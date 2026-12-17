@@ -16,18 +16,26 @@ When there are no findings, write `[]` inside the block.
 
 ## operad-next rules to check
 
-- Check the same rules as the work brief:
-  - Read `AGENTS.md` and the ADRs that touch the change, and do not contradict an ADR.
-  - Strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises; `bun run lint` passes.
-  - No runtime dependency unless the task says so.
-  - No personal paths such as `/Users/<name>` in repository text.
-  - Repository text is English.
-  - A test that needs time uses an injected clock, with no sleeps; it waits for the event.
-  - A child process gets at most three stdio entries.
-  - Processes, locks and watches go through `src/platform/`.
-  - Mutation checks are recorded in `MUTATIONS.md` with the id `<this task's id>-M<n>`, appended only.
-  - No new word a person sees beyond ADR 0002 D2.
-  - `bash scripts/verify.sh` passes.
+Check the same rules as the work brief:
+- Read `AGENTS.md` and the ADRs that touch the change, and do not contradict an ADR.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it; code is TypeScript only.
+- Runtime is Bun; tests use `bun:test` and SQLite is `bun:sqlite`.
+- No runtime dependency unless the task says so.
+- Every behaviour has a test.
+- A test that needs time uses an injected clock, with no sleeps; it waits for the event.
+- Strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises; `bun run lint` passes.
+- No lint rule is disabled and there is no disable comment.
+- No personal paths such as `/Users/<name>` in repository text.
+- Repository text is English.
+- Nothing is written under `.git`.
+- Code from the old repository is read there and copied in with its tests, never imported.
+- A child process gets at most three stdio entries, and no code reads `stdio[3]` or higher.
+- Processes, locks and watches in `src/` go through `src/platform/`: nothing outside it calls `linkSync(`, `process.kill(-` or `fs.watch(`. Tests may start processes directly.
+- An ADR change goes in its own docs-only commit merged with the code.
+- A mutation check breaks the new code once by hand, runs the tests, names the test that fails and restores the code (one per new or changed behaviour).
+- Mutation checks are recorded in `MUTATIONS.md` with the id `<this task's id>-M<n>`, appended only.
+- No new word a person sees beyond ADR 0002 D2; say so in the result instead of adding it.
+- `bash scripts/verify.sh` passes.
 
 ## Findings block
 

@@ -623,3 +623,5 @@ merge.
 | 261217-s2st-M10 | src/connection/bridge.ts | left the forwarded call fetch without the injected-clock timeout | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout |
 | 261217-s2st-M11 | src/connection/bridge.ts | left the refresh fetch without the injected-clock timeout | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
 | 261217-s2st-M12 | src/connection/bridge.ts | kept the old tool list after a failed refresh | the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261217-5xtn-M9 | src/connection/tools.ts | read the brief live when read_task showed instructions instead of keeping the first message stored | the brief in a task's first message > editing the brief after a task opened leaves that task's first message unchanged |
+| 261217-5xtn-M10 | src/projects/brief.ts | threw on an unreadable brief instead of falling back to the default | project briefs > an unreadable brief falls back to the default and is reported unreadable |

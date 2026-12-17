@@ -12,13 +12,21 @@
 ## operad-next rules
 
 - Read `AGENTS.md` and the ADRs that touch the change before changing anything, and do not contradict an ADR.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it; code is TypeScript only.
+- Runtime is Bun; tests use `bun:test` and SQLite is `bun:sqlite`.
+- Add a runtime dependency only when the task says so.
+- Every behaviour has a test.
+- A test that needs time uses an injected clock. Do not use sleeps; wait for the event.
 - Use strict TypeScript: no `any`, no `@ts-ignore`, no non-null `!`, and no floating promises. Run `bun run lint`.
-- Do not add a runtime dependency unless the task says so.
+- Do not disable a lint rule or add a disable comment.
 - Do not put personal paths such as `/Users/<name>` in repository text.
 - Write repository text in English.
-- A test that needs time uses an injected clock. Do not use sleeps; wait for the event.
-- A child process gets at most three stdio entries.
-- Use `src/platform/` for processes, locks and watches.
+- Never write under `.git`.
+- Code from the old repository is read there and copied in with its tests, never imported.
+- A child process gets at most three stdio entries, and no code reads `stdio[3]` or higher.
+- Processes, locks and watches in `src/` go through `src/platform/`: nothing outside it calls `linkSync(`, `process.kill(-` or `fs.watch(`. Tests may start processes directly.
+- An ADR change goes in its own docs-only commit merged with the code.
+- A mutation check breaks the new code once by hand, runs the tests, names the test that fails and restores the code (one per new or changed behaviour).
 - Record mutation checks in `MUTATIONS.md` with the id `<this task's id>-M<n>`, appended only.
-- Add no new word a person sees beyond ADR 0002 D2.
+- Add no new word a person sees beyond ADR 0002 D2; say so in the result instead of adding it.
 - Run `bash scripts/verify.sh`; it must pass.

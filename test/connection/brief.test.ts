@@ -30,6 +30,24 @@ describe("the brief in a task's first message", () => {
     await f.stop();
   });
 
+  test("editing the brief after a task opened leaves that task's first message unchanged", async () => {
+    const f = await fixture({
+      prepareFolder: (folder) => {
+        mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
+        writeFileSync(join(folder, ".operad", "brief", "work.md"), "WORK RULES\n");
+      },
+    });
+    const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });
+    const task = String(opened.task);
+    writeFileSync(join(f.alpha.projectPath, ".operad", "brief", "work.md"), "CHANGED RULES\n");
+    expect(f.alpha.tasks.get(task)?.messages[0]?.text).toBe("do one\n\n---\n\nWORK RULES\n");
+    const read = await ok(f, "read_task", { task });
+    expect(read.instructions).toEqual(["do one"]);
+    expect(read.brief).toBe(".operad/brief/work.md");
+    expect((read.instructions as string[]).join("\n")).not.toContain("CHANGED RULES");
+    await f.stop();
+  });
+
   test("a missing brief file still opens the task with the default", async () => {
     const f = await fixture();
     const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });

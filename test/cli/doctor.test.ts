@@ -117,6 +117,14 @@ describe("doctor", () => {
       ok: false,
       detail: expect.stringContaining(".operad/brief/review.md cannot be read"),
     });
+    rmSync(join(repo, ".operad", "brief", "review.md"), { recursive: true });
+    writeFileSync(join(repo, ".operad", "brief", "review.md"), "review\n");
+    rmSync(join(repo, ".operad", "brief", "work.md"));
+    mkdirSync(join(repo, ".operad", "brief", "work.md"));
+    expect((await lines(root)).get("project p brief")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining(".operad/brief/work.md cannot be read"),
+    });
   });
 
   test("projects: a missing folder, a folder with no repository, a bad settings file, a good one", async () => {

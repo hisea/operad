@@ -66,4 +66,14 @@ describe("project briefs", () => {
     writeFileSync(join(project, BRIEF_WORK_PATH), "custom work\n");
     expect(readProjectBrief(project, "work")).toBe("custom work\n");
   });
+
+  test("an unreadable brief falls back to the default and is reported unreadable", async () => {
+    const root = await tempRoot();
+    const project = join(root, "project");
+    mkdirSync(join(project, ".operad", "brief", "work.md"), { recursive: true });
+    expect(readProjectBrief(project, "work")).toBe(defaultBrief("work"));
+    const status = checkProjectBriefs(project);
+    expect(status.ok).toBe(false);
+    expect(status.detail).toContain(`${BRIEF_WORK_PATH} cannot be read`);
+  });
 });
