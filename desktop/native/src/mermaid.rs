@@ -32,10 +32,6 @@ pub const LIMITS: Limits = Limits {
     time: Duration::from_secs(5),
 };
 
-/// The stack of the thread that draws: deeply nested input recurses deep, and
-/// a stack overflow would end the app, not only the drawing.
-const DRAW_STACK_BYTES: usize = 256 * 1024 * 1024;
-
 /// The SVG of `source`, within [`LIMITS`].
 pub fn render(source: &str) -> Result<String, &'static str> {
     render_with(source, &LIMITS, draw)
@@ -69,7 +65,6 @@ where
     let owned = source.to_owned();
     thread::Builder::new()
         .name("mermaid".into())
-        .stack_size(DRAW_STACK_BYTES)
         .spawn(move || {
             // The receiver is gone when the drawing took too long.
             let _ = sender.send(draw(owned));

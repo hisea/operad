@@ -72,17 +72,23 @@ fn source_past_the_bound_is_refused_before_drawing() {
     assert_eq!(drawn, Err(TOO_LONG));
 }
 
-#[test]
-fn deep_nesting_draws_without_a_crash() {
+fn nested(depth: usize) -> String {
     let mut source = String::from("flowchart TD\n");
-    for i in 0..200 {
+    for i in 0..depth {
         source.push_str(&format!("subgraph s{i}\n"));
     }
     source.push_str("a --> b\n");
-    for _ in 0..200 {
+    for _ in 0..depth {
         source.push_str("end\n");
     }
-    assert!(mermaid::render(&source).is_ok());
+    source
+}
+
+#[test]
+fn deep_nesting_draws_up_to_mermans_own_bound_and_past_it_gives_the_short_text() {
+    // merman refuses nesting past 256 levels, which keeps the stack bounded.
+    assert!(mermaid::render(&nested(255)).is_ok());
+    assert_eq!(mermaid::render(&nested(300)), Err(NOT_DRAWN));
 }
 
 #[test]
