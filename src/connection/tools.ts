@@ -11,6 +11,7 @@ import {
   acceptProjectTask,
   diffSummary,
   latestCheck,
+  latestReview,
   taskCommit,
   type Projects,
 } from "../projects/index.ts";
@@ -184,6 +185,11 @@ export function startWaiting(
   }
 }
 
+function findingsOf(tasks: Projects["tasks"], task: Task) {
+  if (task.findings !== undefined) return task.findings;
+  return latestReview(tasks, task)?.findings;
+}
+
 function receipt(project: ServedProject, id: string): Record<string, string> {
   const task = project.projects.tasks.get(id);
   if (task === undefined) throw new ToolRefused(`there is no task "${id}"`);
@@ -202,6 +208,7 @@ function listProjects(_args: Record<string, unknown>, context: ToolContext): unk
         default_queue: settings.defaultQueue,
         default_checks: settings.checks.map((check) => (typeof check === "string" ? check : check.run)),
         default_done: settings.doneBy,
+        ...(settings.review === undefined ? {} : { review: settings.review }),
       };
     }),
   };
@@ -233,6 +240,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const check = latestCheck(context.store, path, task.id);
   const diff = diffSummary(path, project.projects.settings(), task.id);
   const model = project.projects.tasks.modelOf(task);
+  const findings = findingsOf(project.projects.tasks, task);
   return {
     ...summaryOf(project, task),
     opened_by_you: isOpener(context, task),
@@ -245,6 +253,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(model === undefined ? {} : { model }),
     },
     ...(task.review === undefined ? {} : { review: task.review }),
+    ...(findings === undefined ? {} : { findings }),
     instructions: task.messages.map((message, index) => ({
       text: index === 0 && task.openerText !== undefined ? task.openerText : message.text,
       ...(message.added === undefined ? {} : { added: message.added }),
@@ -510,7 +519,7 @@ function runChecksAgain(args: Record<string, unknown>, context: ToolContext): un
 }
 
 async function listInbox(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
-  const items: Record<string, string>[] = [];
+  const items: Record<string, unknown>[] = [];
   const login = tailnetLoginItem(context.store);
   if (login !== undefined) {
     items.push({ kind: "login", prompt: login.prompt, url: login.url, waits_for: "person" });
@@ -521,7 +530,12 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
         const yours =
           isOpener(context, task) &&
           (task.reason !== "waiting for acceptance" || task.rules.openerAuthorised);
-        items.push({ ...summaryOf(project, task), waits_for: yours ? "you" : "person" });
+        const findings = findingsOf(project.projects.tasks, task);
+        items.push({
+          ...summaryOf(project, task),
+          ...(findings === undefined ? {} : { findings }),
+          waits_for: yours ? "you" : "person",
+        });
       } else if (task.state === "working") {
         const chat = await context.chats.get(task.id);
         for (const question of chat?.pending ?? []) {

@@ -5,20 +5,23 @@
 
 import { mkdirSync, rmSync } from "node:fs";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
-import { openBots } from "../bots/index.ts";
+import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   readTailnetSettings,
   startMcpServer,
   startTailnet,
   type TailscaleBinding,
 } from "../connection/index.ts";
+import type { Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { openStore } from "../store/index.ts";
-import { openRunner } from "../tasks/runner.ts";
+import { openRunner, type Runner } from "../tasks/runner.ts";
+import type { Chats } from "../chats/index.ts";
+import type { Tasks } from "../tasks/types.ts";
 import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { lockPath, runFilePath, storePath } from "./home.ts";
@@ -30,6 +33,8 @@ export interface ServeOptions {
   readonly home: string;
   readonly port: number;
   readonly log?: ((message: string) => void) | undefined;
+  /** The clock of settings and tasks; a clock with timers also drives the repeat tick. */
+  readonly clock?: (() => number) | Clock | undefined;
   /** Test injection for the tailnet node; production uses the real binding. */
   readonly tailnet?: {
     readonly binding?: TailscaleBinding | undefined;
@@ -43,6 +48,12 @@ export interface ServeOptions {
 export interface RunningServe {
   readonly url: string;
   readonly port: number;
+  readonly runner: Runner;
+  readonly tasks: Tasks;
+  readonly chats: Chats;
+  readonly bots: Bots;
+  /** Opens due repeat runs and starts what can start now. */
+  tick(): void;
   /** Stops the sessions, the endpoint and the store, and gives the lock back. */
   stop(): Promise<void>;
 }
@@ -72,6 +83,44 @@ export class ServeAlreadyRunning extends Error {
     super(`a server already runs on ${home}`);
     this.name = "ServeAlreadyRunning";
   }
+}
+
+function clockFunction(clock: ServeOptions["clock"]): (() => number) | undefined {
+  if (typeof clock === "function") return clock;
+  if (clock === undefined) return undefined;
+  const now = Reflect.get(clock, "now");
+  return typeof now === "function" ? () => Number(now.call(clock)) : undefined;
+}
+
+function tickTimer(clock: ServeOptions["clock"], callback: () => void): () => void {
+  const timers =
+    clock !== undefined && typeof clock === "object" && clock !== null
+      ? (clock as Partial<Clock>)
+      : undefined;
+  if (
+    timers === undefined ||
+    typeof timers.setTimeout !== "function" ||
+    typeof timers.clearTimeout !== "function"
+  ) {
+    return repeatEvery(TICK_MS, callback);
+  }
+  let stopped = false;
+  let handle: unknown;
+  const arm = (): void => {
+    if (stopped) return;
+    handle = timers.setTimeout?.(() => {
+      handle = undefined;
+      if (stopped) return;
+      callback();
+      arm();
+    }, TICK_MS);
+  };
+  arm();
+  return () => {
+    stopped = true;
+    if (handle !== undefined) timers.clearTimeout?.(handle);
+    handle = undefined;
+  };
 }
 
 /** Starts the server on a home. Rejects when another serve holds the home. */
@@ -113,6 +162,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     if (!agents.ok) throw new Error(agents.message);
     const projects = await readHomeProjects(home);
     if (!projects.ok) throw new Error(projects.message);
+    const homeBots = await readHomeBots(home);
+    if (!homeBots.ok) throw new Error(homeBots.message);
     const tailnetSettings = await readTailnetSettings(home, options.tailnet?.machine);
     if (!tailnetSettings.ok) throw new Error(tailnetSettings.message);
 
@@ -129,6 +180,21 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
 
     const store = openStore({ path: storePath(home) });
     undo.push(() => store.close());
+    const bots = openBots({
+      store,
+      home,
+      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
+    });
+    for (const bot of homeBots.bots) {
+      bots.apply({
+        name: bot.name,
+        folder: bot.folder,
+        agent: bot.agent,
+        ...(bot.model === undefined ? {} : { model: bot.model }),
+        ...(bot.effort === undefined ? {} : { effort: bot.effort }),
+        skillPaths: bot.skillPaths,
+      });
+    }
     const adaptersFor = (names: readonly string[], settings: typeof agents.settings) =>
       makeHomeAdapters(names, settings, home);
     const adapters = adaptersFor(defaultAgentNames(agents.settings), agents.settings);
@@ -138,11 +204,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       adaptersFor,
       agents: agents.settings,
       projects: projects.projects,
+      bots,
       home,
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
       log,
     });
     undo.push(() => runner.stop());
-    undo.push(repeatEvery(TICK_MS, () => runner.tick()));
+    undo.push(tickTimer(options.clock, () => runner.tick()));
     const mcp = startMcpServer({
       store,
       chats: runner.chats,
@@ -151,7 +219,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       log,
       resources: {
         tasks: runner.tasks,
-        bots: openBots({ store, home }),
+        bots,
         agents: agents.settings,
         agentNames: defaultAgentNames(agents.settings),
         readUsage: () => readAgentUsage({ settings: agents.settings, home }),
@@ -186,6 +254,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     return {
       url: mcp.url,
       port,
+      runner,
+      tasks: runner.tasks,
+      chats: runner.chats,
+      bots,
+      tick: () => runner.tick(),
       stop: () => (stopping ??= unwind()),
     };
   } catch (error) {

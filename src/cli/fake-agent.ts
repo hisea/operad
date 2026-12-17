@@ -13,7 +13,17 @@ import {
   type AgentStartRequest,
 } from "../agents/index.ts";
 
+function isGitWorktree(folder: string): boolean {
+  const done = Bun.spawnSync({
+    cmd: ["git", "-C", folder, "rev-parse", "--is-inside-work-tree"],
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  return done.exitCode === 0;
+}
+
 function commitFile(folder: string, file: string): void {
+  if (!isGitWorktree(folder)) return;
   writeFileSync(join(folder, file), "work\n");
   const git = (args: readonly string[]): void => {
     const done = Bun.spawnSync({

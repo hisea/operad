@@ -203,6 +203,20 @@ describe("doctor", () => {
     });
   });
 
+  test("doctor names a bot with a missing folder", async () => {
+    const root = await tempRoot();
+    const missing = join(root, "gone");
+    writeFileSync(
+      join(root, "bots.json"),
+      JSON.stringify({ bots: { helper: { folder: missing, agent: "fake" } } }),
+    );
+    const found = await lines(root);
+    expect(found.get("bot helper")).toMatchObject({
+      ok: false,
+      detail: `${missing} is not a folder`,
+    });
+  });
+
   test("the store schema: a new store passes, a newer one fails", async () => {
     const root = await tempRoot();
     openStore({ path: join(root, "store.sqlite") }).close();

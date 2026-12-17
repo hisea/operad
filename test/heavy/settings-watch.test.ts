@@ -485,7 +485,7 @@ describe("live settings changes", () => {
     const before = openFileWatchCount();
     const w = openSettingsWorld({ root, home });
     try {
-      expect(openFileWatchCount()).toBe(before + 3);
+      expect(openFileWatchCount()).toBe(before + 4);
       await w.runner.stop();
       expect(openFileWatchCount()).toBe(before);
       const lines = w.logged.length;

@@ -18,9 +18,19 @@ export function latestReview(tasks: Tasks, task: Task): Task | undefined {
   let latest: Task | undefined;
   for (const candidate of tasks.list({ owner: task.owner })) {
     if (candidate.review?.of !== task.id || candidate.state === "closed") continue;
-    if (latest === undefined || candidate.createdAt >= latest.createdAt) latest = candidate;
+    if (latest === undefined || newerReview(candidate, latest)) latest = candidate;
   }
   return latest;
+}
+
+function newerReview(candidate: Task, latest: Task): boolean {
+  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
+    return candidate.createdOrder > latest.createdOrder;
+  }
+  if (candidate.createdAt !== latest.createdAt) {
+    return candidate.createdAt > latest.createdAt;
+  }
+  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
 }
 
 /** Accepts a task as done unless its latest review read an older commit. */
@@ -33,7 +43,8 @@ export function acceptProjectTask(
 ): Task {
   const task = tasks.get(taskId);
   if (task !== undefined) {
-    const read = latestReview(tasks, task)?.review?.commit;
+    const latest = latestReview(tasks, task);
+    const read = latest?.review?.commit;
     if (read !== undefined) {
       const now = taskCommit(projectPath, taskId);
       if (now !== read) {
@@ -43,6 +54,16 @@ export function acceptProjectTask(
           }; open a new review or reply to the task`,
         );
       }
+    }
+    if (
+      latest?.findings?.some(
+        (finding) => finding.severity === "critical" || finding.severity === "major",
+      ) === true &&
+      !(by === "person" && options.pastReviewFindings === true)
+    ) {
+      throw new TaskStateError(
+        `the latest review of task "${taskId}" has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them`,
+      );
     }
   }
   return tasks.accept(taskId, by, options);

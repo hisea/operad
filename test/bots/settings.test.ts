@@ -1,0 +1,150 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
+import { runDoctor, type DoctorLine } from "../../src/cli/doctor.ts";
+import { startServe } from "../../src/cli/serve.ts";
+import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+async function homeWith(text: string): Promise<string> {
+  const home = await tempRoot();
+  writeFileSync(join(home, "bots.json"), text);
+  return home;
+}
+
+describe("reading the home's bots settings", () => {
+  test("is validated against its schema and names the file on a bad value", async () => {
+    const bad: readonly (readonly [string, string, string])[] = [
+      ["invalid JSON", "{", "is not valid JSON"],
+      ["not an object", "[]", "must be a JSON object"],
+      ["unknown root field", '{"other":1}', 'other: is not a bot setting'],
+      ["schema not a string", '{"$schema":1}', "$schema: must be a string"],
+      ["bots not an object", '{"bots":[]}', "bots: must be an object"],
+      ["bad name", '{"bots":{"Bad":{"agent":"fake"}}}', "bots.Bad:"],
+      ["entry not an object", '{"bots":{"helper":"x"}}', "bots.helper: must be an object"],
+      ["unknown bot field", '{"bots":{"helper":{"agent":"fake","other":1}}}', "bots.helper.other: is not a bot setting"],
+      ["missing agent", '{"bots":{"helper":{"folder":"f"}}}', "bots.helper.agent: must be a non-empty string"],
+      ["empty agent", '{"bots":{"helper":{"agent":"  "}}}', "bots.helper.agent: must be a non-empty string"],
+      ["empty folder", '{"bots":{"helper":{"folder":"","agent":"fake"}}}', "bots.helper.folder: must be a non-empty string"],
+      ["empty model", '{"bots":{"helper":{"agent":"fake","model":""}}}', "bots.helper.model: must be a non-empty string"],
+      ["effort not a string", '{"bots":{"helper":{"agent":"fake","effort":2}}}', "bots.helper.effort: must be a non-empty string"],
+      ["skill paths not a list", '{"bots":{"helper":{"agent":"fake","skillPaths":"x"}}}', "bots.helper.skillPaths: must be a list"],
+      ["empty skill path", '{"bots":{"helper":{"agent":"fake","skillPaths":[""]}}}', "bots.helper.skillPaths[0]: must be a non-empty string"],
+    ];
+    for (const [title, text, detail] of bad) {
+      const home = await homeWith(text);
+      const read = await readHomeBots(home);
+      expect(read.ok, title).toBe(false);
+      if (read.ok) continue;
+      expect(read.message, title).toContain(join(home, "bots.json"));
+      expect(read.message, title).toContain(detail);
+    }
+  });
+
+  test("a missing file is no bots and a valid file resolves folders and fields", async () => {
+    const empty = await tempRoot();
+    expect(await readHomeBots(empty)).toEqual({ ok: true, bots: [] });
+    const home = await tempRoot();
+    const parsed = validateBotsSettings(home, {
+      bots: {
+        helper: { agent: "fake", model: "small", effort: "high", skillPaths: ["skills"] },
+        other: { folder: "folder", agent: "fake" },
+      },
+    });
+    expect(parsed).toEqual([
+      {
+        id: "helper",
+        name: "helper",
+        folder: join(home, "bot", "helper"),
+        agent: "fake",
+        model: "small",
+        effort: "high",
+        skillPaths: ["skills"],
+      },
+      {
+        id: "other",
+        name: "other",
+        folder: join(home, "folder"),
+        agent: "fake",
+        skillPaths: [],
+      },
+    ]);
+  });
+
+  test("serve at start and doctor refuse the same bad file with the same line", async () => {
+    const home = await homeWith(
+      JSON.stringify({ bots: { helper: { folder: "", agent: "fake" } } }),
+    );
+    const expected = await readHomeBots(home);
+    expect(expected.ok).toBe(false);
+    if (expected.ok) return;
+    await expect(startServe({ home, port: 0, log: () => undefined })).rejects.toThrow(
+      expected.message,
+    );
+    const host: ServiceHost = {
+      platform: "linux",
+      uid: 1,
+      userHome: "/nowhere",
+      run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
+      write: () => undefined,
+      remove: () => undefined,
+      exists: () => false,
+    };
+    const spec: ServiceSpec = {
+      platform: "linux",
+      label: "l",
+      program: ["bun", "x"],
+      home,
+      port: 8766,
+      path: "",
+    };
+    const lines: readonly DoctorLine[] = await runDoctor({
+      home,
+      port: 8766,
+      service: spec,
+      host,
+      path: "",
+      portFree: () => Promise.resolve(true),
+    });
+    expect(lines.find((line) => line.check === "bots settings")).toEqual({
+      ok: false,
+      check: "bots settings",
+      detail: expected.message,
+    });
+  });
+
+  test("the JSON Schema beside the reader names the same fields and bounds", () => {
+    const path = fileURLToPath(new URL("../../src/bots/bots.schema.json", import.meta.url));
+    const schema = JSON.parse(readFileSync(path, "utf8")) as {
+      $id?: string;
+      additionalProperties?: boolean;
+      properties?: {
+        bots?: {
+          additionalProperties?: {
+            anyOf?: unknown;
+            properties?: Record<string, unknown>;
+          };
+        };
+      };
+    };
+    expect(schema.$id).toBe("https://operad.io/schemas/bots.schema.json");
+    expect(schema.additionalProperties).toBe(false);
+    const bot = schema.properties?.bots?.additionalProperties;
+    expect(bot?.anyOf).toBeDefined();
+    expect(Object.keys(bot?.properties ?? {}).sort()).toEqual([
+      "agent",
+      "cwd",
+      "effort",
+      "folder",
+      "harness",
+      "model",
+      "path",
+      "skillPaths",
+      "skills",
+    ]);
+  });
+});
