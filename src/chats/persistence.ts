@@ -20,6 +20,7 @@ import {
   type ChatEvent,
   type ChatMessage,
   type ChatMessageRole,
+  type ChatMessageSender,
   type PendingQuestion,
 } from "./types.ts";
 
@@ -92,10 +93,16 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
   };
 }
 
+function encodeSender(sender: ChatMessageSender): JsonObject {
+  return sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type };
+}
+
 function encodeMessagePayload(message: {
   readonly id: string;
   readonly role: ChatMessageRole;
   readonly text: string;
+  readonly sender?: ChatMessageSender | undefined;
+  readonly appended?: string | undefined;
   readonly attachments: ChatMessage["attachments"];
   readonly replyTo?: readonly string[] | undefined;
   readonly sessionId?: string | undefined;
@@ -116,6 +123,8 @@ function encodeMessagePayload(message: {
       ...(attachment.caption === undefined ? {} : { caption: attachment.caption }),
     })),
   };
+  if (message.sender !== undefined) data.sender = encodeSender(message.sender);
+  if (message.appended !== undefined) data.appended = message.appended;
   if (message.replyTo !== undefined) data.replyTo = [...message.replyTo];
   if (message.sessionId !== undefined) data.sessionId = message.sessionId;
   if (message.failed === true) data.failed = true;
@@ -130,6 +139,8 @@ export function messageFactPayload(message: {
   readonly id: string;
   readonly role: ChatMessageRole;
   readonly text: string;
+  readonly sender?: ChatMessageSender | undefined;
+  readonly appended?: string | undefined;
   readonly attachments: ChatMessage["attachments"];
   readonly replyTo?: readonly string[] | undefined;
   readonly sessionId?: string | undefined;
@@ -139,6 +150,15 @@ export function messageFactPayload(message: {
   readonly newSession?: boolean | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
+}
+
+function decodeSender(value: unknown): ChatMessageSender | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.type === "person" || value.type === "server") return { type: value.type };
+  if (value.type === "session" && typeof value.id === "string" && value.id.length > 0) {
+    return { type: "session", id: value.id };
+  }
+  return undefined;
 }
 
 function decodeEndReason(value: unknown): AgentEndReason | undefined {
@@ -159,6 +179,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
       ? [...data.replyTo]
       : undefined;
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
+  const sender = decodeSender(data.sender);
+  const appended = typeof data.appended === "string" && data.appended.length > 0 ? data.appended : undefined;
   const failureReason = decodeEndReason(data.failureReason);
   const failureMessage =
     typeof data.failureMessage === "string" && data.failureMessage.length > 0
@@ -169,6 +191,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     role: data.role,
     text: data.text,
     attachments: decodeAttachments(data.attachments),
+    ...(sender === undefined ? {} : { sender }),
+    ...(appended === undefined ? {} : { appended }),
     ...(replyTo === undefined ? {} : { replyTo }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(data.failed === true ? { failed: true } : {}),

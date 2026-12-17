@@ -51,9 +51,11 @@ import {
   type ChatEvent,
   type ChatEventStream,
   type ChatMessage,
+  type ChatMessageSender,
   type ChatStreamOptions,
   type Chats,
   type ChatsOptions,
+  type DeliverOptions,
   type OpenChatInput,
   type PendingQuestion,
   type SendMessageInput,
@@ -90,12 +92,14 @@ export function promptFor(messages: readonly ChatMessage[]): string {
     const fileLines = message.attachments.map(
       (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
     );
-    return [
+    const body = [
       message.text,
       fileLines.length === 0 ? "" : `Attached files:\n${fileLines.join("\n")}`,
     ]
       .filter((part) => part.length > 0)
       .join("\n\n");
+    if (message.appended === undefined || message.appended.length === 0) return body;
+    return body.length === 0 ? message.appended : `${body}\n\n---\n\n${message.appended}`;
   });
   return parts.filter((part) => part.length > 0).join("\n\n---\n\n");
 }
@@ -286,17 +290,24 @@ class ChatService implements Chats {
     if (rawAttachments !== undefined && !Array.isArray(rawAttachments)) {
       throw new ChatInputError("a message's attachments must be an array");
     }
+    if (input.appended !== undefined && typeof input.appended !== "string") {
+      throw new ChatInputError("a message's appended text must be a string");
+    }
     const attachmentsInput = rawAttachments ?? [];
     if (text.trim().length === 0 && attachmentsInput.length === 0) {
       throw new ChatInputError("a message needs text or an attachment");
     }
     const messageId = this.newMessageId();
     const attachments = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const sender: ChatMessageSender = (input as SendMessageInput).sender ?? { type: "person" };
+    const appended = (input as SendMessageInput).appended;
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
       text,
       attachments,
+      sender,
+      ...(appended === undefined ? {} : { appended }),
       ...(input.newSession === true ? { newSession: true } : {}),
     });
     const result = this.store.append([
@@ -314,6 +325,8 @@ class ChatService implements Chats {
       role: "person",
       text,
       attachments,
+      sender,
+      ...(appended === undefined ? {} : { appended }),
       ...(input.newSession === true ? { newSession: true } : {}),
       time: fact.time,
       seq: fact.seq,
@@ -321,7 +334,7 @@ class ChatService implements Chats {
     return message;
   }
 
-  async deliver(id: string, text: string): Promise<boolean> {
+  async deliver(id: string, text: string, options?: DeliverOptions): Promise<boolean> {
     await this.requireChat(id);
     const message = requireText(text, "message");
     const active = this.active.get(id);
@@ -346,6 +359,7 @@ class ChatService implements Chats {
             role: "person",
             text: message,
             attachments: [],
+            ...(options?.sender === undefined ? {} : { sender: options.sender }),
           }),
           cause: "chats:deliver",
           object: { type: CHAT_OBJECT_TYPE, id },

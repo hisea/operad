@@ -5,7 +5,7 @@
  */
 
 import type { AgentAnswer } from "../agents/index.ts";
-import type { Chats, PendingQuestion } from "../chats/index.ts";
+import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import {
   acceptProjectTask,
@@ -104,6 +104,11 @@ function isOpener(context: ToolContext, task: Task): boolean {
   return task.opener.type === "session" && task.opener.id === context.grant.session;
 }
 
+/** The session that made this tool call, as stored on the messages it sends. */
+function sessionSender(context: ToolContext): { readonly type: "session"; readonly id: string } {
+  return { type: "session", id: context.grant.session };
+}
+
 /** Where a task is now: its state, with the reason or the step a person sees. */
 function whereIs(task: Task): Record<string, string> {
   return {
@@ -122,6 +127,20 @@ function summaryOf(task: Task): Record<string, string> {
     ...(task.title === undefined ? {} : { title: task.title }),
     ...whereIs(task),
   };
+}
+
+/** Who a chat message reads as from, without counting a session as the person. */
+function fromOf(task: Task, message: ChatMessage): Record<string, string> {
+  if (message.role === "agent") return { from: "agent" };
+  if (message.role === "note") return { from: "note" };
+  if (message.sender?.type === "session") {
+    if (task.opener.type === "session" && task.opener.id === message.sender.id) {
+      return { from: "opener" };
+    }
+    return { from: "session", session_id: message.sender.id };
+  }
+  if (message.sender?.type === "server") return { from: "server" };
+  return { from: "person" };
 }
 
 /** Starts what can start now (ADR 0002 D8), so a receipt says what happened. */
@@ -191,7 +210,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
     ...(task.review === undefined ? {} : { review: task.review }),
     instructions: task.messages.map((message) => message.text),
     chat: (chat?.messages ?? []).slice(-CHAT_MESSAGES).map((message) => ({
-      from: message.role,
+      ...fromOf(task, message),
       text: message.text,
     })),
     questions: (chat?.pending ?? []).map((question) => ({
@@ -240,6 +259,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
     opener: { type: "session", id: context.grant.session },
     title: text(args.title),
     message: text(args.text),
+    sender: sessionSender(context),
     rules: {
       ...(after === undefined ? {} : { after }),
       ...(queue === undefined ? {} : { queue }),
@@ -263,6 +283,7 @@ function openReview(args: Record<string, unknown>, context: ToolContext): unknow
     opener: { type: "session", id: context.grant.session },
     title: optionalText(args.title) ?? `Review of ${task.title ?? task.id}`,
     message: `Review task ${task.id} at commit ${commit}. Do not change any file.\n\n${text(args.text)}`,
+    sender: sessionSender(context),
     review: { of: task.id, commit },
     rules: { ...(queue === undefined ? {} : { queue }) },
   });
@@ -274,11 +295,12 @@ async function reply(args: Record<string, unknown>, context: ToolContext): Promi
   const { task, project } = taskNamed(context, text(args.task));
   const message = text(args.text);
   const tasks = project.projects.tasks;
+  const sender = sessionSender(context);
   let delivered = false;
   if (task.state === "working" && task.step === "work" && (await context.chats.get(task.id)) !== undefined) {
-    delivered = await context.chats.deliver(task.id, message);
+    delivered = await context.chats.deliver(task.id, message, { sender });
   }
-  const after = tasks.reply(task.id, message, { delivered });
+  const after = tasks.reply(task.id, message, { delivered, sender });
   startWaiting(context, project);
   return {
     ...receipt(project, after.id),

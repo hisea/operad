@@ -66,10 +66,18 @@ export interface TaskRuleInput {
   readonly openerAuthorised?: boolean | undefined;
 }
 
+/** Who sent a task message: a person, a session over MCP, or the server. */
+export type TaskMessageSender =
+  | { readonly type: "person" }
+  | { readonly type: "session"; readonly id: string }
+  | { readonly type: "server" };
+
 /** A message of the task's chat; the first one is what to do (ADR 0002 D3). */
 export interface TaskMessage {
   readonly text: string;
   readonly time: number;
+  /** The session that sent it; absent on messages stored before senders were kept. */
+  readonly sender?: TaskMessageSender | undefined;
   /** Internal: a repeat note the server said, not an instruction from a person. */
   readonly note?: boolean | undefined;
   /** Internal: the running session already took it. */
@@ -169,6 +177,13 @@ export interface TaskRuleChanges {
   readonly openerAuthorised?: boolean | undefined;
 }
 
+/** What a caller may say about a reply to a task. */
+export interface ReplyOptions {
+  readonly delivered?: boolean | undefined;
+  /** Who sent the reply: a session over MCP, or omitted for the person. */
+  readonly sender?: TaskMessageSender | undefined;
+}
+
 /** What to open a new task with. */
 export interface OpenTaskInput {
   readonly id?: string | undefined;
@@ -176,6 +191,8 @@ export interface OpenTaskInput {
   readonly opener: TaskOpener;
   /** Its first message: what to do. */
   readonly message: string;
+  /** Who sent the first message: a session over MCP, or omitted for the person. */
+  readonly sender?: TaskMessageSender | undefined;
   readonly title?: string | undefined;
   readonly review?: TaskReview | undefined;
   readonly rules: TaskRuleInput;
@@ -341,7 +358,7 @@ export interface Tasks {
    * Adds a message to the task. `delivered` says the running session already
    * took it, so a task at its work step goes on in that session.
    */
-  reply(id: string, text: string, options?: { readonly delivered?: boolean | undefined }): Task;
+  reply(id: string, text: string, options?: ReplyOptions): Task;
   /**
    * Changes a task's title in any state, without changing anything else.
    * Renaming a repeating task changes the title of the runs opened after it,

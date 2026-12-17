@@ -9,6 +9,7 @@ import type {
   Task,
   TaskDoneRule,
   TaskMessage,
+  TaskMessageSender,
   TaskOwnerKind,
   TaskReport,
   TaskReview,
@@ -71,14 +72,29 @@ function decodeStart(value: unknown): TaskStart | undefined {
   throw new TaskRuleError("start in the stored task has an unknown kind");
 }
 
+function decodeSender(value: unknown): TaskMessageSender | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.type === "person" || value.type === "server") return { type: value.type };
+  if (value.type === "session" && typeof value.id === "string" && value.id.length > 0) {
+    return { type: "session", id: value.id };
+  }
+  return undefined;
+}
+
+function encodeSender(sender: TaskMessageSender): JsonObject {
+  return sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type };
+}
+
 function decodeMessages(value: unknown): TaskMessage[] {
   if (!Array.isArray(value)) throw new TaskRuleError("messages in the stored task are not an array");
   const messages: TaskMessage[] = [];
   for (const item of value) {
     if (!isRecord(item)) throw new TaskRuleError("a message in the stored task is not an object");
+    const sender = decodeSender(item.sender);
     messages.push({
       text: text(item.text, "message.text"),
       time: number(item.time, "message.time"),
+      ...(sender === undefined ? {} : { sender }),
       ...(item.note === true ? { note: true } : {}),
       ...(item.delivered === true ? { delivered: true } : {}),
     });
@@ -220,6 +236,7 @@ function encodeTask(task: Task): JsonObject {
     messages: task.messages.map((message) => ({
       text: message.text,
       time: message.time,
+      ...(message.sender === undefined ? {} : { sender: encodeSender(message.sender) }),
       ...(message.note === true ? { note: true } : {}),
       ...(message.delivered === true ? { delivered: true } : {}),
     })),

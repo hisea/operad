@@ -443,29 +443,48 @@ class TaskRunner implements Runner {
     const full = again || changedAgent || session === undefined;
     const run = unanswered.length > 0 && !news && !changedAgent && (session !== undefined || !answeredBefore);
     if (!run) {
-      const parts = full
-        ? task.messages.filter((item) => item.note !== true).map((item) => item.text)
-        : fresh.map((item) => item.text);
+      const sources = full ? task.messages.filter((item) => item.note !== true) : fresh;
+      const posts: {
+        text: string;
+        sender?: TaskMessage["sender"];
+        appended?: string;
+      }[] = sources.map((item) => ({
+        text: item.text,
+        ...(item.sender === undefined ? {} : { sender: item.sender }),
+      }));
+      const trailing: string[] = [];
       // A new session is told of the last failure again.
       if (failed || (full && task.lastFailure !== undefined)) {
-        parts.push(this.failureText(task, project));
+        trailing.push(this.failureText(task, project));
       }
-      if (parts.length === 0) parts.push(CONTINUE_PROMPT);
+      if (posts.length === 0) {
+        posts.push({ text: trailing.shift() ?? CONTINUE_PROMPT, sender: { type: "server" } });
+      }
       // Only a new session reads from the start: what is committed afterwards,
       // or before it goes on, may never be read, so the record keeps this one.
       if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
       if (full) {
-        parts.push(
+        trailing.push(
           task.review === undefined
             ? COMMIT_LINE
             : `Read only: change no file. The commit to review is ${commit ?? task.review.commit}.`,
         );
       }
-      const message = await this.chats.post(id, {
-        text: parts.join("\n\n---\n\n"),
-        ...(full && session !== undefined ? { newSession: true } : {}),
-      });
-      posted = message.id;
+      if (trailing.length > 0) {
+        const last = posts[posts.length - 1];
+        if (last !== undefined) last.appended = trailing.join("\n\n---\n\n");
+      }
+      for (const [index, post] of posts.entries()) {
+        const message = await this.chats.post(id, {
+          text: post.text,
+          ...(post.sender === undefined ? {} : { sender: post.sender }),
+          ...(post.appended === undefined ? {} : { appended: post.appended }),
+          ...(index === posts.length - 1 && full && session !== undefined
+            ? { newSession: true }
+            : {}),
+        });
+        posted = message.id;
+      }
       sent = task.messages.length;
     } else if (posted === "") {
       posted = unanswered.at(-1)?.id ?? "";

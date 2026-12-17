@@ -26,6 +26,12 @@ export const QUESTION_END_FACT = "chat.question-end";
 /** Who wrote a message; a note is a line the server adds, which no agent answers. */
 export type ChatMessageRole = "person" | "agent" | "note";
 
+/** Who sent a message beyond its role: a person, a session over MCP, or the server. */
+export type ChatMessageSender =
+  | { readonly type: "person" }
+  | { readonly type: "session"; readonly id: string }
+  | { readonly type: "server" };
+
 /** One file stored with a message. */
 export interface Attachment {
   readonly path: string;
@@ -53,6 +59,10 @@ export interface ChatMessage {
   readonly id: string;
   readonly role: ChatMessageRole;
   readonly text: string;
+  /** The session that sent it, when a person's role does not say; absent on old messages. */
+  readonly sender?: ChatMessageSender | undefined;
+  /** Internal: server-written text sent after this message to the agent, not part of it. */
+  readonly appended?: string | undefined;
   readonly attachments: readonly Attachment[];
   /** The person messages an agent reply answers; absent on a person message. */
   readonly replyTo?: readonly string[] | undefined;
@@ -119,6 +129,16 @@ export interface SendMessageInput {
   readonly attachments?: readonly AttachmentInput[] | undefined;
   /** Start a new agent session for this message, not resume the earlier one. */
   readonly newSession?: boolean | undefined;
+  /** Internal: the session that sent it; omitted when the person sends it. */
+  readonly sender?: ChatMessageSender | undefined;
+  /** Internal: server-written text sent after it to the agent, not part of it. */
+  readonly appended?: string | undefined;
+}
+
+/** Who is sending a message to a running session. */
+export interface DeliverOptions {
+  /** Internal: the session that sent it; omitted when the person sends it. */
+  readonly sender?: ChatMessageSender | undefined;
 }
 
 /** One event of a chat's live stream. */
@@ -188,7 +208,7 @@ export interface Chats {
    * it, and it is then stored as a person's message the running reply answers.
    * False stores nothing and starts no session.
    */
-  deliver(id: string, text: string): Promise<boolean>;
+  deliver(id: string, text: string, options?: DeliverOptions): Promise<boolean>;
   /** Stores a person's message without starting a round; `run` answers it. */
   post(id: string, input: SendMessageInput): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
