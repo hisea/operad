@@ -8,6 +8,7 @@ export * from "./adapter.ts";
 export * from "./fake.ts";
 export * from "./limits.ts";
 export * from "./settings.ts";
+export * from "./usage/index.ts";
 export { ClaudeAdapter, createClaudeAdapter } from "./claude/index.ts";
 export type { ClaudeAdapterOptions } from "./claude/index.ts";
 export { PiAdapter, createPiAdapter } from "./pi/index.ts";
