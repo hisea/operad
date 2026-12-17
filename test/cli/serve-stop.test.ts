@@ -4,10 +4,12 @@ import { join } from "node:path";
 import {
   main,
   SERVE_STOP_BOUND_MS,
+  SERVE_STOP_GRACE_MS,
   SERVE_STOP_NOTICE_MS,
   SERVE_STOP_POLL_MS,
   type CliIo,
 } from "../../src/cli/main.ts";
+import { DRAIN_GRACE_MS } from "../../src/platform/process-group.ts";
 import {
   readServeStopping,
   serveStoppingPath,
@@ -142,7 +144,8 @@ describe("serve stop", () => {
   });
 
   test("a fake server that never exits gets the bounded message that it is still stopping", async () => {
-    expect(SERVE_STOP_BOUND_MS).toBeGreaterThan(1_800_000);
+    expect(SERVE_STOP_BOUND_MS).toBe(SERVE_STOP_GRACE_MS + DRAIN_GRACE_MS);
+    expect(SERVE_STOP_BOUND_MS).toBeLessThan(1_800_000);
     const home = await tempRoot();
     const pid = 5151;
     writeRun(home, pid);
@@ -293,7 +296,7 @@ describe("serve stop", () => {
     expect(existsSync(serveStoppingPath(home))).toBe(false);
   });
 
-  test("the bound follows a project's longer command timeout", async () => {
+  test("the bound is the stop grace plus draining, not a project's command timeout", async () => {
     const home = await tempRoot();
     const project = join(home, "repo");
     mkdirSync(join(project, ".operad"), { recursive: true });
@@ -326,13 +329,8 @@ describe("serve stop", () => {
 
     await clock.when(() => clock.pending > 0);
     clock.advance(SERVE_STOP_BOUND_MS);
-    await settle();
-    expect(settled).toBe(false);
-    expect(clock.pending).toBeGreaterThan(0);
-    expect(output.errors()).toBe("");
-
-    clock.advance(1_800_000);
     expect(await stopping).toBe(1);
+    expect(settled).toBe(true);
     expect(output.errors()).toContain("still stopping");
     expect(clock.pending).toBe(0);
   });

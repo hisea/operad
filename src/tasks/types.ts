@@ -480,6 +480,8 @@ export interface Tasks {
   mergeConflicted(id: string, conflict: string, revision?: number): Task;
   /** A step could not run; a working task waits for a person with the reason. */
   stepFailed(id: string, reason: string): Task;
+  /** Aborts any running check or merge work, without recording it as failed. */
+  stopActive(): void;
   /** Records the commit a review reads (ADR 0002 D6). */
   reviewRead(id: string, commit: string): Task;
   /** Stores a review's parsed findings, or marks an unparsable result handled. */

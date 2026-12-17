@@ -406,6 +406,8 @@ export async function runProjectPrepare(
   if (task.state !== "working" || task.step !== "prepare") {
     return { task, kind: "skipped" };
   }
+  const aborted = (): boolean => options.signal?.aborted === true;
+  if (aborted()) return { task, kind: "skipped" };
   const run = task.prepareRun;
   const context = resolveContext(options);
   const settings = resolveProjectSettings(
@@ -445,6 +447,9 @@ export async function runProjectPrepare(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     readNothingAnswer: firstPrepare,
   });
+  if (aborted()) {
+    return { task: tasks.get(taskId) ?? task, kind: "skipped", worktree: ensured.path };
+  }
   if (result.kind === "nothing") {
     if (task.head > 0) {
       const next = tasks.finishPrepare(taskId, run);
