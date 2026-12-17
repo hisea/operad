@@ -50,4 +50,5 @@ Grok (`grok usage --json`, never a Grok credential file). `readAgentUsage` (or a
 left, its reset time, when it was last read, whether it is stale, and the
 tightest window. A source that cannot answer keeps its row with the last known
 numbers marked stale and one line saying why. Commands and HTTP fetch are
-injected in tests; no runtime dependency is added.
+injected in tests; no runtime dependency is added. The apps read the rows
+beside the agents' settings, at `GET /v1/settings/agents/usage`.

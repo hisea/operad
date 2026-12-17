@@ -1,0 +1,447 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
+import { API, routesOf } from "../../src/connection/api.ts";
+import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
+import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { writeSettings } from "./support.ts";
+import { USAGE, chatEvent, follow, outputReaches, httpFixture, raw, toAcceptance, type HttpFixture } from "./http-support.ts";
+
+afterAll(cleanupTempRoots);
+
+async function refusedWith(promise: Promise<unknown>): Promise<{ status: number; message: string }> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof OperadApiError) return { status: error.status, message: error.message };
+    throw error;
+  }
+  throw new Error("the request was not refused");
+}
+
+async function openOne(f: HttpFixture, title = "one"): Promise<string> {
+  return (await f.api.openTask("alpha", { title, text: `do ${title}` })).id;
+}
+
+/** Every route of the description with made-up path values. */
+function everyRoute(): { method: string; path: string }[] {
+  return routesOf(API).map((route) => ({
+    method: route.method.toUpperCase(),
+    path: route.path.replace(/\{[^}]+\}/g, "x"),
+  }));
+}
+
+describe("client tokens", () => {
+  test("no resource is served without a client token, with a wrong one, or with a session's", async () => {
+    const f = await httpFixture();
+    for (const { method, path } of everyRoute()) {
+      for (const token of [undefined, "operad_wrong", f.session]) {
+        const response = await raw(f, method, path, token, method === "POST" ? "{}" : undefined);
+        expect(response.status, `${method} ${path}`).toBe(401);
+        expect(((await response.json()) as { message: string }).message).toBe("this request has no valid token");
+      }
+    }
+    await f.stop();
+  });
+
+  test("a client token is refused on MCP, for a call and for the event stream", async () => {
+    const f = await httpFixture();
+    const call = (token: string): Promise<Response> =>
+      fetch(f.server.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+    expect((await call(f.token)).status).toBe(401);
+    const events = await fetch(f.server.url, { headers: { authorization: `Bearer ${f.token}` } });
+    expect(events.status).toBe(401);
+    // The session's own token is served there.
+    expect((await call(f.session)).status).toBe(200);
+    await f.stop();
+  });
+
+  test("a revoked client token is refused, and its open stream ends", async () => {
+    const f = await httpFixture();
+    expect((await f.api.listProjects()).projects).toHaveLength(1);
+    const stream = await follow(f, "project-alpha");
+    revokeClientToken(f.store, "desktop");
+    expect(verifyClientToken(f.store, f.token)).toBeUndefined();
+    expect(await stream.next()).toBeUndefined();
+    expect((await refusedWith(f.api.listProjects())).status).toBe(401);
+    await f.stop();
+  });
+
+  test("only a hash of a client token is stored and nothing logs it", async () => {
+    const f = await httpFixture();
+    expect(JSON.stringify(f.store.get("client-token", "desktop"))).not.toContain(f.token);
+    await raw(f, "POST", "/v1/projects/alpha/tasks", f.token, "{not json");
+    expect(f.logged.join("\n")).not.toContain("operad_");
+    await f.stop();
+  });
+});
+
+describe("bots and projects", () => {
+  test("lists and reads bots and projects, with their chats", async () => {
+    const f = await httpFixture();
+    expect(await f.api.listBots()).toEqual({
+      bots: [{ id: "helper", name: "helper", agent: "fake", model: "small", chat: "bot-helper" }],
+    });
+    expect((await f.api.readBot("helper")).chat).toBe("bot-helper");
+    expect(await f.api.listProjects()).toEqual({
+      projects: [{ id: "alpha", chat: "project-alpha", queues: ["default"], defaultQueue: "default", doneBy: "accept" }],
+    });
+    expect((await f.api.readProject("alpha")).id).toBe("alpha");
+    expect(await refusedWith(f.api.readProject("nope"))).toEqual({ status: 404, message: 'there is no project "nope"' });
+    expect(await refusedWith(f.api.readBot("nope"))).toEqual({ status: 404, message: 'there is no bot "nope"' });
+    await f.stop();
+  });
+});
+
+describe("tasks", () => {
+  test("opens a task from a project and lists and reads it", async () => {
+    const f = await httpFixture();
+    const opened = await f.api.openTask("alpha", { title: "one", text: "do one", checks: ["true"] });
+    expect(opened).toMatchObject({ title: "one", owner: { type: "project", id: "alpha" }, state: "working", step: "work", queue: "default" });
+    expect(opened.chat).toBe(opened.id);
+    expect(f.alpha.tasks.get(opened.id)?.opener).toEqual({ type: "chat", id: "project-alpha" });
+    // That opener is a chat that exists, on the project's agent and folder.
+    expect(await f.chats.get("project-alpha")).toMatchObject({ agent: "fake", folder: f.alpha.projectPath });
+    const second = await openOne(f, "two");
+    // Opened at the same time on the injected clock: the server orders them by id.
+    expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([opened.id, second].sort());
+    expect((await f.api.listTasks({ project: "alpha", state: "queued" })).tasks).toEqual([
+      expect.objectContaining({ id: second, state: "queued", reason: 'queue "default" is full' }),
+    ]);
+    f.alpha.tasks.report(opened.id, "half way");
+    expect(await f.api.readTask(opened.id)).toMatchObject({
+      id: opened.id,
+      after: [],
+      checks: ["true"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["do one"],
+      brief: BRIEF_WORK_PATH,
+      reports: [{ text: "half way", silent: false }],
+    });
+    expect((await refusedWith(f.api.readTask("nope"))).status).toBe(404);
+    const bad = await raw(f, "GET", "/v1/tasks?state=lost", f.token);
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { message: string }).message).toBe("state must be one of queued, working, pending, done, closed");
+    const empty = await raw(f, "POST", "/v1/projects/alpha/tasks", f.token, JSON.stringify({ title: "x" }));
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { message: string }).message).toBe('the body needs "text"');
+    await f.stop();
+  });
+
+  test("a project whose chat cannot be opened opens no task", async () => {
+    const f = await httpFixture();
+    writeSettings(f.alpha.projectPath, { queues: { default: { agents: ["ghost"], places: 1 } } });
+    await f.alpha.reloadSettings();
+    const refused = await refusedWith(f.api.openTask("alpha", { title: "one", text: "do one" }));
+    expect(refused.status).toBe(409);
+    expect((await f.api.listTasks()).tasks).toEqual([]);
+    expect(await f.chats.get("project-alpha")).toBeUndefined();
+    await f.stop();
+  });
+
+  test("lists a bot's tasks", async () => {
+    const f = await httpFixture();
+    const task = f.alpha.tasks.open({
+      owner: { type: "bot", id: "helper" },
+      opener: { type: "chat", id: "bot-helper" },
+      message: "read the mail",
+      rules: {},
+    });
+    expect((await f.api.listTasks({ bot: "helper" })).tasks.map((item) => item.id)).toEqual([task.id]);
+    expect((await f.api.readTask(task.id)).owner).toEqual({ type: "bot", id: "helper" });
+    expect((await f.api.listTasks({ project: "alpha" })).tasks).toEqual([]);
+    await f.stop();
+  });
+
+  test("Close, Move to front and Run checks again", async () => {
+    const f = await httpFixture();
+    const first = await openOne(f, "one");
+    const second = await openOne(f, "two");
+    const third = await openOne(f, "three");
+    expect((await f.api.moveTaskToFront(third)).state).toBe("queued");
+    expect(await f.api.closeTask(first)).toMatchObject({ id: first, state: "closed" });
+    expect(f.alpha.tasks.get(third)?.state).toBe("working");
+    expect(f.alpha.tasks.get(second)?.state).toBe("queued");
+    for (let round = 0; round < 2; round += 1) {
+      f.alpha.tasks.finishWork(third);
+      f.alpha.tasks.checkFailed(third, "red");
+    }
+    expect(f.alpha.tasks.get(third)?.state).toBe("pending");
+    expect(await f.api.runChecksAgain(third)).toMatchObject({ state: "working", step: "check" });
+    await f.stop();
+  });
+
+  test("Done merges a task waiting to be accepted, and asks to confirm past failed checks", async () => {
+    const f = await httpFixture();
+    const red = await openOne(f, "red");
+    for (let round = 0; round < 2; round += 1) {
+      f.alpha.tasks.finishWork(red);
+      f.alpha.tasks.checkFailed(red, "red");
+    }
+    expect(f.alpha.tasks.get(red)?.state).toBe("pending");
+    const refused = await refusedWith(f.api.doneTask(red));
+    expect(refused.status).toBe(409);
+    expect(f.alpha.tasks.get(red)?.state).toBe("pending");
+
+    const task = await openOne(f);
+    toAcceptance(f, task);
+    expect(await f.api.doneTask(task)).toMatchObject({ id: task, state: "working", step: "merge" });
+    expect(f.alpha.tasks.get(task)?.acceptedBy).toBe("person");
+    expect(await f.api.doneTask(red, { pastFailedChecks: true })).toMatchObject({ id: red, state: "queued" });
+    expect(f.alpha.tasks.get(red)?.accepted).toBe(true);
+    await f.stop();
+  });
+});
+
+describe("the agents' settings", () => {
+  test("shows each agent's settings and the usage of its subscription", async () => {
+    const f = await httpFixture();
+    expect(await f.api.readAgentSettings()).toEqual({
+      agents: [
+        { name: "fake", sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small", usage: "fake" },
+        { name: "pi", sessions: 1, wallTimeSecs: 3600, stallSecs: 600, usage: "opencode-go" },
+      ],
+    });
+    expect((await f.api.readAgentUsage()).usage).toEqual(USAGE.map((row) => ({ ...row })));
+    await f.stop();
+  });
+});
+
+describe("chats", () => {
+  test("a reply in a project's chat opens it and its agent answers in the project's folder", async () => {
+    const f = await httpFixture();
+    const before = await f.api.readChat("project-alpha");
+    expect(before).toMatchObject({ id: "project-alpha", kind: "project", owner: "alpha", messages: [], questions: [] });
+    const receipt = await f.api.sendMessage("project-alpha", { text: "hello" });
+    expect(receipt).toMatchObject({ chat: "project-alpha", delivered: false, message: { from: "person", text: "hello" } });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    expect(session?.request.cwd).toBe(f.alpha.projectPath);
+    session?.text("hi there");
+    session?.end();
+    await chatEvent(f, "project-alpha", "message", 2);
+    const chat = await f.api.readChat("project-alpha");
+    expect(chat.messages.map((message) => [message.from, message.text])).toEqual([
+      ["person", "hello"],
+      ["agent", "hi there"],
+    ]);
+    expect(chat.agent).toBe("fake");
+    await f.stop();
+  });
+
+  test("a reply in a bot's chat runs the bot's agent and model in its folder", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    expect(f.adapter.lastSession?.request).toMatchObject({ cwd: f.bots.get("helper").folder, model: "small" });
+    f.adapter.lastSession?.end();
+    expect((await refusedWith(f.api.readChat("bot-nope"))).status).toBe(404);
+    expect((await refusedWith(f.api.chatEvents("bot-nope"))).status).toBe(404);
+    await f.stop();
+  });
+
+  test("a message carries the text the server added and its sender when they are stored", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    await f.chats.post("project-alpha", { text: "fix it" }, {
+      sender: { type: "session", id: "lead" },
+      appended: "Work in this folder.",
+    });
+    await f.chats.post("project-alpha", { text: "and this" });
+    const [sent, plain] = (await f.api.readChat("project-alpha")).messages;
+    expect(sent).toMatchObject({
+      from: "person",
+      text: "fix it",
+      added: "Work in this folder.",
+      sender: { type: "session", id: "lead" },
+    });
+    expect(plain).toMatchObject({ from: "person", text: "and this", sender: { type: "person" } });
+    expect(plain?.added).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a reply to a working task reaches its running session, and one to a queued task waits", async () => {
+    const f = await httpFixture();
+    const task = await openOne(f);
+    const queued = await openOne(f, "two");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    const round = f.chats.sendMessage(task, { text: "start" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const receipt = await f.api.sendMessage(task, { text: "also this" });
+    expect(receipt).toMatchObject({ chat: task, delivered: true, task: { id: task, state: "working" } });
+    expect(f.adapter.lastSession?.messages).toEqual(["also this"]);
+    const waiting = await f.api.sendMessage(queued, { text: "change it" });
+    expect(waiting).toMatchObject({ chat: queued, delivered: false, task: { state: "queued" } });
+    expect((await f.api.readTask(queued)).instructions).toEqual(["do two", "change it"]);
+    expect((await f.api.readChat(task)).task?.id).toBe(task);
+    f.adapter.lastSession?.end();
+    await round;
+    await f.stop();
+  });
+});
+
+describe("the inbox", () => {
+  test("shows a pending task and a question, and a person's answer reaches the waiting session", async () => {
+    const f = await httpFixture();
+    const pending = await openOne(f, "one");
+    toAcceptance(f, pending);
+    const asking = await openOne(f, "two");
+    expect(f.alpha.tasks.get(asking)?.state).toBe("working");
+    f.chats.open({ id: asking, agent: "fake", folder: f.root });
+    const round = f.chats.sendMessage(asking, { text: "start" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.ask({ id: "q1", prompt: "May I delete it?", choices: [{ label: "allow" }, { label: "deny" }] });
+    await chatEvent(f, asking, "question", 1);
+
+    // Both arrived at the same time on the injected clock: the server orders them by task id.
+    const inbox = await f.api.readInbox();
+    const waits = expect.objectContaining({
+      kind: "task",
+      task: expect.objectContaining({ id: pending, state: "pending", reason: "waiting for acceptance" }),
+    });
+    const asks = expect.objectContaining({
+      kind: "question",
+      chat: asking,
+      question: expect.objectContaining({ id: "q1", text: "May I delete it?" }),
+      task: expect.objectContaining({ id: asking }),
+    });
+    expect(inbox.items).toEqual(pending < asking ? [waits, asks] : [asks, waits]);
+
+    expect((await refusedWith(f.api.answerQuestion(asking, "q1", { choice: "maybe" }))).status).toBe(400);
+    expect(await f.api.answerQuestion(asking, "q1", { allow: true })).toEqual({ chat: asking, question: "q1" });
+    expect(session.answers).toEqual([{ questionId: "q1", answer: { choices: ["allow"] } }]);
+    const chat = await f.api.readChat(asking);
+    expect(chat.answered).toEqual([
+      expect.objectContaining({ id: "q1", answer: { choices: ["allow"] } }),
+    ]);
+    // The person answered: nobody relayed it.
+    expect(chat.answered[0]?.relayedBy).toBeUndefined();
+    expect((await refusedWith(f.api.answerQuestion(asking, "q1", { allow: true }))).status).toBe(404);
+    expect((await f.api.readInbox()).items).toHaveLength(1);
+    session.end();
+    await round;
+    await f.stop();
+  });
+});
+
+describe("the stream", () => {
+  test("delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect", async () => {
+    const f = await httpFixture();
+    const stream = await follow(f, "project-alpha");
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const sent = await stream.next();
+    expect(sent?.data).toMatchObject({ type: "message", message: { from: "person", text: "hello" } });
+    expect(sent?.id).toMatch(/^\d+$/);
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.text("Hel");
+    expect((await stream.next())?.data).toEqual({ type: "output", from: 0, text: "Hel" });
+    session.text("lo");
+    const piece = await stream.next();
+    expect(piece).toEqual({ data: { type: "output", from: 3, text: "lo" } });
+    session.ask({ id: "q1", prompt: "Which one?", freeText: true });
+    const asked = await stream.next();
+    expect(asked?.data).toMatchObject({ type: "question", question: { id: "q1", text: "Which one?", freeText: true } });
+    stream.close();
+
+    // Missed while away: the answer and the reply.
+    await f.api.answerQuestion("project-alpha", "q1", { text: "the first" });
+    session.end();
+    await chatEvent(f, "project-alpha", "message", 2);
+    const again = await follow(f, "project-alpha", asked?.id);
+    expect((await again.next())?.data).toEqual({ type: "question-end", question: "q1", reason: "answered" });
+    expect((await again.next())?.data).toMatchObject({ type: "message", message: { from: "agent", text: "Hello" } });
+    again.close();
+    await f.stop();
+  });
+
+  test("a reconnect during a reply gets the reply so far again", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    f.adapter.lastSession?.text("half");
+    await outputReaches(f, "bot-helper", "half");
+    const chat = await f.api.readChat("bot-helper");
+    const stream = await follow(f, "bot-helper", chat.lastEventId);
+    expect((await stream.next())?.data).toEqual({ type: "output", from: 0, text: "half" });
+    stream.close();
+    f.adapter.lastSession?.end();
+    await f.stop();
+  });
+
+  test("a task's chat streams its state and step changes", async () => {
+    const f = await httpFixture();
+    const task = await openOne(f);
+    const chat = await f.api.readChat(task);
+    const stream = await follow(f, task, chat.lastEventId);
+    f.alpha.tasks.finishWork(task);
+    expect((await stream.until((event) => event.type === "task")).data).toMatchObject({
+      type: "task",
+      task: { id: task, state: "working", step: "check" },
+    });
+    f.alpha.tasks.checkPassed(task);
+    expect((await stream.until((event) => event.type === "task")).data).toMatchObject({
+      type: "task",
+      task: { id: task, state: "pending", reason: "waiting for acceptance" },
+    });
+    stream.close();
+    const bad = await raw(f, "GET", `/v1/chats/${task}/events`, f.token);
+    expect(bad.status).toBe(200);
+    await bad.body?.cancel();
+    await f.stop();
+  });
+});
+
+describe("the routes", () => {
+  test("a path the description does not name is not served, and a wrong method is refused", async () => {
+    const f = await httpFixture();
+    expect((await raw(f, "GET", "/v1/history", f.token)).status).toBe(404);
+    const wrong = await raw(f, "DELETE", "/v1/tasks", f.token);
+    expect(wrong.status).toBe(405);
+    expect(wrong.headers.get("allow")).toBe("GET");
+    await f.stop();
+  });
+});
+
+describe("the order of what came at the same time", () => {
+  test("tasks and the inbox are ordered by id when their times are equal", async () => {
+    const f = await httpFixture();
+    // Gathered project first, then bot; the ids order them the other way.
+    const project = f.alpha.openTask({
+      id: "zzzzzz-0001",
+      owner: { type: "project", id: "alpha" },
+      opener: { type: "chat", id: "project-alpha" },
+      message: "do it",
+      rules: {},
+    });
+    f.alpha.tasks.startQueued(undefined, { owner: { type: "project", id: "alpha" } });
+    const bot = f.alpha.tasks.open({
+      id: "000000-0001",
+      owner: { type: "bot", id: "helper" },
+      opener: { type: "chat", id: "bot-helper" },
+      message: "read the mail",
+      rules: {},
+    });
+    expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([bot.id, project.id]);
+
+    toAcceptance(f, project.id);
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    f.adapter.lastSession?.ask({ id: "q1", prompt: "Which one?", freeText: true });
+    await chatEvent(f, "bot-helper", "question", 1);
+    // The bot's chat ("bot-helper") comes before the task ("zzzzzz-0001").
+    expect((await f.api.readInbox()).items.map((item) => (item.kind === "task" ? item.task.id : item.chat))).toEqual([
+      "bot-helper",
+      project.id,
+    ]);
+    f.adapter.lastSession?.end();
+    await f.stop();
+  });
+});
