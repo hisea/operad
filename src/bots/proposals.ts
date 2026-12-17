@@ -11,6 +11,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, JsonValue, Store } from "../store/index.ts";
+import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
@@ -474,4 +475,48 @@ export function memoryProposalPath(bot: Bot, path: string): string {
     if (error instanceof BotError) throw new ProposalError(error.message);
     throw error;
   }
+}
+
+/** What a bot proposes to do as a task. */
+export interface ProposedTaskInput {
+  readonly title?: string | undefined;
+  /** What to do: the task's first message. */
+  readonly text: string;
+  /** A model the bot's queue allows. */
+  readonly model?: string | undefined;
+}
+
+const PROPOSED_TASK_FIELDS: ReadonlySet<string> = new Set(["title", "text", "model"]);
+
+/**
+ * Proposes a task for a bot. It waits in the person's inbox as a pending task
+ * until the person accepts it; accepting opens it in the bot's own queue. The
+ * bot is the opener and has no authority to accept it. Nothing starts before
+ * the person accepts it.
+ */
+export function proposeTask(
+  tasks: Tasks,
+  botId: string,
+  input: ProposedTaskInput,
+): Task {
+  if (!isRecord(input)) throw new ProposalError("a task proposal must be an object");
+  for (const key of Object.keys(input)) {
+    if (!PROPOSED_TASK_FIELDS.has(key)) {
+      throw new ProposalError(`a task proposal does not take "${key}"`);
+    }
+  }
+  const full: OpenTaskInput = {
+    owner: { type: "bot", id: botId },
+    opener: { type: "chat", id: `bot-${botId}` },
+    message: input.text,
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.model === undefined ? {} : { model: input.model }),
+    rules: {
+      queue: "default",
+      checks: [],
+      doneBy: "accept",
+      openerAuthorised: false,
+    },
+  };
+  return tasks.propose(full);
 }

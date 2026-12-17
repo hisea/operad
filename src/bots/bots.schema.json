@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/bots.schema.json",
+  "title": "operad bots of a home",
+  "description": "The bots in $OPERAD_HOME/bots.json: each names its folder, the agent it runs on, and optionally its model, effort and skills.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "bots": {
+      "type": "object",
+      "default": {},
+      "propertyNames": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          { "required": ["agent"] },
+          { "required": ["harness"] }
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bot's folder; absolute, relative to the home, or starting with ~. Without it: <home>/bot/<name>."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bot's folder, another name of folder."
+          },
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bot's folder, the older name of folder."
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The agent the bot runs on."
+          },
+          "harness": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The agent the bot runs on, the older name of agent."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model the bot starts with; unset uses the agent's own default."
+          },
+          "effort": {
+            "type": "string",
+            "minLength": 1
+          },
+          "skillPaths": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Extra skill directories given to the bot, besides its own skills folder."
+          },
+          "skills": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Extra skill directories, the older name of skillPaths."
+          }
+        }
+      }
+    }
+  }
+}

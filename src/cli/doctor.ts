@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
+import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
@@ -101,6 +102,24 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);
   const projects = await readHomeProjects(home);
   add(projects.ok, "projects settings", projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message);
+
+  const bots = await readHomeBots(home);
+  add(bots.ok, "bots settings", bots.ok ? `valid, ${bots.bots.length} bot(s)` : bots.message);
+  for (const bot of bots.bots) {
+    const check = `bot ${bot.name}`;
+    if (!existsSync(bot.folder) || !statSync(bot.folder).isDirectory()) {
+      add(false, check, `${bot.folder} is not a folder`);
+      continue;
+    }
+    const memoryProblem = memoryReadProblem(bot);
+    add(
+      memoryProblem === undefined,
+      check,
+      memoryProblem === undefined
+        ? `${bot.folder}, agent ${bot.agent}, memory readable`
+        : `${bot.folder}, agent ${bot.agent}, ${memoryProblem}`,
+    );
+  }
 
   for (const name of defaultAgentNames(agents.settings)) {
     if (!(name in AGENT_PROGRAMS)) {

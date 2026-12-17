@@ -168,8 +168,6 @@ server untouched until no task is left in it.
 
 - Desktop and iPhone apps: the new server has MCP and no fixed pages client
   yet, so daily work goes through an agent session over MCP.
-- Bots and their memory: bots exist in the modules but are not wired into the
-  running server.
 - Telegram and the tailnet node: use the old server for them until they land.
 - Usage and the menu bar's share-left: usage data is not read or shown yet.
 - A command line for daily work: `operad` only has `serve`, `doctor`, `pair`

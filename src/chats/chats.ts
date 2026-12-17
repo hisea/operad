@@ -180,6 +180,7 @@ class ChatService implements Chats {
   private readonly ready: Promise<void>;
   private readonly stopping = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
+  private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -197,6 +198,7 @@ class ChatService implements Chats {
     this.attachmentsDir = options.attachmentsDir;
     this.sessions = options.sessions ?? new AgentSessions();
     this.placeFor = options.placeFor;
+    this.memoryFor = options.memoryFor;
     this.clock = options.clock ?? Date.now;
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
@@ -811,9 +813,13 @@ class ChatService implements Chats {
       const sessionId = pending.some((message) => message.newSession === true)
         ? undefined
         : currentSessionId(meta, messages);
+      const inputPrompt = promptFor(pending);
+      const memory =
+        sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
       const request = {
         cwd: meta.folder,
-        prompt: promptFor(pending),
+        prompt:
+          memory === undefined || memory.length === 0 ? inputPrompt : `${memory}\n\n${inputPrompt}`,
         access: meta.access,
         ...(meta.model === undefined ? {} : { model: meta.model }),
       };

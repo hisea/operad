@@ -29,6 +29,8 @@ export interface ManualClock extends Clock {
   advance(ms: number): number;
   /** Moves time to `ms` from the start, for a test that names a deadline. */
   advanceTo(ms: number): number;
+  /** The current injected time. */
+  now(): number;
   /** Resolves once `predicate` holds; every timer change rechecks it. */
   when(predicate: () => boolean): Promise<void>;
   /** How many timeouts are scheduled right now. */
@@ -125,6 +127,9 @@ export function manualClock(): ManualClock {
     advanceTo(ms) {
       if (ms <= now) return 0;
       return clock.advance(ms - now);
+    },
+    now() {
+      return now;
     },
     when(predicate) {
       if (predicate()) return Promise.resolve();
