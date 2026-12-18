@@ -648,10 +648,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -720,6 +720,59 @@ for (const theme of FOUR) {
     await app.waitFor("id:tasks:b1");
     expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(theme.hov);
     expect(app.spanStyle("id:nav:bot:b1 >> text:Scout").fontWeight).toBe(500);
+  });
+}
+
+for (const theme of [FOUR[2], FOUR[1]] as const) {
+  test(`${theme.id}: a run of steps draws its folded line, opened rail, failed call and refusal in the theme's colors`, async () => {
+    const w = themed(theme.choice);
+    const stepsTask = task("t-steps", "done", { title: "Show steps" });
+    w.tasks = [stepsTask];
+    const thought = ["Line one.", "Line two.", "Line three.", "Line four.", "Line five."].join("\n");
+    w.chats.set("chat-t-steps", {
+      id: "chat-t-steps",
+      kind: "task",
+      owner: "t-steps",
+      agent: "pi",
+      task: stepsTask,
+      messages: [
+        { id: "m1", from: "person", text: "Do the work", attachments: [], time: 1_000_000 },
+        {
+          id: "m2",
+          from: "agent",
+          text: "Done.",
+          items: [
+            { kind: "thinking", text: thought },
+            { kind: "tool", name: "run_command", summary: "bun test", result: "failed", error: "boom" },
+            { kind: "tool", name: "run_command", summary: "security find-generic-password", result: "refused", reason: "not allowed" },
+          ],
+          attachments: [],
+          time: 1_060_000,
+        },
+      ],
+      questions: [],
+      answered: [],
+      lastEventId: "2",
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:filter:done");
+    await app.press("id:filter:done");
+    await app.waitFor("id:open:t-steps");
+    await app.press("id:open:t-steps");
+    await app.waitFor("id:run:1:0");
+    expect(app.spanStyle("id:run:1:0 >> text:3 steps").color).toBe(theme.mid);
+    expect(app.spanStyle("id:run:1:0 >> text:1 failed").color).toBe(theme.err);
+    expect(app.spanStyle("id:run:1:0 >> text:1 refused").color).toBe(theme.err);
+    expect(app.spanStyle("id:refused:1:0:2 >> text:refused").color).toBe(theme.err);
+    expect(app.spanStyle("id:refused:1:0:2 >> text:not allowed").color).toBe(theme.ink);
+    await app.press("id:run:1:0");
+    await app.waitFor("id:run:1:0:list");
+    expect(app.spanStyle("id:thought:1:0:0 >> text:Thinking").color).toBe(theme.weak);
+    expect(app.spanStyle("id:thought:1:0:0 >> text:Line one.").color).toBe(theme.mid);
+    expect(app.spanStyle("id:call:1:0:1 >> text:bun test").color).toBe(theme.ink);
+    expect(app.spanStyle("text:boom").color).toBe(theme.err);
   });
 }
 
