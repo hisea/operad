@@ -362,7 +362,6 @@ describe("a Windows launcher", () => {
     const root = await tempRoot();
     const kernel = lineKernel();
     const warnings: string[] = [];
-    const warned = Promise.withResolvers<void>();
     let stderr = "";
     const release = join(root, "release");
     const started = startWindowsProgram({
@@ -375,16 +374,13 @@ describe("a Windows launcher", () => {
       env: { ...process.env, FAKE_LAUNCHER_FALLBACK: "1" },
       kernel,
       launcherPath: FAKE_LAUNCHER,
-      warn: (message) => {
-        warnings.push(message);
-        warned.resolve();
-      },
+      warn: (message) => warnings.push(message),
     });
     started.child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
     // The warning arrives while the program still runs, not when its pipes close.
-    await warned.promise;
+    await waitUntil(() => warnings.length > 0, 5_000);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(stderr).not.toContain("fallback");
     expect(started.child.exitCode).toBeNull();
