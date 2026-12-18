@@ -202,6 +202,7 @@ test("starts node, shows login URL, pairs over tailnet, reads /v1/inbox and stre
   await app.type("id:token", "good");
   await app.press("id:pair");
   await app.waitFor("text:Check cellular tailnet");
+  expect(app.texts()).toContain("Pending · waits to be accepted");
   expect(w.keychain.get(TARGET)).toBe("good");
   expect(app.storage()["settings"]).toContain(TARGET);
   expect(w.proxyHeadersSeen.length).toBeGreaterThanOrEqual(2);

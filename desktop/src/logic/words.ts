@@ -125,7 +125,6 @@ export const WORDS = {
   unpair: "Unpair",
   settings: "Settings",
   connected: "Connected",
-  tryAgain: "Try again",
 } as const;
 
 /** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */
