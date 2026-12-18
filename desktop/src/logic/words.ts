@@ -120,6 +120,14 @@ export const WORDS = {
   sentGoesOn: (agent: string): string => `Sent to ${agent}. The task goes on.`,
   sentWorkingAgain: (agent: string): string => `Sent to ${agent}. The task is working again.`,
   mergingStarts: (next: string): string => `Merging. When it is merged, ${next} starts.`,
+
+  // ADR 0002 D2: the words of an agent's steps in a task's chat (owner, 2026-12-17).
+  // "failed" at the end of a call is `failed` above.
+  steps: (count: number): string => (count === 1 ? "1 step" : `${count} steps`),
+  failedCount: (count: number): string => `${count} failed`,
+  refusedCount: (count: number): string => `${count} refused`,
+  refused: "refused",
+  thinking: "Thinking",
 } as const;
 
 /** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */

@@ -10,6 +10,7 @@ import {
   type StreamEvent,
   type TaskSummary,
 } from "../api/operad-api";
+import { withStep, type LiveStep } from "./transcript";
 
 /** A question that is no longer open, shown in place and read only. */
 export interface EndedQuestion {
@@ -33,6 +34,8 @@ export interface ChatView {
   readonly task?: TaskSummary;
   /** The agent's reply while it is written; empty when none is. */
   readonly output: string;
+  /** The steps of that reply as the stream sent them; empty when none were. */
+  readonly steps: readonly LiveStep[];
   /** The id of the last event applied, sent as Last-Event-ID on a reconnect. */
   readonly lastEventId: string;
 }
@@ -59,6 +62,7 @@ export function chatView(chat: Chat): ChatView {
     }),
     ...(chat.task === undefined ? {} : { task: chat.task }),
     output: "",
+    steps: [],
     lastEventId: chat.lastEventId,
   };
 }
@@ -73,8 +77,9 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       return {
         ...next,
         messages: known ? next.messages : [...next.messages, data.message],
-        // The agent's message replaces its reply so far.
+        // The agent's message replaces its reply so far, and the steps it brings replace those sent.
         output: data.message.from === "agent" ? "" : next.output,
+        steps: data.message.from === "agent" ? [] : next.steps,
       };
     }
     case "question":
@@ -89,7 +94,8 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
     case "task":
       return { ...next, task: data.task };
     case "item":
-      return next;
+      // A step of the reply being written: its text and the words before it. Words are not sent as items.
+      return data.item.kind === "text" ? next : { ...next, steps: withStep(next.steps, data.item, next.output.length) };
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
   }
