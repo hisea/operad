@@ -207,6 +207,16 @@ function oneLine(text: string): string {
     .trim();
 }
 
+function newerReviewTask(candidate: Task, latest: Task): boolean {
+  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
+    return candidate.createdOrder > latest.createdOrder;
+  }
+  if (candidate.createdAt !== latest.createdAt) {
+    return candidate.createdAt > latest.createdAt;
+  }
+  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
+}
+
 function findingField(text: string): string {
   const line = oneLine(text);
   if (line.length <= MAX_FINDING_FIELD_CHARS) return line;
@@ -416,15 +426,16 @@ class TaskRunner implements Runner {
     for (const project of this.served) {
       for (const task of this.tasks.list({
         owner: { type: "project", id: project.id },
-        state: "working",
       })) {
-        this.restarted.add(task.id);
-        this.drive(task.id);
-      }
-      for (const task of this.tasks.list({
-        owner: { type: "project", id: project.id },
-      })) {
-        if (task.state === "pending" || (task.review !== undefined && task.state === "done")) {
+        if (task.state === "working" && task.step !== "review") {
+          this.restarted.add(task.id);
+          this.drive(task.id);
+        }
+        if (task.review !== undefined) {
+          if (task.state === "done" || task.state === "pending" || task.state === "closed") {
+            this.advanceReview(task);
+          }
+        } else if (task.state === "pending") {
           this.advanceReview(task);
         }
       }
@@ -434,6 +445,7 @@ class TaskRunner implements Runner {
         owner: { type: "bot", id: bot.id },
         state: "working",
       })) {
+        if (task.step === "review") continue;
         this.restarted.add(task.id);
         this.drive(task.id);
       }
@@ -801,11 +813,53 @@ class TaskRunner implements Runner {
 
   private advanceReview(task: Task): void {
     try {
-      if (task.review !== undefined) this.finishReview(task);
+      if (task.review !== undefined) this.reviewChanged(task);
       else this.maybeOpenReview(task);
     } catch (error) {
       this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
+      if (task.reviewAutomatic === true) {
+        this.releaseReviewed(task, `review failed: ${oneLine(messageOf(error))}`);
+      }
     }
+  }
+
+  private reviewChanged(task: Task): void {
+    if (task.review === undefined) return;
+    if (task.state === "done") {
+      this.finishReview(task);
+      return;
+    }
+    if (task.reviewAutomatic !== true || task.reviewCancelled === true) return;
+    if (task.state === "closed") {
+      this.releaseReviewed(task, "the review was closed");
+      return;
+    }
+    if (task.state === "pending") {
+      const why = task.reason === undefined ? "the review stopped" : oneLine(task.reason);
+      this.releaseReviewed(task, `review failed: ${why}`);
+    }
+  }
+
+  private latestAutomaticReview(reviewed: Task): Task | undefined {
+    let latest: Task | undefined;
+    for (const candidate of this.tasks.list({ owner: reviewed.owner })) {
+      if (candidate.review?.of !== reviewed.id || candidate.reviewAutomatic !== true) continue;
+      if (latest === undefined || newerReviewTask(candidate, latest)) latest = candidate;
+    }
+    return latest;
+  }
+
+  private releaseReviewed(reviewTask: Task, reason: string): void {
+    const of = reviewTask.review?.of;
+    if (of === undefined) return;
+    const reviewed = this.tasks.get(of);
+    if (reviewed === undefined || reviewed.state !== "working" || reviewed.step !== "review") {
+      return;
+    }
+    const latest = this.latestAutomaticReview(reviewed);
+    if (latest !== undefined && latest.id !== reviewTask.id) return;
+    this.tasks.reviewWait(reviewed.id, reason);
+    this.schedule();
   }
 
   private maybeOpenReview(task: Task): void {
@@ -833,7 +887,7 @@ class TaskRunner implements Runner {
     );
     if (opened) return;
     const previous = latestReview(this.tasks, task)?.review?.commit;
-    served.projects.openTask({
+    const reviewTask = served.projects.openTask({
       owner: task.owner,
       opener: task.opener,
       title: `Review of ${task.title ?? task.id}`,
@@ -844,30 +898,41 @@ class TaskRunner implements Runner {
       reviewSeries: task.reviewSeries ?? 0,
       rules: { queue: review.queue },
     });
+    try {
+      this.tasks.reviewStarted(task.id);
+    } catch (error) {
+      try {
+        this.tasks.close(reviewTask.id);
+      } catch {
+        // The task was never left in review; the failed review is harmless.
+      }
+      throw error;
+    }
     this.schedule();
   }
 
   private finishReview(task: Task): void {
-    if (task.review === undefined || task.state !== "done" || task.reviewHandled === true) {
-      return;
-    }
+    if (task.review === undefined || task.state !== "done") return;
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
     if (served === undefined) return;
     const settings = served.projects.settings();
     const review = settings.review;
-    if (review === undefined) return;
-    const findings = parseFindingsBlock(task.result ?? "");
-    this.tasks.reviewFinished(task.id, findings);
+    const parsed = parseFindingsBlock(task.result ?? "");
+    if (task.reviewHandled !== true) this.tasks.reviewFinished(task.id, parsed);
+    const findings = task.reviewHandled === true ? task.findings : parsed;
     if (task.reviewAutomatic !== true) return;
-    if (task.reviewCancelled === true) return;
-    const reviewed = this.tasks.get(task.review.of);
-    if (
-      reviewed === undefined ||
-      reviewed.state !== "pending" ||
-      reviewed.reason !== "waiting for acceptance"
-    ) {
+    if (task.reviewCancelled === true) {
+      this.releaseReviewed(task, "waiting for acceptance");
       return;
     }
+    const reviewed = this.tasks.get(task.review.of);
+    if (reviewed === undefined) return;
+    const inReview = reviewed.state === "working" && reviewed.step === "review";
+    const legacyPending =
+      reviewed.state === "pending" && reviewed.reason === "waiting for acceptance";
+    if (!inReview && !legacyPending) return;
+    const latest = this.latestAutomaticReview(reviewed);
+    if (latest === undefined || latest.id !== task.id) return;
     if (findings === undefined) {
       this.tasks.reviewWait(reviewed.id, "review gave no findings");
       return;
@@ -876,6 +941,10 @@ class TaskRunner implements Runner {
       (finding) => finding.severity === "critical" || finding.severity === "major",
     );
     if (majors.length === 0) {
+      if (review === undefined) {
+        this.tasks.reviewWait(reviewed.id, "review is clean");
+        return;
+      }
       const projectPath = served.projects.projectPath;
       const commit = taskCommit(projectPath, reviewed.id);
       if (
@@ -925,6 +994,13 @@ class TaskRunner implements Runner {
             (finding) => finding.severity === "critical" || finding.severity === "major",
           ) === true,
       ).length;
+    if (review === undefined) {
+      this.tasks.reviewWait(
+        reviewed.id,
+        `review found major problems ${majorRounds} times`,
+      );
+      return;
+    }
     if (majorRounds >= review.rounds) {
       this.tasks.reviewWait(
         reviewed.id,
@@ -982,7 +1058,7 @@ class TaskRunner implements Runner {
   private drive(id: string): void {
     if (this.closed || this.drivers.has(id)) return;
     const task = this.tasks.get(id);
-    if (task === undefined || task.state !== "working") return;
+    if (task === undefined || task.state !== "working" || task.step === "review") return;
     const site = this.siteFor(task);
     if (site === undefined) return;
     const run = this.steps(id, site)
@@ -1005,11 +1081,11 @@ class TaskRunner implements Runner {
   private async steps(id: string, site: Site): Promise<void> {
     for (;;) {
       const task = this.tasks.get(id);
-      if (this.closed || task === undefined || task.state !== "working") return;
+      if (this.closed || task === undefined || task.state !== "working" || task.step === "review") return;
       await this.ensureChat(task, site);
       // The task may have changed while the chat was read.
       const current = this.tasks.get(id);
-      if (this.closed || current?.state !== "working") return;
+      if (this.closed || current?.state !== "working" || current.step === "review") return;
       if (current.step === "prepare") {
         if (site.kind === "bot") this.tasks.finishPrepare(current.id, current.prepareRun);
         else await this.prepare(current, site.projects);

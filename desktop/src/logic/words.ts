@@ -19,6 +19,7 @@ export const STEP_WORDS: Readonly<Record<TaskStep, string>> = {
   work: "Working",
   check: "Running checks",
   merge: "Merging",
+  review: "in review",
 };
 
 export const WORDS = {

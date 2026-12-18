@@ -400,6 +400,22 @@ test("each task offers the actions its state allows", async () => {
   expect(app.shows("id:close:t4")).toBe(false);
 });
 
+test("a task in review shows Working, in review, last bar current and Done offered", async () => {
+  const w = world();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.items.set(LOCAL, "t-local");
+  w.tasks = [task("t5", "working", { step: "review" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:in review");
+  expect(app.count("id:bar:done")).toBe(3);
+  expect(app.count("id:bar:now")).toBe(1);
+  expect(app.shows("id:done:t5")).toBe(true);
+  expect(app.shows("id:close:t5")).toBe(true);
+  expect(app.shows("id:runChecksAgain:t5")).toBe(false);
+});
+
 test("a Done refused for failed checks asks once more and confirms past them", async () => {
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));

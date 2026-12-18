@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, taskActions, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
+import { confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -43,8 +43,23 @@ describe("taskActions", () => {
     expect(taskActions("pending")).toEqual(["done", "runChecksAgain", "close"]);
     expect(taskActions("queued")).toEqual(["moveToFront", "close"]);
     expect(taskActions("working")).toEqual(["close"]);
+    expect(taskActions("working", "review")).toEqual(["done", "close"]);
     expect(taskActions("done")).toEqual([]);
     expect(taskActions("closed")).toEqual([]);
+  });
+
+  test("a task in review shows in review", () => {
+    const task = {
+      id: "t",
+      owner: { type: "project", id: "p" },
+      state: "working",
+      step: "review",
+      queue: "default",
+      chat: "t",
+      createdAt: 1,
+      updatedAt: 1,
+    } as const;
+    expect(taskNote(task)).toBe("in review");
   });
 });
 

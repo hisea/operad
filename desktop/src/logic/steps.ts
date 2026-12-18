@@ -8,6 +8,13 @@ import type { CheckResult, TaskState, TaskSummary } from "../api/operad-api";
 export type Bar = "done" | "now" | "todo" | "bad";
 
 const ORDER = ["prepare", "work", "check", "merge"] as const;
+const BAR_STEP: Readonly<Record<NonNullable<TaskSummary["step"]>, (typeof ORDER)[number]>> = {
+  prepare: "prepare",
+  work: "work",
+  check: "check",
+  merge: "merge",
+  review: "merge",
+};
 
 /** Whether a pending task's latest check failed (from `check.passed`, never from words in `reason`). */
 export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
@@ -24,7 +31,7 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
   if (task.state === "done") return ["done", "done", "done", "done"];
   if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
   if (task.state !== "working") return ["todo", "todo", "todo", "todo"];
-  const at = Math.max(0, ORDER.indexOf(task.step ?? "prepare"));
+  const at = Math.max(0, ORDER.indexOf(BAR_STEP[task.step ?? "prepare"]));
   return ORDER.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
 }
 
