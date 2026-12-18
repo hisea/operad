@@ -27,3 +27,10 @@ parts it from the open thing. Rows have no lines between them; the selected
 row is a light `ink` tint with an `edge` outline. The sidebar closes to
 72px. Nested corners, no text under 12px, focusable rows and the
 connection dot's two shapes come from an interface review.
+
+Updated 2026-12-18 from design system version 1797565442-70d0 and canvas
+version 1797565440-da46: the Transcript shows the agent's steps (its thinking
+and tool calls) between its words, folded into one line with a count, with
+failed calls marked and refused calls never folded away. The design's three
+colour changes to `step` and `warn` were not taken: main keeps the values that
+pass the contrast checks.
