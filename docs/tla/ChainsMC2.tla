@@ -2,7 +2,7 @@
 EXTENDS Chains
 MC2Chains == {"a", "b"}
 MC2ChainDefs == [a |-> <<"plan", "look", "code">>,
-                 b |-> <<"code", "check", "review", "look">>]
+                 b |-> <<"code", "check", "look", "review">>]
 MC2Kinds ==
   [plan   |-> [type |-> "agent", changes |-> FALSE, review |-> FALSE,
                checks |-> FALSE, queue |-> "q"],
