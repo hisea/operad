@@ -750,6 +750,17 @@ function InboxTaskSheet(props: {
 }) {
   const { item } = props;
   const task = item.task;
+  const agent = signal<string | undefined>(undefined);
+  const chatRead =
+    item.kind === "question"
+      ? props.client.readChat(item.chat).then(
+          (read) => {
+            agent.set(read.agent);
+            return read.agent;
+          },
+          () => undefined,
+        )
+      : undefined;
   const controls =
     task === undefined
       ? undefined
@@ -814,7 +825,16 @@ function InboxTaskSheet(props: {
                 question={item.question}
                 client={props.client}
                 onAnswered={() => {
-                  if (item.task !== undefined) props.onStatus(WORDS.sentGoesOn(shortModel(item.task.model) || WORDS.agent));
+                  if (item.task !== undefined) {
+                    const known = agent();
+                    if (known !== undefined) {
+                      props.onStatus(WORDS.sentGoesOn(known));
+                    } else {
+                      void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
+                        props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
+                      });
+                    }
+                  }
                   props.onRemove();
                 }}
               />

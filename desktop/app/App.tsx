@@ -135,12 +135,17 @@ function ServerPage() {
   );
 }
 
+function sameOrigin(a: ChatOrigin | undefined, b: ChatOrigin | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return sameRoute(a, b);
+}
+
 function sameRoute(a: Route, b: Route): boolean {
   if (a.page !== b.page) return false;
   if (a.page === "project" && b.page === "project") return a.project === b.project;
   if (a.page === "bot" && b.page === "bot") return a.bot === b.bot;
   if (a.page === "tasks" && b.page === "tasks") return a.project === b.project && a.bot === b.bot;
-  if (a.page === "chat" && b.page === "chat") return a.chat === b.chat;
+  if (a.page === "chat" && b.page === "chat") return a.chat === b.chat && sameOrigin(a.from, b.from) && a.risk === b.risk;
   return true;
 }
 

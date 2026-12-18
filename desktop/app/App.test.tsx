@@ -218,6 +218,10 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       record(w, `${action ?? ""}:${id ?? ""}`, request.body);
       return { body: terminal(id ?? "") };
     }),
+    [`POST ${origin}/v1/chats/*/questions/*/answer`]: guard((request) => {
+      const parts = request.url.split("/");
+      return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
+    }),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       if (w.sendMessage !== undefined) return w.sendMessage(id, request.body ?? "");
@@ -1349,4 +1353,70 @@ test("clicking the current page's sidebar item returns Inbox, Project and Tasks 
   await wide.waitFor("id:group:working");
   expect(wide.accessibility("id:filter:all")?.selected).toBe(true);
   await wide.waitUntil(() => wide.layout("id:task:t1")?.clipped === false);
+});
+
+test("answering a question from the Inbox names the chat's agent (not the model) in the status notice", async () => {
+  const w = running();
+  const askedTask = task("t1", "working", { title: "Pair phone", step: "work", model: "google/gemini-4-neon-high" });
+  w.inbox = [
+    {
+      kind: "question",
+      chat: "chat-t1",
+      question: { id: "q1", text: "Keep old chats?", askedAt: 1000, choices: [{ label: "Keep them" }, { label: "Clear them" }] },
+      task: askedTask,
+    },
+  ];
+  w.chats.set("chat-t1", {
+    id: "chat-t1",
+    kind: "task",
+    owner: "t1",
+    agent: "claude",
+    task: askedTask,
+    messages: [],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  const app = await openApp(w);
+  await app.waitFor("text:Keep them");
+  await app.press("text:Keep them");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+  expect(app.texts().some((line) => line.includes("gemini-4-neon-high"))).toBe(false);
+});
+
+test("Done from the Inbox on a task with waiting tasks shows the merging status notice", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, t2];
+  w.done = () => ({ body: task("t1", "working", { step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t1");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Merging. When it is merged, Desktop shell starts.")).toBe(true);
+});
+
+test("opening from the menu bar a task already open from Tasks switches its origin to Inbox", async () => {
+  const w = running();
+  const pending = task("t1", "pending", { title: "Review parser" });
+  w.inbox = [{ kind: "task", task: pending }];
+  w.tasks = [pending];
+  const app = await openApp(w);
+  await app.waitUntil(() => (w.menus.at(-1)?.[1]?.label ?? "") === "Review parser");
+  // Open t1 from Tasks first: origin is Tasks.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:back >> text:Tasks");
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe("#dadae1ff");
+  // Now open the same task t1 from the menu bar: origin must change to Inbox.
+  await app.host.send("tray-choose", { action: "open-chat", data: { chat: "chat-t1" } });
+  await app.waitFor("id:back >> text:Inbox");
+  expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe("#dadae1ff");
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).not.toBe("#dadae1ff");
+  await app.press("id:back");
+  await app.waitFor("id:row:task:t1");
 });
