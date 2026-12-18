@@ -17,9 +17,13 @@ every page in four themes, both private to the owner.
 The words on the boards that are not in ADR 0002 D2 are not approved yet: the
 owner reviews them after the pages are built.
 
-Updated 2026-12-17 (design system 1797549768-39f9, boards 1797549766-1e27)
+Updated 2026-12-17 (design system 1797552837-6a90, boards 1797552835-8ad9)
 after the owner's first look at the nsh app: TaskPending, TaskClose,
-TaskReview and InboxRail are new, and so is the Transcript component. Three
-tones: the sidebar on `ground`, the list on `panel`, the open thing on
-`sheet`, list and open thing in one frame. The sidebar closes to 72px. Each
-theme has its own 16 terminal colours. Nested corners, no text under 12px, focusable rows and the connection dot's two shapes come from a later interface review.
+TaskReview and InboxRail are new, and so is the Transcript component. The
+frame is a glass sidebar and one sheet: the sidebar is the system's
+translucent material tinted with `ground` (solid `ground` where the material
+cannot be had), the list has no ground of its own, and one `edge` line
+parts it from the open thing. Rows have no lines between them; the selected
+row is a light `ink` tint with an `edge` outline. The sidebar closes to
+72px. Nested corners, no text under 12px, focusable rows and the
+connection dot's two shapes come from an interface review.
