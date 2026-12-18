@@ -63,13 +63,12 @@ done
 echo $$ >"$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
-device_args=()
-if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
-  device_args=(--device "$OPERAD_IOS_DEVICE")
-fi
-
 echo "verify-ios-nsh: running simulator test (nsh test probe.test.tsx --target ios)"
-(cd ios/tailnet-probe && nsh test probe.test.tsx --target ios "${device_args[@]}")
+if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
+  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
+else
+  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios)
+fi
 
 if [ "${OPERAD_IOS_NSH_PACKAGE:-0}" = "1" ]; then
   if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios.a ]; then
