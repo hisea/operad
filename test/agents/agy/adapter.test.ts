@@ -104,15 +104,21 @@ function request(env: TestEnv, access: AccessProfile) {
 }
 
 function promptTextOf(env: TestEnv): string {
-  const prompt = env.paramsOf("session/prompt")[0]?.["prompt"];
-  if (!Array.isArray(prompt)) return "";
-  return prompt
-    .map((block) => {
-      if (typeof block !== "object" || block === null) return "";
-      const text = Reflect.get(block, "text");
-      return typeof text === "string" ? text : "";
-    })
-    .join("");
+  return promptTextsOf(env)[0] ?? "";
+}
+
+function promptTextsOf(env: TestEnv): string[] {
+  return env.paramsOf("session/prompt").map((params) => {
+    const prompt = params["prompt"];
+    if (!Array.isArray(prompt)) return "";
+    return prompt
+      .map((block) => {
+        if (typeof block !== "object" || block === null) return "";
+        const text = Reflect.get(block, "text");
+        return typeof text === "string" ? text : "";
+      })
+      .join("");
+  });
 }
 
 async function answerQuestions(
@@ -178,6 +184,45 @@ describe("the agy adapter", () => {
         .map((event) => event.text)
         .join(""),
     ).toBe("The file holds hi.\n\n```findings\n[]\n```");
+  });
+
+  test("a silent turn gets one follow-up prompt in the same session and the second turn's text is the reply", async () => {
+    const env = await setup("silent-then-text", { vars: { FAKE_AGY_TEXT: "the second answer" } });
+    const { events, end } = await runSession(
+      await env.adapter.start(request(env, { readOnly: true })),
+    );
+    expect(end).toMatchObject({ reason: "done", sessionId: "fake-agy-session" });
+    const prompts = env.paramsOf("session/prompt");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]?.["sessionId"]).toBe("fake-agy-session");
+    expect(promptTextsOf(env)).toEqual([
+      "hello",
+      "Your last turn gave no answer. Write your final answer now, without running any more tools.",
+    ]);
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("the second answer");
+  });
+
+  test("two silent turns fail with one line saying the agent ended without an answer", async () => {
+    const env = await setup("silent");
+    const { events, end } = await runSession(
+      await env.adapter.start(request(env, { readOnly: true })),
+    );
+    expect(end.reason).toBe("failed");
+    expect(end.message).toBe("the agent ended without an answer");
+    expect(env.paramsOf("session/prompt")).toHaveLength(2);
+    expect(events.some((event) => event.type === "text")).toBe(false);
+  });
+
+  test("a turn that ends with text sends no follow-up", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("session/prompt")).toHaveLength(1);
   });
 
   test("a task's model reaches agy's session config", async () => {

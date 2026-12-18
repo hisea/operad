@@ -48,6 +48,12 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
 const SIGN_IN_HINT =
   /please sign in|not currently signed in|not signed in|authentication required|run [`'"]?agy login|sign in to view/i;
 
+/** The one follow-up prompt a turn that ended with no answer gets. */
+export const NO_ANSWER_FOLLOW_UP =
+  "Your last turn gave no answer. Write your final answer now, without running any more tools.";
+/** The one line a run fails with when the agent ended without an answer. */
+export const NO_ANSWER_MESSAGE = "the agent ended without an answer";
+
 /** Whether a message Antigravity wrote says the person is signed out. */
 export function signedOutMessage(message: string): boolean {
   return SIGN_IN_HINT.test(message);
@@ -292,6 +298,7 @@ export class AgyAdapter implements AgentAdapter {
       secrets,
       now,
       clock,
+      followUpWithoutText: NO_ANSWER_FOLLOW_UP,
       ...(this.options.cancelGraceMs === undefined
         ? {}
         : { cancelGraceMs: this.options.cancelGraceMs }),
@@ -306,7 +313,7 @@ export class AgyAdapter implements AgentAdapter {
       onCleanup: async () => {
         await removeAgySettingsDir(settingsDir, this.options.geminiDir);
       },
-      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
+      mapEnd: ({ end, exit, text, context, stopRequested }): AcpEndMapping => {
         const sessionId = sessionIdOf(end, resumeSession);
         if (stopRequested) return { reason: "cancelled", sessionId };
         if (end === undefined) {
@@ -346,6 +353,14 @@ export class AgyAdapter implements AgentAdapter {
           };
         }
         if (end.stopReason === "end_turn") {
+          if (text.trim().length === 0) {
+            return {
+              reason: "failed",
+              sessionId,
+              ...(usage === undefined ? {} : { usage }),
+              message: NO_ANSWER_MESSAGE,
+            };
+          }
           return {
             reason: "done",
             sessionId,

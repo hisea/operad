@@ -13,7 +13,9 @@
  * `session/prompt`. The `session/update` stream is handed to `onUpdate` while
  * the prompt runs; what `session/load` replays of an earlier conversation is
  * dropped. `session/request_permission` goes to `onPermission`. `cancel` sends
- * `session/cancel`. `ended` settles once with how the prompt ended.
+ * `session/cancel`. A stopped prompt can ask `nextPrompt` for one more
+ * `session/prompt` in the same session; otherwise `ended` settles once with
+ * how the prompt ended.
  *
  * The client keeps no timers: how long a silent agent may be silent is the
  * caller's `stallMs` and `wallMs` of `runAgent`.
@@ -104,6 +106,16 @@ export interface AcpClientOptions {
   readonly onReady?: ((sessionId: string) => void) | undefined;
   /** Each `session/update` of the running prompt, in order. */
   readonly onUpdate: (update: Readonly<Record<string, unknown>>) => void | Promise<void>;
+  /**
+   * Decides whether a stopped prompt gets another prompt in the same session
+   * instead of ending the run. Return the prompt's content blocks, or
+   * undefined to end.
+   */
+  readonly nextPrompt?:
+    | ((
+        end: Extract<AcpEnd, { kind: "stopped" }>,
+      ) => readonly Readonly<Record<string, unknown>>[] | undefined)
+    | undefined;
   /**
    * Whether the call runs once, or the `optionId` of one option the agent
    * offered. False, or an option id the agent did not offer, refuses it.
@@ -418,13 +430,21 @@ export class AcpClient {
         return;
       case "prompt": {
         const stopReason = typeof result.stopReason === "string" ? result.stopReason : "end_turn";
-        this.end({
+        const stopped: Extract<AcpEnd, { kind: "stopped" }> = {
           kind: "stopped",
           stopReason,
           usage: isRecord(result.usage) ? (result.usage as AcpUsage) : null,
           meta: isRecord(result._meta) ? result._meta : null,
           sessionId: this.session ?? "",
-        });
+        };
+        const next = this.options.nextPrompt?.(stopped);
+        if (next !== undefined && this.session !== null) {
+          this.send(
+            this.request("session/prompt", { sessionId: this.session, prompt: next }, "prompt"),
+          );
+          return;
+        }
+        this.end(stopped);
         return;
       }
     }
