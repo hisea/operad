@@ -19,7 +19,9 @@ import {
   type Chat,
   type ChatEvent,
   type ChatMessage,
+  type ChatMessageItem,
   type ChatMessageRole,
+  type ChatMessageToolResult,
   type ChatMessageSender,
   type PendingQuestion,
   type QuestionOptions,
@@ -107,6 +109,20 @@ function encodeSender(sender: ChatMessageSender): JsonObject {
   return sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type };
 }
 
+function encodeItem(item: ChatMessageItem): JsonObject {
+  if (item.kind === "text" || item.kind === "thinking") {
+    return { kind: item.kind, text: item.text };
+  }
+  return {
+    kind: "tool",
+    name: item.name,
+    ...(item.summary === undefined ? {} : { summary: item.summary }),
+    result: item.result,
+    ...(item.error === undefined ? {} : { error: item.error }),
+    ...(item.reason === undefined ? {} : { reason: item.reason }),
+  };
+}
+
 function encodeMessagePayload(message: {
   readonly id: string;
   readonly role: ChatMessageRole;
@@ -122,6 +138,8 @@ function encodeMessagePayload(message: {
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
+  readonly items?: readonly ChatMessageItem[] | undefined;
+  readonly itemsOmitted?: number | undefined;
 }): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: message.id,
@@ -145,6 +163,8 @@ function encodeMessagePayload(message: {
   if (message.newSession === true) data.newSession = true;
   if (message.tookMs !== undefined) data.tookMs = message.tookMs;
   if (message.tokens !== undefined) data.tokens = message.tokens;
+  if (message.items !== undefined) data.items = message.items.map(encodeItem);
+  if (message.itemsOmitted !== undefined) data.itemsOmitted = message.itemsOmitted;
   return data;
 }
 
@@ -164,8 +184,42 @@ export function messageFactPayload(message: {
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
+  readonly items?: readonly ChatMessageItem[] | undefined;
+  readonly itemsOmitted?: number | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
+}
+
+function decodeItemResult(value: unknown): ChatMessageToolResult | undefined {
+  return value === "ok" || value === "failed" || value === "refused" ? value : undefined;
+}
+
+function decodeItem(value: unknown): ChatMessageItem | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.kind === "text" || value.kind === "thinking") {
+    return typeof value.text === "string" ? { kind: value.kind, text: value.text } : undefined;
+  }
+  if (value.kind !== "tool" || typeof value.name !== "string") return undefined;
+  const result = decodeItemResult(value.result);
+  if (result === undefined) return undefined;
+  return {
+    kind: "tool",
+    name: value.name,
+    ...(typeof value.summary === "string" ? { summary: value.summary } : {}),
+    result,
+    ...(typeof value.error === "string" ? { error: value.error } : {}),
+    ...(typeof value.reason === "string" ? { reason: value.reason } : {}),
+  };
+}
+
+function decodeItems(value: unknown): readonly ChatMessageItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items: ChatMessageItem[] = [];
+  for (const raw of value) {
+    const item = decodeItem(raw);
+    if (item !== undefined) items.push(item);
+  }
+  return items;
 }
 
 function decodeSender(value: unknown): ChatMessageSender | undefined {
@@ -208,6 +262,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
       : undefined;
   const tookMs = count(data.tookMs);
   const tokens = count(data.tokens);
+  const items = decodeItems(data.items);
+  const itemsOmitted = count(data.itemsOmitted);
   return {
     id: data.id,
     role: data.role,
@@ -223,6 +279,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     ...(data.newSession === true ? { newSession: true } : {}),
     ...(tookMs === undefined ? {} : { tookMs }),
     ...(tokens === undefined ? {} : { tokens }),
+    ...(items === undefined || items.length === 0 ? {} : { items }),
+    ...(itemsOmitted === undefined || itemsOmitted === 0 ? {} : { itemsOmitted }),
     time: fact.time,
     seq: fact.seq,
   };

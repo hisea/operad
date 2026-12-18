@@ -88,6 +88,8 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
     }
     case "task":
       return { ...next, task: data.task };
+    case "item":
+      return next;
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
   }

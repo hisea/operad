@@ -120,6 +120,8 @@ final class ChatModel {
             questions.removeAll { $0.id == event.question }
         case let .task(event):
             task = event.task
+        case .item:
+            break
         case let .output(event):
             // `from` counts UTF-16 units, as the server's strings do.
             let kept = Array(reply.utf16.prefix(max(0, event.from)))

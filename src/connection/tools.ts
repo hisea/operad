@@ -236,6 +236,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
     before === undefined
       ? messages.slice(-CHAT_MESSAGES)
       : messages.slice(Math.max(0, before - CHAT_MESSAGES), before);
+  const withItems = args.items === true;
   const path = project.projects.projectPath;
   const check = latestCheck(context.store, path, task.id);
   const diff = diffSummary(path, project.projects.settings(), task.id);
@@ -266,6 +267,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(message.appended === undefined ? {} : { added: message.appended }),
       ...(message.tookMs === undefined ? {} : { took_ms: message.tookMs }),
       ...(message.tokens === undefined ? {} : { tokens: message.tokens }),
+      ...(withItems && message.items !== undefined ? { items: message.items } : {}),
+      ...(withItems && message.itemsOmitted !== undefined ? { items_omitted: message.itemsOmitted } : {}),
     })),
     questions: (chat?.pending ?? []).map((question) => ({
       id: question.id,
@@ -658,13 +661,17 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "read_task",
     description:
-      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff. chat holds the last 30 messages, chat_total is the count, and before=<index> reads the 30 messages before that index.",
+      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff. chat holds the last 30 messages, chat_total is the count, and before=<index> reads the 30 messages before that index. Set items to true to include each message's steps.",
     inputSchema: schema(
       {
         ...TASK,
         before: number(
           "before=<index> reads the 30 messages before that index; chat holds the last 30 messages and chat_total is the count.",
         ),
+        items: {
+          type: "boolean",
+          description: "Include each chat message's steps (thinking and tool calls) when true.",
+        },
       },
       ["task"],
     ),
