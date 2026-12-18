@@ -2,27 +2,11 @@
 
 Minor and nit findings from reviews of merged tasks, copied from the inbox on 2026-12-18. One section per task whose review found them. A cleanup task names the sections it fixes and deletes them from this file in the same change. Line numbers are from the time of the review: find the code by the summary when the line has moved.
 
-## 261217-255t Pairing a client: operad pair, client tokens, revoking them (review 261217-sqcv)
-- minor `src/cli/main.ts:254` The pair retry loop for an auto-picked name is untested. test/cli/pair.test.ts covers only an explicit --name that already exists. Fix: Add a test where the name is taken between the lookup and the insert, for example by creating a client token in the same store at that moment. Expect `pair` to pick the next numbered name. Record a mutation row for it.
-- minor `src/connection/tokens.ts:205` No test shows that `replaceClientToken` replaces an existing token. The only call outside the race test is `serveToken`, and test/heavy/serve.test.ts runs `serve token` only once, with no earlier token. Fix: Add a test where the second `replaceClientToken` call for one name makes the first token fail `verifyClientToken` and the new token pass.
-
 ## 261217-5fb8 Desktop on nsh: the chat page (review 261217-pazf)
 - minor `desktop/app/chat.tsx:128` The new `if (!stop.signal.aborted)` guard in the send `catch` has no test or mutation row. The tests only cover a send that succeeds after the page is left (M15). Fix: Add a nsh test where the page is left and the server then refuses the send, and assert no refusal is shown. Record a mutation row for removing the guard.
 
-## 261217-5n4w serve stop waits until the server is gone (review 261217-gmxj)
-- minor `src/cli/main.ts:178` serveStopBound's fallback for a project with invalid or missing settings, or an unreadable project list, has no test. The only bound test uses a valid longer timeout. Fix: Add a test that serves one project with a malformed project.json and one with a missing project folder. It should check that serve stop still waits the default bound and does not throw. Record the mutation in MUTATIONS.md.
-
 ## 261217-84te The step-reap test times out under a full run (review 261217-8bh7)
 - nit `src/platform/watch.ts:65` clock, pollMs and watch options are silently ignored when parent is not true; the doc comment says only that the clock schedules the parent mode fallback. Fix: Say 'parent mode only' on each of the three option docs, so a caller does not expect them to affect plain mode.
-
-## 261217-84y6 Desktop: usage in the menu bar and the Terminal page (review 261217-p6wy)
-- minor `test/connection/terminals.test.ts:351` The code closes a terminal's stream when its token is renamed away, but the test covers only a revoke, and no mutation row covers the rename branch in `terminalEventStream`. Fix: Add a test that renames the token and expects the stream to end. Add an M-row for the `CLIENT_TOKEN_RENAMED_CAUSE` branch.
-- minor `src/platform/pty.ts:171` No test shows that `spawnPty` without `baseEnv` still passes the whole environment. Only the terminal's use of `baseEnv` is tested. Fix: Add a test in test/platform that spawns a pty with no `baseEnv` and checks that a variable set in the server's environment reaches the child. Do the same for the Windows path if it is testable.
-- nit `test/connection/terminals.test.ts:303` The 413 test sends a body with a Content-Length but cannot tell a refusal made before reading from one made after reading the whole body. Mutation M12 does fail the no-length case, so the declared-length path is only half pinned. Fix: Check that the declared-length case refuses without reading the body, for example with a body stream that fails if it is read.
-
-## 261217-bwy6 serve install writes a PATH of absolute folders only (review 261217-ds6f)
-- minor `test/cli/service.test.ts:125` The taskXmlText equality assertion is vacuous: taskXmlText does not use spec.path, so it passes whatever servicePath does. The win32 branch is exercised only by the direct servicePath call. Fix: Drop the taskXmlText assertion, or make the Windows task use servicePath and assert on its output. Otherwise note that the Windows task has no PATH.
-- minor `src/cli/service.ts:83` When no entry is absolute, servicePath returns an empty string, so the service is installed with an empty PATH. There is no test and no fallback or warning. Fix: Decide the behaviour for an all-filtered PATH (for example keep a default system PATH, or fail with a plain message) and add a test.
 
 ## 261217-c6v6 Remove the Electrobun desktop app (review 261217-y8as)
 - minor `desktop/src/logic/host.ts:66` Unused Electrobun-era shell protocol types (`UpdateState`, `HostFetch`, `HostAnswer`, `HostEvent`, `ShellRequests`, and `Host`) remain after the old app was removed; nothing outside this file references them, and the file's top comment still describes the removed window/shell fetch bridge. Fix: Delete the unused shell-protocol types and update the file comment to describe only what the Native Shell app actually uses (host types such as `Choice`, `ServerState`, `OpenTarget`, `PairInput`, and `messageOf`).
@@ -35,19 +19,8 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-g9ut A status message without a mode does not end a task's ask path (review 261217-7k5s)
 - nit `src/agents/claude/worker.ts:1261` The log line echoes the raw mode string from claude with no length cap. Fix: Cap or sanitise the reported mode before logging it.
 
-## 261217-gmdk The server's listen addresses are configurable (review 261217-t4mk)
-- minor `src/cli/doctor.ts:180` `doctor` validates agents, projects, tailnet, bots and telegram settings, but never reads `listen.json` or calls `checkListenAddresses`, so it reports everything fine when a bad listen address is what stops `serve` from starting, contradicting the dogfood promise that doctor says which setting stopped it. Fix: Add a listen-settings line to `runDoctor` that reads `listen.json` and runs the address check, with a test like the tailnet settings test.
-- minor `README.md:39` README and `docs/dogfood.md` say every address besides 127.0.0.1 must be a private address and that `pair` uses the first listed address, but the code also accepts loopback addresses (e.g. `::1`) and `pair` skips loopback and uses the first private address. Fix: Align the docs with the implemented rules (mention loopback and say "first private address"), or disallow non-127 loopback addresses in `checkListenAddresses` and make `pair` use the first listed address.
-- minor `test/connection/listen.test.ts:33` The only tests that exercise `serve` passing configured addresses to the server and the server's LAN token/terminal-refusal behaviour are skipped when the machine has no private IPv4 address (common on CI hosts), so mutation rows M5 and M6 rely on tests that may not run; likewise `test/cli/listen.test.ts:74` skips the serve-level test. Fix: Add a non-skipped test for passing the configured addresses and LAN refusal (for example by testing with an injectable listener/loopback alias, or by injecting the server binding), so these behaviours are verified in every environment.
-- nit `src/cli/main.ts:136` The new foreground output line `also on ...` is untested and prints a bare origin, while the preceding `serving on` line prints the `/mcp` URL, leaving the two lines inconsistent. Fix: Test the foreground output with configured listen addresses and print the extra addresses consistently (origin or full URL, matching `serving on`).
-
 ## 261217-h9we watchFile re-arm test times out under load (review 261217-wu8n)
 - minor `test/platform/watch.test.ts:436` The re-arm test never fires the old directory watch, so a stale event being ignored is untested. Fix: After the tick, call oldDirectoryWatch?.("project.json") and expect changes to stay at 1 before firing the new watch.
-
-## 261217-hm2q Built-in tailnet node in the connection module (review 261217-hn76)
-- minor `src/connection/tailnet/runtime.ts:932` cleanLogText strips only C0 and C1 control characters. U+2028, U+2029 and bidi controls pass into the log, and the test checks BEL only, not a newline. Fix: Also strip \u2028, \u2029 and \u202a-\u202e, \u2066-\u2069, and add a test with an embedded newline in the login.
-- minor `src/connection/tailnet/proxy.ts:69` A local process can send a single X-Forwarded-For naming a listed tailnet address and pass whois. The proxy listens on loopback and cannot tell it from the address Tailscale appended. The bearer token is still required, and the tests cover only a forged prefix. Fix: Note this limit in the design, or bind the proxy so only Tailscale can reach it. Add a test for a single forged address to record the behaviour.
-- nit `src/connection/tailnet/status.ts:280` statusMarkdown has no caller and would print the login URL if used. Fix: Remove it, or drop the Login line.
 
 ## 261217-k3z5 A find exclusion pattern is not read as a path (review 261217-nk8f)
 - minor `src/agents/access/command.ts:338` A shell redirection token in the middle of a find expression makes the parser fall back, so later filter patterns such as `find . -maxdepth 4 2>/dev/null -name '*.ts'` are judged as paths again and refused. Fix: Skip shell redirection words (and their separate target word when needed) while parsing the find expression, and add a match test for a find command with a redirection before a filter.
@@ -66,12 +39,8 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-rfpr Review a task by itself and send major findings back, up to two rounds (review 261217-tawa)
 - minor `src/tasks/runner.ts:175` oneLine strips C0/C1 control characters and whitespace but leaves Unicode format characters (bidi overrides U+202A-202E and U+2066-2069, zero-width U+200B-200F) in finding fields; the number of findings in one reply is also uncapped Fix: Also strip \p{Cf} characters in oneLine and cap how many findings go into one reply, with a test.
 
-## 261217-s2st A connected session learns about tools added after a server restart (review 261217-sbst)
-- minor `test/connection/bridge.test.ts:455` The stalled-call and stalled-refresh tests don't assert that the timeout leaves no timer or listener behind. Dropping the clearTimeout or removeEventListener in boundedSignal.close() would pass unnoticed. Fix: After the timeout and after a normal call, assert that clock.pending returns to only the reconnect wait, and that stop.signal has no leftover abort listener. Add a MUTATIONS.md row for skipping close().
-
 ## 261217-s76j HTTP interface: fixed resources, one description, generated TypeScript and Swift types (review 261217-4j2m)
 - minor `src/connection/stream.ts:112` All pieces of one output event are enqueued at once, and the backlog is checked once per write(...frames), not before each piece. A large reply puts the whole of it in the queue, so a slower reader is closed at the next heartbeat or event unless it has read it all by then. Fix: Later task: send the pieces as the reader pulls, or allow the backlog to include the output in flight. The test reads at once, so it does not show this.
-- nit `src/connection/stream.ts:14` The header comment line 'agent's output goes out in pieces below the limit. A comment line every `heartbeatMs`…' is over-long after the edit. Fix: Rewrap the comment.
 
 ## 261217-sc5g  (review 261217-4a6s)
 - minor `src/projects/merge.ts:116` The merge attempt registry is a module-level global, so one runner's stop waits for every runner's merge attempts. Fix: Keep the attempt set in a per-runner or per-project object and have the runner wait only on its own attempts.
