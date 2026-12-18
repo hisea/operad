@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   createSessionToken,
   defaultBrief,
+  reviewInstructionsText,
   startMcpServer,
 } from "../../src/index.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
@@ -99,7 +100,9 @@ describe("the brief in a task's first message", () => {
         `Read it with \`git diff ${base}...${commit}\` and \`git log ${base}..${commit}\`.`,
         "A later commit that only adds tests or mutation rows does not stand for the work before it.",
       ].join("\n");
-      const opener = `Review task ${task} at commit ${commit}. Do not change any file.\n\n${range}\n\nlook`;
+      const reviewed = w.project().tasks.get(task);
+      if (reviewed === undefined) throw new Error("no reviewed task");
+      const opener = `Review task ${task} at commit ${commit}. Do not change any file.\n\n${range}\n\n${reviewInstructionsText(reviewed)}\n\nlook`;
       expect(w.project().tasks.get(reviewTask)?.messages[0]?.text).toBe(
         `${opener}\n\n---\n\nREVIEW RULES\n`,
       );
