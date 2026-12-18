@@ -973,7 +973,7 @@ class ClaudeSession {
           }
           else if (block.type === "thinking") this.writeEnd(turn, "thinking", block.thinking);
         }
-        if (texts.length > 0) this.writeEnd(turn, "text", texts.join(""));
+        turn.increments.endText(texts.join(""));
 
         const id = message.message.id;
         if (this.seenMessages.has(id)) break;

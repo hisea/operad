@@ -211,6 +211,47 @@ export interface IncrementSink {
   line(line: IncrementLine): void;
 }
 
+/**
+ * Keeps an agent's text blocks apart. Pieces streamed within one block join as
+ * they are; a block that starts after the end of an earlier one is joined to
+ * it with a blank line, so Markdown keeps them as separate paragraphs.
+ */
+export class TextBlocks {
+  #seen = false;
+  #boundary = false;
+  #open = false;
+  #gap = "";
+
+  /** Ends the current text block: the next text starts a new paragraph. */
+  end(): void {
+    if (this.#seen) this.#boundary = true;
+    this.#open = false;
+  }
+
+  /** One streamed piece of the current block, opened on its first text. */
+  join(text: string): string {
+    if (text.length === 0) return "";
+    if (this.#open) return text;
+    this.#open = true;
+    this.#seen = true;
+    this.#gap = this.#boundary ? "\n\n" : "";
+    this.#boundary = false;
+    return `${this.#gap}${text}`;
+  }
+
+  /** The whole text of the current block, with the same gap its pieces had. */
+  whole(text: string): string {
+    if (text.length === 0) return "";
+    if (!this.#open) {
+      this.#open = true;
+      this.#seen = true;
+      this.#gap = this.#boundary ? "\n\n" : "";
+      this.#boundary = false;
+    }
+    return `${this.#gap}${text}`;
+  }
+}
+
 export interface IncrementsOptions {
   /**
    * Write the first part of a stream as soon as it arrives. A harness that
@@ -233,6 +274,7 @@ export class Increments {
   #textAt: number | undefined;
   #thinkingAt: number | undefined;
   readonly #firstImmediately: boolean;
+  readonly #blocks = new TextBlocks();
 
   constructor(
     private readonly io: IncrementSink,
@@ -301,15 +343,24 @@ export class Increments {
     if (text.length > 0) this.io.line({ type: "thinking_end", text: maskSecrets(text, this.secrets) });
   }
 
-  /** An assistant message finished: its full text follows the increments. */
-  endMessage(text: string): void {
+  /** A text block finished: its full text follows the increments. */
+  endText(text: string): void {
     if (text.length > 0) {
       this.#text = "";
       this.#textAt = undefined;
-      this.io.line({ type: "text_end", text: maskSecrets(text, this.secrets) });
+      this.io.line({
+        type: "text_end",
+        text: this.#blocks.whole(maskSecrets(text, this.secrets)),
+      });
     } else if (this.#text.length > 0) {
       this.#writeText(this.now(), false);
     }
+    this.#blocks.end();
+  }
+
+  /** An assistant message finished: its full text follows the increments. */
+  endMessage(text: string): void {
+    this.endText(text);
     // A thinking block that ended wrote its own full text; anything left is
     // a block the run stopped in, and the increments are all it has.
     if (this.#thinking.length > 0) this.#writeThinking(this.now(), false);
@@ -322,7 +373,10 @@ export class Increments {
    */
   release(): void {
     if (this.#text.length > 0) {
-      this.io.line({ type: "text_delta", text: maskSecrets(this.#text, this.secrets) });
+      this.io.line({
+        type: "text_delta",
+        text: this.#blocks.join(maskSecrets(this.#text, this.secrets)),
+      });
       this.#text = "";
       this.#textAt = undefined;
     }
@@ -337,7 +391,12 @@ export class Increments {
     const { emit, held } = complete
       ? { emit: this.#text, held: "" }
       : splitSecretPrefix(this.#text, this.secrets);
-    if (emit.length > 0) this.io.line({ type: "text_delta", text: maskSecrets(emit, this.secrets) });
+    if (emit.length > 0) {
+      this.io.line({
+        type: "text_delta",
+        text: this.#blocks.join(maskSecrets(emit, this.secrets)),
+      });
+    }
     this.#text = held;
     this.#textAt = complete ? undefined : at ?? this.#textAt;
   }

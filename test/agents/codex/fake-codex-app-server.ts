@@ -27,7 +27,8 @@
  * `permission-edit`, `permission-legacy`,
  * `permission-legacy-edit`, `usage-limit`, `bad-model`,
  * `bad-effort`, `auth`, `cancel`, `cancel-ignored`, `silent-image`, `steer`,
- * `no-load` (a resume fails), `silent` (no line after the turn starts),
+ * `no-load` (a resume fails), `text-blocks` (two streamed text blocks with a
+ * tool call between them), `silent` (no line after the turn starts),
  * `exited-early` (the process exits after the turn starts), `no-app-server`
  * (the help/check probe fails), `question` (asks `FAKE_CODEX_QUESTIONS`, a
  * JSON list, with `item/tool/requestUserInput`, then ends the turn),
@@ -349,6 +350,27 @@ async function runTurn(): Promise<void> {
     case "question-silent":
       await questionTurn();
       return;
+    case "text-blocks": {
+      const item = {
+        type: "agentMessage",
+        id: "m1",
+        text: "",
+        phase: null,
+        memoryCitation: null,
+        delivery: null,
+        questions: null,
+      };
+      notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item });
+      agentDelta("m1", "First ");
+      agentDelta("m1", "block.");
+      notify("item/started", { threadId: SESSION, turnId: TURN, startedAtMs: Date.now(), item: commandItem("t1", "make test", "inProgress", null, null) });
+      notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: commandItem("t1", "make test", "completed", "ok", 0) });
+      agentDelta("m1", "Second ");
+      agentDelta("m1", "block.");
+      notify("item/completed", { threadId: SESSION, turnId: TURN, completedAtMs: Date.now(), item: { ...item, text: "First block.Second block." } });
+      finish();
+      return;
+    }
     case "exited-early":
       process.exit(1);
       return;

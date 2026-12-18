@@ -184,6 +184,24 @@ describe("the pi adapter session", () => {
     expect(existsSync(String(end.sessionId))).toBe(true);
   });
 
+  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
+    const note = join(tempDir(), "note.txt");
+    writeFileSync(note, "x\n");
+    const h = setup([
+      { text: "First block.", toolCall: { name: "read", arguments: { path: note } } },
+      { text: "Second block." },
+    ]);
+    const session = await h.adapter.start(request(h));
+    const { events } = await runSession(session);
+    expect(events.some((event) => event.type === "tool-start")).toBe(true);
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("First block.\n\nSecond block.");
+  });
+
   test("resume opens the earlier session file and sees the earlier answer in context", async () => {
     const h = setup([{ text: "FIRST_ANSWER" }, { text: "SECOND_ANSWER" }]);
     const first = await runSession(await h.adapter.start({ ...request(h), prompt: "FIRST_MARKER" }));
