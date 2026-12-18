@@ -46,6 +46,7 @@ import {
   cleanupTempRoots,
   manualClock,
   tempRoot,
+  waitForFile,
   waitForPid,
   waitUntil,
 } from "../support.ts";
@@ -360,34 +361,61 @@ describe("a Windows launcher", () => {
   }, 20_000);
   test("says once when a plain launcher cannot join a job, without writing to the server's stderr", async () => {
     const root = await tempRoot();
-    const kernel = lineKernel();
-    const warnings: string[] = [];
-    let stderr = "";
-    const release = join(root, "release");
-    const started = startWindowsProgram({
-      program: process.execPath,
-      args: [
-        "-e",
-        `const { existsSync } = require("node:fs"); while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);`,
-      ],
-      cwd: root,
-      env: { ...process.env, FAKE_LAUNCHER_FALLBACK: "1" },
-      kernel,
-      launcherPath: FAKE_LAUNCHER,
-      warn: (message) => warnings.push(message),
-    });
-    started.child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-    // The warning arrives while the program still runs, not when its pipes close.
-    await waitUntil(() => warnings.length > 0, 5_000);
-    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-    expect(stderr).not.toContain("fallback");
-    expect(started.child.exitCode).toBeNull();
-    const closed = new Promise<void>((resolve) => started.child.once("close", () => resolve()));
-    writeFileSync(release, "go\n");
-    await closed;
-    killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    try {
+      const kernel = lineKernel();
+      const create = kernel.create.bind(kernel);
+      // Put the notice in the launcher's directory before the watcher's first
+      // look, so the test does not depend on a directory event. The fake
+      // launcher writes it again before it starts the program.
+      kernel.create = (name) => {
+        const job = create(name);
+        const dir = readdirSync(root).find((entry) => entry.startsWith("operad-launcher-"));
+        if (dir !== undefined) writeFileSync(join(root, dir, "fallback"), "fallback\n");
+        return job;
+      };
+      const warnings: string[] = [];
+      let stderr = "";
+      const release = join(root, "release");
+      const noticeRecord = join(root, "notice-written");
+      const warned = Promise.withResolvers<void>();
+      const started = startWindowsProgram({
+        program: process.execPath,
+        args: [
+          "-e",
+          `const { existsSync } = require("node:fs"); while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);`,
+        ],
+        cwd: root,
+        env: {
+          ...process.env,
+          FAKE_LAUNCHER_FALLBACK: "1",
+          FAKE_LAUNCHER_NOTICE_RECORD: noticeRecord,
+        },
+        kernel,
+        launcherPath: FAKE_LAUNCHER,
+        warn: (message) => {
+          warnings.push(message);
+          warned.resolve();
+        },
+      });
+      started.child.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString("utf8");
+      });
+      // The warning arrives while the program still runs, not when its pipes close.
+      await warned.promise;
+      await waitForFile(noticeRecord);
+      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+      expect(stderr).not.toContain("fallback");
+      expect(started.child.exitCode).toBeNull();
+      const closed = new Promise<void>((resolve) => started.child.once("close", () => resolve()));
+      writeFileSync(release, "go\n");
+      await closed;
+      killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
   }, 20_000);
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {
