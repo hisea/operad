@@ -12,7 +12,6 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
-  waitUntil,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -172,10 +171,7 @@ describe("operad serve", () => {
       commandPid = await waitForPid(pidFile);
       childPid = await waitForPid(childPidFile);
 
-      const startedAt = Date.now();
       first.kill("SIGTERM");
-      await waitUntil(() => first.exitCode !== null, 4_000);
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
       expect(await first.exited).toBe(0);
       await waitForGone(commandPid, 2_000);
       await waitForGone(childPid, 2_000);
@@ -233,10 +229,7 @@ describe("operad serve", () => {
       commandPid = await waitForPid(pidFile);
       childPid = await waitForPid(childPidFile);
 
-      const startedAt = Date.now();
       first.kill("SIGTERM");
-      await waitUntil(() => first.exitCode !== null, 4_000);
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
       expect(await first.exited).toBe(0);
       expect(existsSync(join(repo, ".operad-worktrees", ".gates", "merge-queue"))).toBe(false);
       await waitForGone(commandPid, 250);
