@@ -19,6 +19,7 @@
     "pi": { "agents": ["pi"], "places": 3 },
     "sonnet": { "agents": [{ "agent": "claude", "models": ["sonnet"] }], "places": 2 },
     "opus": { "agents": [{ "agent": "claude", "models": ["opus"] }], "places": 1 },
+    "agy": { "agents": [{ "agent": "agy", "models": ["gemini-4-neon-high", "gemini-4-neon-medium"] }], "places": 2 },
     "review": { "agents": ["pi"], "places": 2 }
   },
   "review": {
