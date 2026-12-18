@@ -1171,6 +1171,7 @@ version = "0.1.0"
 dependencies = [
  "keyring",
  "nsh-core",
+ "security-framework",
  "tokio",
 ]
 

@@ -71,32 +71,73 @@ pub fn delete(store: &impl SecretStore, service: &str, account: &str) -> Result<
 /// and the Windows Credential Manager.
 pub struct SystemKeychain;
 
-fn store_error(error: keyring::Error) -> StoreError {
-    match error {
-        keyring::Error::NoEntry => StoreError::NotFound,
-        _ => StoreError::Failed,
+#[cfg(not(target_os = "ios"))]
+mod system {
+    use super::{SecretStore, StoreError, SystemKeychain};
+
+    pub(super) fn store_error(error: keyring::Error) -> StoreError {
+        match error {
+            keyring::Error::NoEntry => StoreError::NotFound,
+            _ => StoreError::Failed,
+        }
+    }
+
+    impl SecretStore for SystemKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<String, StoreError> {
+            let entry = keyring::Entry::new(service, account).map_err(store_error)?;
+            entry.get_password().map_err(store_error)
+        }
+
+        fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), StoreError> {
+            let entry = keyring::Entry::new(service, account).map_err(store_error)?;
+            entry.set_password(secret).map_err(store_error)
+        }
+
+        fn delete(&self, service: &str, account: &str) -> Result<(), StoreError> {
+            let entry = keyring::Entry::new(service, account).map_err(store_error)?;
+            entry.delete_credential().map_err(store_error)
+        }
     }
 }
 
-impl SecretStore for SystemKeychain {
-    fn get(&self, service: &str, account: &str) -> Result<String, StoreError> {
-        let entry = keyring::Entry::new(service, account).map_err(store_error)?;
-        entry.get_password().map_err(store_error)
+/// iOS: generic password items of the app's own keychain access group.
+#[cfg(target_os = "ios")]
+mod system {
+    use super::{SecretStore, StoreError, SystemKeychain};
+    use security_framework::passwords::{
+        delete_generic_password, get_generic_password, set_generic_password,
+    };
+
+    /// errSecItemNotFound.
+    const NOT_FOUND: i32 = -25300;
+
+    fn store_error(error: security_framework::base::Error) -> StoreError {
+        if error.code() == NOT_FOUND {
+            StoreError::NotFound
+        } else {
+            StoreError::Failed
+        }
     }
 
-    fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), StoreError> {
-        let entry = keyring::Entry::new(service, account).map_err(store_error)?;
-        entry.set_password(secret).map_err(store_error)
-    }
+    impl SecretStore for SystemKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<String, StoreError> {
+            let bytes = get_generic_password(service, account).map_err(store_error)?;
+            String::from_utf8(bytes).map_err(|_| StoreError::Failed)
+        }
 
-    fn delete(&self, service: &str, account: &str) -> Result<(), StoreError> {
-        let entry = keyring::Entry::new(service, account).map_err(store_error)?;
-        entry.delete_credential().map_err(store_error)
+        fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), StoreError> {
+            set_generic_password(service, account, secret.as_bytes()).map_err(store_error)
+        }
+
+        fn delete(&self, service: &str, account: &str) -> Result<(), StoreError> {
+            delete_generic_password(service, account).map_err(store_error)
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "ios")))]
 mod tests {
+    use super::system::store_error;
     use super::*;
 
     #[test]
