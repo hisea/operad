@@ -1425,3 +1425,7 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261218-4kw2-M1 | test/support.ts | waited 10 s instead of looking again every 100 ms for a new file when the watch missed the event | pids in tests are checked > waiting for a file looks again when a watch drops every event |
+| 261218-4kw2-M2 | test/support.ts | read the pid file once and returned after one watch wake without reading it again | pids in tests are checked > waiting for a pid file reads it again when a watch drops every event |
+| 261218-4kw2-M3 | test/support.ts | resolved `waitForContent` with an empty file instead of waiting until it held text | pids in tests are checked > waiting for content ignores an empty file and reads the write on the clock |
+| 261218-4kw2-M4 | src/platform/windows-run.ts | did not read the launcher notice again on its injected-clock timer | a notice written into an existing file is reported once when the watch drops every event |

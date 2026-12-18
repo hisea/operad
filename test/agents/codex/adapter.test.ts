@@ -453,7 +453,6 @@ describe("the codex adapter", () => {
     const env = await setup("cancel");
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     await session.stop();
     const { end } = await running;
@@ -467,7 +466,6 @@ describe("the codex adapter", () => {
     const env = await setup("cancel-ignored", { clock });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     const stopping = session.stop();
     await clock.when(() => clock.pending > 0);
@@ -640,7 +638,6 @@ describe("the codex adapter", () => {
       access: { level: "full", levelFile, denyPaths: [directory] },
     });
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
     const { end } = await running;
@@ -668,7 +665,6 @@ describe("the codex adapter", () => {
       access: { level: "full", levelFile, denyPaths: [directory] },
     });
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     // The check by the timer finds nothing while the level is full.
     await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));

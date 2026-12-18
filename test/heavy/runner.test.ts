@@ -25,6 +25,7 @@ import {
   alive,
   cleanupTempRoots,
   tempRoot,
+  waitForContent,
   waitForFile,
   waitForGone,
   waitForPid,
@@ -963,10 +964,9 @@ describe("after the server is killed", () => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    await waitForFile(join(root, "working"));
+    const cwd = await waitForContent(join(root, "working"));
     child.kill("SIGKILL");
     await child.exited;
-    const cwd = readFileSync(join(root, "working"), "utf8");
     const w = openWorld({ root });
     const task = w.runner.tasks.list()[0];
     if (task === undefined) throw new Error("no task");

@@ -29,7 +29,13 @@ import {
   type JobKernel,
 } from "./job-object.ts";
 import type { Clock } from "./process-group.ts";
-import { watchDirectory, type DirectoryWatchOptions } from "./watch.ts";
+import { repeatEvery } from "./support.ts";
+import {
+  DEFAULT_POLL_MS,
+  repeatWithClock,
+  watchDirectory,
+  type DirectoryWatchOptions,
+} from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -292,13 +298,22 @@ export function watchLauncherNotice(
     (name) => {
       if (name === null || name === basename(noticePath)) look();
     },
-    { ...options, parent: true },
+    options,
   );
+  // The watch is the fast path: a missed event, a write into an existing
+  // notice file, or a create event that lands before the write must still be
+  // read on the timer.
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const stopTimer =
+    options.clock === undefined
+      ? repeatEvery(pollMs, look)
+      : repeatWithClock(options.clock, pollMs, look);
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not
     // lost to the watch stopping first.
     look();
     unwatch();
+    stopTimer();
   };
 }
