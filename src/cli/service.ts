@@ -79,6 +79,9 @@ function escapeXml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
+/** The PATH written into a service when none of the given folders is absolute. */
+export const DEFAULT_SERVICE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+
 /** The PATH written into a service: absolute folders only, in order, without duplicates. */
 export function servicePath(path: string, platform: NodeJS.Platform): string {
   const windows = platform === "win32";
@@ -91,7 +94,7 @@ export function servicePath(path: string, platform: NodeJS.Platform): string {
     seen.add(entry);
     kept.push(entry);
   }
-  return kept.join(delimiter);
+  return kept.length === 0 ? DEFAULT_SERVICE_PATH : kept.join(delimiter);
 }
 
 export function launchAgentText(spec: ServiceSpec): string {

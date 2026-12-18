@@ -106,14 +106,14 @@ iPhone app over the home network, write the addresses the server listens on in
 { "addresses": ["192.168.1.20"] }
 ```
 
-The server always keeps 127.0.0.1. Any other address must be a private address
-of this computer (10.x.x.x, 172.16 to 172.31.x.x, 192.168.x.x or fc00::/7); the
-server refuses to start on `0.0.0.0`, `::`, a public address or an address this
-computer does not have, and says which. Every address uses the same port.
-Terminals work only from this computer, and every other request needs its token
-as before. With an address set, `bun bin/operad.ts pair` shows a code for that
-address (the first one when there are several; it says which); `--url` still
-wins.
+The server always keeps 127.0.0.1. Any other address must be a loopback or
+private address of this computer (loopback, 10.x.x.x, 172.16 to 172.31.x.x,
+192.168.x.x or fc00::/7); the server refuses to start on `0.0.0.0`, `::`, a
+public address or an address this computer does not have, and says which. Every
+address uses the same port. Terminals work only from this computer, and every
+other request needs its token as before. With a private address set,
+`bun bin/operad.ts pair` shows a code for the first private address (when there
+are several; it says which); `--url` still wins.
 
 ## Make a token and add the MCP server to Claude Code
 
@@ -190,7 +190,7 @@ server untouched until no task is left in it.
 
 - Desktop and iPhone apps: the new server has MCP and no fixed pages client
   yet, so daily work goes through an agent session over MCP.
-- Telegram is built in: put the bot token in `~/.operad-next/secrets/telegram.json` and the allowed chat ids and default bot in `~/.operad-next/telegram.json`; with no token it stays off, and `doctor` says whether it is on and connected. The tailnet node is built in and off by default; build its library with `bash scripts/build-libtailscale.sh` (Go and git needed) and turn it on in the home's `tailnet.json`.
+- Telegram is built in: put the bot token in `~/.operad-next/secrets/telegram.json` and the allowed chat ids and default bot in `~/.operad-next/telegram.json`; with no token it stays off, and `doctor` says whether it is on and connected. The tailnet node is built in and off by default; build its library with `bash scripts/build-libtailscale.sh` (Go and git needed) and turn it on in the home's `tailnet.json`. A local process that names a listed tailnet address in a single `X-Forwarded-For` header passes the tailnet address check; the token is still required.
 - Usage and the menu bar's share-left: usage data is not read or shown yet.
 - A command line for daily work: `operad` only has `serve`, `doctor`, `pair`
   (not yet in this build) and the `mcp` bridge; daily work is through the apps,

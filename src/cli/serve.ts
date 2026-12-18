@@ -17,6 +17,7 @@ import {
   Terminals,
   type BotApi,
   type Interfaces,
+  type McpListenerStarter,
   type RetryPolicy,
   type RunningTelegram,
   type TailscaleBinding,
@@ -46,6 +47,8 @@ export interface ServeOptions {
   readonly clock?: (() => number) | Clock | undefined;
   /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
   readonly interfaces?: Interfaces | undefined;
+  /** Test injection: starts the server's listeners; production uses Bun.serve. */
+  readonly listen?: McpListenerStarter | undefined;
   /** Test injection for Telegram; production reads the home's token and uses the real API. */
   readonly telegram?:
     | {
@@ -308,6 +311,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       projects: runner.served,
       port: options.port,
       alsoListenOn: listening.addresses.slice(1),
+      ...(options.listen === undefined ? {} : { listen: options.listen }),
       log,
       resources: {
         tasks: runner.tasks,
