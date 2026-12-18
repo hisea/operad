@@ -369,4 +369,12 @@ describe("project log folders", () => {
     expect(projectLogDirectory(home, "a_b")).toBe(join(home, "logs", "a_b"));
     expect(projectLogDirectory(home, "_x")).toBe(join(home, "logs", "_x"));
   });
+
+  test("a hashed-looking or uppercase project id does not share another folder", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const hashed = basename(projectLogDirectory(home, "a/b"));
+    expect(projectLogDirectory(home, hashed)).not.toBe(projectLogDirectory(home, "a/b"));
+    expect(projectLogDirectory(home, "Abc")).not.toBe(projectLogDirectory(home, "abc"));
+  });
 });

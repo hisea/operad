@@ -156,12 +156,18 @@ export interface ProjectLogger {
 
 /** A name safe for a log file or folder, bounded so a long task id cannot break the filesystem. */
 export function safeLogName(name: string): string {
-  if (name.length > 0 && name.length <= 100 && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) {
+  if (
+    name.length > 0 &&
+    name.length <= 100 &&
+    /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name) &&
+    name === name.toLowerCase() &&
+    !/-[0-9a-f]{8,}$/.test(name)
+  ) {
     return name;
   }
   const cleaned = name.replace(/[^A-Za-z0-9._-]/g, "_");
   const safe = cleaned.replace(/^\.+/, (dots) => "_".repeat(dots.length)) || "_";
-  const hash = createHash("sha256").update(name).digest("hex").slice(0, 8);
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 16);
   return `${safe.slice(0, 90)}-${hash}`;
 }
 /**

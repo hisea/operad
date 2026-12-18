@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { join } from "node:path";
 import {
   agentsSettingsPath,
+  botsSettingsPath,
   defaultBrief,
   homeProjectsPath,
   openFileWatchCount,
@@ -814,6 +815,75 @@ describe("live settings changes", () => {
     } finally {
       await w.runner.stop();
       w.store.close();
+    }
+  });
+
+  test("agents, bots and the projects list re-read and log once after a failed read", async () => {
+    const cases = [
+      {
+        name: "agents",
+        file: "agents.json",
+        path: (home: string) => agentsSettingsPath(home),
+        valid: JSON.stringify(fakeAgents()),
+      },
+      {
+        name: "bots",
+        file: "bots.json",
+        path: (home: string) => botsSettingsPath(home),
+        valid: JSON.stringify({ bots: {} }),
+      },
+      {
+        name: "projects",
+        file: "projects.json",
+        path: (home: string) => homeProjectsPath(home),
+        valid: "",
+      },
+    ];
+    for (const item of cases) {
+      const root = await tempRoot();
+      const folder = join(root, "p");
+      const home = join(root, "home");
+      mkdirSync(home, { recursive: true });
+      makeProject(folder, {
+        checks: ["true"],
+        doneBy: "accept",
+        queues: { default: { agents: ["fake"], places: 1 } },
+      });
+      const path = item.path(home);
+      const valid =
+        item.name === "projects"
+          ? JSON.stringify({ projects: { p: { path: folder } } })
+          : item.valid;
+      const clock = manualClock();
+      const w = openSettingsWorld({
+        root,
+        home,
+        clock,
+        watchOptions: { watch: () => () => undefined, pollMs: 25 },
+      });
+      try {
+        writeFileSync(path, "{");
+        clock.advance(25);
+        await w.nextLog((line) => line.includes(path) && line.includes("not valid JSON"));
+        w.logged.splice(0);
+
+        writeFileSync(path, valid);
+        clock.advance(25);
+        const line = await w.nextLog(
+          (entry) => entry.includes(path) && entry.includes("read again"),
+        );
+        expect(line, item.name).toContain(path);
+        expect(
+          w.logged.filter((entry) => entry.includes("read again")),
+          item.name,
+        ).toHaveLength(1);
+        expect(w.logged.filter((entry) => entry.includes("settings changed")), item.name).toEqual(
+          [],
+        );
+      } finally {
+        await w.runner.stop();
+        w.store.close();
+      }
     }
   });
 

@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import { MergeCancelledError } from "../tasks/errors.ts";
 import type {
   MergeRunResult,
   Task,
@@ -62,6 +63,34 @@ export interface MergeContext {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly attempts?: MergeAttempts | undefined;
+}
+
+/** The merge attempts one merger or runner tracks, so a stop waits only for its own. */
+export interface MergeAttempts {
+  track<T>(promise: Promise<T>): Promise<T>;
+  wait(): Promise<void>;
+}
+
+export function createMergeAttempts(): MergeAttempts {
+  const running = new Set<Promise<unknown>>();
+  const remove = (promise: Promise<unknown>): void => {
+    running.delete(promise);
+  };
+  return {
+    track<T>(promise: Promise<T>): Promise<T> {
+      running.add(promise);
+      void promise.then(
+        () => remove(promise),
+        () => remove(promise),
+      );
+      return promise;
+    },
+    async wait(): Promise<void> {
+      while (running.size > 0) await Promise.allSettled([...running]);
+    },
+  };
 }
 
 interface MergeEntry {
@@ -112,27 +141,12 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
-/** Every running attempt, so a runner's stop can wait for its commands and gate. */
-const landingAttempts = new Set<Promise<AttemptResult>>();
-
-function trackAttempt(promise: Promise<AttemptResult>): Promise<AttemptResult> {
-  landingAttempts.add(promise);
-  void promise.then(
-    () => {
-      landingAttempts.delete(promise);
-    },
-    () => {
-      landingAttempts.delete(promise);
-    },
-  );
-  return promise;
-}
-
-/** Waits until every merge attempt has stopped its commands and removed its gate. */
-export async function waitForMergeAttempts(): Promise<void> {
-  while (landingAttempts.size > 0) {
-    await Promise.allSettled([...landingAttempts]);
-  }
+function trackAttempt(
+  context: MergeContext,
+  promise: Promise<AttemptResult>,
+): Promise<AttemptResult> {
+  if (context.attempts === undefined) return promise;
+  return context.attempts.track(promise);
 }
 
 /** One signal that aborts when any request's signal aborts. */
@@ -346,9 +360,9 @@ async function attemptLand(
   const projectPath = context.projectPath;
   // Record the merge before any await after main moved: the gate removal can
   // yield to a reply, which must then see a done task rather than cancel it.
-  const succeed = (): AttemptResult => ({
+  const succeed = (head: string): AttemptResult => ({
     kind: "ok",
-    results: entries.map((entry) => commitResult(entry.request)),
+    results: entries.map((entry) => commitResult(entry.request, head)),
   });
   const resolved = resolveRemote(projectPath, settings);
   const gate = gateWorktreePath(projectPath, resolved, "merge-queue");
@@ -416,7 +430,7 @@ async function attemptLand(
         }
         pending.push({ entry, index });
       }
-      if (pending.length === 0) return succeed();
+      if (pending.length === 0) return succeed(base);
 
       for (const { entry, index } of pending) {
         const message = `Merge work/${entry.task.id} (${shortSha(entry.sha)})`;
@@ -514,19 +528,19 @@ async function attemptLand(
           }
           return { kind: "error", message: written.message };
         }
-        return succeed();
+        return succeed(head);
       }
 
       const pushed = pushMain(gate, resolved);
       if (pushed.ok) {
-        const outcome = succeed();
+        const outcome = succeed(head);
         followLocalMainAfterPush(projectPath, resolved, head);
         return outcome;
       }
       fetchRemote(projectPath, resolved);
       const now = commitOf(projectPath, baseRef(resolved));
       if (now !== undefined && (now === head || isAncestor(projectPath, head, now))) {
-        const outcome = succeed();
+        const outcome = succeed(head);
         followLocalMainAfterPush(projectPath, resolved, head);
         return outcome;
       }
@@ -568,12 +582,18 @@ function mergeError(message: string): MergeError {
   return new MergeError(message);
 }
 
-function commitResult(request: MergeRequest): MergeRunResult {
+function commitResult(request: MergeRequest, head: string): MergeRunResult {
   try {
     request.commit();
     return { ok: true };
   } catch (error) {
-    return { ok: false, conflict: messageOf(error) };
+    if (error instanceof MergeCancelledError) {
+      return { ok: false, conflict: messageOf(error) };
+    }
+    request.context.log?.(
+      `task ${request.task.id}: merged, record failed at ${head}: ${messageOf(error)}`,
+    );
+    return { ok: true };
   }
 }
 
@@ -586,6 +606,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
   let attempt: AttemptResult;
   try {
     attempt = await trackAttempt(
+      request.context,
       attemptLand(
         [entry],
         contextSettings(request.context),
@@ -632,7 +653,7 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   const logName = `merge-batch-${entries.length}-${leader.task.id}`;
   let attempt: AttemptResult;
   try {
-    attempt = await trackAttempt(attemptLand(entries, settings, context, logName));
+    attempt = await trackAttempt(context, attemptLand(entries, settings, context, logName));
   } catch (error) {
     for (const entry of entries) rejectRequest(entry.request, error);
     return;
@@ -837,6 +858,8 @@ export function mergeContextOf(options: {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly attempts?: MergeAttempts | undefined;
 }): MergeContext {
   return {
     projectPath: options.projectPath,
@@ -847,11 +870,15 @@ export function mergeContextOf(options: {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+    attempts: options.attempts ?? createMergeAttempts(),
   };
 }
 
 /** Creates a task merger for a project. */
 export function createProjectMerger(context: MergeContext): TaskMerger {
+  const attempts = context.attempts ?? createMergeAttempts();
+  const requestContext = context.attempts === undefined ? { ...context, attempts } : context;
   return {
     merge(task, signal, commit): Promise<MergeRunResult> {
       return new Promise<MergeRunResult>((resolve, reject) => {
@@ -859,12 +886,12 @@ export function createProjectMerger(context: MergeContext): TaskMerger {
           task,
           signal,
           commit,
-          context,
+          context: requestContext,
           resolve,
           reject,
           settled: false,
         };
-        const batchSize = Math.max(1, contextSettings(context).mergedCheck.batch);
+        const batchSize = Math.max(1, contextSettings(requestContext).mergedCheck.batch);
         enqueue(request, batchSize);
       });
     },
