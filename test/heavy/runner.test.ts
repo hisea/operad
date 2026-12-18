@@ -22,6 +22,7 @@ import {
   type WorldOptions,
 } from "../fixtures/runner-world.ts";
 import {
+  alive,
   cleanupTempRoots,
   tempRoot,
   waitForFile,
@@ -785,11 +786,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      // Stop timing is checked with the injected clock in the process-group
-      // tests; here the group must be gone once the stop returns.
       await w.runner.stop();
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "check",
@@ -841,11 +840,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      // Stop timing is checked with the injected clock in the process-group
-      // tests; here the group must be gone once the stop returns.
       await w.runner.stop();
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "merge",
@@ -869,7 +866,7 @@ describe("after the server is stopped", () => {
   test("more than three stops in a row during work do not count toward the repeat limit", async () => {
     const root = await tempRoot();
     makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
-    let w = openWorld({ root });
+    let w = openWorld({ root, follow: false });
     const task = w.open("one");
     try {
       for (let stop = 0; stop < 4; stop += 1) {
@@ -878,7 +875,7 @@ describe("after the server is stopped", () => {
         else expect(session.request.prompt).toContain("Continue the task.");
         await w.runner.stop();
         w.store.close();
-        w = openWorld({ root });
+        w = openWorld({ root, follow: false });
       }
       const session = await w.adapter.session();
       expect(session.request.prompt).toContain("Continue the task.");

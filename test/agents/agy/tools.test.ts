@@ -61,6 +61,7 @@ describe("agy's shipped tool table", () => {
     ["no version", (t) => ({ ...t, agyVersion: "new" }), "agyVersion must be a version"],
     ["an unknown field", (t) => ({ ...t, extra: 1 }), "extra is not a field"],
     ["an added tool the table lacks", (t) => ({ ...t, addedTools: { teleport: { reason: "r" } } }), "addedTools.teleport is not in tools"],
+    ["an added tool named like an inherited property", (t) => ({ ...t, addedTools: { constructor: { reason: "r" } } }), "addedTools.constructor is not in tools"],
     ["a read-only agent given swarm", (t) => ({ ...t, readOnlyAgent: { ...(t["readOnlyAgent"] as object), tools: ["read_file", "swarm"] } }), "readOnlyAgent.tools names swarm, which agy runs without asking"],
     ["a read-only agent given an unknown tool", (t) => ({ ...t, readOnlyAgent: { ...(t["readOnlyAgent"] as object), tools: ["teleport"] } }), "readOnlyAgent.tools names teleport"],
     ["a read-only agent without a description", (t) => ({ ...t, readOnlyAgent: { ...(t["readOnlyAgent"] as object), description: "" } }), "readOnlyAgent.description must be a non-empty string"],
@@ -100,6 +101,7 @@ describe("a read-only tool list", () => {
     expect(readOnlyToolsProblem(["invoke_subagent"], AGY_TOOL_TABLE, "list")).toContain("names invoke_subagent");
     expect(readOnlyToolsProblem(["manage_task"], AGY_TOOL_TABLE, "list")).toContain("names manage_task");
     expect(readOnlyToolsProblem(["teleport"], AGY_TOOL_TABLE, "list")).toContain("names teleport");
+    expect(readOnlyToolsProblem(["constructor"], AGY_TOOL_TABLE, "list")).toContain("names constructor");
     expect(readOnlyToolsProblem([], AGY_TOOL_TABLE, "list")).toContain("names no tool");
   });
 });

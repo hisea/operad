@@ -32,4 +32,5 @@
 - A mutation check breaks the new code once by hand, runs the tests, names the test that fails and restores the code (one per new or changed behaviour).
 - Record mutation checks in `MUTATIONS.md` with the id `<this task's id>-M<n>`, appended only.
 - Add no new word a person sees beyond ADR 0002 D2; say so in the result instead of adding it.
-- Run `bash scripts/verify.sh`; it must pass.
+- Run `bunx tsc -b`, `bun run lint` and the test files you changed or added (`bun test --timeout 30000 <files>`); they must pass. Do not run `bash scripts/verify.sh` or the whole `bun test` yourself: the task's check runs the whole suite after you finish, and several suites at once slow the machine until tests time out.
+- If the check then fails on a test this task did not touch, run that test alone once. If it passes alone, change nothing: answer with one line naming the test and stop.
