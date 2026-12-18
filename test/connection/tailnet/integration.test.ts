@@ -153,6 +153,21 @@ describe("the tailnet node", () => {
     }
   });
 
+  test("a local process can name a listed tailnet address in one X-Forwarded-For and pass whois, but still needs a token", async () => {
+    const t = await withTailnet();
+    try {
+      const forged = { "x-forwarded-for": "100.64.0.7" };
+      const withToken = await fetch(`${t.proxy}/v1/inbox`, {
+        headers: { ...forged, authorization: `Bearer ${t.f.token}` },
+      });
+      expect(withToken.status).toBe(200);
+      const withoutToken = await fetch(`${t.proxy}/v1/inbox`, { headers: forged });
+      expect(withoutToken.status).toBe(401);
+    } finally {
+      await t.stop();
+    }
+  });
+
   test("serve turns the node on from tailnet.json, serves through it, and keeps it off when missing", async () => {
     const offRoot = await tempRoot();
     const offBinding = new FakeBinding();

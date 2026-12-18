@@ -276,11 +276,18 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
     headers: { "tailscale-user-login": "=?utf-8?q?bad=07login@example.com?=" },
   });
   expect(controlLogin.status).toBe(403);
+  const newlineLogin = await fetch(proxy, {
+    headers: { "tailscale-user-login": "=?utf-8?q?line=0A=E2=80=A8=E2=80=AEbreak@example.com?=" },
+  });
+  expect(newlineLogin.status).toBe(403);
   const logText = r.logs.join("\n");
   expect(logText).toContain("refused a connection from stranger@example.com");
   expect(logText).toContain("refused a connection from tag:other");
   expect(logText).toContain("refused a connection from badlogin@example.com with no tailnet address");
+  expect(logText).toContain("refused a connection from linebreak@example.com with no tailnet address");
   expect(logText).not.toContain("\u0007");
+  expect(logText).not.toContain("\u2028");
+  expect(logText).not.toContain("\u202e");
   await r.runtime.stop();
 });
 
@@ -428,7 +435,8 @@ test("a login publishes the link, an inbox item and the login line", async () =>
   const data = nodeDataOf((r.store.get(NODE_TYPE, NODE_ID))?.data);
   expect(data.state).toBe("needs login");
   expect(data.authUrl).toBe("https://login.example.test/a");
-  expect(statusMarkdown(data)).toContain("- Login: https://login.example.test/a");
+  expect(statusMarkdown(data)).not.toContain("- Login:");
+  expect(statusMarkdown(data)).not.toContain("https://login.example.test/a");
 
   const item = tailnetLoginItem(r.store);
   expect(item).toMatchObject({

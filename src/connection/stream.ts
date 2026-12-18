@@ -11,9 +11,9 @@
  * each event the unread backlog is looked at, and a stream further behind is
  * closed; its client resumes with `Last-Event-ID`. One event may be larger
  * than the limit, so a client that reads is never closed for it, and the
- * agent's output goes out in pieces below the limit. A comment line every `heartbeatMs` of the injected clock
- * keeps a quiet stream written to, so a dead socket stops draining, falls
- * behind and is closed too.
+ * agent's output goes out in pieces below the limit. A comment line every
+ * `heartbeatMs` of the injected clock keeps a quiet stream written to, so a
+ * dead socket stops draining, falls behind and is closed too.
  */
 
 import { CHAT_OBJECT_TYPE } from "../chats/index.ts";

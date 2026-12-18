@@ -194,6 +194,21 @@ describe("session tokens over HTTP", () => {
 });
 
 describe("token store writes", () => {
+  test("replacing a client token makes the old token stop working", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const first = replaceClientToken(store, { client: "desktop" }).token;
+      const second = replaceClientToken(store, { client: "desktop" }).token;
+      expect(second).not.toBe(first);
+      expect(verifyClientToken(store, first)).toBeUndefined();
+      expect(verifyClientToken(store, second)?.client).toBe("desktop");
+      expect(listClientTokens(store).map((item) => item.client)).toEqual(["desktop"]);
+    } finally {
+      store.close();
+    }
+  });
+
   test("creating a client token fails when its name exists and keeps the first token", async () => {
     const root = await tempRoot();
     const path = join(root, "store.sqlite");
