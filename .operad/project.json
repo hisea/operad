@@ -16,11 +16,11 @@
   ],
   "queues": {
     "default": { "agents": ["pi", { "agent": "claude", "models": ["sonnet", "opus"] }, { "agent": "agy", "models": ["gemini-4-neon-medium", "gemini-4-neon-high"] }], "places": 3 },
-    "pi": { "agents": ["pi"], "places": 3 },
+    "pi": { "agents": [{ "agent": "pi", "models": ["opencode-go/deepseek-v4.1-flash", "xai/grok-4.7", "xai/grok-4.6"] }], "places": 3 },
     "sonnet": { "agents": [{ "agent": "claude", "models": ["sonnet"] }], "places": 2 },
     "opus": { "agents": [{ "agent": "claude", "models": ["opus"] }], "places": 1 },
     "agy": { "agents": [{ "agent": "agy", "models": ["gemini-4-neon-high", "gemini-4-neon-medium", "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium"] }], "places": 2 },
-    "review": { "agents": ["pi"], "places": 2 }
+    "review": { "agents": [{ "agent": "pi", "models": ["xai/grok-4.6", "opencode-go/deepseek-v4.1-flash"] }], "places": 2 }
   },
   "review": {
     "queue": "review",

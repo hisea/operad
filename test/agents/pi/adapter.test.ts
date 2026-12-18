@@ -475,6 +475,20 @@ describe("the pi adapter session", () => {
     const { end } = await runSession(await h.adapter.start(request(h)));
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("No more fake responses");
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network error is retryable and a usage limit is not", async () => {
+    const network = setup([{ text: "", error: "ECONNRESET: The socket connection was closed unexpectedly" }]);
+    const passed = await runSession(await network.adapter.start(request(network)));
+    expect(passed.end.reason).toBe("failed");
+    expect(passed.end.message).toContain("ECONNRESET");
+    expect(passed.end.retryable).toBe(true);
+
+    const limit = setup([{ text: "", error: "429 Too Many Requests: usage limit reached" }]);
+    const stopped = await runSession(await limit.adapter.start(request(limit)));
+    expect(stopped.end.reason).toBe("failed");
+    expect(stopped.end.retryable).toBeUndefined();
   });
 
   test("the agent's own ask tool emits a question and its answer reaches the model", async () => {

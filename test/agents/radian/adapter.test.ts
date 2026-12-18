@@ -595,6 +595,15 @@ describe("the radian adapter", () => {
       kind: "usage_limit",
       retry_after_secs: 30,
     });
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network error is retryable", async () => {
+    const env = await setup("network-error");
+    const { end } = await runSession(await env.adapter.start(request(env, {})));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("ECONNRESET");
+    expect(end.retryable).toBe(true);
   });
 
   test("a radian that is not on PATH fails with a clear reason", async () => {

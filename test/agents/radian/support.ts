@@ -262,6 +262,10 @@ async function prompted(id, params) {
     finish(id, "refusal", { error: "usage limit exceeded; retry after 30s" });
     return;
   }
+  if (mode === "network-error") {
+    finish(id, "error", { error: "ECONNRESET: The socket connection was closed unexpectedly" });
+    return;
+  }
   if (mode === "permission") {
     const command = process.env.FAKE_RADIAN_COMMAND ?? "make test";
     const toolCall = {

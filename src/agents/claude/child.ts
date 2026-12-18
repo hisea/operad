@@ -1,6 +1,7 @@
 /** The claude worker child program: reads one input object and runs one session. */
 
 import { isRecord } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { runChildMain } from "../worker/child.ts";
 import { runWorker, type WorkerIo } from "./worker.ts";
 import type { WorkerInput } from "./protocol.ts";
@@ -29,6 +30,7 @@ function failure(reason: string, message: string): unknown {
     model: null,
     reason,
     message,
+    ...(reason === "model_error" && isPassingFailureMessage(message) ? { retryable: true } : {}),
   };
 }
 

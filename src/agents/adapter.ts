@@ -145,6 +145,8 @@ export type AgentEvent =
       readonly signInCommand?: string | undefined;
       readonly modelError?: AgentModelError | undefined;
       readonly compaction?: AgentCompaction | undefined;
+      /** True when a failed run stopped on a passing failure (network or service). */
+      readonly retryable?: boolean | undefined;
     };
 
 /** What starts a new session: a folder, a prompt and the access profile in force. */

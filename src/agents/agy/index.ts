@@ -18,6 +18,7 @@ import {
   withDefaultAccess,
 } from "../access/index.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import {
   GrantTracker,
   SessionRuntime,
@@ -318,23 +319,26 @@ export class AgyAdapter implements AgentAdapter {
         if (stopRequested) return { reason: "cancelled", sessionId };
         if (end === undefined) {
           const tail = exit.stderrTail.trim();
+          const message =
+            `agy ended without a result (exit code ${exit.code ?? 0})` +
+            (tail.length > 0 ? `: ${tail}` : "");
           return {
             reason: "failed",
             sessionId,
-            message:
-              `agy ended without a result (exit code ${exit.code ?? 0})` +
-              (tail.length > 0 ? `: ${tail}` : ""),
+            message,
+            ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
           };
         }
         if (end.kind === "error") {
           const failed = acpStageFailure(end, resumeSession, "agy");
+          const signedOut = signedOutMessage(end.error.message);
+          const retryable = !signedOut && isPassingFailureMessage(end.error.message);
           return {
             reason: "failed",
             sessionId,
             message: failed.message,
-            ...(signedOutMessage(end.error.message)
-              ? { signInCommand: SIGN_IN_COMMAND }
-              : {}),
+            ...(retryable ? { retryable: true } : {}),
+            ...(signedOut ? { signInCommand: SIGN_IN_COMMAND } : {}),
           };
         }
         const usage = usageFor(end, context);

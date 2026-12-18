@@ -5,9 +5,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-5fb8 Desktop on nsh: the chat page (review 261217-pazf)
 - minor `desktop/app/chat.tsx:128` The new `if (!stop.signal.aborted)` guard in the send `catch` has no test or mutation row. The tests only cover a send that succeeds after the page is left (M15). Fix: Add a nsh test where the page is left and the server then refuses the send, and assert no refusal is shown. Record a mutation row for removing the guard.
 
-## 261217-84te The step-reap test times out under a full run (review 261217-8bh7)
-- nit `src/platform/watch.ts:65` clock, pollMs and watch options are silently ignored when parent is not true; the doc comment says only that the clock schedules the parent mode fallback. Fix: Say 'parent mode only' on each of the three option docs, so a caller does not expect them to affect plain mode.
-
 ## 261217-c6v6 Remove the Electrobun desktop app (review 261217-y8as)
 - minor `desktop/src/logic/host.ts:66` Unused Electrobun-era shell protocol types (`UpdateState`, `HostFetch`, `HostAnswer`, `HostEvent`, `ShellRequests`, and `Host`) remain after the old app was removed; nothing outside this file references them, and the file's top comment still describes the removed window/shell fetch bridge. Fix: Delete the unused shell-protocol types and update the file comment to describe only what the Native Shell app actually uses (host types such as `Choice`, `ServerState`, `OpenTarget`, `PairInput`, and `messageOf`).
 - minor `desktop/src/logic/tray.ts:69` `MenuConfig`, `menuConfig`, and `trayClick` existed only for the Electrobun tray and are now dead production code kept alive only by `tray.test.ts`. Fix: Remove these Electrobun-only tray helpers and their test, or replace the surrounding comment so no retired-shell scaffolding remains.
@@ -16,15 +13,8 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-f4un Accept a task by itself after a clean review, except files that need the person (review 261217-2v4t)
 - minor `test/heavy/review-auto.test.ts:1011` The accept-throws test does not check that nothing was merged or left half done. Fix: Also assert `merged` is still -1, main's head is unchanged and the task branch is untouched.
 
-## 261217-g9ut A status message without a mode does not end a task's ask path (review 261217-7k5s)
-- nit `src/agents/claude/worker.ts:1261` The log line echoes the raw mode string from claude with no length cap. Fix: Cap or sanitise the reported mode before logging it.
-
 ## 261217-h9we watchFile re-arm test times out under load (review 261217-wu8n)
 - minor `test/platform/watch.test.ts:436` The re-arm test never fires the old directory watch, so a stale event being ignored is untested. Fix: After the tick, call oldDirectoryWatch?.("project.json") and expect changes to stay at 1 before firing the new watch.
-
-## 261217-k3z5 A find exclusion pattern is not read as a path (review 261217-nk8f)
-- minor `src/agents/access/command.ts:338` A shell redirection token in the middle of a find expression makes the parser fall back, so later filter patterns such as `find . -maxdepth 4 2>/dev/null -name '*.ts'` are judged as paths again and refused. Fix: Skip shell redirection words (and their separate target word when needed) while parsing the find expression, and add a match test for a find command with a redirection before a filter.
-- minor `src/agents/access/command.ts:283` The new global-option parsing (-H, -L, -P, -D, -O) and -newerXY handling have no test and no mutation row. Fix: Add match tests for a find command with a global option before its start path and one with a -newerXY primary before a filter, with a mutation row for the new parser behavior.
 
 ## 261217-k5ny Automatic reviews read the whole change (review 261217-zjvw)
 - nit `MUTATIONS.md:1013` The 261217-k5ny-M1 row is inserted mid-file, apart from M2-M5 at the end; rows should only be appended. Fix: Leave as is, since the union merge keeps it. In later tasks, append every row at the end of the file.
@@ -75,3 +65,8 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - minor `src/tasks/runner.ts:783` Bot tasks are correctly excluded from automatic reviews (owner.type must be project), but no test shows a bot task gets no review when a project sets review. Fix: Add a test with a project that sets review and a bot task that reaches pending, and assert that no review task opens.
 - minor `src/bots/settings.ts:84` bots.json is validated by hand and not against bots.schema.json; the test only checks the schema's $id, so the two can drift. Fix: Add a test that checks the schema's property list and required keys against the validator's accepted fields (BOT_FIELDS), or note in the task result that validation follows the other readers.
 
+
+## 261218-wh54 Minor findings in files the person accepts (review 261218-6ye4)
+- minor `src/platform/watch.ts` The `watch` option's doc comment now says "Parent mode only", but the option replaces the platform watch in either mode; only `clock` and `pollMs` are parent-mode only.
+- minor `src/agents/claude/worker.ts:918` Only `followReportedMode` strips control characters and caps the reported mode; the first-init path still writes the raw `message.permissionMode` into the log line. One helper for both, with a test of the first-init path.
+- minor `src/agents/access/command.ts:346` A redirection between a find primary and its operand (`find . -path 2>/dev/null '*/node_modules/*'`) is taken as the operand, so the pattern is judged as a path and the command is refused though it is harmless; `<<< word` is read as a glued redirection. Parse find positions over the words with redirections and their targets removed.

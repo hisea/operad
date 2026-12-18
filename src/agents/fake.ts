@@ -99,6 +99,7 @@ export class FakeSession implements AgentSession {
       readonly sessionId?: string | null | undefined;
       readonly message?: string | undefined;
       readonly usage?: AgentUsage | undefined;
+      readonly retryable?: boolean | undefined;
     } = {},
   ): void {
     const sessionId = extra.sessionId === undefined ? this.id : extra.sessionId;
@@ -108,6 +109,7 @@ export class FakeSession implements AgentSession {
       sessionId,
       ...(extra.message === undefined ? {} : { message: extra.message }),
       ...(extra.usage === undefined ? {} : { usage: extra.usage }),
+      ...(extra.retryable === true ? { retryable: true } : {}),
     });
   }
 

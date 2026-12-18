@@ -16,6 +16,7 @@ import type {
 } from "../adapter.ts";
 import type { AskQuestionAnswer } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import type {
   CallAnswer,
   CallQuestion,
@@ -542,6 +543,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
         const resultId = line["sessionId"];
         if (typeof resultId === "string") sessionId = resultId;
         const message = line["message"];
+        const retryable = line["retryable"] === true;
         const signInCommand = line["signInCommand"];
         const modelError = modelErrorOf(line["modelError"]);
         const compaction = compactionOf(line["compaction"]);
@@ -556,6 +558,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
           sessionId: typeof resultId === "string" ? resultId : sessionId,
           ...(typeof message === "string" ? { message } : {}),
           usage,
+          ...(reason === "failed" && retryable ? { retryable: true } : {}),
           ...(typeof signInCommand === "string" && signInCommand.length > 0 ? { signInCommand } : {}),
           ...(modelError === undefined ? {} : { modelError }),
           ...(compaction === undefined ? {} : { compaction }),
@@ -601,13 +604,17 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       }
     } catch (error) {
       if (!resultSeen && !ended) {
+        const message = error instanceof Error ? error.message : String(error);
         emit({
           type: "end",
           reason: stopRequested ? "cancelled" : "failed",
           sessionId,
           ...(stopRequested
             ? {}
-            : { message: error instanceof Error ? error.message : String(error) }),
+            : {
+                message,
+                ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
+              }),
         });
       }
     } finally {

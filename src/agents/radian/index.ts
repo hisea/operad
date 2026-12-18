@@ -22,6 +22,7 @@ import {
   withDefaultAccess,
 } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
 import {
   GrantTracker,
@@ -421,17 +422,24 @@ export class RadianAdapter implements AgentAdapter {
         if (stopRequested) return { reason: "cancelled", sessionId };
         if (end === undefined) {
           const tail = exit.stderrTail.trim();
+          const message =
+            `radian ended without a result (exit code ${exit.code ?? 0})` +
+            (tail.length > 0 ? `: ${tail}` : "");
           return {
             reason: "failed",
             sessionId,
-            message:
-              `radian ended without a result (exit code ${exit.code ?? 0})` +
-              (tail.length > 0 ? `: ${tail}` : ""),
+            message,
+            ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
           };
         }
         if (end.kind === "error") {
           const failed = acpStageFailure(end, resumeSession, "radian");
-          return { reason: "failed", sessionId, message: failed.message };
+          return {
+            reason: "failed",
+            sessionId,
+            message: failed.message,
+            ...(isPassingFailureMessage(end.error.message) ? { retryable: true } : {}),
+          };
         }
         const usage = usageFor(end, context);
         const meta = metaOf(end);
@@ -475,11 +483,14 @@ export class RadianAdapter implements AgentAdapter {
             ...classified,
             ...(typeof retry === "number" ? { reported_at: now() } : {}),
           };
+          const retryable =
+            classified.kind !== "usage_limit" && isPassingFailureMessage(errorText);
           return {
             reason: "failed",
             sessionId,
             ...(usage === undefined ? {} : { usage }),
             message: errorText,
+            ...(retryable ? { retryable: true } : {}),
             modelError,
           };
         }
@@ -493,9 +504,11 @@ export class RadianAdapter implements AgentAdapter {
       });
     } catch (error) {
       if (!runtime.finished) {
+        const message = error instanceof Error ? error.message : String(error);
         runtime.end("failed", {
           sessionId: resumeSession ?? null,
-          message: error instanceof Error ? error.message : String(error),
+          message,
+          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
         });
       }
     } finally {

@@ -36,6 +36,14 @@ while they run; absent, check runs are not bounded.
 bash scripts/verify.sh
 ```
 
+The check runs only the parts the change touches (documents, desktop, phone or
+server) against the merge base of the main branch: every run installs, type
+checks and lints; server changes run the server tests (and the client checks
+for shared or generated files), desktop changes run the desktop check, phone
+changes run the phone check and documents alone run no test suite. If the base
+cannot be found or the change cannot be read, it runs everything; set
+`OPERAD_CHECK_ALL=1` to run everything by hand.
+
 ## Addresses
 
 The server listens on 127.0.0.1 and nowhere else unless the home has a

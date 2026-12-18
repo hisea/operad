@@ -97,6 +97,8 @@ export interface ChatMessage {
   readonly failureReason?: AgentEndReason | undefined;
   /** The detail the agent gave for a failed round, when it gave one. */
   readonly failureMessage?: string | undefined;
+  /** True when the failed round stopped on a passing failure. */
+  readonly retryable?: boolean | undefined;
   /** The round answering this message starts a new agent session. */
   readonly newSession?: boolean | undefined;
   /**
