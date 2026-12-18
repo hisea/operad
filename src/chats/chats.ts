@@ -19,6 +19,7 @@ import {
   type AgentQuestion,
   type AgentSession,
   type AgentsSettings,
+  type AgentUsage,
 } from "../agents/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, Store } from "../store/index.ts";
@@ -805,6 +806,9 @@ class ChatService implements Chats {
     let reason: AgentEndReason = "done";
     let reply: ChatMessage | undefined;
     let settled = false;
+    let turnStart: number | undefined;
+    let lastPiece: number | undefined;
+    let endUsage: AgentUsage | undefined;
     try {
       const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
       if (stored === undefined) throw new ChatNotFoundError(chatId);
@@ -844,6 +848,7 @@ class ChatService implements Chats {
         reason = "cancelled";
       }
       active.session = session;
+      turnStart = this.clock();
       active.resolveSession(session);
       // A stop that came while the session was starting.
       if (active.abort.signal.aborted) void session?.stop().catch(() => undefined);
@@ -853,6 +858,7 @@ class ChatService implements Chats {
           if (piece.length > 0) {
             if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
             replyText += piece;
+            lastPiece = this.clock();
             this.addOutput(chatId, piece);
             afterTool = false;
           }
@@ -871,6 +877,8 @@ class ChatService implements Chats {
           reason = event.reason;
           endSessionId = event.sessionId ?? undefined;
           endMessage = event.message;
+          endUsage = event.usage;
+          lastPiece ??= this.clock();
           break;
         }
       }
@@ -882,6 +890,11 @@ class ChatService implements Chats {
       const finalText = replyText.trim();
       const failed = reason !== "done";
       const replyId = this.newMessageId();
+      const tookMs =
+        turnStart === undefined || lastPiece === undefined
+          ? undefined
+          : Math.max(0, lastPiece - turnStart);
+      const tokens = tokensOf(endUsage);
       const replyPayload = messageFactPayload({
         id: replyId,
         role: "agent",
@@ -896,6 +909,8 @@ class ChatService implements Chats {
               ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
             }
           : {}),
+        ...(tookMs === undefined ? {} : { tookMs }),
+        ...(tokens === undefined ? {} : { tokens }),
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
@@ -923,6 +938,8 @@ class ChatService implements Chats {
               ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
             }
           : {}),
+        ...(tookMs === undefined ? {} : { tookMs }),
+        ...(tokens === undefined ? {} : { tokens }),
         time: replyFact.time,
         seq: replyFact.seq,
       };
@@ -1069,6 +1086,16 @@ class ChatService implements Chats {
       this.endQuestion(chatId, active, questionId, "closed");
     }
   }
+}
+
+/**
+ * The tokens a reply used: the input and output tokens its agent reported for
+ * the turn. None reported (or all zero) is no number, never a guess.
+ */
+function tokensOf(usage: AgentUsage | undefined): number | undefined {
+  if (usage === undefined) return undefined;
+  const total = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+  return total > 0 ? total : undefined;
 }
 
 function requireText(value: unknown, label: string): string {

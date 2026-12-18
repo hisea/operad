@@ -80,6 +80,16 @@ export interface ChatMessage {
   readonly failureMessage?: string | undefined;
   /** The round answering this message starts a new agent session. */
   readonly newSession?: boolean | undefined;
+  /**
+   * How long an agent reply took, in milliseconds, from the start of the turn to
+   * the last piece of its text; absent on other messages and on old replies.
+   */
+  readonly tookMs?: number | undefined;
+  /**
+   * The tokens an agent reply used: the input and output tokens its agent
+   * reported for the turn. Absent when the agent reported none.
+   */
+  readonly tokens?: number | undefined;
   readonly time: number;
   readonly seq: number;
 }

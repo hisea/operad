@@ -51,6 +51,7 @@ async function setup(
     readonly model?: string;
     readonly effort?: string;
     readonly vars?: Record<string, string>;
+    readonly watchLevel?: () => () => void;
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -68,6 +69,7 @@ async function setup(
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.effort === undefined ? {} : { effort: options.effort }),
+    ...(options.watchLevel === undefined ? {} : { watchLevel: options.watchLevel }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -626,6 +628,39 @@ describe("the codex adapter", () => {
     await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
+    const { end } = await running;
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("lowered to ask");
+    expect(permissionOutcome(env)).toBeUndefined();
+    await waitForGone(pid);
+  });
+
+  test("a lowered live level is found by the timer when the directory watch misses it", async () => {
+    const clock = manualClock();
+    const env = await setup("permission-gate", {
+      clock,
+      vars: { FAKE_CODEX_COMMAND: "touch hi" },
+      watchLevel: () => () => undefined,
+    });
+    const directory = join(env.root, "chat");
+    mkdirSync(directory, { recursive: true });
+    const levelFile = join(directory, "access.json");
+    const base = { denyPaths: [directory] };
+    writeFileSync(levelFile, JSON.stringify({ access: base, level: "full" }));
+    const session = await env.adapter.start({
+      cwd: env.root,
+      prompt: "x",
+      access: { level: "full", levelFile, denyPaths: [directory] },
+    });
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    const pid = await waitForPid(env.marker);
+    // The check by the timer finds nothing while the level is full.
+    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
+    clock.fireTimeoutsOf(500);
+    writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
+    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
+    clock.fireTimeoutsOf(500);
     const { end } = await running;
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("lowered to ask");

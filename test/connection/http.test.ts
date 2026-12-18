@@ -3,7 +3,7 @@ import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
 import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
-import { writeSettings } from "./support.ts";
+import { post, writeSettings } from "./support.ts";
 import { USAGE, chatEvent, follow, outputReaches, httpFixture, raw, toAcceptance, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -230,6 +230,60 @@ describe("chats", () => {
       ["agent", "hi there"],
     ]);
     expect(chat.agent).toBe("fake");
+    await f.stop();
+  });
+
+  test("an agent's reply carries how long it took and its tokens, to the chat and to read_task", async () => {
+    const f = await httpFixture();
+    const task = await openOne(f);
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    f.setChatNow(10_000);
+    const round = f.chats.sendMessage(task, { text: "start" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    f.setChatNow(10_500);
+    session.text("first ");
+    await outputReaches(f, task, "first ");
+    f.setChatNow(12_250);
+    session.text("last");
+    await outputReaches(f, task, "first last");
+    // Work after the last piece of text is not part of the time.
+    f.setChatNow(99_000);
+    session.end("done", { usage: { inputTokens: 1_200, outputTokens: 300, cacheReadTokens: 50_000 } });
+    await round;
+    const chat = await f.api.readChat(task);
+    const reply = chat.messages.at(-1);
+    expect(reply).toMatchObject({ from: "agent", text: "first last", tookMs: 2_250, tokens: 1_500 });
+    expect(chat.messages[0]?.tookMs).toBeUndefined();
+    expect(chat.messages[0]?.tokens).toBeUndefined();
+
+    const answer = await post(f.server.url, f.session, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "read_task", arguments: { task } },
+    });
+    const body = (await answer.json()) as {
+      result?: { structuredContent?: { chat?: { text: string; took_ms?: number; tokens?: number }[] } };
+    };
+    const read = body.result?.structuredContent?.chat?.at(-1);
+    expect(read).toMatchObject({ text: "first last", took_ms: 2_250, tokens: 1_500 });
+    await f.stop();
+  });
+
+  test("a reply whose agent reported no tokens has none, and a reply with no text still has a time", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    f.setChatNow(5_000);
+    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    f.setChatNow(5_400);
+    f.adapter.lastSession?.end("done", { usage: { costMicros: null } });
+    await round;
+    const reply = (await f.api.readChat("project-alpha")).messages.at(-1);
+    expect(reply?.tokens).toBeUndefined();
+    expect(reply?.tookMs).toBe(400);
     await f.stop();
   });
 

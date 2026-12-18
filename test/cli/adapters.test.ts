@@ -23,6 +23,11 @@ describe("making an agent adapter", () => {
     expect((adapter as unknown as Configured).options.model).toBeUndefined();
   });
 
+  test("passes agy the person's read-only tool list", () => {
+    const adapter = makeAdapter("agy", { readOnlyTools: ["read_file"] });
+    expect(Reflect.get((adapter as unknown as Configured).options, "readOnlyTools")).toEqual(["read_file"]);
+  });
+
   test("refuses an agent name no adapter has", () => {
     expect(() => makeAdapter("nobody")).toThrow('no agent is named "nobody"');
   });
@@ -45,5 +50,18 @@ describe("making an agent adapter", () => {
       model: "opencode-go/deepseek-v4.1-flash",
     });
     expect((claude as unknown as Configured).options.model).toBe("sonnet");
+  });
+
+  test("makes agy's adapter with the person's read-only tool list from the home's settings", () => {
+    const settings = {
+      agents: {
+        agy: { sessions: 2, wallTimeSecs: 7200, stallSecs: 900, model: "gemini-4-neon-high", readOnlyTools: ["read_file"] },
+      },
+    };
+    const [agy] = makeHomeAdapters(["agy"], settings, "/tmp/home");
+    expect((agy as unknown as Configured).options).toMatchObject({
+      model: "gemini-4-neon-high",
+      readOnlyTools: ["read_file"],
+    });
   });
 });

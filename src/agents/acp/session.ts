@@ -438,10 +438,17 @@ export interface AcpRunOptions {
   readonly config?: readonly { readonly configId: string; readonly value: string }[] | undefined;
   readonly mcpServers?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly resumeSession?: string | undefined;
+  /** A command the agent must offer before the prompt is sent (`AcpClientOptions.requireCommand`). */
+  readonly requireCommand?: string | undefined;
   readonly secrets?: readonly string[] | undefined;
   readonly now: () => number;
   readonly clock: Clock;
   readonly cancelGraceMs?: number | undefined;
+  /**
+   * A follow-up prompt sent once in the same session when a turn ends
+   * `end_turn` with no message text; unset leaves the turn as it was.
+   */
+  readonly followUpWithoutText?: string | undefined;
   readonly mapCall: (
     name: string,
     input: Record<string, unknown>,
@@ -552,12 +559,15 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       runtime.end("cancelled", { sessionId: options.resumeSession ?? null });
       return;
     }
+    const followUpPrompt = options.followUpWithoutText;
+    let followedUp = false;
     client = new AcpClient({
       cwd: options.cwd,
       prompt: [{ type: "text", text: options.prompt }],
       ...(options.resumeSession === undefined ? {} : { resumeSession: options.resumeSession }),
       ...(options.config === undefined ? {} : { config: options.config }),
       ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
+      ...(options.requireCommand === undefined ? {} : { requireCommand: options.requireCommand }),
       clientName: "operad",
       clientVersion: "0.1.0",
       onReady: (sessionId) => {
@@ -566,6 +576,17 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       onUpdate: (update) => {
         tracker.update(update);
       },
+      ...(followUpPrompt === undefined
+        ? {}
+        : {
+            nextPrompt: (stopped) => {
+              if (stopped.stopReason !== "end_turn") return undefined;
+              if (finalText.trim().length > 0) return undefined;
+              if (followedUp) return undefined;
+              followedUp = true;
+              return [{ type: "text", text: followUpPrompt }];
+            },
+          }),
       onPermission: async (request) => {
         const running = client;
         if (running === undefined) return false;

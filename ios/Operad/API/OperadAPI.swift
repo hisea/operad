@@ -316,9 +316,15 @@ public struct Message: Codable, Sendable, Equatable {
     public var attachments: [Attachment]
     /// The agent ended its reply without finishing.
     public var failed: Bool?
+    /// How long an agent's reply took, in milliseconds, from the start of its turn to its last
+    /// piece. Absent when not known.
+    public var tookMs: Int?
+    /// The input and output tokens an agent's reply used, as its agent reported them. Absent when
+    /// the agent reported none.
+    public var tokens: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -326,6 +332,8 @@ public struct Message: Codable, Sendable, Equatable {
         self.sender = sender
         self.attachments = attachments
         self.failed = failed
+        self.tookMs = tookMs
+        self.tokens = tokens
         self.time = time
     }
 }

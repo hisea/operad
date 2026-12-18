@@ -116,6 +116,25 @@ test("reads the chat, follows from its last event id and applies the events in o
   expect(app.shows("id:yes:q1")).toBe(false);
 });
 
+test("an agent's reply shows its time and tokens under it, and a reply that has neither shows no line", async () => {
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { tookMs: 228_000, tokens: 86_000 }),
+        message("m3", "Also done.", { tookMs: 45_000 }),
+        message("m4", "Nothing known."),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m4");
+  expect(app.shows("text:3m 48s · 86k tokens")).toBe(true);
+  expect(app.shows("text:45s")).toBe(true);
+  expect(app.shows("id:stat:m4")).toBe(false);
+  expect(app.shows("id:stat:m1")).toBe(false);
+});
+
 test("a refused read shows the server's line instead of the chat, and follows nothing", async () => {
   const w = world();
   w.answers["readChat"] = () => ({ refusal: { status: 404, message: 'chat "chat-task-aaaa" is not known' } });

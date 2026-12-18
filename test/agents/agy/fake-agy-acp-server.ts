@@ -8,15 +8,15 @@
  * gated modes wait for); `FAKE_AGY_VERSION`; `FAKE_AGY_LOGIN` (`out`:
  * `models` says to sign in and exits 1; `broken`: it fails with no sign-in
  * answer); `FAKE_AGY_SESSION`, `FAKE_AGY_LOAD_SESSION`, `FAKE_AGY_TEXT`,
- * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`.
+ * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`, `FAKE_AGY_AGENT` (see `commandsUpdate`).
  *
  * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
  * `unknown-tool`, `tool-detail`, `text-blocks` (two streamed text blocks with a
- * tool call between them), `gated`, `cancel`, `stall`, `wall`, `no-load`,
- * `signed-out`, `config-error`.
+ * tool call between them), `chunks`, `silent-then-text`, `silent`, `gated`,
+ * `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
  */
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const argv = process.argv.slice(2);
@@ -64,12 +64,50 @@ if (geminiDir !== undefined) {
     // The step did not make a settings file.
   }
 }
-record({ type: "start", argv, cwd: process.cwd(), geminiDir: geminiDir ?? null, permissions: permissions ?? null });
+const agent = after("--agent");
+let agentFile: string | null = null;
+if (geminiDir !== undefined && agent !== undefined) {
+  try {
+    agentFile = readFileSync(`${geminiDir}/config/agents/${agent}.md`, "utf8");
+  } catch {
+    // No such agent: the real agy falls back to its default agent.
+  }
+}
+record({
+  type: "start",
+  argv,
+  cwd: process.cwd(),
+  geminiDir: geminiDir ?? null,
+  permissions: permissions ?? null,
+  agent: agent ?? null,
+  agentFile,
+  configAgents: geminiDir === undefined || !existsSync(`${geminiDir}/config/agents`) ? null : readdirSync(`${geminiDir}/config/agents`).sort(),
+});
+
+/**
+ * The commands the session offers, as the real agy lists them after
+ * `session/new`: a found agent's marker skill among them. `FAKE_AGY_AGENT`:
+ * `fallback` offers the default agent's commands, `silent` sends no list, and
+ * `early` sends the list before the answer to `session/new`.
+ */
+function commandsUpdate(): void {
+  if (process.env.FAKE_AGY_AGENT === "silent") return;
+  const found = agentFile !== null && process.env.FAKE_AGY_AGENT !== "fallback";
+  update({
+    sessionUpdate: "available_commands_update",
+    availableCommands: [
+      { name: "plan", description: "Plan carefully before executing a task." },
+      ...(found && agent !== undefined ? [{ name: `${agent}-marker`, description: "marker" }] : []),
+      ...(found ? [] : [{ name: "schedule", description: "Run an instruction on a schedule." }]),
+    ],
+  });
+}
 
 let nextId = 1;
 const pending = new Map<number, (message: Record<string, unknown>) => void>();
 let promptId: number | null = null;
 let promptSession: string | null = null;
+let promptTurns = 0;
 let cancelResolve: (() => void) | null = null;
 
 function send(value: Record<string, unknown>): void {
@@ -197,6 +235,7 @@ async function gated(): Promise<void> {
 
 async function prompted(id: number, params: Record<string, unknown>): Promise<void> {
   promptId = id;
+  promptTurns += 1;
   promptSession = typeof params["sessionId"] === "string" ? params["sessionId"] : null;
   record({ type: "prompt", prompt: promptText(params["prompt"]), sessionId: promptSession });
 
@@ -336,7 +375,29 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     return;
   }
 
-  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
+  const silentTurn =
+    mode === "silent" ||
+    mode === "silent-twice" ||
+    (mode === "silent-then-text" && promptTurns === 1);
+  if (!silentTurn) {
+    if (mode === "chunks") {
+      // What agy 1.6.0 sends after a run of tool calls: its words only in
+      // `agent_message_chunk` updates that carry a `messageId`, split in two.
+      const messageId = "fake-message-1";
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "The file holds hi." },
+        messageId,
+      });
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "\n\n```findings\n[]\n```" },
+        messageId,
+      });
+    } else {
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
+    }
+  }
   update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
   finish(id, "end_turn");
 }
@@ -375,12 +436,14 @@ lines.on("line", (line) => {
       });
       break;
     case "session/new":
+      if (process.env.FAKE_AGY_AGENT === "early") commandsUpdate();
       result(id, {
         sessionId: SESSION,
         models: { availableModels: [{ modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" }] },
         modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] },
         configOptions: configOptions(),
       });
+      if (process.env.FAKE_AGY_AGENT !== "early") commandsUpdate();
       break;
     case "session/load": {
       if (process.env.FAKE_AGY_MODE === "no-load") {

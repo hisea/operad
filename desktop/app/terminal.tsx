@@ -5,12 +5,14 @@
 // server in use, so an ended terminal keeps its tab and output until it is
 // closed. The server serves terminals only to its own computer; another
 // server's refusal is shown as it is.
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { Input, Terminal } from "nsh/base";
 import type { OperadClient, Project } from "../src/api/operad-api";
 import { shownOf, terminalName, type Terminals } from "../src/logic/terminals";
+import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
-import { Button, Muted, Refusal, Title } from "./pages";
+import { currentTheme } from "./theme";
+import { Button, Icon, Problem as Refusal, Weak as Muted } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
 function TerminalScreenView(props: { readonly terminals: Terminals; readonly id: string }) {
@@ -20,7 +22,9 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   return (
     <Terminal
       testID={`screen:${id}`}
-      class="flex-1 rounded-md bg-muted p-1"
+      class="flex-1 bg-sheet px-4 pb-2"
+      palette={terminalPalette(currentTheme())}
+      fontFamily={currentTheme().font.mono}
       accessibilityLabel={WORDS.terminal}
       ref={(screen) => {
         detach?.();
@@ -58,8 +62,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
   });
   return (
     <View class="flex-1 gap-3">
-      <Title text={WORDS.terminal} />
-      <View class="flex-row flex-wrap items-center gap-2">
+      <View class="flex-row flex-wrap items-center gap-1 px-4 pt-3">
         {() =>
           [{ id: "", name: WORDS.home }, ...projects().map((project) => ({ id: project.id, name: project.name ?? project.id }))].map((place) => (
             <View
@@ -67,14 +70,14 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               accessibilityState={{ checked: where() === place.id }}
               testID={`where:${place.id === "" ? "home" : place.id}`}
               onPress={() => where.set(place.id)}
-              class={where() === place.id ? "rounded-md bg-primary px-2 py-1" : "rounded-md border border-border px-2 py-1"}
+              class={where() === place.id ? "h-7 justify-center rounded-(--radius-8) bg-fill px-[11px]" : "h-7 justify-center rounded-(--radius-8) px-[11px]"}
             >
-              <Text class={where() === place.id ? "text-sm text-primary-foreground" : "text-sm text-foreground"}>{place.name}</Text>
+              <Text class={where() === place.id ? "text-[13px] font-medium text-ink" : "text-[13px] text-weak"}>{place.name}</Text>
             </View>
           ))
         }
       </View>
-      <View class="flex-row items-center gap-2">
+      <View class="flex-row items-center gap-2 px-4">
         <Input
           testID="command"
           placeholder={WORDS.shell}
@@ -82,9 +85,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
           value={command()}
           onChange={({ value }) => command.set(value)}
           onSubmit={() => void start()}
-          class="flex-1 rounded-md border border-border px-2 py-1 text-sm text-foreground"
+          class="h-(--size-control) flex-1 rounded-(--radius-8) bg-fill px-3 font-mono text-[13px] text-ink placeholder:text-weak"
         />
-        <Button label={WORDS.newTerminal} testID="new-terminal" onPress={() => void start()} />
+        <Button label={WORDS.newTerminal} testID="new-terminal" kind="pri" onPress={() => void start()} />
       </View>
       {() => {
         props.version();
@@ -100,12 +103,12 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
         const shown = shownOf(list, chosen());
         if (shown === undefined) return <Muted text={WORDS.empty} />;
         return (
-          <View role="tablist" class="flex-row flex-wrap gap-2">
+          <View role="tablist" class="flex-row flex-wrap gap-0.5 px-4">
             {list.map((terminal) => {
               const name = terminalName(terminal);
               const selected = terminal.id === shown.id;
               return (
-                <View class={selected ? "max-w-full flex-row items-center rounded-md bg-muted" : "max-w-full flex-row items-center rounded-md"}>
+                <View class={selected ? "max-w-full flex-row items-center rounded-(--radius-8) bg-fill" : "max-w-full flex-row items-center rounded-(--radius-8)"}>
                   <View
                     role="tab"
                     accessibilityState={{ selected }}
@@ -113,7 +116,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                     onPress={() => chosen.set(terminal.id)}
                     class="min-w-0 shrink px-2 py-1"
                   >
-                    <Text class={selected ? "line-clamp-1 text-sm font-medium text-foreground" : "line-clamp-1 text-sm text-muted-foreground"}>
+                    <Text class={selected ? "line-clamp-1 text-[13px] font-medium text-ink" : "line-clamp-1 text-[13px] text-weak"}>
                       {name}
                     </Text>
                   </View>
@@ -124,7 +127,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                     onPress={() => void props.terminals().close(terminal.id)}
                     class="px-2 py-1"
                   >
-                    <Text class="text-sm text-muted-foreground">×</Text>
+                    <Icon name="x" color={token("weak")} />
                   </View>
                 </View>
               );

@@ -1,8 +1,10 @@
 /**
  * The agy adapter: starts the user's own Antigravity CLI as an ACP server in a
- * temporary Gemini directory whose settings carry the profile's path rules.
+ * temporary Gemini directory whose settings carry the profile's path rules. A
+ * read-only run gets its own agent there, whose tools all read or ask.
  */
 
+import { randomBytes } from "node:crypto";
 import type {
   AgentAdapter,
   AgentMcpServer,
@@ -29,10 +31,12 @@ import {
 } from "../acp/session.ts";
 import type { AcpEnd, AcpPermissionRequest } from "../acp/acp.ts";
 import { mapAgyCall, agyVerdict } from "./refusal.ts";
-import { createAgySettingsDir, removeAgySettingsDir } from "./settings.ts";
+import { agyReadOnlyMarker, createAgySettingsDir, removeAgySettingsDir, type AgyReadOnlyAgent } from "./settings.ts";
+import { AGY_TOOL_TABLE, readOnlyToolsProblem } from "./tools.ts";
 
 export * from "./settings.ts";
 export * from "./refusal.ts";
+export * from "./tools.ts";
 
 /** The oldest Antigravity this adapter's ACP shapes were read from. */
 export const AGY_FLOOR = "1.5.30";
@@ -43,6 +47,12 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
 
 const SIGN_IN_HINT =
   /please sign in|not currently signed in|not signed in|authentication required|run [`'"]?agy login|sign in to view/i;
+
+/** The one follow-up prompt a turn that ended with no answer gets. */
+export const NO_ANSWER_FOLLOW_UP =
+  "Your last turn gave no answer. Write your final answer now, without running any more tools.";
+/** The one line a run fails with when the agent ended without an answer. */
+export const NO_ANSWER_MESSAGE = "the agent ended without an answer";
 
 /** Whether a message Antigravity wrote says the person is signed out. */
 export function signedOutMessage(message: string): boolean {
@@ -65,6 +75,12 @@ export interface AgyAdapterOptions {
   readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
   /** Tells the caller that a one-time permission was used; a false answer refuses it. */
   readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+  /**
+   * The person's narrower tool list for a read-only run (`agents.agy.readOnlyTools`
+   * in `agents.json`); unset uses the list in `agy-tools.json`. A list naming an
+   * unheld or unknown tool fails the run before agy starts.
+   */
+  readonly readOnlyTools?: readonly string[] | undefined;
 }
 
 function commandOf(setting: unknown): readonly string[] {
@@ -153,17 +169,45 @@ export class AgyAdapter implements AgentAdapter {
       runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
       return;
     }
-    if (
-      profile.readOnly === true ||
-      (profile.level !== undefined && profile.level !== "full")
-    ) {
+    const readOnly = profile.readOnly === true;
+    if (!readOnly && profile.level !== undefined && profile.level !== "full") {
       runtime.end("failed", {
         sessionId: resumeSession ?? null,
         message:
-          "agy carries only the full access level and cannot enforce readOnly or a lower level",
+          "agy carries only the full access level and readOnly, and cannot enforce a lower level",
       });
       return;
     }
+    if (readOnly && resumeSession !== undefined) {
+      // A loaded session keeps the agent it was opened with, whatever
+      // `--agent` names, so a read-only one cannot be checked again.
+      runtime.end("failed", {
+        sessionId: resumeSession,
+        message: "agy cannot continue a session under readOnly; start a new one",
+      });
+      return;
+    }
+    let readOnlyAgent: AgyReadOnlyAgent | undefined;
+    if (readOnly) {
+      const table = AGY_TOOL_TABLE;
+      const tools = this.options.readOnlyTools ?? table.readOnlyAgent.tools;
+      if (this.options.readOnlyTools !== undefined) {
+        // The person's list narrows the shipped one; an unheld or unknown tool is refused.
+        const problem = readOnlyToolsProblem(tools, table, "agents.agy.readOnlyTools");
+        if (problem !== undefined) {
+          runtime.end("failed", { sessionId: null, message: problem });
+          return;
+        }
+      }
+      readOnlyAgent = {
+        // A name a project cannot guess, so no agent of its own takes its place.
+        name: `operad-read-only-${randomBytes(8).toString("hex")}`,
+        description: table.readOnlyAgent.description,
+        instructions: table.readOnlyAgent.instructions,
+        tools,
+      };
+    }
+    const agentName = readOnlyAgent?.name;
     let command: readonly string[];
     try {
       command = commandOf(this.options.command);
@@ -202,6 +246,7 @@ export class AgyAdapter implements AgentAdapter {
           : { geminiDir: this.options.geminiDir }),
         cwd: request.cwd,
         signal: runtime.signal,
+        ...(readOnlyAgent === undefined ? {} : { readOnlyAgent }),
       });
     } catch (error) {
       runtime.end("failed", {
@@ -243,7 +288,9 @@ export class AgyAdapter implements AgentAdapter {
         "--disable-telemetry",
         "--gemini-dir",
         settingsDir,
+        ...(agentName === undefined ? [] : ["--agent", agentName]),
       ],
+      ...(agentName === undefined ? {} : { requireCommand: agyReadOnlyMarker(agentName) }),
       ...(this.options.env === undefined ? {} : { env: this.options.env }),
       ...(sequence.length === 0 ? {} : { config: sequence }),
       ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),
@@ -251,6 +298,7 @@ export class AgyAdapter implements AgentAdapter {
       secrets,
       now,
       clock,
+      followUpWithoutText: NO_ANSWER_FOLLOW_UP,
       ...(this.options.cancelGraceMs === undefined
         ? {}
         : { cancelGraceMs: this.options.cancelGraceMs }),
@@ -265,7 +313,7 @@ export class AgyAdapter implements AgentAdapter {
       onCleanup: async () => {
         await removeAgySettingsDir(settingsDir, this.options.geminiDir);
       },
-      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
+      mapEnd: ({ end, exit, text, context, stopRequested }): AcpEndMapping => {
         const sessionId = sessionIdOf(end, resumeSession);
         if (stopRequested) return { reason: "cancelled", sessionId };
         if (end === undefined) {
@@ -305,6 +353,14 @@ export class AgyAdapter implements AgentAdapter {
           };
         }
         if (end.stopReason === "end_turn") {
+          if (text.trim().length === 0) {
+            return {
+              reason: "failed",
+              sessionId,
+              ...(usage === undefined ? {} : { usage }),
+              message: NO_ANSWER_MESSAGE,
+            };
+          }
           return {
             reason: "done",
             sessionId,

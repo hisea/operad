@@ -560,6 +560,8 @@
           "sender": { "$ref": "#/components/schemas/Sender" },
           "attachments": { "type": "array", "items": { "$ref": "#/components/schemas/Attachment" } },
           "failed": { "type": "boolean", "description": "The agent ended its reply without finishing." },
+          "tookMs": { "type": "integer", "minimum": 0, "description": "How long an agent's reply took, in milliseconds, from the start of its turn to its last piece. Absent when not known." },
+          "tokens": { "type": "integer", "minimum": 0, "description": "The input and output tokens an agent's reply used, as its agent reported them. Absent when the agent reported none." },
           "time": { "type": "integer" }
         },
         "required": ["id", "from", "text", "attachments", "time"],

@@ -7,6 +7,7 @@
 
 import { MCP_TOOL, match, type AccessProfile, type ToolCall, type Verdict } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
+import { AGY_TOOL_TABLE } from "./tools.ts";
 
 /** The first string among `names`, as Antigravity writes its argument keys. */
 function field(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
@@ -137,6 +138,13 @@ export function agyVerdict(
   const mapped = mapAgyCall(toolName, record);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
   if (operadMcp(toolName, record)) return { call, verdict: { allow: true } };
+  // In code whatever `agy-tools.json` says: under readOnly an unheld tool is refused.
+  if (profile.readOnly === true && AGY_TOOL_TABLE.tools[lower]?.hold === "unheld") {
+    return {
+      call,
+      verdict: DENIED(`is refused: Antigravity's tool "${toolName}" is not given to a read-only run`, "readOnly"),
+    };
+  }
   if (INERT_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (
     mapped.mapped !== "bash" &&

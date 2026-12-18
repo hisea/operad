@@ -83,4 +83,44 @@ export const WORDS = {
   closeTerminal: "Close terminal",
   ended: "ended",
   exitCode: "exit code",
+
+  // ADR 0002 D2: the desktop design's words (owner, 2026-12-17).
+  themeLight: "Light",
+  themeDark: "Dark",
+  themePaper: "Paper",
+  themePaperDark: "Paper dark",
+  keepRunning: "Keep operad running on this computer?",
+  keepRunningDetail:
+    "Tasks and bots go on after you close the window, and start again when you log in. You can turn this off in System Settings.",
+  // Pairing (Pair board): "Run `operad pair` on the computer with the server, then paste its link here."
+  pairRun: "Run",
+  pairCommand: "operad pair",
+  pairHint: "on the computer with the server, then paste its link here.",
+  cancel: "Cancel",
+  back: "Back",
+} as const;
+
+/** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */
+export const THEME_REFUSAL_WORDS = {
+  nameNotLowercase: (name: string): string => `the name ${name} is not lowercase letters, digits and dashes`,
+  notJson: "it is not JSON",
+  notObject: "it is not a JSON object",
+  notString: (key: string): string => `${key} is not a string`,
+  extensionsNotObject: "$extensions is not an object",
+  ownExtensionsNotObject: (extension: string): string => `$extensions.${extension} is not an object`,
+  extendsNotBuiltIn: (base: string, builtIns: string): string => `extends ${base} is not ${builtIns}`,
+  notAllowed: (path: string): string => `${path} is not allowed`,
+  notGroup: (key: string): string => `${key} is not a group of the theme`,
+  notObjectAt: (group: string): string => `${group} is not an object`,
+  typeNot: (path: string, type: string): string => `${path}.$type is not ${type}`,
+  notToken: (path: string): string => `${path} is not a token of the theme`,
+  noValueMarker: (path: string): string => `${path} has no $value`,
+  invalidValue: (path: string, shown: string, type: string): string => `${path}: ${shown} is not a ${type}`,
+  noValue: (path: string): string => `${path} has no value`,
+  loop: (chain: string): string => `${chain} is a loop`,
+  namesNoToken: (path: string, value: string): string => `${path}: ${value} names no token`,
+  otherGroup: (path: string, value: string): string => `${path}: ${value} is of another group`,
+  missing: (path: string): string => `${path} is missing`,
+  contrast: (text: string, on: string, ratio: string, min: number): string => `${text} on ${on} is ${ratio}:1, below ${min}:1`,
+  noSuchTheme: (id: string, suffix: string): string => `${id}${suffix}: there is no such theme`,
 } as const;
