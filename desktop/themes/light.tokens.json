@@ -9,24 +9,24 @@
   "color": {
     "$type": "color",
     "ground": {
-      "$value": "#F2F2F4",
-      "$description": "The window: sidebar and lists sit directly on it. Hosts ink, mid, weak and now text."
+      "$value": "#E7E7EC",
+      "$description": "The tint of the sidebar material, and the window where the system has no material. Hosts ink, mid, weak and now text."
     },
     "sheet": {
       "$value": "#FFFFFF",
-      "$description": "The one open thing (the paper), the selected list row, menus and dialogs. Hosts ink, mid, weak, now, err, ok and warn text."
+      "$description": "The one open thing (the paper), the selected row of a list, menus and dialogs. Hosts ink, mid, weak, now, err, ok and warn text."
     },
     "fill": {
       "$value": "#F4F4F6",
-      "$description": "Inputs, secondary buttons, code blocks, the person's own messages, id chips. Hosts ink, mid, weak, err and ok text."
+      "$description": "Inputs, secondary buttons, code blocks, messages to the agent, id chips, hover on the sheet (a table row). Hosts ink, mid, weak, err and ok text."
     },
     "hov": {
-      "$value": "#E8E8EC",
+      "$value": "#DADAE1",
       "$description": "Hover on ground, the current page in the sidebar, the quiet send button. Hosts ink, mid and weak text."
     },
     "edge": {
       "$value": "#E6E6EA",
-      "$description": "The 1px edge of the sheet and the row lines of a table. About 1.2:1: a divider only, never the only outline of a control."
+      "$description": "The 1px edge of the sheet and the lines of a table or of findings in a chat. About 1.2:1: a divider only, never the only outline of a control."
     },
     "faint": {
       "$value": "#DCDCE2",
@@ -41,7 +41,7 @@
       "$description": "Secondary sentences and quiet button labels. Reads on ground, sheet, fill, hov and tint."
     },
     "weak": {
-      "$value": "#65656F",
+      "$value": "#5B5B65",
       "$description": "Times, ids, labels, placeholders. Reads on ground, sheet, fill and hov."
     },
     "pri": {
@@ -77,7 +77,7 @@
       "$description": "An invalid field and the confirmation of a risky action. Hosts ink text."
     },
     "warn": {
-      "$value": "#A65C00",
+      "$value": "#9C5600",
       "$description": "Usage that is nearly spent. Reads as text on ground and sheet."
     },
     "ok": {

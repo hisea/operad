@@ -1,34 +1,30 @@
 # desktop
 
-The desktop app (React on Electrobun), rewritten for this repository's fixed
+The desktop app on Native Shell (nsh), rewritten for this repository's fixed
 HTTP interface in step 7 of `docs/backlog/rewrite.md`. It must run on macOS and
-Windows. It is copied from the old operad-desktop app where that was worth
-keeping (the shell, the keychain, updates, the styles' tokens, their tests),
-never imported. The old app is retired.
+Windows. It keeps the old operad-desktop app's identity, settings folder and
+design tokens where that was worth keeping; its code is written again, never
+imported. The old app is retired.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
-| `src/logic/` | the logic both apps share, free of Bun, Electrobun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the Native Shell app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
+| `src/logic/` | the app's logic, free of Bun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
 | `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
 | `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
+| `operad-path-check/` | the check that `app/operad.ts` finds `operad` through PATH's absolute folders |
 | `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
 | `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
-| `src/bun/` | the shell, the Electrobun main process: the window, the tray, starting `operad serve`, pairing, updates (to be removed) |
-| `src/mainview/` | the Electrobun window (React): one page per fixed resource and one chat page (to be removed) |
-| `test/` | `bun:test`: `test/logic/` the shared logic, `test/bun/` the shell, `test/view/` the window on happy-dom with a fake of the generated client |
-
-Only `src/bun/index.ts`, `src/mainview/electrobun.ts` and `src/mainview/main.tsx`
-import Electrobun; everything they call is a plain module with tests.
+| `test/` | `bun:test`: `test/logic/` the logic's tests, and `test/fake.ts`, the fake of the generated client shared by the tests |
 
 ## The Native Shell app
 
-`app/` replaces the Electrobun app (owner, 2026-12-17); both live here until a
-later task removes the Electrobun code. It keeps the identity
-`io.operad.desktop`, the name "operad" and the old app's settings folder
-(`desktop.json`, which also notes `askedService` once the person was asked).
+The app is `app/` on Native Shell (nsh) (owner, 2026-12-17). It keeps the
+identity `io.operad.desktop`, the name "operad" and the old app's settings
+folder (`desktop.json`, which also notes `askedService` once the person was
+asked).
 
 - **The server.** The app never starts `operad serve`. When no server answers
   on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad-next`), it
@@ -122,62 +118,46 @@ cd app && nsh check && nsh test   # verify-desktop.sh runs both, chat-check and 
 cd app && nsh run App.tsx         # the app, in a development host
 ```
 
-## How the window reaches the server
+## Requests and pairing
 
-The window builds every request with the generated client. Its `fetch` hands
-the request to the shell over Electrobun's RPC (the page is on another origin
-than the server, which sends no CORS headers); the shell sends it to the server
-in use with the token, so the token never reaches the window. The shell
-sends only paths under `/v1/` on the server's own origin, and refuses any other. A chat's stream
-comes back as `chunk` events and is read with the generated `readEvents`.
+Only the generated client forms requests. It sends them through `serverFetch`
+(`src/logic/request.ts`): only to the paired server's origin under `/v1/`,
+never following a redirect, so the token reaches no other origin or path. A
+chat's stream is read with the generated `readEvents`.
 
-The window never asks the shell to open a URL. For the inbox's login link it
-names the item; the shell reads that item from the server itself and opens
-its link only if it is https (`src/logic/links.ts`). The tray does the same.
+The token is kept in the system keychain through `nsh-keychain`, service
+`io.operad.desktop`, account the server's address (macOS Keychain or Windows
+Credential Manager), and only after the server took it. A token the server
+refuses is dropped and pairing is shown. The choice of server is in
+`desktop.json` in the old app's settings folder
+(`~/Library/Application Support/operad-desktop/` on macOS,
+`%APPDATA%\operad-desktop\` on Windows, `~/.config/operad-desktop/` on Linux).
+The old app's files there (`settings.json`, `themes/` and `bin/`) are left as
+they are: this app does not read or overwrite them. The old app is retired.
 
-## The server and pairing
-
-- **This computer**: the shell reads `serve.json` in the server's home
-  (`OPERAD_HOME`, else `~/.operad-next`) and asks that address. When none
-  answers it starts `operad serve` detached (it outlives the app), in the
-  person's home folder (the repository's root when run from source), its output in
-  the home's `desktop-serve.log`. `operad` is the command on the login shell's
-  PATH, else this repository's `bin/operad.ts` when the app runs from source.
-  The app's token is made with `operad serve token --client "operad desktop"`.
-- **Another computer**: paste the link `operad pair` shows there
-  (`operad://pair?url=…&token=…`), or its address and a token. The server must
-  take the token before it is kept.
-
-Tokens are kept where the old app kept them: the macOS login keychain, service
-`io.operad.desktop`, account the server's address. An old app's entry for the
-same address is read as this app's token; a token the server refuses is dropped
-and pairing is shown. Windows has no `security` command; there the tokens are in
-`%APPDATA%\operad-desktop\tokens.json`. That file's privacy relies only on the
-ACL of the person's profile folder (the person, SYSTEM and the administrators):
-Windows ignores the file's POSIX mode and the app sets no ACL of its own.
-Elsewhere the file is 0600. The choice of server is in `desktop.json` in the
-old app's settings folder (`~/Library/Application Support/operad-desktop/` on
-macOS). The old app's files there (`settings.json`, `themes/` and `bin/`) are
-left as they are: this app does not read or overwrite them. The old app is
-retired.
+For the inbox's login link the app reads the item from the server itself and
+opens its link only if it is https (`src/logic/links.ts`).
 
 ## Run and check
 
+From the repository root:
+
 ```sh
-bash scripts/verify-desktop.sh   # from the root: install, type check, bun test
-cd desktop && hutch run start    # build the window with Vite and open the app
+bash scripts/verify-desktop.sh   # install, type check, bun test, native modules, app
 ```
 
-Electrobun comes from hutch (as in the old app), not from npm: `hutch electrobun
-prepare` writes its SDK to `.hutch/devkit`, which `tsconfig.shell.json` and
-`vite.config.ts` read. `tsconfig.json` checks everything else without it.
+From `desktop/`:
+
+```sh
+cd app && nsh run App.tsx         # the app, in a development host
+```
 
 `src/api/operad-api.ts` is also compiled by the root `tsconfig.json`, because
 the server's tests use the generated client.
 
 ## The menu bar
 
-`src/logic/tray.ts` (a simpler CodexBar, owner 2026-12-16). The title says how
+`src/logic/tray.ts` (a simpler CodexBar, owner, 2026-12-16). The title says how
 many things wait in the inbox and the share left in the tightest usage window
 of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
 use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share
@@ -185,8 +165,7 @@ left and when it resets, with a submenu of all its windows and when they were
 last read. A stale or failed row stays, with a line saying why. No cost,
 tokens, charts or past windows. It reads the inbox every 30 seconds and the
 usage every 5 minutes on an injected clock, and both again when the app is
-reopened (the Electrobun app also when the icon is clicked). It is the native
-tray menu, not a window of its own.
+reopened. It is the native tray menu, not a window of its own.
 
 In the Native Shell app (`app/menubar.ts`) the clock is the app's own
 `setTimeout`, which `nsh test` runs on a manual clock; the inbox page hands
@@ -200,25 +179,23 @@ the menu without its functions), so what an entry does is tested with
 ## The Terminal page
 
 `app/terminal.tsx` in the Native Shell app, on nsh's own `Terminal` element,
-with its state in `src/logic/terminals.ts`; `src/mainview/pages/terminal.tsx`
-in the Electrobun app. Both use the server's `/v1/terminals` resources
-(`src/connection/terminals.ts`): a terminal in a project's folder or the home
-folder, running a command or the login shell, kept by the server while the app
-is closed. The server serves terminals only to a request straight from its own
-computer, so the page works only against this computer's server. It keeps at
-most 8 terminals, starts each shell with a reduced environment (HOME, PATH,
-SHELL, USER, LOGNAME, LANG, LC_*, TERM, TMPDIR), hangs up the terminals an app
-started when that app's token is revoked, and drops an ended terminal once a
-stream read its end (or an hour after it ended); the page then keeps the ended
-terminal's tab and output until it is closed. In the Native Shell app the
-app, not the page, holds the terminals of the server in use: switching tabs or
-pages neither loses output nor opens the stream again, and each terminal's
-input goes in the order typed. A stream opened again (the server restarted)
-clears the screen first, as the server sends its kept output anew. The
-Electrobun app's screen is xterm.js (`src/mainview/xtermscreen.ts`, loaded when
-the page opens a terminal); its tests pass a fake screen. Narrower than the old
-app's: no groups, split panes, themes or WebGL, and the server keeps the last
-256 KiB of output instead of a headless screen.
+with its state in `src/logic/terminals.ts`. It uses the server's
+`/v1/terminals` resources (`src/connection/terminals.ts`): a terminal in a
+project's folder or the home folder, running a command or the login shell, kept
+by the server while the app is closed. The server serves terminals only to a
+request straight from its own computer, so the page works only against this
+computer's server. It keeps at most 8 terminals, starts each shell with a
+reduced environment (HOME, PATH, SHELL, USER, LOGNAME, LANG, LC_*, TERM,
+TMPDIR), hangs up the terminals an app started when that app's token is
+revoked, and drops an ended terminal once a stream read its end (or an hour
+after it ended); the page then keeps the ended terminal's tab and output until
+it is closed. In the Native Shell app the app, not the page, holds the
+terminals of the server in use: switching tabs or pages neither loses output
+nor opens the stream again, and each terminal's input goes in the order typed.
+A stream opened again (the server restarted) clears the screen first, as the
+server sends its kept output anew. Narrower than the old app's: no groups,
+split panes, themes or WebGL, and the server keeps the last 256 KiB of output
+instead of a headless screen.
 
 Checked on the macOS host (2026-12-17, nsh 0.10, `nsh test --target macos`
 against a real server and shell): Esc, Ctrl+C (which interrupts a running

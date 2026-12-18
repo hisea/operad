@@ -9,16 +9,16 @@
   "color": {
     "$type": "color",
     "ground": {
-      "$value": "#0E0E11",
-      "$description": "The window: sidebar and lists sit directly on it. Hosts ink, mid, weak and now text."
+      "$value": "#09090B",
+      "$description": "The tint of the sidebar material, and the window where the system has no material. Hosts ink, mid, weak and now text."
     },
     "sheet": {
       "$value": "#1C1C21",
-      "$description": "The one open thing (the paper), the selected list row, menus and dialogs. Hosts ink, mid, weak, now, err, ok and warn text."
+      "$description": "The one open thing (the paper), the selected row of a list, menus and dialogs. Hosts ink, mid, weak, now, err, ok and warn text."
     },
     "fill": {
       "$value": "#282830",
-      "$description": "Inputs, secondary buttons, code blocks, the person's own messages, id chips. Hosts ink, mid, weak, err and ok text."
+      "$description": "Inputs, secondary buttons, code blocks, messages to the agent, id chips, hover on the sheet (a table row). Hosts ink, mid, weak, err and ok text."
     },
     "hov": {
       "$value": "#222228",
@@ -26,7 +26,7 @@
     },
     "edge": {
       "$value": "#2B2B32",
-      "$description": "The 1px edge of the sheet and the row lines of a table. About 1.2:1: a divider only, never the only outline of a control."
+      "$description": "The 1px edge of the sheet and the lines of a table or of findings in a chat. About 1.2:1: a divider only, never the only outline of a control."
     },
     "faint": {
       "$value": "#42424C",

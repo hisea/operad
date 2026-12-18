@@ -12,7 +12,7 @@ system keeps doing the daily work until this one replaces it
 | Path | What |
 |---|---|
 | `src/<module>/` | the seven modules of ADR 0002 D1: store, agents, chats, bots, projects, tasks, connection |
-| `desktop/` | the desktop app (Electrobun + React), from step 7 |
+| `desktop/` | the desktop app on Native Shell (nsh), from step 7 |
 | `ios/` | the iPhone app (Swift), from step 7 |
 | `src/platform/` | process groups, file locks, directory watches, pseudo terminals, sqlite open settings |
 | `test/` | tests, `test/heavy/` for tests that start real processes |

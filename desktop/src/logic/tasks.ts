@@ -1,7 +1,7 @@
 /**
  * What a task's controls decide, apart from how they look: the note beside a
  * task, the confirmation a refused Done asks for, and the body of an answer.
- * Both the Electrobun window and the Native Shell app use it.
+ * The Native Shell app uses it.
  */
 import type { Answer, Done, Question, TaskSummary } from "../api/operad-api";
 import { STEP_WORDS, WORDS } from "./words";

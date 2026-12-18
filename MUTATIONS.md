@@ -1175,3 +1175,7 @@ merge.
 | 261217-zrxx-M2 | src/agents/agy/index.ts | reported an end_turn with no text as done | the agy adapter > two silent turns fail with one line saying the agent ended without an answer |
 | 261217-zrxx-M3 | src/agents/acp/session.ts | sent the follow-up prompt after a turn that already had text | the agy adapter > a turn that ends with text sends no follow-up |
 | 261217-rh3e-M1 | desktop/app/pages.tsx | `ListColumn` rendered the list in a plain `View` instead of `Scroll`, so long lists could not scroll | App.test.tsx › a long Inbox list and a long Tasks list scroll to their last row (nsh test) |
+| 261217-c6v6-M1 | desktop/themes/light.tokens.json | reverted the light theme's ground to the old value | theme.test.ts › built-in themes > hold the design system's colors and usages, in the DTCG format |
+| 261217-c6v6-M2 | desktop/themes/light.tokens.json | reverted the light theme's warn token to a color that fails contrast on the new ground | theme.test.ts › built-in themes > load, and every contrast pair passes in all four |
+| 261217-c6v6-M3 | desktop/app/nsh.json | reverted the first-frame light theme's ground to the old value | theme.test.ts › nsh's tokens > app/nsh.json's theme is the built-in light and dark themes |
+| 261217-c6v6-M4 | desktop/src/logic/icons.ts | removed the side icon from ICONS | icons.test.ts › the icons are the design's files, stroke 2.5 |

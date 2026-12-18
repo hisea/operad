@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chatRows, chatTitle, draftToSend, formatTokens, formatTook, isDiagram, replyStats, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
-import { chat, message, question, task } from "../view/fake";
+import { chat, message, question, task } from "../fake";
 
 describe("the chat page's rows", () => {
   test("are newest first: open questions, ended ones, the reply being written, then the messages", () => {
