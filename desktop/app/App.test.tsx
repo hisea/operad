@@ -239,9 +239,12 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   };
 }
 
-async function openApp(w: World, options: { readonly width?: number; readonly colorScheme?: "light" | "dark"; readonly time?: number } = {}) {
+async function openApp(
+  w: World,
+  options: { readonly width?: number; readonly colorScheme?: "light" | "dark"; readonly time?: number; readonly platform?: "macos" | "linux" | "windows" } = {},
+) {
   const app = await open("./App.tsx", {
-    platform: "macos",
+    platform: options.platform ?? "macos",
     // The window as the design draws it (1280 × 800); narrower than 900 is the narrow window.
     width: options.width ?? 1280,
     height: 800,
@@ -395,7 +398,9 @@ test("each task offers the actions its state allows", async () => {
   expect(app.shows("id:done:t3")).toBe(false);
   expect(app.shows("id:more:t3")).toBe(true);
   expect(app.shows("text:Running checks")).toBe(true);
-  // Done: no actions at all.
+  // Done: no actions at all (shown under Done filter).
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:t4");
   expect(app.shows("id:more:t4")).toBe(false);
   expect(app.shows("id:close:t4")).toBe(false);
 });
@@ -635,10 +640,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, glass: "#e7e7ecbd", sheet: "#ffffffff", hov: "#dadae1ff", ink: "#1a1a1eff", ok: "#1d7a4bff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, glass: "#09090bbd", sheet: "#1c1c21ff", hov: "#222228ff", ink: "#ededf0ff", ok: "#62c795ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, glass: "#e7dfd2bd", sheet: "#fbf8f2ff", hov: "#d9cebbff", ink: "#2b2722ff", ok: "#3f6b45ff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, glass: "#0d0b09bd", sheet: "#231e19ff", hov: "#2b251dff", ink: "#e8e0d4ff", ok: "#8fbf98ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -655,6 +660,7 @@ for (const theme of FOUR) {
     await app.waitFor("id:done:t1");
     await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
     expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:sidebar")?.backgroundColor).toBeUndefined();
     expect(app.viewStyle("id:sheet")?.borderWidths).toEqual([1, 1, 1, 1]);
     expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([14, 14, 14, 14]);
     expect(app.spanStyle("id:detail >> text:task t1").fontFamily?.startsWith(theme.read)).toBe(true);
@@ -681,7 +687,7 @@ for (const theme of FOUR) {
     await app.waitFor("id:nav:tasks");
     await app.press("id:nav:tasks");
     await app.waitFor("id:group:pending");
-    expect(["pending", "working", "queued", "done"].map((state) => app.shows(`id:group:${state}`))).toEqual([true, true, true, true]);
+    expect(["pending", "working", "queued", "done"].map((state) => app.shows(`id:group:${state}`))).toEqual([true, true, true, false]);
     expect(app.layout("id:task:t1")?.height).toBeGreaterThanOrEqual(50);
     expect(app.count("id:bar:done")).toBeGreaterThan(0);
     expect(app.layout("id:sidebar")?.width).toBe(196);
@@ -739,6 +745,9 @@ test("the narrow window: icons only, the list alone, back from Inbox and from Pr
   const app = await openApp(w, { width: 700 });
   await app.waitFor("id:row:task:t1");
   expect(app.layout("id:sidebar")?.width).toBe(72);
+  expect(app.accessibility("id:sidebar-toggle")?.label).toBe("Show sidebar");
+  expect(app.shows("id:dot:nav:inbox")).toBe(true);
+  expect(app.shows("id:initial:nav:project:p1 >> text:A")).toBe(true);
   expect(app.shows("text:Tasks")).toBe(false);
   expect(app.shows("id:detail")).toBe(false);
   await app.press("id:row:task:t1");
@@ -991,6 +1000,8 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     const app = await openApp(w, { colorScheme: theme.scheme });
     await app.waitFor("id:nav:tasks");
     await app.press("id:nav:tasks");
+    await app.waitFor("id:filter:done");
+    await app.press("id:filter:done");
     await app.waitFor("id:open:t-rev");
     await app.press("id:open:t-rev");
     await app.waitFor("id:brief:m1");
@@ -1089,8 +1100,8 @@ test("keyboard Return opens a focused list row", async () => {
   const app = await openApp(w);
   await app.waitFor("id:row:task:t2");
   expect(app.shows("id:detail >> text:First item")).toBe(true);
-  // Tab past the 6 sidebar buttons (Inbox, Tasks, Terminal, Alpha, Scout, Server) and row 1 to focus row 2, then press Return.
-  for (let i = 0; i < 8; i += 1) {
+  // Tab past the 7 sidebar buttons (toggle, Inbox, Tasks, Terminal, Alpha, Scout, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 9; i += 1) {
     await app.keyboard.press("tab");
   }
   await app.keyboard.press("enter");
@@ -1325,6 +1336,8 @@ test("a reply that opens a new task keeps the origin's marked sidebar item and B
   const app = await openApp(w);
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:done");
+  await app.press("id:filter:done");
   await app.waitFor("id:open:t4");
   await app.press("id:open:t4");
   await app.waitFor("id:draft");
@@ -1360,7 +1373,7 @@ test("clicking the current page's sidebar item returns Inbox, Project and Tasks 
   await narrow.waitFor("id:open-owner:p1");
   expect(narrow.shows("id:tasks:p1")).toBe(false);
 
-  // Wide window: clicking current Tasks sidebar item resets filter to All and scrolls back to top.
+  // Wide window: clicking current Tasks sidebar item resets filter to Active and scrolls back to top.
   const wide = await openApp(w);
   await wide.waitFor("id:nav:tasks");
   await wide.press("id:nav:tasks");
@@ -1372,7 +1385,7 @@ test("clicking the current page's sidebar item returns Inbox, Project and Tasks 
   expect(wide.accessibility("id:filter:pending")?.selected).toBe(true);
   await wide.press("id:nav:tasks");
   await wide.waitFor("id:group:working");
-  expect(wide.accessibility("id:filter:all")?.selected).toBe(true);
+  expect(wide.accessibility("id:filter:active")?.selected).toBe(true);
   await wide.waitUntil(() => wide.layout("id:task:t1")?.clipped === false);
 });
 
@@ -1491,4 +1504,250 @@ test("answering a question from the Inbox falls back to Agent when readChat fail
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to Agent. The task goes on.")).toBe(true);
   expect(app.texts().some((line) => line.includes("gemini-4-neon-high"))).toBe(false);
+});
+
+// --- Collapsible sidebar rail, three radii, and Tasks Active pill filter -----
+
+test("sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts", async () => {
+  const w = themed({ light: "paper", dark: "paper-dark" });
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Waiting task" }) }];
+  const app = await openApp(w, { colorScheme: "light" });
+  await app.waitFor("id:done:t1");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[2].sheet);
+
+  // Open sidebar: 196px, toggle button beside traffic lights labelled "Hide sidebar".
+  expect(app.layout("id:sidebar")?.width).toBe(196);
+  expect(app.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
+  const openToggle = app.layout("id:sidebar-toggle");
+  expect(openToggle !== null && openToggle.y < 52).toBe(true);
+  expect(app.shows("id:nav:inbox >> text:Inbox")).toBe(true);
+
+  // Close sidebar: 72px rail, toggle button under traffic lights labelled "Show sidebar".
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  expect(app.accessibility("id:sidebar-toggle")?.label).toBe("Show sidebar");
+  const railToggle = app.layout("id:sidebar-toggle");
+  expect(railToggle !== null && railToggle.y >= 52).toBe(true);
+
+  // Rail shows icons only, project first letter in a square, and a now dot for Inbox count.
+  expect(app.shows("id:nav:tasks >> text:Tasks")).toBe(false);
+  expect(app.shows("id:initial:nav:project:p1 >> text:A")).toBe(true);
+  expect(app.viewStyle("id:initial:nav:project:p1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+  expect(app.shows("id:dot:nav:inbox")).toBe(true);
+  expect(app.viewStyle("id:dot:nav:inbox")?.backgroundColor).toBe(FOUR[2].now);
+
+  // Current page stays marked on the rail, and every item navigates as in the open sidebar.
+  expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe(FOUR[2].hov);
+  expect(app.accessibility("id:nav:inbox")?.selected).toBe(true);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:group:pending");
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(FOUR[2].hov);
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:tasks:p1");
+  expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(FOUR[2].hov);
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:tasks:b1");
+  expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(FOUR[2].hov);
+  // Clearing the inbox removes the rail's now dot reactively.
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:dot:nav:inbox", { state: "gone" });
+
+  // Persisted to desktop.json beside other settings; stays closed after restart.
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({
+    askedService: true,
+    theme: { light: "paper", dark: "paper-dark" },
+    sidebarClosed: true,
+  });
+  const restartedClosed = await openApp(w, { colorScheme: "light" });
+  await restartedClosed.waitFor("id:nav:inbox");
+  await restartedClosed.waitUntil(() => restartedClosed.layout("id:sidebar")?.width === 72);
+  expect(restartedClosed.accessibility("id:sidebar-toggle")?.label).toBe("Show sidebar");
+  expect(restartedClosed.viewStyle("id:nav:inbox")?.backgroundColor).toBe(FOUR[2].hov);
+
+  // Open sidebar again, restart, and see it stay open.
+  await restartedClosed.press("id:sidebar-toggle");
+  await restartedClosed.waitUntil(() => restartedClosed.layout("id:sidebar")?.width === 196);
+  expect(restartedClosed.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
+  await restartedClosed.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === false);
+
+  const restartedOpen = await openApp(w, { colorScheme: "light" });
+  await restartedOpen.waitFor("id:nav:inbox");
+  await restartedOpen.waitUntil(() => restartedOpen.layout("id:sidebar")?.width === 196);
+  expect(restartedOpen.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
+});
+
+test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {
+  const w = running();
+  const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
+  const asked = task("t2", "working", { step: "work" });
+  w.inbox = [
+    { kind: "task", task: pending },
+    { kind: "question", chat: "chat-t2", question: { id: "q1", text: "Keep going?", askedAt: 1, freeText: true }, task: asked },
+  ];
+  w.tasks = [pending, asked];
+  w.taskDetails.set("t1", {
+    ...pending,
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true, reason: "a test failed", logTail: "boom" },
+  });
+
+  const app = await openApp(w);
+  await app.waitFor("id:check-failure");
+  // Open a risk Notice so we check its radius-14 block too.
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+
+  // Blocks (radius-14): sheet, Notice, check-failure card.
+  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([14, 14, 14, 14]);
+
+  // Controls (radius-8): sidebar item, button, Tasks table row, menu item.
+  expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+
+  // Inner items (radius-6): list row inside sheet, answer box inside question block.
+  expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+  await app.press("id:row:question:chat-t2:q1");
+  await app.waitFor("id:question-card:q1");
+  expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+
+  // Tasks table row hover container uses radius-8 (changed from 10) and menu item uses radius-8 (changed from 7).
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(app.viewStyle("id:task:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  await app.press("id:more:t1");
+  await app.waitFor("id:close:t1");
+  expect(app.viewStyle("id:close:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  await app.keyboard.press("escape");
+
+  // Form field on Server/Pair page uses radius-8 (changed from 10).
+  await app.press("id:nav:server");
+  await app.waitFor("id:field:link");
+  expect(app.viewStyle("id:field:link")?.cornerRadii).toEqual([8, 8, 8, 8]);
+});
+
+for (const theme of [FOUR[2], FOUR[1]] as const) {
+  test(`${theme.id}: Tasks opens on Active (excluding Done and Closed) with pill filter track and returns to the filter it came from`, async () => {
+    const w = themed(theme.choice);
+    w.tasks = [
+      task("t-p", "pending", { title: "Pending task" }),
+      task("t-w", "working", { title: "Working task", step: "work" }),
+      task("t-q", "queued", { title: "Queued task" }),
+      task("t-d", "done", { title: "Done task" }),
+      task("t-c", "closed", { title: "Closed task" }),
+    ];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:tasks-filter");
+    await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
+
+    // Opens on Active: Pending, Working, Queued shown; Done and Closed excluded; no "All" filter.
+    expect(app.accessibility("id:filter:active")?.selected).toBe(true);
+    expect(app.shows("id:filter:all")).toBe(false);
+    expect(app.shows("id:group:pending")).toBe(true);
+    expect(app.shows("id:group:working")).toBe(true);
+    expect(app.shows("id:group:queued")).toBe(true);
+    expect(app.shows("id:group:done")).toBe(false);
+    expect(app.shows("id:group:closed")).toBe(false);
+    expect(app.shows("id:task:t-d")).toBe(false);
+    expect(app.shows("id:task:t-c")).toBe(false);
+
+    // Pill track: 1px edge outline, no fill, radius 17.
+    const trackStyle = app.viewStyle("id:tasks-filter");
+    expect(trackStyle?.cornerRadii).toEqual([17, 17, 17, 17]);
+    expect(trackStyle?.borderWidths).toEqual([1, 1, 1, 1]);
+    expect(trackStyle?.backgroundColor).toBeUndefined();
+
+    // Buttons: 28px tall, radius 14; active is fill + ink weight 500; inactive is transparent + weak.
+    expect(app.layout("id:filter:active")?.height).toBe(28);
+    expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([14, 14, 14, 14]);
+    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.fill);
+    expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
+    expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
+
+    expect(app.layout("id:filter:done")?.height).toBe(28);
+    expect(app.viewStyle("id:filter:done")?.cornerRadii).toEqual([14, 14, 14, 14]);
+    expect(app.viewStyle("id:filter:done")?.backgroundColor).toBeUndefined();
+    expect(app.spanStyle("id:filter:done >> text:Done").color).toBe(theme.weak);
+
+    // Filter order: Active, Pending, Working, Queued, Done, Closed.
+    const xs = ["active", "pending", "working", "queued", "done", "closed"].map((id) => app.layout(`id:filter:${id}`)?.x ?? -1);
+    for (let i = 1; i < xs.length; i += 1) {
+      expect(xs[i]).toBeGreaterThan(xs[i - 1] ?? -1);
+    }
+
+    // Done and Closed show only under their own filters, and Back returns to the filter it came from.
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:t-d");
+    expect(app.shows("id:task:t-p")).toBe(false);
+    expect(app.shows("id:task:t-c")).toBe(false);
+    await app.press("id:open:t-d");
+    await app.waitFor("id:back");
+    await app.press("id:back");
+    await app.waitFor("id:task:t-d");
+    expect(app.accessibility("id:filter:done")?.selected).toBe(true);
+
+    await app.press("id:filter:closed");
+    await app.waitFor("id:task:t-c");
+    expect(app.shows("id:task:t-d")).toBe(false);
+  });
+}
+
+test("Tasks page with no active tasks shows Nothing here on Active while Done and Closed still list theirs", async () => {
+  const w = running();
+  w.tasks = [
+    task("t-d", "done", { title: "Done task" }),
+    task("t-c", "closed", { title: "Closed task" }),
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:Nothing here");
+  expect(app.shows("id:task:t-d")).toBe(false);
+  expect(app.shows("id:task:t-c")).toBe(false);
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:t-d");
+  await app.press("id:filter:closed");
+  await app.waitFor("id:task:t-c");
+});
+
+test("one glass surface: root carries the 68% tint on macOS (solid ground elsewhere), sidebar and server page carry none", async () => {
+  for (const theme of [FOUR[0], FOUR[1]] as const) {
+    const w = themed(theme.choice);
+    const app = await openApp(w, { colorScheme: theme.scheme, platform: "macos" });
+    await app.waitFor("id:nav:inbox");
+    await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
+    // Open sidebar: root has 68% tint, sidebar has no background of its own.
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:sidebar")?.backgroundColor).toBeUndefined();
+    // Closed rail: still one surface.
+    await app.press("id:sidebar-toggle");
+    await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:sidebar")?.backgroundColor).toBeUndefined();
+    // Server/Pair page sits on the same one surface with no extra tint layer.
+    await app.press("id:nav:server");
+    await app.waitFor("id:server-page");
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:server-page")?.backgroundColor).toBeUndefined();
+
+    // Where the macOS material cannot be had (Linux): whole surface is solid ground.
+    const solidWorld = themed(theme.choice);
+    const solidApp = await openApp(solidWorld, { colorScheme: theme.scheme, platform: "linux" });
+    await solidApp.waitFor("id:nav:inbox");
+    await solidApp.waitUntil(() => solidApp.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
+    expect(solidApp.viewStyle("id:root")?.backgroundColor).toBe(theme.ground);
+    expect(solidApp.viewStyle("id:sidebar")?.backgroundColor).toBeUndefined();
+  }
 });
