@@ -48,10 +48,29 @@ test("real iOS keychain (get/set/delete/not-found/errors) and nsh-tailnet lifecy
     throw new Error(`iOS keychain simulator check failed: ${String(keychainLine)}`);
   }
 
-  await app.press("id:check-tailnet");
+  await app.press("id:start-tailnet");
+  await app.waitUntil(
+    () => app.texts().some((line) => line === "tailnet:started" || line.startsWith("tailnet:err:")),
+    { timeout: 15000 },
+  );
+  const startedLine = app.texts().find((line) => line.startsWith("tailnet:"));
+  if (startedLine !== "tailnet:started") {
+    throw new Error(`iOS tailnet start simulator check failed: ${String(startedLine)}`);
+  }
+
+  await app.waitUntil(
+    () => app.texts().some((line) => line === "tailnet-phase:ready" || line.startsWith("tailnet:err:")),
+    { timeout: 60000 },
+  );
+  const readyError = app.texts().find((line) => line.startsWith("tailnet:err:"));
+  if (readyError !== undefined) {
+    throw new Error(`iOS tailnet status simulator check failed: ${readyError}`);
+  }
+
+  await app.press("id:finish-tailnet");
   await app.waitUntil(
     () => app.texts().some((line) => line === "tailnet:ok" || line.startsWith("tailnet:err:")),
-    { timeout: 60000 },
+    { timeout: 15000 },
   );
   const tailnetLine = app.texts().find((line) => line.startsWith("tailnet:"));
   if (tailnetLine !== "tailnet:ok") {
