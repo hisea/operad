@@ -100,29 +100,45 @@ mod system {
     }
 }
 
+/// Apple Security framework `errSecItemNotFound`.
+#[cfg(any(target_os = "ios", test))]
+const IOS_ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
+
+/// Maps an Apple Security framework OSStatus code to a bare `StoreError`.
+#[cfg(any(target_os = "ios", test))]
+fn ios_store_error_code(code: i32) -> StoreError {
+    if code == IOS_ERR_SEC_ITEM_NOT_FOUND {
+        StoreError::NotFound
+    } else {
+        StoreError::Failed
+    }
+}
+
+/// Decodes raw generic-password bytes from the iOS Security framework as UTF-8,
+/// returning a bare `StoreError::Failed` on invalid bytes so no bytes leak.
+#[cfg(any(target_os = "ios", test))]
+fn decode_ios_password(bytes: Vec<u8>) -> Result<String, StoreError> {
+    String::from_utf8(bytes).map_err(|_| StoreError::Failed)
+}
+
 /// iOS: generic password items of the app's own keychain access group.
 #[cfg(target_os = "ios")]
 mod system {
-    use super::{SecretStore, StoreError, SystemKeychain};
+    use super::{
+        decode_ios_password, ios_store_error_code, SecretStore, StoreError, SystemKeychain,
+    };
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
 
-    /// errSecItemNotFound.
-    const NOT_FOUND: i32 = -25300;
-
     fn store_error(error: security_framework::base::Error) -> StoreError {
-        if error.code() == NOT_FOUND {
-            StoreError::NotFound
-        } else {
-            StoreError::Failed
-        }
+        ios_store_error_code(error.code())
     }
 
     impl SecretStore for SystemKeychain {
         fn get(&self, service: &str, account: &str) -> Result<String, StoreError> {
             let bytes = get_generic_password(service, account).map_err(store_error)?;
-            String::from_utf8(bytes).map_err(|_| StoreError::Failed)
+            decode_ios_password(bytes)
         }
 
         fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), StoreError> {
@@ -135,13 +151,14 @@ mod system {
     }
 }
 
-#[cfg(all(test, not(target_os = "ios")))]
+#[cfg(test)]
 mod tests {
-    use super::system::store_error;
     use super::*;
 
+    #[cfg(not(target_os = "ios"))]
     #[test]
     fn only_a_missing_item_is_not_found() {
+        use super::system::store_error;
         assert_eq!(store_error(keyring::Error::NoEntry), StoreError::NotFound);
         assert_eq!(
             store_error(keyring::Error::NoDefaultStore),
@@ -149,11 +166,36 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_os = "ios"))]
     #[test]
     fn a_platform_error_holding_the_secret_carries_none_of_it() {
+        use super::system::store_error;
         // keyring's BadEncoding holds the item's bytes; the error kept is bare.
         let error = store_error(keyring::Error::BadEncoding(b"secret-token".to_vec()));
         assert_eq!(error, StoreError::Failed);
         assert!(!format!("{error:?}").contains("secret"));
+    }
+
+    #[test]
+    fn ios_only_not_found_maps_to_not_found() {
+        assert_eq!(
+            ios_store_error_code(IOS_ERR_SEC_ITEM_NOT_FOUND),
+            StoreError::NotFound
+        );
+        // errSecMissingEntitlement (-34018), errSecDuplicateItem (-25299), errSecParam (-50)
+        assert_eq!(ios_store_error_code(-34018), StoreError::Failed);
+        assert_eq!(ios_store_error_code(-25299), StoreError::Failed);
+        assert_eq!(ios_store_error_code(-50), StoreError::Failed);
+    }
+
+    #[test]
+    fn ios_password_decoding_accepts_utf8_and_drops_invalid_bytes() {
+        assert_eq!(
+            decode_ios_password(b"operad-token".to_vec()),
+            Ok("operad-token".to_string())
+        );
+        let invalid = decode_ios_password(vec![0xff, 0xfe, b's', b'e', b'c']);
+        assert_eq!(invalid, Err(StoreError::Failed));
+        assert!(!format!("{invalid:?}").contains("sec"));
     }
 }
