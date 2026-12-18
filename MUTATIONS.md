@@ -1194,3 +1194,6 @@ merge.
 | 261217-89pa-M13 | src/chats/persistence.ts | dropped a message's items from its stored fact | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
 | 261217-89pa-M14 | ios/Operad/API/OperadAPI.swift | made MessageItem throw on a tool item | ChatTests.testAMessageWithItemsStillDecodes |
 | 261217-89pa-M15 | desktop/src/logic/chatstate.ts | threw on a live item event instead of leaving the chat view unchanged | chatstate.test.ts › the chat's events > a step item leaves the chat as it is until the page shows steps |
+| 261217-89pa-M16 | src/chats/items.ts | did not merge consecutive thinking pieces into one item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
+| 261217-89pa-M17 | ios/Operad/Pages/ChatModel.swift | changed the running reply on a live item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
+| 261217-89pa-M18 | ios/Operad/API/OperadAPI.swift | made ChatEvent throw on an item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |

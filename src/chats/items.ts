@@ -117,9 +117,15 @@ export class MessageItemBuilder {
     this.add({ kind: "text", text });
   }
 
-  /** Records a thinking piece and sends it on the live stream. */
+  /** Records a thinking piece, joining it to the thinking item before it, and sends it on the live stream. */
   thinking(text: string): void {
     if (text.length === 0) return;
+    const last = this.items.at(-1);
+    if (last?.kind === "thinking" && this.total === this.items.length) {
+      last.text += text;
+      this.publish(last);
+      return;
+    }
     const item: RawItem = { kind: "thinking", text };
     this.add(item);
     this.publish(item);

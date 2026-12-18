@@ -1247,7 +1247,8 @@ describe("a reply's steps", () => {
       const sending = f.chats.sendMessage(chat.id, { text: "go" });
       const session = await waitForSession(f.adapter, 1);
       session.text("Before");
-      session.emit({ type: "thinking", text: "weigh the options" });
+      session.emit({ type: "thinking", text: "weigh " });
+      session.emit({ type: "thinking", text: "the options" });
       session.emit({
         type: "tool-start",
         id: "t1",
@@ -1317,7 +1318,8 @@ describe("a reply's steps", () => {
       const chat = f.chats.open({ agent: "fake", folder: "/work" });
       const sending = f.chats.sendMessage(chat.id, { text: "go" });
       const session = await waitForSession(f.adapter, 1);
-      session.emit({ type: "thinking", text: "t".repeat(5_000) });
+      session.emit({ type: "thinking", text: "t".repeat(3_000) });
+      session.emit({ type: "thinking", text: "t".repeat(3_000) });
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "s".repeat(500) });
       session.emit({ type: "tool-end", id: "t1", name: "bash", error: "e".repeat(500) });
       session.end("done");
@@ -1344,14 +1346,20 @@ describe("a reply's steps", () => {
       const sending = f.chats.sendMessage(chat.id, { text: "go" });
       const session = await waitForSession(f.adapter, 1);
       for (let index = 0; index < 505; index += 1) {
-        session.emit({ type: "thinking", text: `thought ${index}` });
+        session.emit({ type: "tool-start", id: `t${index}`, name: "bash", summary: `run ${index}` });
+        session.emit({ type: "tool-end", id: `t${index}`, name: "bash" });
       }
       session.end("done");
       await sending;
 
       const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
       expect(reply?.items).toHaveLength(500);
-      expect(reply?.items?.at(-1)).toEqual({ kind: "thinking", text: "thought 499" });
+      expect(reply?.items?.at(-1)).toEqual({
+        kind: "tool",
+        name: "bash",
+        summary: "run 499",
+        result: "ok",
+      });
       expect(reply?.itemsOmitted).toBe(5);
     } finally {
       f.store.close();
@@ -1396,8 +1404,11 @@ describe("a reply's steps", () => {
       const session = await waitForSession(f.adapter, 1);
 
       const thought = nextEvent(stream);
-      session.emit({ type: "thinking", text: "weigh it" });
-      expect(await thought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
+      session.emit({ type: "thinking", text: "weigh " });
+      expect(await thought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh " } });
+      const moreThought = nextEvent(stream);
+      session.emit({ type: "thinking", text: "it" });
+      expect(await moreThought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
 
       const tool = nextEvent(stream);
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });

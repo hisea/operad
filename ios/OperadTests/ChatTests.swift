@@ -157,6 +157,23 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(message.items?.count, 4)
     }
 
+    func testAnItemEventDecodesAndLeavesTheChatAsItIs() throws {
+        let json = """
+        {
+          "type": "item",
+          "item": { "kind": "thinking", "text": "weigh it" }
+        }
+        """
+        let decoded = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded, .item(ItemEvent(item: .thinking(MessageThinkingItem(text: "weigh it")))))
+        let model = ChatModel(server: FakeServer(), id: "c1")
+        model.apply(ChatStreamEvent(id: nil, event: decoded))
+        XCTAssertTrue(model.messages.isEmpty)
+        XCTAssertTrue(model.questions.isEmpty)
+        XCTAssertEqual(model.reply, "")
+        XCTAssertNil(model.lastEventId)
+    }
+
     func testAnAgentsReplyShowsItsTimeAndTokensEachOnlyWhenKnown() {
         func reply(_ from: MessageFrom, took: Int?, tokens: Int?) -> Message {
             Message(id: "m", from: from, text: "x", attachments: [], tookMs: took, tokens: tokens, time: 1)
