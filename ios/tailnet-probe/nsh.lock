@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-keychain",
+      "version": "0.1.0",
+      "path": "../../desktop/native/nsh-keychain",
+      "module": "nsh-keychain"
+    },
+    {
+      "name": "nsh-tailnet",
+      "version": "0.1.0",
+      "path": "../native/nsh-tailnet",
+      "module": "nsh-tailnet"
+    }
+  ]
+}

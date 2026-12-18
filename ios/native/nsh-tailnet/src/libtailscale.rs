@@ -86,7 +86,7 @@ mod imp {
     use std::os::unix::net::UnixStream;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
-    use std::thread::{self, JoinHandle};
+    use std::thread;
     use std::time::Duration;
 
     use crate::proxy::{DialedUpstream, LoopbackProxy, UpstreamDialer};
@@ -214,7 +214,6 @@ mod imp {
         local_api_cred: String,
         closing: Arc<AtomicBool>,
         up_error: Arc<Mutex<Option<String>>>,
-        up_thread: Option<JoinHandle<()>>,
         proxy: Option<LoopbackProxy>,
     }
 
@@ -224,13 +223,13 @@ mod imp {
             if let Some(proxy) = self.proxy.take() {
                 proxy.shutdown();
             }
-            // Closing sd unblocks any in-flight tailscale_up(sd) call.
+            // Do not join the background tailscale_up thread: libtailscale's
+            // TsnetUp runs s.Up(context.Background()) and TsnetClose has a
+            // `// TODO: cancel Up`, so joining it would block stop() while
+            // waiting for interactive login.
             // SAFETY: sd is closed exactly once here.
             unsafe {
                 tailscale_close(self.sd);
-            }
-            if let Some(handle) = self.up_thread.take() {
-                let _ = handle.join();
             }
         }
 
@@ -355,20 +354,18 @@ mod imp {
         let up_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let up_error_thread = up_error.clone();
         let closing_thread = closing.clone();
-        let up_thread = thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("nsh-tailnet-up".into())
             .spawn(move || {
-                // tailscale_up brings the node up (publishing AuthURL if login is needed)
-                // and blocks until Running or tailscale_close(sd).
-                // SAFETY: sd remains valid until stop_and_close joins this thread.
+                // tailscale_up brings the node up (publishing AuthURL if login is needed).
+                // SAFETY: libtailscale's Go runtime retains its *server pointer until Up returns.
                 let code = unsafe { tailscale_up(sd) };
                 if code != 0 && !closing_thread.load(Ordering::SeqCst) {
                     let message = errmsg(sd, "up");
                     let mut guard = up_error_thread.lock().expect("up_error");
                     *guard = Some(message);
                 }
-            })
-            .ok();
+            });
 
         let running = RunningNode {
             sd,
@@ -377,7 +374,6 @@ mod imp {
             local_api_cred,
             closing,
             up_error,
-            up_thread,
             proxy: Some(proxy),
         };
         let mut guard = slot().lock().expect("node lock");
