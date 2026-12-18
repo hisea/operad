@@ -25,7 +25,7 @@ import {
 import { isRecord } from "../../platform/support.ts";
 import { findProgram } from "../../platform/command-program.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
-import { watchDirectory } from "../../platform/watch.ts";
+import { DEFAULT_POLL_MS, watchDirectory } from "../../platform/watch.ts";
 import { AgentProcess, directoryProblem, type AgentProcessExit } from "../runtime/process.ts";
 import {
   GrantTracker,
@@ -447,8 +447,7 @@ export class CodexAdapter implements AgentAdapter {
     const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;
     if (levelFile !== undefined) {
       const file = levelFile;
-      stopLevelWatch = watchDirectory(dirname(file), (name) => {
-        if (name !== null && name !== basename(file)) return;
+      const check = (): void => {
         if (runtime.finished || runtime.stopped || lowered !== undefined) return;
         const live = liveAccess(baseProfile);
         const below =
@@ -460,7 +459,27 @@ export class CodexAdapter implements AgentAdapter {
         if (below === undefined) return;
         lowered = below;
         void runtime.stop();
+      };
+      // The watch is the fast path; a missed directory event is caught by the check on a timer.
+      const stopWatch = watchDirectory(dirname(file), (name) => {
+        if (name !== null && name !== basename(file)) return;
+        check();
       });
+      let timer: unknown;
+      let polling = true;
+      const poll = (): void => {
+        timer = clock.setTimeout(() => {
+          if (!polling) return;
+          check();
+          poll();
+        }, DEFAULT_POLL_MS);
+      };
+      poll();
+      stopLevelWatch = () => {
+        polling = false;
+        clock.clearTimeout(timer);
+        stopWatch();
+      };
     }
 
     try {
