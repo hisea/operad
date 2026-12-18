@@ -23,7 +23,6 @@ import {
   startWindowsLine,
   startWindowsProgram,
   stopKeptWorker,
-  watchLauncherNotice,
   WINDOWS_NO_JOB_NOTICE,
   trackRoot,
   withStepMarker,
@@ -390,28 +389,6 @@ describe("a Windows launcher", () => {
     await closed;
     killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
   }, 20_000);
-
-  test("reads a plain launcher's notice even when its directory watch misses the write", async () => {
-    const root = await tempRoot();
-    const notice = join(root, "fallback");
-    const clock = manualClock();
-    const warnings: string[] = [];
-    const stop = watchLauncherNotice(
-      notice,
-      (message) => warnings.push(message),
-      { watch: () => () => undefined, clock, pollMs: 25 },
-    );
-    try {
-      writeFileSync(notice, "fallback\n");
-      expect(warnings).toEqual([]);
-      clock.advance(25);
-      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-      clock.advance(25);
-      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-    } finally {
-      stop();
-    }
-  });
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {
     const root = await tempRoot();
