@@ -1,30 +1,77 @@
-// The one chat page of bots, projects and tasks (ADR 0002 D10): the chat as
-// read, then live from its stream (src/logic/chatstate.ts). Messages are
-// Markdown in nsh's TextView, the agent's reply grows in place, and mermaid
-// code blocks are drawn by the desktop's own module. The list is inverted: it
-// rests at the bottom and keeps its place while a reply grows. A task's chat
-// also has the task's state and actions.
-import { cleanup, Image, List, signal, Text, View } from "nsh";
-import { Input, TextView } from "nsh/base";
+// The one chat page of bots, projects and tasks (ADR 0002 D10) in the settled
+// design (desktop/design, commit f7fe18f): the chat as read, then live from
+// its stream (src/logic/chatstate.ts). Every message renders Markdown with
+// TextView (headings, lists, code, mermaid diagrams, and review findings as a
+// structured list — never raw JSON). The brief (`message.added`) folds into
+// one line above the message. Messages to the agent sit on `fill` (person at
+// the right with no name; session/server full width under their name, folded
+// after six lines); agent messages have no box with name and time once per run.
+// While a question is open, only the question's field is shown.
+import { cleanup, Image, keymap, List, signal, Text, token, View } from "nsh";
+import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
+import type { InputRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { Message, OperadClient } from "../src/api/operad-api";
-import { chatRows, chatTitle, draftToSend, isDiagram, replyStats, speakerOf, svgSource, withSent, type ChatRow } from "../src/logic/chatpage";
+import type { Message, OperadClient, Owner, TaskDetail } from "../src/api/operad-api";
+import {
+  chatRows,
+  chatTitle,
+  draftToSend,
+  foldLongText,
+  formatMessageTime,
+  isBadFinding,
+  isDiagram,
+  isFindings,
+  parseFindings,
+  replyStats,
+  senderLabel,
+  speakerKindOf,
+  svgSource,
+  withSent,
+  type ChatRow,
+  type TaskFinding,
+} from "../src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { taskNote } from "../src/logic/tasks";
-import { STATE_WORDS, WORDS } from "../src/logic/words";
-import { Button, Muted, QuestionCard, Refusal, TaskActions, Title, type Route } from "./pages";
+import { WORDS } from "../src/logic/words";
+import {
+  BackButton,
+  Muted,
+  QuestionCard,
+  Refusal,
+  StateLine,
+  TaskBreadcrumb,
+  Title,
+  useTaskControls,
+  type RiskKind,
+  type Route,
+} from "./pages";
+import { Icon, IconButton, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
   readonly chat: string;
   readonly go: (route: Route) => void;
+  readonly ownerName?: (owner: Owner) => string;
+  readonly backLabel?: string;
+  readonly onBack?: () => void;
+  readonly initialRisk?: RiskKind;
+  readonly onConnectionChange?: (state: FollowState) => void;
+  readonly besideList?: boolean;
 }
 
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
-  return <TextView document={{ blocks: [{ type: "codeBlock", ...props.block }] }} />;
+  return (
+    <View class="rounded-(--radius-12) bg-fill px-4 py-3.5">
+      <TextView
+        document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
+        classes={{
+          codeBlock: "font-mono text-[13px] leading-[21px] text-ink",
+        }}
+      />
+    </View>
+  );
 }
 
 /** A mermaid block drawn as a picture; its code while it is drawn, or when it cannot be. */
@@ -44,8 +91,42 @@ function Diagram(props: { readonly block: TextViewCodeBlock }) {
   );
 }
 
-/** Markdown as the chat shows it: links are not live, and mermaid blocks are drawn once the message is whole. */
-function Markdown(props: { readonly text: string; readonly streaming?: boolean }) {
+/** A review's findings rendered as a list (severity, summary, fix, file:line in mono), never raw JSON. */
+function FindingsList(props: { readonly findings: readonly TaskFinding[] }) {
+  if (props.findings.length === 0) {
+    return (
+      <View testID="findings-empty" class="py-1">
+        <Weak text={WORDS.noFindings} />
+      </View>
+    );
+  }
+  return (
+    <View testID="findings-list" class="w-full">
+      {props.findings.map((finding, index) => (
+        <View
+          testID={`finding:${index}`}
+          class={`flex-row gap-3 py-3 ${index > 0 ? "border-t border-edge" : "pt-1"}`}
+        >
+          <Text class={`w-[52px] shrink-0 text-[13px] leading-5 font-medium ${isBadFinding(finding) ? "text-err" : "text-weak"}`}>
+            {finding.severity}
+          </Text>
+          <View class="min-w-0 flex-1">
+            <Text class="text-sm leading-5 font-medium text-ink">{finding.summary}</Text>
+            {finding.fix === "" ? null : <Text class="mt-0.5 text-[13px] leading-[19px] text-mid">{finding.fix}</Text>}
+            <Text class="mt-1 font-mono text-xs leading-[17px] text-weak">{`${finding.file}:${finding.line}`}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
+function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
+  const rootClass =
+    props.quiet === true
+      ? "text-[13px] leading-[19px] text-mid"
+      : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   return (
     <TextView
       markdown={props.text}
@@ -53,8 +134,46 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean }
       links="report"
       selectable
       contextMenu={[{ id: "copy" }]}
-      renderCodeBlock={(block) => (props.streaming !== true && isDiagram(block) ? <Diagram block={block} /> : <Code block={block} />)}
+      classes={{
+        root: rootClass,
+        paragraph: rootClass,
+        heading: "font-(family-name:--font-read) font-semibold text-ink",
+        code: "font-mono text-[13px]",
+      }}
+      renderCodeBlock={(block) => {
+        if (props.streaming !== true && isFindings(block)) {
+          const parsed = parseFindings(block.code);
+          if (parsed !== undefined) return <FindingsList findings={parsed} />;
+        }
+        return props.streaming !== true && isDiagram(block) ? <Diagram block={block} /> : <Code block={block} />;
+      }}
     />
+  );
+}
+
+/** The folded Brief line (`message.added`), opened on click to show the brief as Markdown in `mid` 13px. */
+function BriefFold(props: { readonly id: string; readonly added: string; readonly file?: string }) {
+  const open = signal(false);
+  return (
+    <View class="gap-2">
+      <BaseButton
+        testID={`brief:${props.id}`}
+        expanded={open()}
+        onPress={() => open.update((now) => !now)}
+        class="-mx-2.5 h-(--size-control) flex-row items-center gap-2 rounded-(--radius-8) px-2.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      >
+        <Icon name={open() ? "down" : "right"} color={token("weak")} size={14} />
+        <Text class="text-[13px] font-medium text-mid">{WORDS.brief}</Text>
+        {props.file === undefined || props.file === "" ? null : <Text class="font-mono text-xs text-weak">{props.file}</Text>}
+      </BaseButton>
+      {() =>
+        open() ? (
+          <View testID={`brief-body:${props.id}`} class="pl-5">
+            <Markdown text={props.added} quiet />
+          </View>
+        ) : null
+      }
+    </View>
   );
 }
 
@@ -64,22 +183,152 @@ function ReplyLine(props: { readonly message: Message }) {
   if (stats === undefined) return null;
   return (
     <View testID={`stat:${props.message.id}`} class="flex-row justify-end">
-      <Text class="text-xs text-muted-foreground">{stats}</Text>
+      <Text class="text-xs tabular-nums text-weak">{stats}</Text>
     </View>
   );
 }
 
-function MessageRow(props: { readonly message: Message; readonly view: ChatView }) {
+/** One message in the transcript: person right-aligned on fill, session/server full-width on fill (folded after 6 lines), agent unboxed. */
+function MessageRow(props: {
+  readonly message: Message;
+  readonly view: ChatView;
+  readonly continued: boolean;
+  readonly ownerName?: string;
+  readonly briefFile?: string;
+}) {
   const { message } = props;
-  if (message.from === "note") return <Muted text={message.text} />;
+  const kind = speakerKindOf(message);
+  if (kind === "note") return <Weak text={message.text} />;
+
+  const hasBrief = message.added !== undefined && message.added.trim() !== "";
+  const brief = hasBrief ? <BriefFold id={message.id} added={message.added ?? ""} {...(props.briefFile === undefined ? {} : { file: props.briefFile })} /> : null;
+
+  if (kind === "person") {
+    return (
+      <View class="w-full gap-3">
+        {brief}
+        <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-1.5 rounded-(--radius-14) bg-fill px-4 py-2.5">
+          <Markdown text={message.text} />
+          {message.attachments.map((attachment) => (
+            <Text class="text-xs text-weak">{attachment.name}</Text>
+          ))}
+        </View>
+      </View>
+    );
+  }
+
+  if (kind === "session" || kind === "server") {
+    const label = senderLabel(message, props.view, props.ownerName) ?? "";
+    const fold = foldLongText(message.text);
+    const expanded = signal(false);
+    return (
+      <View class="w-full gap-3">
+        {brief}
+        <View testID={`message:${message.id}`} class="w-full gap-[7px]">
+          <View class="flex-row items-center gap-2">
+            <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
+            <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
+          </View>
+          <View class="w-full flex-row items-end gap-2 rounded-(--radius-14) bg-fill pt-3 pr-2 pb-2 pl-4">
+            <View class="min-w-0 flex-1 gap-1.5">
+              {() => <Markdown text={fold.foldable && !expanded() ? fold.preview : message.text} />}
+              {message.attachments.map((attachment) => (
+                <Text class="text-xs text-weak">{attachment.name}</Text>
+              ))}
+            </View>
+            {fold.foldable ? (
+              <BaseButton
+                testID={`fold:${message.id}`}
+                expanded={expanded()}
+                accessibilityLabel={`${label}, ${formatMessageTime(message.time)}`}
+                onPress={() => expanded.update((now) => !now)}
+                class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+              >
+                <Icon name={expanded() ? "right" : "down"} color={token("weak")} />
+              </BaseButton>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // Agent message: no box; name and time shown once per run.
+  const label = senderLabel(message, props.view, props.ownerName) ?? WORDS.agent;
   return (
-    <View testID={`message:${message.id}`} class={message.from === "person" ? "gap-1 rounded-md bg-muted p-2" : "gap-1 p-2"}>
-      <Text class="text-xs font-medium text-muted-foreground">{speakerOf(message, props.view)}</Text>
-      {message.from === "person" ? <Text class="text-sm text-foreground">{message.text}</Text> : <Markdown text={message.text} />}
+    <View testID={`message:${message.id}`} class="w-full gap-2.5">
+      {props.continued ? null : (
+        <View testID={`who:${message.id}`} class="flex-row items-center gap-2">
+          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
+          <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
+        </View>
+      )}
+      <Markdown text={message.text} />
       {message.attachments.map((attachment) => (
-        <Text class="text-xs text-muted-foreground">{attachment.name}</Text>
+        <Text class="text-xs text-weak">{attachment.name}</Text>
       ))}
       <ReplyLine message={message} />
+    </View>
+  );
+}
+
+/**
+ * The chat foot slot (one place for message composer or future docked question):
+ * outlined with `edge`, radius-14; clicking anywhere focuses the input; send
+ * button is radius-6, quiet when the view already has a primary Done action.
+ */
+function ChatFoot(props: {
+  readonly agent?: string;
+  readonly draft: () => string;
+  readonly onChange: (value: string) => void;
+  readonly onCompositionChange: (composing: boolean) => void;
+  readonly onSend: () => void;
+  readonly refusal: () => string | undefined;
+  readonly quietSend: boolean;
+  readonly columnClass: string;
+}) {
+  let inputRef: InputRef | undefined;
+  const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
+  return (
+    <View class="shrink-0 px-8 pb-5 pt-2">
+      <View class={`w-full self-center gap-1.5 ${props.columnClass}`}>
+        <View
+          testID="message-field"
+          onPress={() => inputRef?.focus()}
+          class="rounded-(--radius-14) border border-edge pt-[13px] pr-2 pb-2 pl-4 focus-within:ring-2 focus-within:ring-now"
+        >
+          <Input
+            ref={(el) => {
+              inputRef = el;
+            }}
+            testID="draft"
+            multiline
+            submitBehavior="submit"
+            accessibilityLabel={WORDS.send}
+            placeholder={placeholder}
+            value={props.draft()}
+            onChange={({ value }) => props.onChange(value)}
+            onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
+            onSubmit={props.onSend}
+            class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
+          />
+          <View class="mt-2 flex-row items-center gap-2">
+            <View class="flex-1" />
+            <IconButton
+              icon="send"
+              label={WORDS.send}
+              testID="send"
+              kind={props.quietSend ? "quiet" : "pri"}
+              nested
+              onPress={props.onSend}
+            />
+          </View>
+        </View>
+        {() => {
+          const line = props.refusal();
+          return line === undefined ? null : <Refusal text={line} />;
+        }}
+      </View>
     </View>
   );
 }
@@ -91,6 +340,7 @@ function MessageRow(props: { readonly message: Message; readonly view: ChatView 
 export function ChatPage(props: ChatPageProps) {
   const { client, chat } = props;
   const view = signal<ChatView | undefined>(undefined);
+  const detail = signal<TaskDetail | undefined>(undefined);
   const failure = signal<string | undefined>(undefined);
   const live = signal<FollowState>("live");
   const draft = signal("");
@@ -99,25 +349,78 @@ export function ChatPage(props: ChatPageProps) {
   const refusal = signal<string | undefined>(undefined);
   const stop = new AbortController();
   cleanup(() => stop.abort());
+
+  if (props.onBack !== undefined) {
+    const goBack = props.onBack;
+    const unbindEsc = keymap.bind("escape", () => goBack());
+    const unbindCmdBracket = keymap.bind("mod+[", () => goBack());
+    cleanup(() => {
+      unbindEsc();
+      unbindCmdBracket();
+    });
+  }
+
   const change = (next: (now: ChatView) => ChatView): void => view.update((now) => (now === undefined ? now : next(now)));
+  const ownerLabel = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
+
+  const loadDetail = (taskId: string): void => {
+    void client.readTask(taskId, stop.signal).then(
+      (read) => {
+        if (!stop.signal.aborted) detail.set(read);
+      },
+      () => undefined,
+    );
+  };
 
   void client.readChat(chat, stop.signal).then(
     (read) => {
       if (stop.signal.aborted) return;
       view.set(chatView(read));
+      if (read.task !== undefined) loadDetail(read.task.id);
       void followChat({
         client,
         chat,
         from: read.lastEventId,
         signal: stop.signal,
-        onEvent: (event) => change((now) => applyEvent(now, event)),
-        onState: (state) => live.set(state),
+        onEvent: (event) => {
+          change((now) => applyEvent(now, event));
+          if (event.data.type === "task") loadDetail(event.data.task.id);
+        },
+        onState: (state) => {
+          live.set(state);
+          props.onConnectionChange?.(state);
+        },
       });
     },
     (error: unknown) => {
       if (!stop.signal.aborted) failure.set(messageOf(error));
     },
   );
+
+  const controls = useTaskControls({
+    task: () => {
+      const task = view()?.task;
+      if (task === undefined) {
+        return {
+          id: "",
+          owner: { type: "project", id: "" },
+          state: "done",
+          queue: "",
+          chat,
+          createdAt: 0,
+          updatedAt: 0,
+        };
+      }
+      return task;
+    },
+    check: () => detail()?.check,
+    client,
+    onChange: (changed) => {
+      change((current) => ({ ...current, task: changed }));
+      loadDetail(changed.id);
+    },
+    ...(props.initialRisk === undefined ? {} : { initialRisk: props.initialRisk }),
+  });
 
   const send = async (): Promise<void> => {
     const text = draftToSend(draft(), composing());
@@ -143,12 +446,28 @@ export function ChatPage(props: ChatPageProps) {
     }
   };
 
+  const columnClass = props.besideList === true ? "max-w-(--size-text-column)" : "max-w-(--size-chat-column)";
+
   const row = (item: ChatRow, now: ChatView) => {
-    if (item.kind === "message") return <MessageRow message={item.message} view={now} />;
+    const owner = now.task === undefined ? undefined : ownerLabel(now.task.owner);
+    const briefFile = detail()?.brief;
+    if (item.kind === "message") {
+      return (
+        <View class={`w-full self-center ${columnClass}`}>
+          <MessageRow
+            message={item.message}
+            view={now}
+            continued={item.continued}
+            {...(owner === undefined ? {} : { ownerName: owner })}
+            {...(briefFile === undefined ? {} : { briefFile })}
+          />
+        </View>
+      );
+    }
     if (item.kind === "output") {
       return (
-        <View testID="output" class="gap-1 p-2">
-          <Text class="text-xs font-medium text-muted-foreground">{now.agent ?? WORDS.agent}</Text>
+        <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
+          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{now.agent ?? WORDS.agent}</Text>
           <Markdown text={item.text} streaming />
         </View>
       );
@@ -157,51 +476,75 @@ export function ChatPage(props: ChatPageProps) {
       const { ended } = item;
       const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
       return (
-        <View testID={`ended:${ended.id}`} class="gap-1 rounded-md border border-border p-2">
-          <Text class="text-sm text-foreground">{ended.text}</Text>
-          <Muted text={ended.answer === undefined ? state : `${state}: ${ended.answer}`} />
+        <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
+          <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
+          <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
         </View>
       );
     }
     const { question } = item;
     return (
-      <View class="rounded-md border border-border p-2">
+      <View class={`w-full self-center ${columnClass}`}>
         <QuestionCard chat={chat} question={question} client={client} onAnswered={(shown) => change((current) => rememberAnswer(current, question.id, shown))} />
       </View>
     );
   };
 
   return (
-    <View class="flex-1 gap-2 p-4">
+    <View class="flex-1 min-h-0 flex-col">
+      {() => {
+        const now = view();
+        const task = now?.task;
+        if (props.onBack === undefined && task === undefined) return null;
+        return (
+          <Toolbar actions={task === undefined ? undefined : (controls.toolbarActions() ?? undefined)}>
+            {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
+            {props.onBack !== undefined && task !== undefined ? <View class="w-2.5" /> : null}
+            {task === undefined ? null : <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />}
+          </Toolbar>
+        );
+      }}
       {() => {
         const line = failure();
-        if (line !== undefined) return <Refusal text={line} />;
-        const now = view();
-        if (now === undefined) return <Muted text="…" />;
-        const task = now.task;
-        const note = task === undefined ? undefined : taskNote(task);
-        return (
-          <View class="gap-2">
-            <View class="flex-row items-center gap-2">
-              <Title text={chatTitle(now)} />
-              {live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null}
+        if (line !== undefined) {
+          return (
+            <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+              <Refusal text={line} />
             </View>
-            {task === undefined ? null : (
-              <View testID="task" class="gap-1">
+          );
+        }
+        const now = view();
+        if (now === undefined) {
+          return (
+            <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+              <Muted text="…" />
+            </View>
+          );
+        }
+        const task = now.task;
+        return (
+          <View class="shrink-0 px-8 pt-[18px] pb-3">
+            <View class={`w-full self-center gap-4 ${columnClass}`}>
+              <View class="gap-[11px]">
                 <View class="flex-row items-center gap-2">
-                  <Text class="text-sm font-medium text-foreground">{STATE_WORDS[task.state]}</Text>
-                  {note === undefined ? null : <Muted text={note} />}
+                  <Title text={chatTitle(now)} />
+                  {live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null}
                 </View>
-                <TaskActions task={task} client={client} onChange={(changed) => change((current) => ({ ...current, task: changed }))} />
+                {task === undefined ? null : (
+                  <View testID="task" class="gap-3">
+                    <StateLine task={task} {...(detail()?.check === undefined ? {} : { check: detail()?.check })} />
+                    {controls.notice()}
+                  </View>
+                )}
               </View>
-            )}
+            </View>
           </View>
         );
       }}
       <List
         testID="messages"
-        class="flex-1"
-        contentClass="gap-2"
+        class="flex-1 min-h-0"
+        contentClass="gap-6 px-8 py-3"
         inverted
         each={(() => {
           const now = view();
@@ -210,7 +553,7 @@ export function ChatPage(props: ChatPageProps) {
         keyExtractor={(item) => item.key}
       >
         {(item) => (
-          <View>
+          <View class="w-full">
             {() => {
               const now = view();
               return now === undefined ? null : row(item(), now);
@@ -218,26 +561,24 @@ export function ChatPage(props: ChatPageProps) {
           </View>
         )}
       </List>
-      <View class="gap-1">
-        <View class="flex-row items-end gap-2">
-          <Input
-            testID="draft"
-            multiline
-            submitBehavior="submit"
-            accessibilityLabel={WORDS.send}
-            value={draft()}
-            onChange={({ value }) => draft.set(value)}
-            onCompositionChange={({ composing: now }) => composing.set(now)}
-            onSubmit={() => void send()}
-            class="flex-1 rounded-md border border-border px-2 py-1 text-sm text-foreground"
+      {() => {
+        const now = view();
+        if (now === undefined || failure() !== undefined) return null;
+        // While a question is open, show only the question's field; message field comes back once answered.
+        if (now.questions.length > 0) return null;
+        return (
+          <ChatFoot
+            {...(now.agent === undefined ? {} : { agent: now.agent })}
+            draft={draft}
+            onChange={(value) => draft.set(value)}
+            onCompositionChange={(state) => composing.set(state)}
+            onSend={() => void send()}
+            refusal={refusal}
+            quietSend={now.task !== undefined && controls.hasPrimaryAction()}
+            columnClass={columnClass}
           />
-          <Button label={WORDS.send} testID="send" onPress={() => void send()} />
-        </View>
-        {() => {
-          const line = refusal();
-          return line === undefined ? null : <Refusal text={line} />;
-        }}
-      </View>
+        );
+      }}
     </View>
   );
 }

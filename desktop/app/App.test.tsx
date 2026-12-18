@@ -37,6 +37,10 @@ interface World {
   terminals: unknown[] | { status: number; body: unknown };
   /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
   tasks: unknown[] | undefined;
+  /** Optional task details by id (for `check`, `brief`, etc.). */
+  readonly taskDetails: Map<string, unknown>;
+  /** Optional chats by id. */
+  readonly chats: Map<string, unknown>;
   readonly streams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
@@ -44,6 +48,7 @@ interface World {
   /** What `POST /v1/tasks/<id>/done` answers, by the body sent. */
   done: (body: string) => StubResponse;
   readonly sentDone: string[];
+  readonly sentClose: string[];
   /** What the person answers when asked about this computer's server, and how often they were asked. */
   answer: "yes" | "no";
   asked: number;
@@ -65,11 +70,14 @@ function world(): World {
     usageReads: 0,
     terminals: [],
     tasks: undefined,
+    taskDetails: new Map(),
+    chats: new Map(),
     streams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
     sentDone: [],
+    sentClose: [],
     answer: "yes",
     asked: 0,
     lastEventIds: [],
@@ -122,25 +130,69 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/projects`]: guard(() => ({ body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
     [`GET ${origin}/v1/bots`]: guard(() => ({ body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
     [`GET ${origin}/v1/inbox`]: guard(() => ({ body: { items: w.inbox } })),
-    [`GET ${origin}/v1/tasks*`]: guard(() => ({
-      body: { tasks: w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")] },
-    })),
-    [`GET ${origin}/v1/chats/chat-p1`]: guard(() => ({
-      body: {
-        id: "chat-p1",
-        kind: "project",
-        owner: "p1",
-        agent: "claude",
-        messages: [{ id: "m1", from: "person", text: "Plan the release", attachments: [], time: 1 }],
-        questions: [],
-        answered: [],
-        lastEventId: "5",
-      },
-    })),
-    [`GET ${origin}/v1/chats/chat-p1/events`]: guard((request) => {
+    [`GET ${origin}/v1/tasks/*`]: guard((request) => {
+      const id = request.url.split("/").at(-1) ?? "";
+      const detail = w.taskDetails.get(id);
+      if (detail !== undefined) return { body: detail };
+      const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
+      const found = all.find((entry) => (entry as { id?: string }).id === id) ?? task(id, "pending");
+      return { body: { ...(found as Record<string, unknown>), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] } };
+    }),
+    [`GET ${origin}/v1/tasks*`]: guard((request) => {
+      const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
+      const url = new URL(request.url);
+      const state = url.searchParams.get("state");
+      const filtered = state === null ? all : all.filter((entry) => (entry as { state?: string }).state === state);
+      return { body: { tasks: filtered } };
+    }),
+    [`POST ${origin}/v1/tasks/*/close`]: guard((request) => {
+      const id = request.url.split("/").at(-2) ?? "";
+      w.sentClose.push(id);
+      return { body: task(id, "closed") };
+    }),
+    [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
+      const id = request.url.split("/").at(-2) ?? "";
       w.lastEventIds.push(request.headers["last-event-id"] ?? "");
-      const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
-      return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
+      if (id === "chat-p1") {
+        const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
+        return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
+      }
+      return { body: "", open: true };
+    }),
+    [`GET ${origin}/v1/chats/*`]: guard((request) => {
+      const id = request.url.split("/").at(-1) ?? "";
+      const custom = w.chats.get(id);
+      if (custom !== undefined) return { body: custom };
+      if (id === "chat-p1") {
+        return {
+          body: {
+            id: "chat-p1",
+            kind: "project",
+            owner: "p1",
+            agent: "claude",
+            messages: [{ id: "m1", from: "person", text: "Plan the release", attachments: [], time: 1 }],
+            questions: [],
+            answered: [],
+            lastEventId: "5",
+          },
+        };
+      }
+      const taskId = id.replace(/^chat-/, "");
+      const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
+      const found = all.find((entry) => (entry as { id?: string }).id === taskId) ?? task(taskId, "pending");
+      return {
+        body: {
+          id,
+          kind: "task",
+          owner: taskId,
+          agent: "claude",
+          task: found,
+          messages: [{ id: "m1", from: "person", text: "Do the work", attachments: [], time: 100_000 }],
+          questions: [],
+          answered: [],
+          lastEventId: "1",
+        },
+      };
     }),
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
@@ -302,14 +354,28 @@ test("each task offers the actions its state allows", async () => {
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("text:task t1");
+  // Pending: Done is direct, Run checks again & Close are in More.
   expect(app.shows("id:done:t1")).toBe(true);
-  expect(app.shows("id:runChecksAgain:t1")).toBe(true);
+  expect(app.shows("id:more:t1")).toBe(true);
+  expect(app.shows("id:close:t1")).toBe(false);
+  expect(app.shows("id:runChecksAgain:t1")).toBe(false);
+  await app.press("id:more:t1");
+  await app.waitFor("id:runChecksAgain:t1");
   expect(app.shows("id:close:t1")).toBe(true);
-  expect(app.shows("id:moveToFront:t2")).toBe(true);
+  await app.keyboard.press("escape");
+  // Queued: Move to front & Close are in More, no Done.
   expect(app.shows("id:done:t2")).toBe(false);
-  expect(app.shows("id:close:t3")).toBe(true);
+  expect(app.shows("id:more:t2")).toBe(true);
+  await app.press("id:more:t2");
+  await app.waitFor("id:moveToFront:t2");
+  expect(app.shows("id:close:t2")).toBe(true);
+  await app.keyboard.press("escape");
+  // Working: only More (Close), no Done.
   expect(app.shows("id:done:t3")).toBe(false);
+  expect(app.shows("id:more:t3")).toBe(true);
   expect(app.shows("text:Running checks")).toBe(true);
+  // Done: no actions at all.
+  expect(app.shows("id:more:t4")).toBe(false);
   expect(app.shows("id:close:t4")).toBe(false);
 });
 
@@ -529,12 +595,12 @@ test("a task done from the inbox leaves the menu bar's count at once, without wa
 
 const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
-/** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its ground, sheet and reading face. */
+/** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", sheet: "#ffffffff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", sheet: "#1c1c21ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", sheet: "#fbf8f2ff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", sheet: "#231e19ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, glass: "#e7e7ecbd", sheet: "#ffffffff", hov: "#dadae1ff", ink: "#1a1a1eff", ok: "#1d7a4bff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, glass: "#09090bbd", sheet: "#1c1c21ff", hov: "#222228ff", ink: "#ededf0ff", ok: "#62c795ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, glass: "#e7dfd2bd", sheet: "#fbf8f2ff", hov: "#d9cebbff", ink: "#2b2722ff", ok: "#3f6b45ff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, glass: "#0d0b09bd", sheet: "#231e19ff", hov: "#2b251dff", ink: "#e8e0d4ff", ok: "#8fbf98ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -544,22 +610,34 @@ function themed(choice: unknown): World {
 }
 
 for (const theme of FOUR) {
-  test(`${theme.id}: the ground, the one sheet, the title's face and the Inbox's rows and actions`, async () => {
+  test(`${theme.id}: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item`, async () => {
     const w = themed(theme.choice);
     w.inbox = [{ kind: "task", task: task("t1", "pending", { reason: "Waiting for acceptance" }) }];
     const app = await openApp(w, { colorScheme: theme.scheme });
     await app.waitFor("id:done:t1");
     await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
-    expect(app.viewStyle("id:sidebar")?.backgroundColor ?? app.viewStyle("id:root")?.backgroundColor).toBe(theme.ground);
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
     expect(app.viewStyle("id:sheet")?.borderWidths).toEqual([1, 1, 1, 1]);
     expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([14, 14, 14, 14]);
-    expect(app.spanStyle("id:sheet >> text:task t1").fontFamily?.startsWith(theme.read)).toBe(true);
+    expect(app.spanStyle("id:detail >> text:task t1").fontFamily?.startsWith(theme.read)).toBe(true);
     expect(app.spanStyle("id:list >> text:Inbox").fontFamily?.startsWith("Geist")).toBe(true);
-    expect(app.viewStyle("id:row:task:t1")?.backgroundColor).toBe(theme.sheet);
-    expect(app.count("id:steps:t1")).toBe(1);
+    // Inbox groups under project name and shows list count.
+    expect(app.shows("id:inbox-group:Alpha")).toBe(true);
+    expect(app.shows("id:list-count")).toBe(true);
+    // Selected list row: radius-6, 1px edge outline, 4% ink tint, 14px/500 title.
+    expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+    expect(app.viewStyle("id:row:task:t1")?.borderWidths).toEqual([1, 1, 1, 1]);
+    expect(app.viewStyle("id:row:task:t1")?.backgroundColor?.slice(0, 7)).toBe(theme.ink.slice(0, 7));
+    expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontSize).toBe(14);
+    expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontWeight).toBe(500);
+    // Current sidebar item is marked with hov fill, weight 500, ink text.
+    expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontWeight).toBe(500);
+    expect(app.spanStyle("id:nav:inbox >> text:Inbox").color).toBe(theme.ink);
+    expect(app.count("id:steps:t1")).toBe(2);
   });
 
-  test(`${theme.id}: Tasks is a table grouped by state with four step bars`, async () => {
+  test(`${theme.id}: Tasks is a table grouped by state with four step bars and stays marked in sidebar when a task opens`, async () => {
     const w = themed(theme.choice);
     const app = await openApp(w, { colorScheme: theme.scheme });
     await app.waitFor("id:nav:tasks");
@@ -569,30 +647,77 @@ for (const theme of FOUR) {
     expect(app.layout("id:task:t1")?.height).toBeGreaterThanOrEqual(50);
     expect(app.count("id:bar:done")).toBeGreaterThan(0);
     expect(app.layout("id:sidebar")?.width).toBe(196);
+    expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:tasks >> text:Tasks").fontWeight).toBe(500);
+    // Opening a task keeps Tasks marked in the sidebar.
+    await app.press("id:open:t1");
+    await app.waitFor("id:back");
+    expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:tasks >> text:Tasks").fontWeight).toBe(500);
+    expect(app.spanStyle("id:nav:tasks >> text:Tasks").color).toBe(theme.ink);
+    // Every other page marks its own sidebar item in all four themes.
+    await app.press("id:nav:terminal");
+    await app.waitFor("id:new-terminal");
+    expect(app.viewStyle("id:nav:terminal")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:terminal >> text:Terminal").fontWeight).toBe(500);
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:tasks:p1");
+    expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:project:p1 >> text:Alpha").fontWeight).toBe(500);
+    await app.press("id:nav:bot:b1");
+    await app.waitFor("id:tasks:b1");
+    expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:nav:bot:b1 >> text:Scout").fontWeight).toBe(500);
   });
 }
 
-test("the Inbox with nothing waiting says so and lists the working tasks", async () => {
+test("the Inbox with nothing waiting has no list column and shows working tasks (or only two lines when none work)", async () => {
   const w = running();
   const app = await openApp(w);
   await app.waitFor("id:inbox-empty");
+  expect(app.shows("id:list")).toBe(false);
   expect(app.shows("text:Nothing here")).toBe(true);
-  await app.waitFor("id:row:working:t3");
+  await app.waitFor("id:inbox-working");
+  expect(app.shows("id:task:t3")).toBe(true);
+  // Opening a working task from empty Inbox gives a back control to Inbox.
+  await app.press("id:open:t3");
+  await app.waitFor("id:back");
+  expect(app.shows("id:back >> text:Inbox")).toBe(true);
+  await app.press("id:back");
+  await app.waitFor("id:inbox-empty");
+
+  // With nothing working either, only Inbox and Nothing here stay.
+  const quiet = running();
+  quiet.tasks = [];
+  const emptyApp = await openApp(quiet);
+  await emptyApp.waitFor("id:inbox-empty");
+  expect(emptyApp.shows("text:Nothing here")).toBe(true);
+  expect(emptyApp.shows("id:inbox-working")).toBe(false);
 });
 
-test("the narrow window: icons only, the list alone, and a back button from the sheet", async () => {
+test("the narrow window: icons only, the list alone, back from Inbox and from Project/Bot sheet", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending") }];
   const app = await openApp(w, { width: 700 });
   await app.waitFor("id:row:task:t1");
   expect(app.layout("id:sidebar")?.width).toBe(72);
   expect(app.shows("text:Tasks")).toBe(false);
-  expect(app.shows("id:sheet")).toBe(false);
+  expect(app.shows("id:detail")).toBe(false);
   await app.press("id:row:task:t1");
   await app.waitFor("id:back");
   expect(app.shows("id:row:task:t1")).toBe(false);
   await app.press("id:back");
   await app.waitFor("id:row:task:t1");
+
+  // Project page in narrow mode can open its sheet (Tasks, Chat) and go back.
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:open-owner:p1");
+  expect(app.shows("id:detail")).toBe(false);
+  await app.press("id:open-owner:p1");
+  await app.waitFor("id:tasks:p1");
+  expect(app.shows("id:chat:p1")).toBe(true);
+  await app.press("id:back");
+  await app.waitFor("id:open-owner:p1");
 });
 
 test("first open asks in the board's words", async () => {
@@ -673,4 +798,254 @@ test("project and bot pages list their tasks and offer their actions", async () 
   expect(app.shows("id:chat:b1")).toBe(true);
   await app.press("id:tasks:b1");
   await app.waitFor("id:group:pending");
+});
+
+// --- Fixes from the owner's screenshots and design commit f7fe18f ------------
+
+for (const theme of [FOUR[1], FOUR[2]] as const) {
+  test(`${theme.id}: way back from a task (chevron, Escape, cmd-[, sidebar) keeps filter and scroll position`, async () => {
+    const w = themed(theme.choice);
+    w.tasks = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `pending item ${index + 1}` }));
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:filter:pending");
+    await app.press("id:filter:pending");
+    await app.waitFor("id:task:t30");
+    await app.scroll("id:tasks-scroll", 10_000);
+    await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
+
+    // 1. Open task and return with chevron back button.
+    await app.press("id:open:t30");
+    await app.waitFor("id:back");
+    expect(app.shows("id:back >> text:Tasks")).toBe(true);
+    expect(app.shows("id:id:t30")).toBe(true);
+    await app.press("id:back");
+    await app.waitFor("id:task:t30");
+    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+    await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
+
+    // 2. Open task and return with Escape.
+    await app.press("id:open:t30");
+    await app.waitFor("id:back");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:task:t30");
+    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+
+    // 3. Open task and return with cmd-[.
+    await app.press("id:open:t30");
+    await app.waitFor("id:back");
+    await app.keyboard.press("mod+[");
+    await app.waitFor("id:task:t30");
+    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+
+    // 4. Open task and return by clicking the active Tasks sidebar item.
+    await app.press("id:open:t30");
+    await app.waitFor("id:back");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t30");
+  });
+
+  test(`${theme.id}: Close is only in the More menu and confirms with the risk notice`, async () => {
+    const w = themed(theme.choice);
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t1");
+    await app.press("id:open:t1");
+    await app.waitFor("id:more:t1");
+    expect(app.shows("id:close:t1")).toBe(false);
+    expect(app.shows("id:done:t1")).toBe(true);
+    await app.press("id:more:t1");
+    await app.waitFor("id:close:t1");
+    await app.press("id:close:t1");
+    await app.waitFor("id:risk-close:t1");
+    expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+    // Done is hidden while the risk notice shows, and Cancel restores it.
+    expect(app.shows("id:done:t1")).toBe(false);
+    expect(w.sentClose).toEqual([]);
+    await app.press("id:cancel-close:t1");
+    await app.waitFor("id:done:t1");
+    expect(app.shows("id:risk-close:t1")).toBe(false);
+    // Confirming closes the task.
+    await app.press("id:more:t1");
+    await app.waitFor("id:close:t1");
+    await app.press("id:close:t1");
+    await app.waitFor("id:confirm-close:t1");
+    await app.press("id:confirm-close:t1");
+    await app.waitUntil(() => w.sentClose.length === 1);
+    expect(w.sentClose).toEqual(["t1"]);
+  });
+
+  test(`${theme.id}: Tasks table fits a 60-character title at 1280px, shows short model without queue, and drops model then id when narrow`, async () => {
+    const title60 = "Implement the glass sidebar, one sheet and polished list row";
+    expect(title60.length).toBe(60);
+    const w = themed(theme.choice);
+    w.tasks = [
+      task("261217-xpwm", "pending", {
+        title: title60,
+        queue: "work-queue",
+        model: "openrouter/deepseek/deepseek-v4.1-flash",
+      }),
+    ];
+    const app = await openApp(w, { width: 1280, colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:title:261217-xpwm");
+    const box = app.layout("id:title:261217-xpwm");
+    expect(box !== null && box.width >= 400 && !box.clipped).toBe(true);
+    expect(app.shows(`text:${title60}`)).toBe(true);
+    expect(app.shows("text:deepseek-v4.1-flash")).toBe(true);
+    expect(app.shows("text:work-queue")).toBe(false);
+    expect(app.shows("id:col-id:261217-xpwm")).toBe(true);
+    expect(app.shows("id:col-model:261217-xpwm")).toBe(true);
+
+    // Narrow enough to drop model first, keeping id.
+    await app.setViewport(780, 800);
+    await app.waitFor("id:col-model:261217-xpwm", { state: "gone" });
+    expect(app.shows("id:col-id:261217-xpwm")).toBe(true);
+
+    // Narrower still: drops id too.
+    await app.setViewport(640, 800);
+    await app.waitFor("id:col-id:261217-xpwm", { state: "gone" });
+    expect(app.shows("id:title:261217-xpwm")).toBe(true);
+  });
+
+  test(`${theme.id}: opened review task folds the brief and renders findings as a list`, async () => {
+    const w = themed(theme.choice);
+    const reviewTask = task("t-rev", "done", { title: "Review of desktop design", model: "openrouter/deepseek-v4.1-flash" });
+    w.tasks = [reviewTask];
+    w.taskDetails.set("t-rev", {
+      ...reviewTask,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["Review the change."],
+      brief: ".operad/brief/review.md",
+      reports: [],
+    });
+    const findingsJson = JSON.stringify([
+      { severity: "major", file: "desktop/app/pages.tsx", line: 212, summary: "Long lists cut off", fix: "Wrap in Scroll." },
+    ]);
+    w.chats.set("chat-t-rev", {
+      id: "chat-t-rev",
+      kind: "task",
+      owner: "t-rev",
+      agent: "pi",
+      task: reviewTask,
+      messages: [
+        { id: "m1", from: "person", text: "Review the change.", added: "## Review rules\n\nCheck every board.", sender: { type: "session", id: "s1" }, attachments: [], time: 1_000_000 },
+        { id: "m2", from: "agent", text: `One thing must change.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, attachments: [], time: 1_060_000 },
+      ],
+      questions: [],
+      answered: [],
+      lastEventId: "2",
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t-rev");
+    await app.press("id:open:t-rev");
+    await app.waitFor("id:brief:m1");
+    expect(app.shows("id:brief-body:m1")).toBe(false);
+    expect(app.shows("id:findings-list")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:major")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:desktop/app/pages.tsx:212")).toBe(true);
+    await app.press("id:brief:m1");
+    await app.waitFor("id:brief-body:m1");
+    expect(app.texts().some((line) => line.includes("Check every board."))).toBe(true);
+  });
+}
+
+test("Done on a task with check.passed === false is secondary, opens the risk notice and accepts only via Done anyway", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { reason: "waiting" })];
+  w.taskDetails.set("t1", {
+    ...task("t1", "pending", { reason: "waiting" }),
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true, reason: "a test failed" },
+  });
+  w.done = () => ({ body: task("t1", "done") });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:bar:bad");
+  // Secondary button uses fill, not pri.
+  expect(app.viewStyle("id:done:t1")?.backgroundColor).toBe("#f4f4f6ff");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  expect(app.shows("text:a test failed")).toBe(true);
+  expect(w.sentDone).toEqual([]);
+  await app.press("id:confirm:t1");
+  await app.waitUntil(() => w.sentDone.length === 1);
+  expect(JSON.parse(w.sentDone[0] ?? "{}")).toEqual({ pastFailedChecks: true });
+});
+
+test("working task shows its state once (never Working Working) and id only in toolbar", async () => {
+  const w = running();
+  w.tasks = [task("t3", "working", { step: "work", model: "anthropic/claude-opus-4" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t3");
+  await app.press("id:open:t3");
+  await app.waitFor("id:state-line:t3");
+  expect(app.count("id:state-line:t3 >> text:Working")).toBe(1);
+  expect(app.shows("id:state-line:t3 >> text:claude-opus-4")).toBe(true);
+  expect(app.shows("id:state-line:t3 >> text:t3")).toBe(false);
+  expect(app.shows("id:id:t3")).toBe(true);
+});
+
+test("an inbox question with no task shows its own askedAt time, not 0m", async () => {
+  const w = running();
+  const fortyFiveMinutesAgo = Date.now() - 45 * 60_000;
+  w.inbox = [
+    {
+      kind: "question",
+      chat: "chat-b1",
+      question: { id: "q1", text: "Deploy now?", askedAt: fortyFiveMinutesAgo },
+    },
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:row:question:chat-b1:q1");
+  expect(app.shows("id:row:question:chat-b1:q1 >> text:45m")).toBe(true);
+});
+
+test("the connection dot changes shape and label when offline vs connected", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.waitFor("id:conn-dot");
+  // Connected: filled ok dot, "This computer".
+  expect(app.viewStyle("id:conn-dot")?.backgroundColor).toBe("#1d7a4bff");
+  expect(app.viewStyle("id:conn-dot")?.borderWidths).toBeUndefined();
+  expect(app.shows("id:nav:server >> text:This computer")).toBe(true);
+
+  // Offline: hollow weak ring (transparent fill, border > 0), "Reconnecting…".
+  await app.setNetworkState({ kind: "none" });
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
+  expect(app.viewStyle("id:conn-dot")?.backgroundColor).toBeUndefined();
+  expect(app.viewStyle("id:conn-dot")?.borderWidths?.every((width) => width > 0)).toBe(true);
+});
+
+test("keyboard Return opens a focused list row", async () => {
+  const w = running();
+  w.inbox = [
+    { kind: "task", task: task("t1", "pending", { title: "First item" }) },
+    { kind: "task", task: task("t2", "pending", { title: "Second item" }) },
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t2");
+  expect(app.shows("id:detail >> text:First item")).toBe(true);
+  // Tab past the 6 sidebar buttons (Inbox, Tasks, Terminal, Alpha, Scout, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 8; i += 1) {
+    await app.keyboard.press("tab");
+  }
+  await app.keyboard.press("enter");
+  await app.waitFor("id:detail >> text:Second item");
 });

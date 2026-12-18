@@ -107,7 +107,7 @@ test("reads the chat, follows from its last event id and applies the events in o
   // The same message again (the read and the stream overlap) is shown once.
   await push(1, { type: "message", message: message("m2", "The form posts twice.") }, "7");
   await push(1, { type: "task", task: task("pending", { reason: "waits to be accepted" }) }, "8");
-  await app.waitFor("text:waits to be accepted");
+  await app.waitFor("text:Pending, waits to be accepted");
   expect(app.count("id:message:m2")).toBe(1);
   await push(1, { type: "question", question: { id: "q1", text: "Keep the old form?", askedAt: 1 } }, "9");
   await app.waitFor("text:Keep the old form?");
@@ -247,19 +247,29 @@ test("Chinese typed through an input method is sent once it is committed, never 
   expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "你好" }]]);
 });
 
-test("a task's chat shows the task's state and its actions", async () => {
+test("a task's chat shows the task's state and its actions (Close behind More with risk notice)", async () => {
   const w = world(chat({ kind: "task", owner: "261217-aaaa", task: task("pending", { reason: "waits to be accepted" }) }));
   w.answers["doneTask"] = () => ({ value: task("done") });
   const { app, named } = await openChat(w);
   await app.waitFor("text:Fix the login page");
-  expect(app.shows("text:Pending")).toBe(true);
+  expect(app.shows("text:Pending, waits to be accepted")).toBe(true);
   expect(app.shows("id:runChecksAgain:t9")).toBe(true);
-  expect(app.shows("id:close:t9")).toBe(true);
+  // Close is behind the More menu, never directly on the page.
+  expect(app.shows("id:close:t9")).toBe(false);
+  expect(app.shows("id:more:t9")).toBe(true);
+  await app.press("id:more:t9");
+  await app.waitFor("id:close:t9");
+  await app.press("id:close:t9");
+  await app.waitFor("id:risk-close:t9");
+  expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  expect(app.shows("id:done:t9")).toBe(false);
+  await app.press("id:cancel-close:t9");
+  await app.waitFor("id:done:t9");
   await app.press("id:done:t9");
   await app.waitFor("text:Done");
   expect(named("doneTask")[0]?.args).toEqual(["t9", {}]);
   expect(app.shows("id:done:t9")).toBe(false);
-  expect(app.shows("id:close:t9")).toBe(false);
+  expect(app.shows("id:more:t9")).toBe(false);
 });
 
 test("an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named", async () => {
@@ -353,4 +363,109 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
   expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
+});
+
+test("the brief (message.added) folds into one Brief line and opens as Markdown", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
+      messages: [
+        message("m1", "Fix the bug", {
+          from: "person",
+          added: "## Rules\n\nNever skip tests.",
+        }),
+      ],
+    }),
+  );
+  w.answers["readTask"] = () => ({
+    value: {
+      ...task("working", { step: "work" }),
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["Fix the bug"],
+      brief: ".operad/brief/work.md",
+      reports: [],
+    },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:brief:m1");
+  expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(true);
+});
+
+test("a review findings block renders as an ordered list (not raw JSON), and empty renders no findings", async () => {
+  const findingsJson = JSON.stringify([
+    { severity: "minor", file: "desktop/app/pages.tsx", line: 341, summary: "Model name is cut", fix: "Show after last slash." },
+    { severity: "major", file: "desktop/app/pages.tsx", line: 212, summary: "Long lists are cut off", fix: "Wrap in Scroll." },
+  ]);
+  const text = ["Two things must change.", "", "```findings", findingsJson, "```"].join("\n");
+  const w = world(chat({ messages: [message("m1", text)] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:findings-list");
+  expect(app.shows("id:finding:0 >> text:major")).toBe(true);
+  expect(app.shows("id:finding:0 >> text:Long lists are cut off")).toBe(true);
+  expect(app.shows("id:finding:0 >> text:desktop/app/pages.tsx:212")).toBe(true);
+  expect(app.shows("id:finding:1 >> text:minor")).toBe(true);
+  expect(app.shows("id:finding:1 >> text:Model name is cut")).toBe(true);
+  // Never shows raw JSON syntax.
+  expect(app.texts().some((line) => line.includes('"severity"'))).toBe(false);
+
+  // Empty findings array renders "no findings".
+  const clean = world(chat({ messages: [message("m1", "All good.\n\n```findings\n[]\n```")] }));
+  const { app: cleanApp } = await openChat(clean);
+  await cleanApp.waitFor("id:findings-empty");
+  expect(cleanApp.shows("text:no findings")).toBe(true);
+});
+
+test("speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header", async () => {
+  const longLines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7 hidden"].join("\n");
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "pi",
+      task: task("done"),
+      messages: [
+        message("m1", longLines, { from: "person", sender: { type: "session", id: "s1" }, time: 1_000_000 }),
+        message("m2", "Server note to agent", { from: "person", sender: { type: "server" }, time: 1_060_000 }),
+        message("m3", "First agent paragraph.", { from: "agent", time: 1_120_000 }),
+        message("m4", "Second agent paragraph.", { from: "agent", time: 1_180_000 }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:fold:m1");
+  expect(app.shows("id:message:m1 >> text:p1")).toBe(true);
+  expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(false);
+  await app.press("id:fold:m1");
+  await app.waitUntil(() => app.texts().some((line) => line.includes("Line 7 hidden")));
+  expect(app.shows("id:message:m2 >> text:operad")).toBe(true);
+  // Agent messages within 5 minutes show the speaker header once.
+  expect(app.shows("id:who:m3")).toBe(true);
+  expect(app.shows("id:who:m4")).toBe(false);
+});
+
+test("while a question is open only the question field is shown; the message field returns once answered", async () => {
+  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }] }] }));
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app } = await openChat(w);
+  await app.waitFor("text:9000");
+  expect(app.shows("id:message-field")).toBe(false);
+  expect(app.shows("id:draft")).toBe(false);
+  await app.press("text:9000");
+  await app.waitFor("id:message-field");
+  expect(app.shows("id:draft")).toBe(true);
+  // Outlined with edge (1px border, radius-14), not filled.
+  expect(app.viewStyle("id:message-field")?.borderWidths).toEqual([1, 1, 1, 1]);
+  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
 });

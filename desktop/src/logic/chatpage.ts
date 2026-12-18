@@ -6,9 +6,116 @@ import type { Message, Question } from "../api/operad-api";
 import type { ChatView, EndedQuestion } from "./chatstate";
 import { WORDS } from "./words";
 
+/** One finding a review reports in its fenced findings block (ADR 0002 D6). */
+export type FindingSeverity = "critical" | "major" | "minor" | "nit";
+
+export interface TaskFinding {
+  readonly severity: FindingSeverity;
+  readonly file: string;
+  readonly line: number;
+  readonly summary: string;
+  readonly fix: string;
+}
+
+const SEVERITY_ORDER: readonly FindingSeverity[] = ["critical", "major", "minor", "nit"];
+
+/** A fenced code block that carries a review's findings. */
+export function isFindings(block: { readonly language?: string }): boolean {
+  return block.language?.toLowerCase() === "findings";
+}
+
+function isSeverity(value: unknown): value is FindingSeverity {
+  return typeof value === "string" && (SEVERITY_ORDER as readonly string[]).includes(value);
+}
+
+function isFinding(value: unknown): value is TaskFinding {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    isSeverity(record["severity"]) &&
+    typeof record["file"] === "string" &&
+    typeof record["line"] === "number" &&
+    Number.isFinite(record["line"]) &&
+    typeof record["summary"] === "string" &&
+    typeof record["fix"] === "string"
+  );
+}
+
+/** Parses a fenced findings block's JSON and orders findings critical, major, minor, nit; undefined when invalid. */
+export function parseFindings(code: string): readonly TaskFinding[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(code.trim());
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.every(isFinding)) return undefined;
+  return parsed
+    .map((item, index) => ({
+      index,
+      finding: {
+        severity: item.severity,
+        file: item.file,
+        line: item.line,
+        summary: item.summary,
+        fix: item.fix,
+      },
+    }))
+    .sort((a, b) => SEVERITY_ORDER.indexOf(a.finding.severity) - SEVERITY_ORDER.indexOf(b.finding.severity) || a.index - b.index)
+    .map((entry) => entry.finding);
+}
+
+/** Whether a finding is critical or major (`bad` in the design system). */
+export function isBadFinding(finding: TaskFinding): boolean {
+  return finding.severity === "critical" || finding.severity === "major";
+}
+
+export type MessageSpeakerKind = "person" | "session" | "server" | "agent" | "note";
+
+/** Who sent a message beyond `from`: the person, an agent session, the server, the agent, or a note. */
+export function speakerKindOf(message: Message): MessageSpeakerKind {
+  if (message.from === "note") return "note";
+  if (message.from === "agent") return "agent";
+  if (message.sender?.type === "server") return "server";
+  if (message.sender?.type === "session") return "session";
+  return "person";
+}
+
+/** The heading shown above a message: none for the person or a note, "operad" for server, project name for session, agent name for agent. */
+export function senderLabel(message: Message, view: ChatView, ownerName?: string): string | undefined {
+  const kind = speakerKindOf(message);
+  if (kind === "note" || kind === "person") return undefined;
+  if (kind === "server") return "operad";
+  if (kind === "session") return ownerName ?? view.task?.owner.id ?? view.owner;
+  return view.agent ?? WORDS.agent;
+}
+
+/** Whether `curr` continues `prev`'s agent run (same agent within 5 minutes, so name and time show once). */
+export function sameSenderRun(prev: Message | undefined, curr: Message): boolean {
+  if (prev === undefined) return false;
+  if (prev.from !== "agent" || curr.from !== "agent") return false;
+  const delta = curr.time - prev.time;
+  return delta >= 0 && delta <= 5 * 60_000;
+}
+
+/** Short 24-hour clock time `HH:MM` shown beside a speaker's name. */
+export function formatMessageTime(ms: number): string {
+  const date = new Date(ms);
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+/** Folds a message to the agent longer than `maxLines` (default 6) lines. */
+export function foldLongText(text: string, maxLines = 6): { readonly foldable: boolean; readonly preview: string } {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  if (lines.length <= maxLines) return { foldable: false, preview: text };
+  return { foldable: true, preview: `${lines.slice(0, maxLines).join("\n")}…` };
+}
+
 /** One row of the chat's list. */
 export type ChatRow =
-  | { readonly kind: "message"; readonly key: string; readonly message: Message }
+  | { readonly kind: "message"; readonly key: string; readonly message: Message; readonly continued: boolean }
   | { readonly kind: "output"; readonly key: string; readonly text: string }
   | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
   | { readonly kind: "question"; readonly key: string; readonly question: Question };
@@ -21,10 +128,13 @@ export function chatTitle(view: ChatView): string {
   return `${WORDS.task} · ${view.owner}`;
 }
 
-/** Who said a message: the person, the chat's agent, or nobody for a note. */
+/** Who said a message: the person, an agent session, "operad", the chat's agent, or nobody for a note. */
 export function speakerOf(message: Message, view: ChatView): string {
-  if (message.from === "person") return WORDS.you;
-  if (message.from === "agent") return view.agent ?? WORDS.agent;
+  const kind = speakerKindOf(message);
+  if (kind === "person") return WORDS.you;
+  if (kind === "server") return "operad";
+  if (kind === "session") return view.task?.owner.id ?? view.owner;
+  if (kind === "agent") return view.agent ?? WORDS.agent;
   return "";
 }
 
@@ -34,7 +144,12 @@ export function speakerOf(message: Message, view: ChatView): string {
  * the bottom of an inverted list.
  */
 export function chatRows(view: ChatView): readonly ChatRow[] {
-  const rows: ChatRow[] = view.messages.map((message) => ({ kind: "message", key: `message:${message.id}`, message }));
+  const rows: ChatRow[] = view.messages.map((message, index) => ({
+    kind: "message",
+    key: `message:${message.id}`,
+    message,
+    continued: sameSenderRun(view.messages[index - 1], message),
+  }));
   if (view.output !== "") rows.push({ kind: "output", key: "output", text: view.output });
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
   for (const question of view.questions) rows.push({ kind: "question", key: `question:${question.id}`, question });

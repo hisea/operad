@@ -1,5 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { chatRows, chatTitle, draftToSend, formatTokens, formatTook, isDiagram, replyStats, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
+import {
+  chatRows,
+  chatTitle,
+  draftToSend,
+  foldLongText,
+  formatTokens,
+  formatTook,
+  isBadFinding,
+  isDiagram,
+  isFindings,
+  parseFindings,
+  replyStats,
+  sameSenderRun,
+  senderLabel,
+  speakerOf,
+  svgSource,
+  withSent,
+} from "../../src/logic/chatpage";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../fake";
 
@@ -88,5 +105,52 @@ describe("the line under an agent's reply", () => {
     expect(replyStats({ from: "agent", tokens: 86_000 })).toBe("86k tokens");
     expect(replyStats({ from: "agent" })).toBeUndefined();
     expect(replyStats({ from: "person", tookMs: 1_000, tokens: 5 })).toBeUndefined();
+  });
+});
+
+describe("the transcript helpers", () => {
+  test("parses a findings block and orders critical, major, minor, nit", () => {
+    expect(isFindings({ language: "findings" })).toBe(true);
+    expect(isFindings({ language: "FINDINGS" })).toBe(true);
+    expect(isFindings({ language: "json" })).toBe(false);
+    const json = JSON.stringify([
+      { severity: "minor", file: "a.ts", line: 10, summary: "m", fix: "fm" },
+      { severity: "critical", file: "b.ts", line: 2, summary: "c", fix: "fc" },
+      { severity: "nit", file: "c.ts", line: 3, summary: "n", fix: "fn" },
+      { severity: "major", file: "d.ts", line: 4, summary: "M", fix: "fM" },
+    ]);
+    const findings = parseFindings(json);
+    expect(findings?.map((f) => f.severity)).toEqual(["critical", "major", "minor", "nit"]);
+    expect(findings?.map((f) => isBadFinding(f))).toEqual([true, true, false, false]);
+    expect(parseFindings("[]")).toEqual([]);
+    expect(parseFindings("not json")).toBeUndefined();
+    expect(parseFindings(JSON.stringify([{ severity: "bogus", file: "a", line: 1, summary: "s", fix: "f" }]))).toBeUndefined();
+  });
+
+  test("distinguishes person, session, server and agent senders and groups agent runs within 5 minutes", () => {
+    const view = chatView(chat({ agent: "pi", task: task({ owner: { type: "project", id: "p1" } }) }));
+    expect(senderLabel(message({ from: "person" }), view, "operad-next")).toBeUndefined();
+    expect(senderLabel(message({ from: "person", sender: { type: "server" } }), view, "operad-next")).toBe("operad");
+    expect(senderLabel(message({ from: "person", sender: { type: "session", id: "s1" } }), view, "operad-next")).toBe("operad-next");
+    expect(senderLabel(message({ from: "agent" }), view, "operad-next")).toBe("pi");
+
+    const a = message({ id: "m1", from: "agent", time: 100_000 });
+    const b = message({ id: "m2", from: "agent", time: 100_000 + 4 * 60_000 });
+    const c = message({ id: "m3", from: "agent", time: 100_000 + 10 * 60_000 });
+    const p = message({ id: "m4", from: "person", time: 100_000 + 10_000 });
+    expect(sameSenderRun(a, b)).toBe(true);
+    expect(sameSenderRun(a, c)).toBe(false);
+    expect(sameSenderRun(p, b)).toBe(false);
+  });
+
+  test("folds messages to the agent longer than six lines", () => {
+    expect(foldLongText("one\ntwo\nthree\nfour\nfive\nsix")).toEqual({
+      foldable: false,
+      preview: "one\ntwo\nthree\nfour\nfive\nsix",
+    });
+    expect(foldLongText("1\n2\n3\n4\n5\n6\n7")).toEqual({
+      foldable: true,
+      preview: "1\n2\n3\n4\n5\n6…",
+    });
   });
 });
