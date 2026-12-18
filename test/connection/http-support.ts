@@ -64,7 +64,10 @@ export const USAGE: readonly SubscriptionUsage[] = [
   { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
 ];
 
-export async function httpFixture(extra: Partial<Pick<ResourcesOptions, "terminals">> = {}) {
+export async function httpFixture(
+  extra: Partial<Pick<ResourcesOptions, "terminals">> = {},
+  alsoListenOn: readonly string[] = [],
+) {
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
@@ -74,7 +77,10 @@ export async function httpFixture(extra: Partial<Pick<ResourcesOptions, "termina
   const beats = manualClock();
   const store = openStore({ path: join(root, "store.sqlite"), clock });
   const adapter = new FakeAdapter("fake");
-  const chats = openChats({ store, adapters: [adapter], clock });
+  // The chats' own clock, for a test that times a reply.
+  let chatNow = 1_000;
+  const chatClock = (): number => chatNow;
+  const chats = openChats({ store, adapters: [adapter], clock: chatClock });
   const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
   const bots = openBots({ store, home: root, clock });
   bots.create({ name: "helper", agent: "fake", model: "small" });
@@ -93,7 +99,7 @@ export async function httpFixture(extra: Partial<Pick<ResourcesOptions, "termina
     clock: beats,
     now,
   };
-  const server = startMcpServer({ store, chats, projects, log, resources: given });
+  const server = startMcpServer({ store, chats, projects, log, alsoListenOn, resources: given });
   /** What the server's resources run with, for a test that calls a part directly. */
   const resources: ResourcesOptions = { ...given, store, chats, projects, log };
   const { token } = createClientToken(store, { client: "desktop" });
@@ -126,6 +132,9 @@ export async function httpFixture(extra: Partial<Pick<ResourcesOptions, "termina
     now,
     setNow(value: number): void {
       clockNow = value;
+    },
+    setChatNow(value: number): void {
+      chatNow = value;
     },
     resources,
     async stop(): Promise<void> {

@@ -20,6 +20,7 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import type { ResourcesOptions } from "./resources.ts";
+import { originOf } from "./listen.ts";
 import { isLocalRequest } from "./terminals.ts";
 import type { ServedProject } from "./tools.ts";
 
@@ -32,6 +33,8 @@ export interface McpServerOptions {
   /** 0, the default, takes a free port. */
   readonly port?: number | undefined;
   readonly hostname?: string | undefined;
+  /** More addresses to listen on, each on the same port as the first (`listen.ts`). */
+  readonly alsoListenOn?: readonly string[] | undefined;
   readonly log?: ((message: string) => void) | undefined;
   /** The time last use is recorded at; defaults to the resources' time or `Date.now`. */
   readonly now?: (() => number) | undefined;
@@ -44,6 +47,8 @@ export interface McpServer {
   readonly url: string;
   /** The server's origin, where the resources are. */
   readonly origin: string;
+  /** The origin on each address the server listens on, the first address first. */
+  readonly origins: readonly string[];
   stop(): Promise<void>;
 }
 
@@ -116,54 +121,73 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     });
   };
 
-  const server = Bun.serve({
-    hostname: options.hostname ?? "127.0.0.1",
-    port: options.port ?? 0,
-    async fetch(request, self) {
-      if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
-        return resources.answer(
-          request,
-          () => self.timeout(request, 0),
-          isLocalRequest(self.requestIP(request)?.address, request),
-        );
-      }
-      const token = bearer(request);
-      const grant = token === undefined ? undefined : verifySessionToken(store, token);
-      if (token === undefined || grant === undefined) {
-        return new Response("unauthorized", {
-          status: 401,
-          headers: { "www-authenticate": "Bearer" },
-        });
-      }
-      markSessionTokenUsed(store, grant.session, options.now ?? options.resources?.now ?? Date.now);
-      if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
-      if (request.method === "GET") {
-        // A quiet stream is not an idle connection.
-        self.timeout(request, 0);
-        return events(token, grant);
-      }
-      if (request.method !== "POST") {
-        return new Response("method not allowed", { status: 405, headers: { allow: "GET, POST" } });
-      }
+  const fetchOne = async (request: Request, self: Bun.Server<undefined>): Promise<Response> => {
+    if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
+      return resources.answer(
+        request,
+        () => self.timeout(request, 0),
+        isLocalRequest(self.requestIP(request)?.address, request),
+      );
+    }
+    const token = bearer(request);
+    const grant = token === undefined ? undefined : verifySessionToken(store, token);
+    if (token === undefined || grant === undefined) {
+      return new Response("unauthorized", {
+        status: 401,
+        headers: { "www-authenticate": "Bearer" },
+      });
+    }
+    markSessionTokenUsed(store, grant.session, options.now ?? options.resources?.now ?? Date.now);
+    if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
+    if (request.method === "GET") {
+      // A quiet stream is not an idle connection.
       self.timeout(request, 0);
-      let message: unknown;
-      try {
-        message = await request.json();
-      } catch {
-        return Response.json(rpcFailure(null, RPC_ERRORS.parse, "the body is not JSON"), { status: 400 });
-      }
-      const response = await answerMessage(message, { store, chats, served: projects, grant, log });
-      return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
-    },
-  });
+      return events(token, grant);
+    }
+    if (request.method !== "POST") {
+      return new Response("method not allowed", { status: 405, headers: { allow: "GET, POST" } });
+    }
+    self.timeout(request, 0);
+    let message: unknown;
+    try {
+      message = await request.json();
+    } catch {
+      return Response.json(rpcFailure(null, RPC_ERRORS.parse, "the body is not JSON"), { status: 400 });
+    }
+    const response = await answerMessage(message, { store, chats, served: projects, grant, log });
+    return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
+  };
+
+  const servers: Bun.Server<undefined>[] = [];
+  let port = 0;
+  const stopServers = (): Promise<unknown> => Promise.all(servers.splice(0).map((server) => server.stop(true)));
+  try {
+    const first = Bun.serve({
+      hostname: options.hostname ?? "127.0.0.1",
+      port: options.port ?? 0,
+      fetch: fetchOne,
+    });
+    servers.push(first);
+    port = first.port ?? 0;
+    for (const address of options.alsoListenOn ?? []) {
+      servers.push(Bun.serve({ hostname: address, port, fetch: fetchOne }));
+    }
+  } catch (error) {
+    void stopServers();
+    throw error;
+  }
+  const [main] = servers;
+  if (main === undefined) throw new Error("the server did not start");
+  const origins = servers.map((server) => originOf(server.hostname ?? "127.0.0.1", port));
 
   return {
-    url: `http://${server.hostname}:${server.port}${MCP_PATH}`,
-    origin: `http://${server.hostname}:${server.port}`,
+    url: `http://${main.hostname}:${main.port}${MCP_PATH}`,
+    origin: `http://${main.hostname}:${main.port}`,
+    origins,
     async stop() {
       for (const stream of [...streams.values()]) stream.close();
       resources?.closeStreams();
-      await server.stop(true);
+      await stopServers();
     },
   };
 }

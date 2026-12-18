@@ -9,7 +9,7 @@ import { Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import { Mermaid } from "nsh-mermaid";
 import type { Message, OperadClient } from "../src/api/operad-api";
-import { chatRows, chatTitle, draftToSend, isDiagram, speakerOf, svgSource, withSent, type ChatRow } from "../src/logic/chatpage";
+import { chatRows, chatTitle, draftToSend, isDiagram, replyStats, speakerOf, svgSource, withSent, type ChatRow } from "../src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
 import { taskNote } from "../src/logic/tasks";
@@ -58,6 +58,17 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean }
   );
 }
 
+// The line under an agent's reply, its time and tokens at the right end; nothing when neither is known.
+function ReplyLine(props: { readonly message: Message }) {
+  const stats = replyStats(props.message);
+  if (stats === undefined) return null;
+  return (
+    <View testID={`stat:${props.message.id}`} class="flex-row justify-end">
+      <Text class="text-xs text-muted-foreground">{stats}</Text>
+    </View>
+  );
+}
+
 function MessageRow(props: { readonly message: Message; readonly view: ChatView }) {
   const { message } = props;
   if (message.from === "note") return <Muted text={message.text} />;
@@ -68,6 +79,7 @@ function MessageRow(props: { readonly message: Message; readonly view: ChatView 
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-muted-foreground">{attachment.name}</Text>
       ))}
+      <ReplyLine message={message} />
     </View>
   );
 }

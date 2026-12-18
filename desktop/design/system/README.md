@@ -11,6 +11,7 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 
 ## Visual foundations
 
+- **Nested corners.** A rounded thing inside a rounded thing has the outer radius minus the space between them: rows and options inside the 14px frame or block, 8px in, are `radius-6`. Never the same radius on both.
 - **Three tones.** A window with a list has three columns, each a step lighter: the sidebar on `ground`, the list on `panel`, the open thing on `sheet`. The list and the open thing share one frame (8px from the window's edge, `radius-14`, a 1px `edge`, no shadow) with one `edge` line between them. The selected row of the list is `sheet`, so it joins what it opened. A page without a list is the frame filled with `sheet`.
 - **Navigation recedes.** Sidebar items are `weak`; the current page is a `hov` pill with `ink` text. No color, no badge.
 - **Color means now.** `now` marks what is selected or focused, `step` the step a task is on. `err` is a failure, `warn` is usage that is nearly spent, `ok` is connected or passed. Everything else is neutral. Code is the one exception: keywords use `syn-k`.
@@ -40,6 +41,8 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 - **Actions.** From right to left: the solid button (Done), Run checks again, More. A working task has only More; a task that is done or closed has no actions. Once the title has scrolled away, the toolbar shows it after the back button, 13px, weight 500, cut with an ellipsis.
 - **Scrolling.** The list, the Tasks page and the chat scroll each on their own. The toolbar and the message field stay. A chat opens at its newest message.
 - The window has no title bar of its own above the design: the traffic lights sit in the sidebar's first 52px.
+- **Connection.** The dot beside "This computer" is `op-conn`: filled `ok` when connected, a hollow `weak` ring (`off`) when not, with the words "Reconnecting…" in place of the name when the sidebar is open. Shape and words change, not only the color.
+- **Controls.** A sidebar item, a row of the list, a row of the Tasks table and a row of the menu bar are buttons: each takes keyboard focus and Return opens it. The whole message field focuses its input.
 - **The sidebar closes.** A button beside the traffic lights closes it to `sidebar-icon` (72px): icons only, a project as its first letter in a square, a `now` dot in place of the count. The same button, under the traffic lights, opens it. The app remembers the choice.
 - In a narrow window the list goes away, a back button leads to it, and the sidebar is closed.
 - **The Tasks page** is a table with rows of `table-row` (50px), grouped by state in the order Pending, Working, Queued, Done, Closed. It is as wide as the sheet less 40px at each side, at most 1120px, and its title and filters keep the same edges.

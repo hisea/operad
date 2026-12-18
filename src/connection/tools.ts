@@ -264,6 +264,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...fromOf(task, message),
       text: message.text,
       ...(message.appended === undefined ? {} : { added: message.appended }),
+      ...(message.tookMs === undefined ? {} : { took_ms: message.tookMs }),
+      ...(message.tokens === undefined ? {} : { tokens: message.tokens }),
     })),
     questions: (chat?.pending ?? []).map((question) => ({
       id: question.id,

@@ -120,6 +120,8 @@ function encodeMessagePayload(message: {
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
   readonly newSession?: boolean | undefined;
+  readonly tookMs?: number | undefined;
+  readonly tokens?: number | undefined;
 }): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: message.id,
@@ -141,6 +143,8 @@ function encodeMessagePayload(message: {
   if (message.failureReason !== undefined) data.failureReason = message.failureReason;
   if (message.failureMessage !== undefined) data.failureMessage = message.failureMessage;
   if (message.newSession === true) data.newSession = true;
+  if (message.tookMs !== undefined) data.tookMs = message.tookMs;
+  if (message.tokens !== undefined) data.tokens = message.tokens;
   return data;
 }
 
@@ -158,6 +162,8 @@ export function messageFactPayload(message: {
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
   readonly newSession?: boolean | undefined;
+  readonly tookMs?: number | undefined;
+  readonly tokens?: number | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
 }
@@ -178,6 +184,10 @@ function decodeEndReason(value: unknown): AgentEndReason | undefined {
   return undefined;
 }
 
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function decodeMessage(fact: Fact): ChatMessage | undefined {
   if (fact.kind !== MESSAGE_FACT || !isRecord(fact.payload)) return undefined;
   const data = fact.payload;
@@ -196,6 +206,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     typeof data.failureMessage === "string" && data.failureMessage.length > 0
       ? data.failureMessage
       : undefined;
+  const tookMs = count(data.tookMs);
+  const tokens = count(data.tokens);
   return {
     id: data.id,
     role: data.role,
@@ -209,6 +221,8 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     ...(failureReason === undefined ? {} : { failureReason }),
     ...(failureMessage === undefined ? {} : { failureMessage }),
     ...(data.newSession === true ? { newSession: true } : {}),
+    ...(tookMs === undefined ? {} : { tookMs }),
+    ...(tokens === undefined ? {} : { tokens }),
     time: fact.time,
     seq: fact.seq,
   };

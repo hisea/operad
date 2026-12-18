@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chatRows, chatTitle, draftToSend, isDiagram, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
+import { chatRows, chatTitle, draftToSend, formatTokens, formatTook, isDiagram, replyStats, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../view/fake";
 
@@ -59,5 +59,34 @@ describe("the chat page", () => {
     expect(isDiagram({ language: "ts" })).toBe(false);
     expect(isDiagram({})).toBe(false);
     expect(svgSource("<svg a='1'/>")).toBe("data:image/svg+xml,%3Csvg%20a%3D'1'%2F%3E");
+  });
+});
+
+describe("the line under an agent's reply", () => {
+  test("says how long it took in seconds, minutes and hours", () => {
+    expect(formatTook(400)).toBe("<1s");
+    expect(formatTook(45_000)).toBe("45s");
+    expect(formatTook(59_600)).toBe("1m");
+    expect(formatTook(228_000)).toBe("3m 48s");
+    expect(formatTook(300_000)).toBe("5m");
+    expect(formatTook(3_900_000)).toBe("1h 5m");
+    expect(formatTook(7_200_000)).toBe("2h");
+  });
+
+  test("says the tokens: whole under 1k, then k, then M", () => {
+    expect(formatTokens(1)).toBe("1 token");
+    expect(formatTokens(842)).toBe("842 tokens");
+    expect(formatTokens(1_500)).toBe("1.5k tokens");
+    expect(formatTokens(86_000)).toBe("86k tokens");
+    expect(formatTokens(999_600)).toBe("1M tokens");
+    expect(formatTokens(1_240_000)).toBe("1.2M tokens");
+  });
+
+  test("joins the two as \"3m 48s · 86k tokens\" and shows each half only when known", () => {
+    expect(replyStats({ from: "agent", tookMs: 228_000, tokens: 86_000 })).toBe("3m 48s · 86k tokens");
+    expect(replyStats({ from: "agent", tookMs: 228_000 })).toBe("3m 48s");
+    expect(replyStats({ from: "agent", tokens: 86_000 })).toBe("86k tokens");
+    expect(replyStats({ from: "agent" })).toBeUndefined();
+    expect(replyStats({ from: "person", tookMs: 1_000, tokens: 5 })).toBeUndefined();
   });
 });

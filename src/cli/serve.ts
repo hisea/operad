@@ -8,12 +8,15 @@ import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
 import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
+  checkListenAddresses,
+  readListenSettings,
   readTailnetSettings,
   startMcpServer,
   startTailnet,
   startTelegram,
   Terminals,
   type BotApi,
+  type Interfaces,
   type RetryPolicy,
   type RunningTelegram,
   type TailscaleBinding,
@@ -41,6 +44,8 @@ export interface ServeOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The clock of settings and tasks; a clock with timers also drives the repeat tick. */
   readonly clock?: (() => number) | Clock | undefined;
+  /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
+  readonly interfaces?: Interfaces | undefined;
   /** Test injection for Telegram; production reads the home's token and uses the real API. */
   readonly telegram?:
     | {
@@ -63,6 +68,8 @@ export interface ServeOptions {
 export interface RunningServe {
   readonly url: string;
   readonly port: number;
+  /** The origin on each address the server listens on, 127.0.0.1 first. */
+  readonly origins: readonly string[];
   readonly runner: Runner;
   readonly tasks: Tasks;
   readonly chats: Chats;
@@ -240,6 +247,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const tailnetSettings = await readTailnetSettings(home, options.tailnet?.machine);
     if (!tailnetSettings.ok) throw new Error(tailnetSettings.message);
 
+    const listenSettings = await readListenSettings(home);
+    if (!listenSettings.ok) throw new Error(listenSettings.message);
+    const listening = checkListenAddresses(listenSettings.addresses, options.interfaces);
+    if (!listening.ok) throw new Error(listening.message);
+
     const ensureBriefs = (paths: readonly string[]): void => {
       for (const path of paths) {
         try {
@@ -295,6 +307,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       chats: runner.chats,
       projects: runner.served,
       port: options.port,
+      alsoListenOn: listening.addresses.slice(1),
       log,
       resources: {
         tasks: runner.tasks,
@@ -349,6 +362,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     return {
       url: mcp.url,
       port,
+      origins: mcp.origins,
       runner,
       tasks: runner.tasks,
       chats: runner.chats,

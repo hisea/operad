@@ -276,6 +276,8 @@ export function messageJson(message: ChatMessage): Json {
       ...optional("caption", file.caption),
     })),
     ...(message.failed === true ? { failed: true } : {}),
+    ...optional("tookMs", message.tookMs),
+    ...optional("tokens", message.tokens),
     time: message.time,
   };
 }

@@ -1127,3 +1127,22 @@ merge.
 | 261217-yexy-M2 | src/agents/acp/session.ts | dropped every agent_message_chunk that carries a messageId, as agy 1.6.0 sends them | the agy adapter > agy's words arrive from agent_message_chunk updates that carry a message id |
 | 261217-yexy-M3 | src/agents/acp/session.ts | dropped all agent_message_chunk text, run with OPERAD_TEST_AGY=1 against the real agy 1.6.0 | the real agy > a read-only run that reads a file and answers sends its words as text |
 | 261217-yexy-M4 | src/agents/codex/index.ts | the level check ran from neither the directory watch nor the timer (a missed watch event with no timer, the old flaky case) | the codex adapter > the live level dropping below full stops the run at once with a lowered message; with only the watch dropped, the same test passes on the timer alone |
+| 261217-kj6j-M1 | src/chats/chats.ts | stopped taking the time of each text piece, so the reply's time ran to the end of the turn | chats > an agent's reply carries how long it took and its tokens, to the chat and to read_task |
+| 261217-kj6j-M2 | src/chats/chats.ts | counted only input tokens | chats > an agent's reply carries how long it took and its tokens, to the chat and to read_task |
+| 261217-kj6j-M3 | src/chats/chats.ts | stored 0 tokens when the agent reported none | chats > a reply whose agent reported no tokens has none, and a reply with no text still has a time |
+| 261217-kj6j-M4 | src/chats/persistence.ts | did not store tokens in the message fact | chats > an agent's reply carries how long it took and its tokens, to the chat and to read_task |
+| 261217-kj6j-M5 | src/connection/resources.ts | left tookMs out of the HTTP message | chats > an agent's reply carries how long it took and its tokens, to the chat and to read_task; chats > a reply whose agent reported no tokens has none, and a reply with no text still has a time |
+| 261217-kj6j-M6 | src/connection/tools.ts | left took_ms out of read_task's chat | chats > an agent's reply carries how long it took and its tokens, to the chat and to read_task |
+| 261217-kj6j-M7 | desktop/src/logic/chatpage.ts | dropped the seconds from a time over a minute | the line under an agent's reply > says how long it took in seconds, minutes and hours |
+| 261217-kj6j-M8 | desktop/src/logic/chatpage.ts | joined the time and tokens with a space, not " · " | the line under an agent's reply > joins the two as "3m 48s · 86k tokens" and shows each half only when known |
+| 261217-kj6j-M9 | desktop/app/chat.tsx | removed the line under the reply from the message row | Chat.test.tsx › an agent's reply shows its time and tokens under it, and a reply that has neither shows no line |
+| 261217-kj6j-M10 | ios/Operad/Pages/ChatPage.swift | joined the time and tokens with a space, not " · " | ChatTests.testAnAgentsReplyShowsItsTimeAndTokensEachOnlyWhenKnown |
+| 261217-gmdk-M1 | src/connection/listen.ts | accepted 0.0.0.0 and :: | the addresses the server listens on > 0.0.0.0, :: and a public address are refused with one line naming the address |
+| 261217-gmdk-M2 | src/connection/listen.ts | accepted a public address | the addresses the server listens on > 0.0.0.0, :: and a public address are refused with one line naming the address |
+| 261217-gmdk-M3 | src/connection/listen.ts | accepted a private address no interface has | the addresses the server listens on > a private address no interface has is refused |
+| 261217-gmdk-M4 | src/connection/listen.ts | left 127.0.0.1 out of the list | the addresses the server listens on > 127.0.0.1 always comes first, once; a private address of this machine is kept |
+| 261217-gmdk-M5 | src/cli/serve.ts | did not pass the configured addresses to the server | serve and the addresses it listens on > a configured private address answers with a token and not without |
+| 261217-gmdk-M6 | src/connection/server.ts | treated every request as local | a server on addresses > a terminal route refuses a request that came through the LAN address |
+| 261217-gmdk-M7 | src/cli/main.ts | pair ignored the configured address | operad pair and the addresses > it pairs on the configured address and says which it chose |
+| 261217-gmdk-M8 | src/connection/server.ts | listened on 0.0.0.0 by default | a server on addresses > by default it listens on 127.0.0.1 only |
+| 261217-gmdk-M9 | src/cli/serve.ts | started serve after a refused address | serve and the addresses it listens on > 0.0.0.0 makes serve refuse to start, before it listens |
