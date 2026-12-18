@@ -1,0 +1,9 @@
+{
+  "name": "tailnet probe",
+  "id": "io.operad.ios.spike.tailnetprobe",
+  "version": "0.0.1",
+  "build": 1,
+  "dependencies": {
+    "operad-tailnet-probe": { "path": "../ext/tailnet-probe" }
+  }
+}
