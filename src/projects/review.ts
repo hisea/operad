@@ -129,16 +129,20 @@ function parseRawDiff(raw: string): readonly RawDiffEntry[] | undefined {
   return entries;
 }
 
-function parseBinaryPaths(numstat: string): ReadonlySet<string> | undefined {
-  const paths = new Set<string>();
-  if (numstat.length === 0) return paths;
-  for (const entry of numstat.split("\0")) {
-    if (entry.length === 0) continue;
-    const fields = entry.split("\t");
-    if (fields.length < 3) return undefined;
-    if (fields[0] === "-") paths.add(fields.slice(2).join("\t"));
+function splitPatchSections(patch: string): readonly string[] {
+  const lines = patch.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const sections: string[] = [];
+  let current = "";
+  for (const line of lines) {
+    if (line.startsWith("diff --git ")) {
+      if (current.length > 0) sections.push(current);
+      current = line;
+    } else {
+      current += line;
+    }
   }
-  return paths;
+  if (current.length > 0) sections.push(current);
+  return sections;
 }
 
 function textPatchContent(patch: string): string {
@@ -167,73 +171,45 @@ function branchChanges(
   main: string,
   commit: string,
 ): readonly BranchFileChange[] | undefined {
-  const base = git(projectPath, ["merge-base", main, commit]);
-  if (!base.ok || base.out.length === 0) return undefined;
+  const range = `${main}...${commit}`;
   const raw = git(
     projectPath,
-    ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base.out, commit],
+    ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", range],
     { raw: true },
   );
   if (!raw.ok) return undefined;
   const entries = parseRawDiff(raw.out);
   if (entries === undefined) return undefined;
   if (entries.length === 0) return [];
-  const numstat = git(
+  const patch = git(
     projectPath,
-    ["diff", "--numstat", "-z", "--no-renames", base.out, commit],
+    [
+      "diff",
+      "--binary",
+      "--full-index",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--unified=0",
+      range,
+    ],
     { raw: true },
   );
-  if (!numstat.ok) return undefined;
-  const binaries = parseBinaryPaths(numstat.out);
-  if (binaries === undefined) return undefined;
-  const sorted = [...entries].sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-  );
+  if (!patch.ok) return undefined;
+  const sections = splitPatchSections(patch.out);
+  if (sections.length !== entries.length) return undefined;
   const changes: BranchFileChange[] = [];
-  for (const entry of sorted) {
-    const pathspec = `:(literal)${entry.path}`;
-    const isBinary = binaries.has(entry.path);
-    const patch = isBinary
-      ? git(
-          projectPath,
-          [
-            "diff",
-            "--binary",
-            "--full-index",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            base.out,
-            commit,
-            "--",
-            pathspec,
-          ],
-          { raw: true },
-        )
-      : git(
-          projectPath,
-          [
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--unified=0",
-            base.out,
-            commit,
-            "--",
-            pathspec,
-          ],
-          { raw: true },
-        );
-    if (!patch.ok) return undefined;
+  for (const [index, entry] of entries.entries()) {
+    const section = sections[index] ?? "";
+    const isBinary = /(^|\n)GIT binary patch\n/.test(section);
     changes.push({
       path: entry.path,
       meta: entry.meta,
-      content: isBinary ? patch.out : textPatchContent(patch.out),
+      content: isBinary ? section : textPatchContent(section),
     });
   }
+  changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return changes;
 }
 
@@ -263,10 +239,10 @@ export function sameTaskChange(
   reviewedCommit: string,
   presentCommit: string,
 ): boolean {
+  if (reviewedCommit === presentCommit) return true;
   const main = baseRef(resolveRemote(projectPath, settings));
   const before = branchChanges(projectPath, main, reviewedCommit);
   if (before === undefined) return false;
-  if (reviewedCommit === presentCommit) return true;
   const after = branchChanges(projectPath, main, presentCommit);
   if (after === undefined) return false;
   return sameBranchChanges(before, after);
