@@ -1228,4 +1228,3 @@ merge.
 | 261218-2435-M7 | docs/tla/Chains.tla | made Crash put a landed chain back to merging after main was written | TLC ChainsMC3.cfg › Invariant CheckedOnMain is violated (691 states generated, 293 distinct) |
 | 261218-2435-M8 | docs/tla/Chains.tla | kept the held place when a chain went pending in ToPending | TLC ChainsMC3.cfg › Invariant HeldIsRunningLink is violated (1,812 states generated, 781 distinct) |
 | 261218-2435-M9 | docs/tla/Chains.tla | let Done accept a chain past a review major without recording the person's confirmation for the present commit | TLC ChainsMC3.cfg › Temporal properties were violated (Liveness; 16,420 states generated, 7,206 distinct) |
-| 261218-2435-M10 | src/platform/windows-run.ts | dropped the watchFile fallback timer from watchLauncherNotice so a missed directory event lost the plain launcher's join notice | windows-job.test.ts › notices a plain launcher join failure even when the directory event is missed |
