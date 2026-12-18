@@ -1202,6 +1202,14 @@ merge.
 | 261217-89pa-M16 | src/chats/items.ts | did not merge consecutive thinking pieces into one item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
 | 261217-89pa-M17 | ios/Operad/Pages/ChatModel.swift | changed the running reply on a live item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
 | 261217-89pa-M18 | ios/Operad/API/OperadAPI.swift | made ChatEvent throw on an item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
+| 261218-de9x-M1 | docs/tla/Chains.tla | dropped the passed/override guard from MergeDo | TLC ChainsMC.cfg › Invariant CheckedOnMain is violated (318 states generated) |
+| 261218-de9x-M2 | docs/tla/Chains.tla | did not clear the old link from active in OpenNext | TLC ChainsMC.cfg › Invariant OneLinkRunning is violated (27 states generated) |
+| 261218-de9x-M3 | docs/tla/Chains.tla | made Crash add a nextOpens count for a running link | TLC ChainsMC.cfg › Invariant OneOpenPerEnd is violated (35 states generated) |
+| 261218-de9x-M4 | docs/tla/Chains.tla | recorded base instead of head as the last review's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (1,094 states generated) |
+| 261218-de9x-M5 | docs/tla/Chains.tla | recorded base instead of head as the last person approval's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (908 states generated) |
+| 261218-de9x-M6 | docs/tla/Chains.tla | left rounds unchanged in QueueAt so rework never runs out | TLC ChainsMC3.cfg › Temporal properties were violated (Liveness; 8,918 states generated, 2,722 distinct) |
+| 261218-de9x-M7 | docs/tla/Chains.tla | kept the old link's held place in OpenNext | TLC ChainsMC.cfg › Invariant NoPlaceBetweenLinks is violated (27 states generated) |
+| 261218-de9x-M8 | docs/tla/Chains.tla | dropped the queue capacity guard from StartInternal | TLC ChainsMC.cfg › Invariant QueueCap is violated (23 states generated) |
 | 261218-e5wq-M1 | src/cli/main.ts | stopped trying the next name when the picked client name was taken between lookup and insert | operad pair > a name taken between lookup and insert makes pair pick the next numbered name |
 | 261218-e5wq-M2 | src/connection/terminals.ts | did not close a terminal's stream on a renamed token fact | the terminals over HTTP > a terminal's stream closes on a renamed token fact |
 | 261218-e5wq-M3 | src/cli/service.ts | returned an empty PATH when no folder was absolute | service files > a PATH with no absolute folder keeps the default system PATH |
@@ -1213,3 +1221,4 @@ merge.
 | 261218-7786-M1 | src/cli/serve.ts | made the stop wait a grace timer on the injected clock before unwinding | operad serve > serve stops a long prepare command and exits quickly |
 | 261218-7786-M2 | src/tasks/runner.ts | made the runner's stop resolve before waiting for the merge command | operad serve > serve waits for a merge command that ignores TERM before it exits |
 | 261218-7786-M3 | src/platform/windows-run.ts | watched the notice directory without the parent-mode fallback check, so a missed directory event never looked again | watchLauncherNotice finds a notice when the directory watch delivers no event |
+| 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |

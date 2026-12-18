@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { createReadStream, existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import {
   signalable,
   tempRoot,
   waitForFile,
+  waitForGone,
   waitForPid,
   waitUntil,
   type ManualClock,
@@ -475,33 +476,40 @@ describe("process groups", () => {
   });
 
   test("a child forked as the group is signaled does not outlive the stop", async () => {
-    // The shell forks its `sleep` while the stop signals the group: the signal
-    // reaches the shell and misses the child, which keeps the output pipe open.
-    // Repeating this makes the race likely; every run must end.
-    for (let round = 0; round < 40; round += 1) {
-      const root = await tempRoot();
-      const ready = join(root, "started");
-      expect(Bun.spawnSync(["mkfifo", ready]).exitCode).toBe(0);
-      const reader = createReadStream(ready);
-      const controller = new AbortController();
-      const running = runLine({
-        line: `echo started > '${ready}'; sleep 60`,
-        cwd: root,
-        signal: controller.signal,
-        clock: manualClock(),
-      });
-      try {
-        await new Promise<void>((resolve, reject) => {
-          reader.once("data", () => resolve());
-          reader.once("error", reject);
-        });
-        controller.abort();
-        const outcome = await running;
-        expect(outcome.cancelled).toBe(true);
-      } finally {
-        reader.destroy();
-      }
-    }
+    const root = await tempRoot();
+    const marker = join(root, "started");
+    const forked = join(root, "forked");
+    const childPidFile = join(root, "child.pid");
+    const script = join(root, "line.sh");
+    writeFileSync(
+      script,
+      [
+        `trap 'sleep 60 >/dev/null 2>&1 & echo $! > "${childPidFile}"; echo $$ > "${forked}"; wait' TERM`,
+        `echo $$ > "${marker}"`,
+        "while :; do :; done",
+      ].join("\n") + "\n",
+    );
+    const controller = new AbortController();
+    const clock = gatedClock();
+    const running = runLine({
+      // On SIGTERM the shell starts a child that missed the group signal.
+      // The stop then sends SIGKILL, and its sweep must end that child too.
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: controller.signal,
+      clock,
+    });
+    await waitForFile(marker);
+    controller.abort();
+    await waitForFile(forked);
+    const childPid = checkedPid(
+      readFileSync(childPidFile, "utf8").trim(),
+      "the forked child pid",
+    );
+    clock.release();
+    await waitForGone(childPid);
+    const outcome = await running;
+    expect(outcome.cancelled).toBe(true);
   }, 60_000);
 
   test("nothing is signaled after the sentinel exits", async () => {
