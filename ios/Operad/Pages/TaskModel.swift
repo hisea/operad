@@ -19,11 +19,13 @@ enum TaskAction: CaseIterable, Equatable {
 
     /// The actions a task in `state` offers. A done or closed task has ended;
     /// only a queued task waits for a place to move to the front of; checks
-    /// run again on work that exists.
-    static func offered(for state: TaskState) -> [TaskAction] {
+    /// run again on work that exists, but not while its review is open.
+    static func offered(for state: TaskState, step: TaskStep? = nil) -> [TaskAction] {
         switch state {
         case .queued: return [.moveToFront, .close]
-        case .working, .pending: return [.done, .runChecksAgain, .close]
+        case .working:
+            return step == .review ? [.done, .close] : [.done, .runChecksAgain, .close]
+        case .pending: return [.done, .runChecksAgain, .close]
         case .done, .closed: return []
         }
     }
@@ -79,7 +81,7 @@ final class TaskModel {
     }
 
     var actions: [TaskAction] {
-        task.map { TaskAction.offered(for: $0.state) } ?? []
+        task.map { TaskAction.offered(for: $0.state, step: $0.step) } ?? []
     }
 
     func load() async {

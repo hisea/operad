@@ -20,9 +20,20 @@ final class TaskPageTests: XCTestCase {
     func testEachStateOffersItsActions() {
         XCTAssertEqual(TaskAction.offered(for: .queued), [.moveToFront, .close])
         XCTAssertEqual(TaskAction.offered(for: .working), [.done, .runChecksAgain, .close])
+        XCTAssertEqual(TaskAction.offered(for: .working, step: .review), [.done, .close])
         XCTAssertEqual(TaskAction.offered(for: .pending), [.done, .runChecksAgain, .close])
         XCTAssertEqual(TaskAction.offered(for: .done), [])
         XCTAssertEqual(TaskAction.offered(for: .closed), [])
+    }
+
+    func testATaskInReviewOffersDoneAndCloseButNotRunChecksAgain() async {
+        let server = FakeServer()
+        server.answer("readTask", with: Sample.detail("t1", state: .working, step: .review))
+        let model = TaskModel(server: server, id: "t1")
+
+        await model.load()
+
+        XCTAssertEqual(model.actions, [.done, .close])
     }
 
     private func loadedModel(_ server: FakeServer, check: CheckResult? = nil) async -> TaskModel {

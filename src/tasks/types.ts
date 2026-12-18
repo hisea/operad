@@ -9,7 +9,7 @@ export const TASK_STATES = ["queued", "working", "pending", "done", "closed"] as
 export type TaskState = (typeof TASK_STATES)[number];
 
 /** The fixed steps a working task can be in (ADR 0002 D5). */
-export const TASK_STEPS = ["prepare", "work", "check", "merge"] as const;
+export const TASK_STEPS = ["prepare", "work", "check", "merge", "review"] as const;
 export type TaskStep = (typeof TASK_STEPS)[number];
 
 export type TaskOwnerKind = "project" | "bot";
@@ -486,7 +486,9 @@ export interface Tasks {
   reviewRead(id: string, commit: string): Task;
   /** Stores a review's parsed findings, or marks an unparsable result handled. */
   reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
-  /** Sets the one-line reason a pending task waits with after its review. */
+  /** Moves a task waiting for acceptance into the review step while its review is open. */
+  reviewStarted(id: string): Task;
+  /** Moves a reviewed task to pending with the one-line reason it waits with. */
   reviewWait(id: string, reason: string): Task;
   /** Dismisses the minor and nit findings of a task or its latest review. */
   dismissFindings(id: string): Task;

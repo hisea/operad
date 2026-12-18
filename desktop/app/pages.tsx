@@ -341,7 +341,7 @@ export function useTaskControls(options: {
 
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
@@ -366,7 +366,7 @@ export function useTaskControls(options: {
 
   const tableActions = (): JSX.Element => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return <View class="w-[84px] shrink-0" />;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("runChecksAgain")) {
