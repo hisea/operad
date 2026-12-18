@@ -15,6 +15,7 @@ const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummar
 
 test("the four bars follow the state and the step", () => {
   expect(stepBars(task("a", "working", { step: "check" }))).toEqual(["done", "done", "now", "todo"]);
+  expect(stepBars(task("a", "working", { step: "review" }))).toEqual(["done", "done", "done", "now"]);
   expect(stepBars(task("a", "working"))).toEqual(["now", "todo", "todo", "todo"]);
   expect(stepBars(task("a", "pending", { reason: "Waiting for acceptance" }))).toEqual(["done", "done", "done", "todo"]);
   expect(stepBars(task("a", "pending", { reason: "Checks failed: a test" }))).toEqual(["done", "done", "bad", "todo"]);

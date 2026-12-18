@@ -105,9 +105,19 @@ export function filesOnlyPersonAccepts(
 
 /** The latest review of a task that was not closed. */
 export function latestReview(tasks: Tasks, task: Task): Task | undefined {
+  return newestReviewWhere(tasks, task, true);
+}
+
+/** The newest review of a task, including a closed one. */
+export function newestReview(tasks: Tasks, task: Task): Task | undefined {
+  return newestReviewWhere(tasks, task, false);
+}
+
+function newestReviewWhere(tasks: Tasks, task: Task, skipClosed: boolean): Task | undefined {
   let latest: Task | undefined;
   for (const candidate of tasks.list({ owner: task.owner })) {
-    if (candidate.review?.of !== task.id || candidate.state === "closed") continue;
+    if (candidate.review?.of !== task.id) continue;
+    if (skipClosed && candidate.state === "closed") continue;
     if (latest === undefined || newerReview(candidate, latest)) latest = candidate;
   }
   return latest;

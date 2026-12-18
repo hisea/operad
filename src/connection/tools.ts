@@ -12,6 +12,7 @@ import {
   diffSummary,
   latestCheck,
   latestReview,
+  newestReview,
   reviewRangeText,
   taskReviewRange,
   type Projects,
@@ -190,6 +191,28 @@ function findingsOf(tasks: Projects["tasks"], task: Task) {
   return latestReview(tasks, task)?.findings;
 }
 
+/** The latest review of a task, or a review task's own record, as both clients read it. */
+export function reviewView(tasks: Projects["tasks"], task: Task): Record<string, unknown> | undefined {
+  const review = newestReview(tasks, task);
+  if (review?.review !== undefined) {
+    return {
+      id: review.id,
+      state: review.state,
+      commit: review.review.commit,
+      ...(review.findings === undefined ? {} : { findings: review.findings }),
+    };
+  }
+  if (task.review !== undefined) {
+    return {
+      id: task.id,
+      state: task.state,
+      commit: task.review.commit,
+      ...(task.findings === undefined ? {} : { findings: task.findings }),
+    };
+  }
+  return undefined;
+}
+
 function receipt(project: ServedProject, id: string): Record<string, string> {
   const task = project.projects.tasks.get(id);
   if (task === undefined) throw new ToolRefused(`there is no task "${id}"`);
@@ -242,6 +265,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const diff = diffSummary(path, project.projects.settings(), task.id);
   const model = project.projects.tasks.modelOf(task);
   const findings = findingsOf(project.projects.tasks, task);
+  const review = reviewView(project.projects.tasks, task);
   return {
     ...summaryOf(project, task),
     opened_by_you: isOpener(context, task),
@@ -253,7 +277,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       opener_may_accept: task.rules.openerAuthorised,
       ...(model === undefined ? {} : { model }),
     },
-    ...(task.review === undefined ? {} : { review: task.review }),
+    ...(review === undefined ? {} : { review }),
     ...(findings === undefined ? {} : { findings }),
     instructions: task.messages.map((message, index) => ({
       text: index === 0 && task.openerText !== undefined ? task.openerText : message.text,

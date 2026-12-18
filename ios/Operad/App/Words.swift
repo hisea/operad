@@ -42,13 +42,14 @@ enum Words {
 
     // MARK: Not in D2, waiting for the owner
 
-    /// The step beside a working task (ADR 0002 D3, D5 name the steps).
+    /// The step beside a working task (ADR 0002 D3, D5 and D2's "in review").
     static func step(_ step: TaskStep) -> String {
         switch step {
         case .prepare: return "prepare"
         case .work: return "work"
         case .check: return "check"
         case .merge: return "merge"
+        case .review: return "in review"
         }
     }
 

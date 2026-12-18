@@ -148,7 +148,7 @@ function useTaskActions(task: TaskSummary, client: OperadClient, onChange: (task
   const buttons = (sm: boolean): JSX.Element => (
     <View class="flex-row items-center gap-1">
       {order
-        .filter((action) => taskActions(task.state).includes(action))
+        .filter((action) => taskActions(task.state, task.step).includes(action))
         .map((action) => (
           <UiButton label={ACTION_WORDS[action]} testID={`${action}:${task.id}`} kind={ACTION_KIND[action]} sm={sm} onPress={() => run(action)} />
         ))}
