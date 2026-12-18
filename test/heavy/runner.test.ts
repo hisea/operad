@@ -400,7 +400,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "prepare-started");
     const pidFile = join(root, "prepare.pid");
     const ran = join(root, "prepare-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, { prepare: [script], checks: ["true"], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -438,7 +438,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "check-started");
     const pidFile = join(root, "check.pid");
     const ran = join(root, "check-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, { checks: [script], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -479,7 +479,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "merge-started");
     const pidFile = join(root, "merge.pid");
     const ran = join(root, "merge-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, {
       checks: ["true"],
       mergedCheck: { commands: [script], batch: 1 },
