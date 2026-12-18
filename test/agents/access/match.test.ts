@@ -282,6 +282,38 @@ test("find filter patterns are not paths, while start paths and actions are stil
   }
 });
 
+test("a find redirection is skipped while its target stays judged as a path", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const command of [
+    "find . -maxdepth 4 2>/dev/null -path '*/node_modules/*'",
+    "find . -maxdepth 4 2> /dev/null -not -path '*/node_modules/*'",
+  ]) {
+    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
+  }
+  for (const command of [
+    "find . 2>~/.ssh/log -name '*.ts'",
+    "find . 2> ~/.ssh/log -name '*.ts'",
+    "find . -name '*.ts' 2>~/.ssh/log",
+  ]) {
+    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
+  }
+});
+
+test("find global options and -newerXY primaries before filters are parsed", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const command of [
+    "find -H . -name '*.ts'",
+    "find -L . -path '*/node_modules/*'",
+    "find -P . -path '*/node_modules/*'",
+    "find -D exec . -name '*.ts'",
+    "find -O3 . -path '*/node_modules/*'",
+    "find . -newermt 2020 -path '*/node_modules/*'",
+    "find . -newerXY 2020 -name '*.ts'",
+  ]) {
+    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
+  }
+});
+
 test("find exec arguments are ordinary words until their terminator, then find filters resume", () => {
   const work = withDefaultAccess({ defaultAsks: false, background: true });
   for (const action of ["-exec", "-execdir", "-ok", "-okdir"]) {

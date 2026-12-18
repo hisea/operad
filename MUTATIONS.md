@@ -1280,3 +1280,7 @@ merge.
 | 261218-7786-M2 | src/tasks/runner.ts | made the runner's stop resolve before waiting for the merge command | operad serve > serve waits for a merge command that ignores TERM before it exits |
 | 261218-7786-M3 | src/platform/windows-run.ts | watched the notice directory without the parent-mode fallback check, so a missed directory event never looked again | watchLauncherNotice finds a notice when the directory watch delivers no event |
 | 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |
+| 261218-wh54-M1 | src/agents/access/command.ts | made a find redirection fall back so later filter patterns were judged as paths again | match.test.ts › a find redirection is skipped while its target stays judged as a path |
+| 261218-wh54-M2 | src/agents/access/command.ts | skipped no find global options before start paths | match.test.ts › find global options and -newerXY primaries before filters are parsed |
+| 261218-wh54-M3 | src/agents/access/command.ts | did not consume a -newerXY primary's operand before filters | match.test.ts › find global options and -newerXY primaries before filters are parsed |
+| 261218-wh54-M4 | src/agents/claude/worker.ts | logged the raw reported mode without dropping control characters or capping it | claude background runs > a reported mode is capped at 40 characters and control characters are dropped from the log |
