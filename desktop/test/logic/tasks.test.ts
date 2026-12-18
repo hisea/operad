@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
+import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -60,11 +60,21 @@ describe("taskActions", () => {
       updatedAt: 1,
     } as const;
     expect(taskNote(task)).toBe("in review");
+    expect(isReviewStep(task)).toBe(true);
+    expect(isReviewStep({ ...task, step: "work" })).toBe(false);
+    expect(isReviewStep({ state: "pending" })).toBe(false);
+  });
+
+  test("a review is open while queued or working and ended when done or closed", () => {
+    expect(reviewIsOpen({ state: "queued" })).toBe(true);
+    expect(reviewIsOpen({ state: "working" })).toBe(true);
+    expect(reviewIsOpen({ state: "done" })).toBe(false);
+    expect(reviewIsOpen({ state: "closed" })).toBe(false);
   });
 });
 
 describe("taskStateLine", () => {
-  const sample = (state: "queued" | "working" | "pending" | "done" | "closed", extra: { step?: "prepare" | "work" | "check" | "merge"; reason?: string } = {}) => ({
+  const sample = (state: "queued" | "working" | "pending" | "done" | "closed", extra: { step?: "prepare" | "work" | "check" | "merge" | "review"; reason?: string } = {}) => ({
     id: "t1",
     owner: { type: "project" as const, id: "p1" },
     state,
@@ -78,6 +88,7 @@ describe("taskStateLine", () => {
   test("says the state once: step word while working, state and reason otherwise", () => {
     expect(taskStateLine(sample("working", { step: "work" }))).toBe("Working");
     expect(taskStateLine(sample("working", { step: "check" }))).toBe("Running checks");
+    expect(taskStateLine(sample("working", { step: "review" }))).toBe("Working, in review");
     expect(taskStateLine(sample("working"))).toBe("Working");
     expect(taskStateLine(sample("pending", { reason: "waiting for acceptance" }))).toBe("Pending, waiting for acceptance");
     expect(taskStateLine(sample("pending"))).toBe("Pending");
