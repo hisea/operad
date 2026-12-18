@@ -1307,6 +1307,22 @@ merge.
 | 261218-7786-M2 | src/tasks/runner.ts | made the runner's stop resolve before waiting for the merge command | operad serve > serve waits for a merge command that ignores TERM before it exits |
 | 261218-7786-M3 | src/platform/windows-run.ts | watched the notice directory without the parent-mode fallback check, so a missed directory event never looked again | watchLauncherNotice finds a notice when the directory watch delivers no event |
 | 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |
+| 261218-r3pm-M1 | scripts/check.ts | sorted an unknown path into documents instead of server | scripts/check.ts path table > sorts paths into parts, with unknown paths as server |
+| 261218-r3pm-M2 | scripts/check.ts | removed the HTTP description from the shared files that trigger both client checks | scripts/check.ts changed files > a change to the HTTP description runs server, desktop and phone |
+| 261218-r3pm-M3 | scripts/check.ts | dropped deleted paths from the diff, so a rename lost the old part | scripts/check.ts changed files > a rename across parts counts both the old and the new path |
+| 261218-r3pm-M4 | scripts/check.ts | ignored untracked files when finding the changed files | scripts/check.ts changed files > untracked and uncommitted files count |
+| 261218-r3pm-M5 | scripts/check.ts | compared with HEAD instead of the merge base with main, losing committed changes | scripts/check.ts changed files > a docs-only change runs no suite |
+| 261218-r3pm-M6 | scripts/check.ts | always selected the server check, even for a documents-only change | scripts/check.ts changed files > a docs-only change runs no suite |
+| 261218-r3pm-M7 | scripts/check.ts | skipped the desktop check when desktop files changed | scripts/check.ts changed files > a desktop-only change runs the desktop check and not the server suite |
+| 261218-r3pm-M8 | scripts/check.ts | skipped the phone check when phone files changed | scripts/check.ts changed files > a phone-only change runs the phone check |
+| 261218-r3pm-M9 | scripts/check.ts | never added the nsh phone check script when it is present | scripts/check.ts changed files > the nsh phone check script runs when present |
+| 261218-r3pm-M10 | scripts/check.ts | did not run everything when no merge base or changed files were found | scripts/check.ts changed files > no merge base, an empty difference and a git failure run everything |
+| 261218-r3pm-M11 | scripts/check.ts | ignored OPERAD_CHECK_ALL | scripts/check.ts changed files > the override variable runs everything |
+| 261218-r3pm-M12 | scripts/check.ts | did not print the parts found before running | scripts/check.ts changed files > prints the parts, counts and what it will run and skip before running |
+| 261218-r3pm-M13 | scripts/check.ts | printed only five slowest tests instead of ten | scripts/check.ts changed files > prints the ten slowest server tests and the total time at the end |
+| 261218-r3pm-M14 | scripts/check.ts | did not print the run's total time after the server suite | scripts/check.ts changed files > prints the ten slowest server tests and the total time at the end |
+| 261218-r3pm-M15 | scripts/check.ts | left lint out of the checks that always run | scripts/check.ts changed files > every run installs, type-checks and lints |
+| 261218-r3pm-M16 | scripts/check.ts | removed the break so later commands ran after a failed command | scripts/check.ts changed files > stops at the first failed command and does not report a pass |
 | 261217-v3tt-M1 | desktop/src/logic/sidebar.ts | `toggleSidebar` left `savedClosed` unchanged instead of flipping it on a wide window | sidebar.test.ts › sidebar state > follows the remembered choice on a wide window and persists toggles |
 | 261217-v3tt-M2 | desktop/src/logic/sidebar.ts | `sidebarClosed` ignored `narrow` and always returned `state.savedClosed` | sidebar.test.ts › sidebar state > starts closed on a narrow window and toggles temporarily without persisting |
 | 261217-v3tt-M3 | desktop/app/ui.tsx | `SidebarItem` in rail mode omitted the `now` dot when `hasCount` was true | App.test.tsx › sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
