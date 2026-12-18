@@ -514,10 +514,18 @@ describe("live settings changes", () => {
       doneBy: "accept",
       queues: { default: { agents: ["fake"], places: 1 } },
     });
+    const directory = join(folder, ".operad");
+    const fires = new Map<string, (filename: string | null) => void>();
     const w = openSettingsWorld({
       root,
       home,
-      watchOptions: { repeat: () => () => undefined },
+      watchOptions: {
+        watch: (watched, onChange) => {
+          fires.set(watched, onChange);
+          return () => fires.delete(watched);
+        },
+        repeat: () => () => undefined,
+      },
     });
     try {
       w.open("a");
@@ -525,7 +533,7 @@ describe("live settings changes", () => {
       await w.adapter.session();
       expect(w.runner.tasks.get("b")?.state).toBe("queued");
       const path = projectSettingsPath(folder);
-      const replacement = join(folder, ".operad", "project.json.next");
+      const replacement = join(directory, "project.json.next");
       writeFileSync(
         replacement,
         JSON.stringify({
@@ -536,6 +544,7 @@ describe("live settings changes", () => {
         }),
       );
       renameSync(replacement, path);
+      fires.get(directory)?.("project.json");
       await w.nextLog((item) => item.includes(path));
       await w.adapter.session();
       expect(w.runner.tasks.get("b")?.state).toBe("working");

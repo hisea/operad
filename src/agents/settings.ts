@@ -151,6 +151,11 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
     ) {
       return `${at}.readOnlyTools must be a non-empty list of tool names`;
     }
+    const seen = new Set<string>();
+    for (const item of found) {
+      if (seen.has(item)) return `${at}.readOnlyTools names ${item} more than once`;
+      seen.add(item);
+    }
     readOnlyTools = found;
   }
   return {

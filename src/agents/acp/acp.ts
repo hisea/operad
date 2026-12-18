@@ -153,6 +153,41 @@ function permissionOptions(value: unknown): readonly AcpPermissionOption[] {
   return found;
 }
 
+function sumOptional(first: number | undefined, second: number | undefined): number | undefined {
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  return first + second;
+}
+
+function sumNullable(
+  first: number | null | undefined,
+  second: number | null | undefined,
+): number | null | undefined {
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  if (first === null || second === null) return null;
+  return first + second;
+}
+
+function addUsage(first: AcpUsage | null, second: AcpUsage | null): AcpUsage | null {
+  if (first === null) return second;
+  if (second === null) return first;
+  const totalTokens = sumOptional(first.totalTokens, second.totalTokens);
+  const inputTokens = sumOptional(first.inputTokens, second.inputTokens);
+  const outputTokens = sumOptional(first.outputTokens, second.outputTokens);
+  const cachedReadTokens = sumNullable(first.cachedReadTokens, second.cachedReadTokens);
+  const cachedWriteTokens = sumNullable(first.cachedWriteTokens, second.cachedWriteTokens);
+  const thoughtTokens = sumNullable(first.thoughtTokens, second.thoughtTokens);
+  return {
+    ...(totalTokens === undefined ? {} : { totalTokens }),
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cachedReadTokens === undefined ? {} : { cachedReadTokens }),
+    ...(cachedWriteTokens === undefined ? {} : { cachedWriteTokens }),
+    ...(thoughtTokens === undefined ? {} : { thoughtTokens }),
+  };
+}
+
 function errorOf(value: unknown): AcpError {
   if (!isRecord(value)) return { code: -32603, message: "the agent sent an error without a body" };
   return {
@@ -183,6 +218,7 @@ export class AcpClient {
   private readonly steerWaiters = new Map<number, (taken: boolean) => void>();
   private steers = false;
   private cancelling = false;
+  private accumulatedUsage: AcpUsage | null = null;
   private promptSent = false;
   /** Whether the agent's first command list named `requireCommand`; undefined until one arrived. */
   private offered: boolean | undefined;
@@ -430,10 +466,15 @@ export class AcpClient {
         return;
       case "prompt": {
         const stopReason = typeof result.stopReason === "string" ? result.stopReason : "end_turn";
+        const usage = addUsage(
+          this.accumulatedUsage,
+          isRecord(result.usage) ? (result.usage as AcpUsage) : null,
+        );
+        this.accumulatedUsage = usage;
         const stopped: Extract<AcpEnd, { kind: "stopped" }> = {
           kind: "stopped",
           stopReason,
-          usage: isRecord(result.usage) ? (result.usage as AcpUsage) : null,
+          usage,
           meta: isRecord(result._meta) ? result._meta : null,
           sessionId: this.session ?? "",
         };
