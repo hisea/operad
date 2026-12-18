@@ -142,8 +142,8 @@ java -cp <tla2tools.jar> tlc2.TLC -config ChainsMC.cfg ChainsMC
 
 | 配置 | 链 | 队列容量 | 界限 | 生成状态数 | 不同状态数 | 图深度 | 用时 |
 |---|---|---|---|---:|---:|---:|---:|
-| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4 | 3,736,902 | 760,602 | 35 | 1m11s |
-| `ChainsMC2` | a: plan→look→code; b: code→check→review→look | q=2, checks=1, review=1 | Rounds=2, Rev=3, Steps=2, Crashes=2, Events=16 | 3,208,132 | 662,202 | 69 | 1m06s |
+| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4 | 3,736,902 | 760,602 | 35 | 1m13s |
+| `ChainsMC2` | a: plan→look→code; b: code→check→review→look | q=2, checks=1, review=1 | Rounds=2, Rev=3, Steps=2, Crashes=2, Events=16 | 3,208,132 | 662,202 | 69 | 1m11s |
 | `ChainsMC3` | a: plan→look→code→check→review | q=1, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8 | 2,417 | 836 | 28 | 1s |
 
 模型里没有建 `acceptByPerson`、`openerMayAccept`、多个任务合成一次主分支检查、文件通配符和 agent 提问的字段;这些点在第 3 节按设计文字报告。内容 id 按提交和合并内容分配(每次新提交和新合并内容都不同,比“树的哈希相同”更严格,所以只会多跑检查,不会漏检查)。

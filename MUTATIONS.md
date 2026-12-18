@@ -1218,3 +1218,4 @@ merge.
 | 261218-e5wq-M6 | src/connection/bridge.ts | skipped closing the bounded signal, leaving its timer and abort listener | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout; the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
 | 261218-e5wq-M7 | src/connection/tailnet/runtime.ts | left newlines, line separators and bidi controls in the log | only the owner, listed users and listed tags pass the proxy |
 | 261218-e5wq-M8 | src/connection/tailnet/status.ts | put the login URL back in the status section | the status section names the state, tailnet, node, URL and not the login link; a login publishes the link, an inbox item and the login line |
+| 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |
