@@ -1180,3 +1180,4 @@ merge.
 | 261217-c6v6-M3 | desktop/app/nsh.json | reverted the first-frame light theme's ground to the old value | theme.test.ts › nsh's tokens > app/nsh.json's theme is the built-in light and dark themes |
 | 261217-c6v6-M4 | desktop/src/logic/icons.ts | removed the side icon from ICONS | icons.test.ts › the icons are the design's files, stroke 2.5 |
 | 261217-k3z5-M1 | src/agents/access/index.ts | read find filter patterns as paths again (`if (filter && false) continue`) | match.test.ts › find filter patterns are not paths, while start paths and actions are still judged |
+| 261217-k3z5-M2 | src/agents/access/command.ts | scanned filter-looking options inside find exec arguments as find tests again (`if (FIND_EXEC.has(word) && false)`) | match.test.ts › find exec arguments are ordinary words until their terminator, then find filters resume |

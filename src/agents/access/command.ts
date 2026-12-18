@@ -218,26 +218,21 @@ const FIND_FILTER = new Set([
   "-iregex",
 ]);
 
-/** The indices of a part's words that are find filter patterns rather than paths. */
-export function findFilterWords(words: readonly string[]): ReadonlySet<number> {
-  const skipped = new Set<number>();
+interface FindExpression {
+  /** Indices of filter pattern words, which are not paths find reads. */
+  readonly filters: ReadonlySet<number>;
+  /** Ranges of words after an exec action, before its `;` or `+` terminator. */
+  readonly execs: ReadonlyArray<readonly [number, number]>;
+}
+
+/** The index after a part's leading assignments and wrappers, when it runs `find`. */
+function findStart(words: readonly string[]): number | undefined {
   let index = 0;
   while (index < words.length && ASSIGNMENT.test(words[index] ?? "")) index += 1;
   while (index < words.length) {
     const name = baseName(words[index] ?? "");
-    if (name === "find") {
-      let at = index + 1;
-      while (at < words.length) {
-        if (!FIND_FILTER.has(words[at] ?? "")) {
-          at += 1;
-          continue;
-        }
-        if (at + 1 < words.length) skipped.add(at + 1);
-        at += 2;
-      }
-      return skipped;
-    }
-    if (!WRAPPERS.has(name)) return skipped;
+    if (name === "find") return index + 1;
+    if (!WRAPPERS.has(name)) return undefined;
     index += 1;
     while (index < words.length) {
       const word = words[index] ?? "";
@@ -245,7 +240,44 @@ export function findFilterWords(words: readonly string[]): ReadonlySet<number> {
       else break;
     }
   }
-  return skipped;
+  return undefined;
+}
+
+/** Find's filter arguments and exec action ranges, in expression order. */
+function findExpression(words: readonly string[]): FindExpression {
+  const filters = new Set<number>();
+  const execs: Array<readonly [number, number]> = [];
+  const start = findStart(words);
+  if (start === undefined) return { filters, execs };
+  let at = start;
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (FIND_EXEC.has(word)) {
+      const argsStart = at + 1;
+      let end = argsStart;
+      while (end < words.length) {
+        const token = words[end] ?? "";
+        const plusTerminator = token === "+" && (words[end - 1] === "{}" || end === words.length - 1);
+        if (token === ";" || plusTerminator) break;
+        end += 1;
+      }
+      execs.push([argsStart, end]);
+      at = end < words.length ? end + 1 : end;
+      continue;
+    }
+    if (FIND_FILTER.has(word)) {
+      if (at + 1 < words.length) filters.add(at + 1);
+      at += 2;
+      continue;
+    }
+    at += 1;
+  }
+  return { filters, execs };
+}
+
+/** The indices of a part's words that are find filter patterns rather than paths. */
+export function findFilterWords(words: readonly string[]): ReadonlySet<number> {
+  return findExpression(words).filters;
 }
 
 /** The inline-code form a part runs at one wrapper level, or undefined. */
@@ -360,8 +392,7 @@ export function unreadableContentsOf(command: string, parts: readonly Part[]): s
       } else if (INLINE_E.has(name) && letters(args).has("e")) {
         add(optionArgument(args, "e"));
       } else if (name === "find") {
-        const at = args.findIndex((arg) => FIND_EXEC.has(arg));
-        if (at !== -1) add(args.slice(at + 1).join(" "));
+        for (const [start, end] of findExpression(level).execs) add(level.slice(start, end).join(" "));
       } else if (name === "xargs" || name === "eval") {
         add(args.join(" "));
       }

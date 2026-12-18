@@ -282,6 +282,28 @@ test("find filter patterns are not paths, while start paths and actions are stil
   }
 });
 
+test("find exec arguments are ordinary words until their terminator, then find filters resume", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const action of ["-exec", "-execdir", "-ok", "-okdir"]) {
+    const command = `find . ${action} cat -path ~/.ssh/id {} ${action === "-ok" || action === "-okdir" ? ";" : "+"}`;
+    const verdict = bash(withDefaultAccess({}), command);
+    expect([command, verdict.allow, verdict.ask, verdict.allow ? undefined : verdict.rule]).toEqual([
+      command,
+      false,
+      undefined,
+      "~/.ssh",
+    ]);
+  }
+  expect(bash(work, "find . -exec find -path ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
+  expect(bash(work, "find . -exec echo + -path ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
+  for (const command of [
+    "find . -exec echo {} + -path '*/node_modules/*'",
+    "find . -exec echo {} \\; -name '.git/config'",
+  ]) {
+    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
+  }
+});
+
 // -- grants ------------------------------------------------------------------
 
 const GRANTS: AccessProfile = {
