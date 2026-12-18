@@ -12,7 +12,6 @@ import {
   diffSummary,
   latestCheck,
   latestReview,
-  newestReview,
   reviewRangeText,
   taskReviewRange,
   type Projects,
@@ -193,7 +192,7 @@ function findingsOf(tasks: Projects["tasks"], task: Task) {
 
 /** The latest review of a task, or a review task's own record, as both clients read it. */
 export function reviewView(tasks: Projects["tasks"], task: Task): Record<string, unknown> | undefined {
-  const review = newestReview(tasks, task);
+  const review = latestReview(tasks, task);
   if (review?.review !== undefined) {
     return {
       id: review.id,

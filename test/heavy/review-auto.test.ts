@@ -1686,6 +1686,121 @@ describe("automatic review", () => {
     }
   });
 
+  test("when moving the task to review throws after the review opened, the review is closed and the task stays pending", async () => {
+    let gotFailure: (line: string) => void = () => undefined;
+    const failure = new Promise<string>((resolve) => {
+      gotFailure = resolve;
+    });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, {}, (line) => {
+      if (line.includes("review of task") && line.includes("review start failed")) gotFailure(line);
+    });
+    const tasks = w.runner.tasks;
+    const original = tasks.reviewStarted.bind(tasks);
+    try {
+      const task = w.open("one");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "one.txt");
+      tasks.reviewStarted = () => {
+        throw new Error("review start failed");
+      };
+      work.end("done");
+      const line = await failure;
+      expect(line).toContain("review start failed");
+      expect(tasks.get(task.id)).toMatchObject({
+        state: "pending",
+        reason: "waiting for acceptance",
+      });
+      expect(tasks.get(task.id)?.step).toBeUndefined();
+      const reviews = reviewsOf(w, task.id);
+      expect(reviews).toHaveLength(1);
+      expect(reviews[0]?.state).toBe("closed");
+    } finally {
+      tasks.reviewStarted = original;
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a review whose project review setting was removed uses the major findings reason instead of clean", async () => {
+    let reloaded = (): void => undefined;
+    const reloadLine = new Promise<void>((resolve) => {
+      reloaded = resolve;
+    });
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2 },
+      {},
+      (line) => {
+        if (line.includes("project.json")) reloaded();
+      },
+    );
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      writeFileSync(
+        join(w.folder, ".operad", "project.json"),
+        JSON.stringify({
+          remote: null,
+          checks: ["true"],
+          doneBy: "accept",
+          openerMayAccept: true,
+          queues: {
+            default: { agents: ["fake"], places: 5 },
+            review: { agents: ["fake"], places: 5 },
+          },
+        }),
+      );
+      await reloadLine;
+      expect(w.project().settings().review).toBeUndefined();
+      reviewer.text(findingsText([MAJOR]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "pending" &&
+          found.reason === "review found major problems 1 times",
+      );
+      expect(waited.step).toBeUndefined();
+      expect(waited.messages).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("read_task after a review was closed uses the latest review that was not closed", async () => {
+    const w = await reviewWorld(undefined);
+    const { server, client } = clientFor(w);
+    try {
+      const task = await pendingTask(w);
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const older = openManualReview(w, task, commit);
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([MINOR]));
+      reviewer.end("done");
+      await w.reach(
+        older.id,
+        (found) => found.state === "done" && found.findings?.length === 1,
+      );
+      const newer = openManualReview(w, task, commit);
+      await w.adapter.session();
+      w.runner.tasks.close(newer.id);
+      await w.reach(newer.id, (found) => found.state === "closed");
+      const read = await ok(client, "read_task", { task: task.id });
+      expect(read.review).toEqual({
+        id: older.id,
+        state: "done",
+        commit,
+        findings: [MINOR],
+      });
+      expect(read.findings).toEqual([MINOR]);
+    } finally {
+      await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
   test("a killed server comes back with the same task in review and its review still working", async () => {
     const root = await tempRoot();
     const folder = join(root, "p");

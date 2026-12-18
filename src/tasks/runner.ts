@@ -933,13 +933,6 @@ class TaskRunner implements Runner {
     if (!inReview && !legacyPending) return;
     const latest = this.latestAutomaticReview(reviewed);
     if (latest === undefined || latest.id !== task.id) return;
-    if (review === undefined) {
-      this.tasks.reviewWait(
-        reviewed.id,
-        findings === undefined ? "review gave no findings" : "review is clean",
-      );
-      return;
-    }
     if (findings === undefined) {
       this.tasks.reviewWait(reviewed.id, "review gave no findings");
       return;
@@ -948,6 +941,10 @@ class TaskRunner implements Runner {
       (finding) => finding.severity === "critical" || finding.severity === "major",
     );
     if (majors.length === 0) {
+      if (review === undefined) {
+        this.tasks.reviewWait(reviewed.id, "review is clean");
+        return;
+      }
       const projectPath = served.projects.projectPath;
       const commit = taskCommit(projectPath, reviewed.id);
       if (
@@ -997,6 +994,13 @@ class TaskRunner implements Runner {
             (finding) => finding.severity === "critical" || finding.severity === "major",
           ) === true,
       ).length;
+    if (review === undefined) {
+      this.tasks.reviewWait(
+        reviewed.id,
+        `review found major problems ${majorRounds} times`,
+      );
+      return;
+    }
     if (majorRounds >= review.rounds) {
       this.tasks.reviewWait(
         reviewed.id,
