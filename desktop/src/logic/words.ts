@@ -63,6 +63,7 @@ export const WORDS = {
   quit: "Quit operad",
   restartToUpdate: "Restart to update",
   reconnecting: "Reconnecting…",
+  tryAgain: "Try again",
   empty: "Nothing here",
   allTasks: "All",
   you: "You",

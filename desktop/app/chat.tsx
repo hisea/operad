@@ -39,6 +39,7 @@ import { waitingForTask } from "../src/logic/tasks";
 import { WORDS } from "../src/logic/words";
 import {
   BackButton,
+  Button,
   Muted,
   QuestionCard,
   Refusal,
@@ -207,6 +208,7 @@ function MessageRow(props: {
 
   const split = splitMessageBrief(message, {
     isFirst: props.first,
+    isTask: props.view.kind === "task" || props.view.task !== undefined,
     ...(props.detail === undefined ? {} : { detail: props.detail }),
   });
   const brief =
@@ -344,6 +346,11 @@ function ChatFoot(props: {
   );
 }
 
+type DetailLoad =
+  | { readonly state: "loading" }
+  | { readonly state: "loaded"; readonly value: TaskDetail }
+  | { readonly state: "failed"; readonly message: string };
+
 /**
  * The chat page. It reads the chat, then follows its stream from the read's
  * last event id; the stream reconnects with the last id it saw.
@@ -351,7 +358,11 @@ function ChatFoot(props: {
 export function ChatPage(props: ChatPageProps) {
   const { client, chat } = props;
   const view = signal<ChatView | undefined>(undefined);
-  const detail = signal<TaskDetail | undefined>(undefined);
+  const detailLoad = signal<DetailLoad>({ state: "loading" });
+  const detail = (): TaskDetail | undefined => {
+    const now = detailLoad();
+    return now.state === "loaded" ? now.value : undefined;
+  };
   const dependents = signal<readonly TaskSummary[]>([]);
   const failure = signal<string | undefined>(undefined);
   const live = signal<FollowState>("live");
@@ -376,11 +387,14 @@ export function ChatPage(props: ChatPageProps) {
   const ownerLabel = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
 
   const loadDetail = (taskId: string): void => {
+    if (detailLoad().state === "failed") detailLoad.set({ state: "loading" });
     void client.readTask(taskId, stop.signal).then(
       (read) => {
-        if (!stop.signal.aborted) detail.set(read);
+        if (!stop.signal.aborted) detailLoad.set({ state: "loaded", value: read });
       },
-      () => undefined,
+      (error: unknown) => {
+        if (!stop.signal.aborted) detailLoad.set({ state: "failed", message: messageOf(error) });
+      },
     );
     void client.listTasks({ state: "queued" }, stop.signal).then(
       (list) => {
@@ -541,7 +555,8 @@ export function ChatPage(props: ChatPageProps) {
           );
         }
         const task = now.task;
-        const check = detail()?.check;
+        const loadedDetail = detailLoad();
+        const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
         const deps = dependents();
         return (
           <View class="shrink-0 px-8 pt-[18px] pb-3">
@@ -555,6 +570,12 @@ export function ChatPage(props: ChatPageProps) {
                   <View testID="task" class="gap-3">
                     <StateLine task={task} {...(check === undefined ? {} : { check })} />
                     {controls.notice()}
+                    {loadedDetail.state === "failed" ? (
+                      <View testID="detail-error" class="flex-row items-center gap-3">
+                        <Refusal text={loadedDetail.message} />
+                        <Button label={WORDS.tryAgain} quiet testID="retry-detail" onPress={() => loadDetail(task.id)} />
+                      </View>
+                    ) : null}
                     <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />
                   </View>
                 )}

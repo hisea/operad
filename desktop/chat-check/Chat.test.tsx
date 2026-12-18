@@ -501,3 +501,52 @@ test("a task chat shows Checks and After it metadata rows from readTask and queu
   expect(app.shows("id:meta-after >> text:After it")).toBe(true);
   expect(app.shows("id:meta-after >> text:Next step")).toBe(true);
 });
+
+test("a failed readTask shows the error and Try again while keeping the brief folded, and Try again reloads it", async () => {
+  let attempts = 0;
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("pending", { reason: "Waiting for acceptance" }),
+      messages: [
+        message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
+          from: "person",
+        }),
+      ],
+    }),
+  );
+  w.answers["readTask"] = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { refusal: { status: 503, message: "task store unavailable" } };
+    }
+    return {
+      value: {
+        ...task("pending", { reason: "Waiting for acceptance" }),
+        after: [],
+        checks: ["bun test"],
+        doneBy: "accept",
+        openerMayAccept: false,
+        instructions: ["Fix the bug"],
+        brief: ".operad/brief/work.md",
+        reports: [],
+        check: { passed: true, current: true },
+      },
+    };
+  };
+  const { app } = await openChat(w);
+  await app.waitFor("id:detail-error");
+  expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  expect(app.shows("id:retry-detail >> text:Try again")).toBe(true);
+  expect(app.shows("id:brief:m1")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+
+  await app.press("id:retry-detail");
+  await app.waitFor("id:detail-error", { state: "gone" });
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(attempts).toBe(2);
+});

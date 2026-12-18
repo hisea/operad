@@ -130,43 +130,64 @@ export interface SplitMessageBrief {
  * words and the brief sits in one folded Brief line. The server embeds the brief
  * in `messages[0].text` after `instructions[0] + "\n\n---\n\n"` and puts trailing
  * server instructions (such as the commit line or failure details) in `message.added`.
+ *
+ * Before `readTask` answers (or when it fails), `detail` is undefined: on a task's
+ * first message we still fold everything after the first `\n\n---\n\n` so the
+ * embedded brief never flashes or sits in the open. Once `detail` arrives, the
+ * split uses `detail.instructions[0]` and attaches `detail.brief` (or shows the
+ * whole message when `detail.brief` is absent).
  */
 export function splitMessageBrief(
   message: Pick<Message, "text" | "added">,
   options: {
     readonly isFirst: boolean;
+    readonly isTask?: boolean;
     readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
   },
 ): SplitMessageBrief {
-  const { isFirst, detail } = options;
+  const { isFirst, isTask, detail } = options;
   const added = message.added?.trim();
   const hasAdded = added !== undefined && added !== "";
 
-  if (isFirst && detail?.brief !== undefined && detail.instructions.length > 0) {
-    const opener = detail.instructions[0];
-    if (opener !== undefined) {
-      const prefix = `${opener}${BRIEF_SEPARATOR}`;
-      if (message.text.startsWith(prefix)) {
-        let rest = message.text.slice(prefix.length);
-        const extras: string[] = [];
-        for (let i = detail.instructions.length - 1; i >= 1; i -= 1) {
-          const extra = detail.instructions[i];
-          if (extra === undefined) continue;
-          const suffix = `${BRIEF_SEPARATOR}${extra}`;
-          if (rest.endsWith(suffix)) {
-            rest = rest.slice(0, rest.length - suffix.length);
-            extras.unshift(extra);
+  if (isFirst && detail !== undefined) {
+    if (detail.brief !== undefined && Array.isArray(detail.instructions) && detail.instructions.length > 0) {
+      const opener = detail.instructions[0];
+      if (opener !== undefined) {
+        const prefix = `${opener}${BRIEF_SEPARATOR}`;
+        if (message.text.startsWith(prefix)) {
+          let rest = message.text.slice(prefix.length);
+          const extras: string[] = [];
+          for (let i = detail.instructions.length - 1; i >= 1; i -= 1) {
+            const extra = detail.instructions[i];
+            if (extra === undefined) continue;
+            const suffix = `${BRIEF_SEPARATOR}${extra}`;
+            if (rest.endsWith(suffix)) {
+              rest = rest.slice(0, rest.length - suffix.length);
+              extras.unshift(extra);
+            }
           }
+          const text = [opener, ...extras].join(BRIEF_SEPARATOR);
+          const briefParts = [rest.trim(), ...(hasAdded ? [added] : [])].filter((part) => part !== "");
+          const brief = briefParts.length > 0 ? briefParts.join(BRIEF_SEPARATOR) : undefined;
+          return {
+            text,
+            ...(brief === undefined ? {} : { brief }),
+            briefFile: detail.brief,
+          };
         }
-        const text = [opener, ...extras].join(BRIEF_SEPARATOR);
-        const briefParts = [rest.trim(), ...(hasAdded ? [added] : [])].filter((part) => part !== "");
-        const brief = briefParts.length > 0 ? briefParts.join(BRIEF_SEPARATOR) : undefined;
-        return {
-          text,
-          ...(brief === undefined ? {} : { brief }),
-          briefFile: detail.brief,
-        };
       }
+    }
+  } else if (isFirst && isTask === true) {
+    const sep = message.text.indexOf(BRIEF_SEPARATOR);
+    if (sep >= 0) {
+      const text = message.text.slice(0, sep);
+      const embedded = message.text.slice(sep + BRIEF_SEPARATOR.length).trim();
+      const briefParts = [embedded, ...(hasAdded ? [added] : [])].filter((part) => part !== "");
+      const brief = briefParts.length > 0 ? briefParts.join(BRIEF_SEPARATOR) : undefined;
+      return {
+        text,
+        ...(brief === undefined ? {} : { brief }),
+      };
     }
   }
 

@@ -39,6 +39,8 @@ interface World {
   tasks: unknown[] | undefined;
   /** Optional task details by id (for `check`, `brief`, etc.). */
   readonly taskDetails: Map<string, unknown>;
+  /** Optional custom StubResponse handler for `GET /v1/tasks/<id>` (e.g. delayed or failing reads). */
+  readonly taskDetailResponses: Map<string, () => StubResponse>;
   /** Optional chats by id. */
   readonly chats: Map<string, unknown>;
   readonly streams: Map<string, StubResponse>;
@@ -71,6 +73,7 @@ function world(): World {
     terminals: [],
     tasks: undefined,
     taskDetails: new Map(),
+    taskDetailResponses: new Map(),
     chats: new Map(),
     streams: new Map(),
     sent: new Map(),
@@ -132,6 +135,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/inbox`]: guard(() => ({ body: { items: w.inbox } })),
     [`GET ${origin}/v1/tasks/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
+      const custom = w.taskDetailResponses.get(id);
+      if (custom !== undefined) return custom();
       const detail = w.taskDetails.get(id);
       if (detail !== undefined) return { body: detail };
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
@@ -1121,13 +1126,76 @@ test("task view and Inbox show Checks, After it and '1 task waits for this' meta
   expect(app.shows("id:meta-after >> text:Desktop shell")).toBe(true);
   expect(app.shows("id:row:task:t1 >> text:1 task waits for this")).toBe(true);
 
-  // Tasks table also includes "1 task waits for this" in the pending subline, and opened task shows Checks + After it.
+  // Tasks table also includes "1 task waits for this" in the pending subline, even under the Pending filter where queued tasks are filtered out.
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:t1");
+  expect(app.shows("id:task:t1 >> text:Waiting for acceptance, 1 task waits for this")).toBe(true);
+  await app.press("id:filter:pending");
+  await app.waitFor("id:task:t2", { state: "gone" });
   expect(app.shows("id:task:t1 >> text:Waiting for acceptance, 1 task waits for this")).toBe(true);
   await app.press("id:open:t1");
   await app.waitFor("id:meta-checks");
   expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
   await app.waitFor("id:meta-after");
   expect(app.shows("id:meta-after >> text:Desktop shell")).toBe(true);
+});
+
+test("before readTask answers, a task's embedded brief stays folded and gains its filename once detail arrives", async () => {
+  const w = running();
+  const workingTask = task("t-wait", "working", { title: "Fix the bug", step: "work" });
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-wait", {
+    id: "chat-t-wait",
+    kind: "task",
+    owner: "t-wait",
+    agent: "claude",
+    task: workingTask,
+    messages: [
+      {
+        id: "m1",
+        from: "person",
+        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
+        added: "Commit your changes before finishing.",
+        attachments: [],
+        time: 1_000_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  const delayedDetail = {
+    ...workingTask,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: ["Fix the bug"],
+    brief: ".operad/brief/work.md",
+    reports: [],
+  };
+  // Hold the readTask body for 1000 ms on the manual clock so we inspect the UI before detail arrives.
+  w.taskDetailResponses.set("t-wait", () => ({
+    headers: { "content-type": "application/json" },
+    body: "",
+    parts: [{ body: JSON.stringify(delayedDetail), delay: 1000 }],
+  }));
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-wait");
+  await app.press("id:open:t-wait");
+  await app.waitFor("id:brief:m1");
+  // Before readTask resolves: opener text is shown, brief is folded, filename not yet loaded, brief body hidden.
+  expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(false);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("Commit your changes"))).toBe(false);
+
+  // Advance manual clock so readTask delivers its body: Brief line now shows the filename while staying folded.
+  await app.wait(1000);
+  await app.waitFor("id:brief:m1 >> text:.operad/brief/work.md");
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
 });

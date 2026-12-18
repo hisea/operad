@@ -196,14 +196,28 @@ describe("the transcript helpers", () => {
       brief: "The previous check failed.",
     });
 
-    // A message with its own horizontal rule and no brief is never falsely split.
+    // A message with its own horizontal rule and no brief is never falsely split once detail says there is no brief.
     expect(
       splitMessageBrief(
         message({ text: "Part one\n\n---\n\nPart two" }),
-        { isFirst: true, detail: { instructions: ["Part one\n\n---\n\nPart two"] } },
+        { isFirst: true, isTask: true, detail: { instructions: ["Part one\n\n---\n\nPart two"] } },
       ),
     ).toEqual({
       text: "Part one\n\n---\n\nPart two",
+    });
+
+    // Before readTask answers (or after it fails), the embedded brief is still folded on a task's first message.
+    expect(
+      splitMessageBrief(
+        message({
+          text: "Fix the sidebar\n\n---\n\n# Work brief\n\nNever skip tests.",
+          added: "Commit your changes before finishing.",
+        }),
+        { isFirst: true, isTask: true },
+      ),
+    ).toEqual({
+      text: "Fix the sidebar",
+      brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
     });
   });
 });

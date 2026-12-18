@@ -1009,6 +1009,11 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     checks.ensure(list.tasks);
     return list;
   });
+  const queued = load(() => props.client.listTasks({ state: "queued" }));
+  const queuedTasks = (): readonly TaskSummary[] => {
+    const state = queued.loaded();
+    return state.state === "loaded" ? state.value.tasks : [];
+  };
 
   effect(() => {
     const state = loaded();
@@ -1053,12 +1058,14 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                 filter.set(state);
                 tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
                 reload();
+                queued.reload();
               }}
             />
           </View>
           <Rows loaded={loaded} rows={(list) => list.tasks}>
             {({ tasks }) => {
               const cols = tasksTableColumns(tableAvailableWidth());
+              const waitingPool = queuedTasks();
               return (
                 <View>
                   {groupByState(tasks).map((group) => (
@@ -1068,7 +1075,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                         <Text class="text-[13px] font-normal tabular-nums text-weak">{String(group.tasks.length)}</Text>
                       </View>
                       {group.tasks.map((task) => {
-                        const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, tasks).length) : undefined;
+                        const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, waitingPool).length) : undefined;
                         return (
                           <TableRow
                             task={task}
