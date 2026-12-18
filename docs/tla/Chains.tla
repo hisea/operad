@@ -478,14 +478,16 @@ PersonReply(c) ==
           /\ rounds' = [rounds EXCEPT ![c] = 0]
           /\ \/ ( /\ waitWhy[c] = "question"
                   /\ IsAgentLink(CurrentKind(c))
-                  /\ QueueAt(c, pos[c], rebase[c], 0, "personReturn")
+                  /\ QueueAt(c, pos[c], rebase[c], 0, "questionReturn")
                   /\ UNCHANGED <<head, base, passed, rev, main, goodEnds,
                                  nextOpens, mergedAt, nextId, crashBudget>> )
              \/ ( /\ waitWhy[c] # "question"
                   /\ \/ ( /\ TargetForPending(c) # {}
                           /\ QueueAt(c,
                                CHOOSE j \in TargetForPending(c) : TRUE,
-                               FALSE, 0, "personReturn")
+                               base[c] # main, 0,
+                               IF base[c] # main THEN "personRebaseReturn"
+                               ELSE "personReturn")
                           /\ UNCHANGED <<head, base, passed, rev, main,
                                          goodEnds, nextOpens, mergedAt,
                                          nextId, crashBudget>> )
@@ -501,7 +503,9 @@ PersonReply(c) ==
           /\ \/ ( /\ NearestAtAgentSet(c, pos[c]) # {}
                   /\ QueueAt(c,
                        CHOOSE j \in NearestAtAgentSet(c, pos[c]) : TRUE,
-                       FALSE, 0, "personReturn")
+                       base[c] # main, 0,
+                       IF base[c] # main THEN "personRebaseReturn"
+                       ELSE "personReturn")
                   /\ UNCHANGED <<head, base, passed, rev, main, goodEnds,
                                  nextOpens, mergedAt, nextId, crashBudget>> )
              \/ ( /\ NearestAtAgentSet(c, pos[c]) = {}
@@ -525,30 +529,29 @@ PersonAccept(c) ==
   /\ phase' = [phase EXCEPT ![c] = IF HasChanges(c) THEN "merging" ELSE "done"]
   /\ authKind' = [authKind EXCEPT ![c] = IF HasChanges(c) THEN "accept" ELSE "none"]
   /\ authCommit' = [authCommit EXCEPT ![c] = IF HasChanges(c) THEN head[c] ELSE NONE]
-  /\ overrode' = [overrode EXCEPT ![c] =
-                    IF HasChanges(c) /\
-                       (checkFail[c] = "merge" \/
-                        (checkFail[c] = "head" /\ base[c] = main))
-                    THEN MergedContent(c) ELSE NONE]
   /\ rebase' = [rebase EXCEPT ![c] = FALSE]
   /\ waitWhy' = [waitWhy EXCEPT ![c] = "none"]
   /\ majorOK' = [majorOK EXCEPT ![c] =
                    IF reviewMajor[c] = head[c] THEN head[c] ELSE majorOK[c]]
-  /\ UNCHANGED <<head, base, passed, checkFail, rounds, rev, main, goodEnds,
-                 nextOpens, mergedAt, nextId, crashBudget, reviewMajor>>
+  /\ UNCHANGED <<head, base, passed, checkFail, overrode, rounds, rev, main,
+                 goodEnds, nextOpens, mergedAt, nextId, crashBudget,
+                 reviewMajor>>
 
 \* The person confirms going past a failed check on exactly this merged content.
 PersonOverride(c) ==
   /\ personBudget > 0
   /\ personBudget' = personBudget - 1
-  /\ phase[c] = "merging"
+  /\ phase[c] \in {"pending", "merging"}
   /\ mergedAt[c] = NONE
-  /\ (checkFail[c] = "merge" \/
-      (checkFail[c] = "head" /\ base[c] = main))
+  /\ ( (phase[c] = "pending" /\ checkFail[c] = "merge")
+      \/ (phase[c] = "merging" /\
+          (checkFail[c] = "merge" \/
+           (checkFail[c] = "head" /\ base[c] = main))) )
   /\ overrode[c] # MergedContent(c)
   /\ overrode' = [overrode EXCEPT ![c] = MergedContent(c)]
+  /\ checkFail' = [checkFail EXCEPT ![c] = "none"]
   /\ UNCHANGED <<phase, pos, active, work, head, base, rebase, passed,
-                 authKind, authCommit, checkFail, rounds, rev, main, held,
+                 authKind, authCommit, rounds, rev, main, held,
                  goodEnds, nextOpens, mergedAt, nextId, crashBudget, waitWhy,
                  reviewMajor, majorOK>>
 
@@ -733,9 +736,10 @@ Spec == Init /\ [][Next]_vars
 CheckedOnMain ==
   /\ (main = InitialMain \/ \E c \in Chains : mergedAt[c] = main)
   /\ \A c \in Chains :
-    mergedAt[c] # NONE =>
-      ((mergedAt[c] \in passed) \/ (mergedAt[c] = overrode[c]))
-      /\ phase[c] \in {"landed", "done"}
+    /\ (overrode[c] # NONE => checkFail[c] = "none")
+    /\ (mergedAt[c] # NONE =>
+         ((mergedAt[c] \in passed) \/ (mergedAt[c] = overrode[c]))
+         /\ phase[c] \in {"landed", "done"})
 
 \* 2a. A chain has at most one running link.
 OneLinkRunning ==
@@ -793,6 +797,14 @@ ReturnTargetIsValid ==
           => CanChange(CurrentKind(c)))
     /\ (phase[c] = "queued" /\ waitWhy[c] = "personReturn"
           => IsAgentLink(CurrentKind(c)))
+    /\ (phase[c] = "queued" /\ waitWhy[c] = "personRebaseReturn"
+          => IsAgentLink(CurrentKind(c)) /\ rebase[c])
+    /\ (phase[c] = "queued" /\ waitWhy[c] = "questionReturn"
+          => IsAgentLink(CurrentKind(c)))
+
+\* 4. Automatic returns are bounded; only a person's reply resets rounds.
+RoundsBounded ==
+  \A c \in Chains : rounds[c] <= MaxRounds
 
 \* A queue never holds more than its places.
 QueueCap ==
