@@ -43,6 +43,8 @@ interface World {
   readonly taskDetailResponses: Map<string, () => StubResponse>;
   /** Optional chats by id. */
   readonly chats: Map<string, unknown>;
+  /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
+  readonly chatResponses: Map<string, () => StubResponse>;
   readonly streams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
@@ -77,6 +79,7 @@ function world(): World {
     taskDetails: new Map(),
     taskDetailResponses: new Map(),
     chats: new Map(),
+    chatResponses: new Map(),
     streams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
@@ -168,6 +171,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     }),
     [`GET ${origin}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
+      const response = w.chatResponses.get(id);
+      if (response !== undefined) return response();
       const custom = w.chats.get(id);
       if (custom !== undefined) return { body: custom };
       if (id === "chat-p1") {
@@ -1419,4 +1424,55 @@ test("opening from the menu bar a task already open from Tasks switches its orig
   expect(app.viewStyle("id:nav:tasks")?.backgroundColor).not.toBe("#dadae1ff");
   await app.press("id:back");
   await app.waitFor("id:row:task:t1");
+});
+
+test("Done from the Tasks table on a task with waiting tasks shows the merging status notice", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+  w.tasks = [t1, t2];
+  w.done = () => ({ body: task("t1", "working", { title: "Native module", step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:status:t1");
+  expect(app.shows("id:status:t1 >> text:Merging. When it is merged, Desktop shell starts.")).toBe(true);
+});
+
+test("Inbox status notice from one item does not appear on the next Inbox item", async () => {
+  const w = running();
+  const first = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const second = task("t9", "pending", { title: "Second item", reason: "Waiting for review" });
+  const dependent = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+  w.inbox = [{ kind: "task", task: first }, { kind: "task", task: second }];
+  w.tasks = [first, second, dependent];
+  w.done = () => ({ body: task("t1", "working", { step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t1");
+  await app.waitFor("id:detail >> text:Second item");
+  expect(app.shows("id:status-notice")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Merging. When it is merged"))).toBe(false);
+});
+
+test("answering a question from the Inbox falls back to Agent when readChat fails", async () => {
+  const w = running();
+  const askedTask = task("t1", "working", { title: "Pair phone", step: "work", model: "google/gemini-4-neon-high" });
+  w.inbox = [
+    {
+      kind: "question",
+      chat: "chat-t1",
+      question: { id: "q1", text: "Keep old chats?", askedAt: 1000, choices: [{ label: "Keep them" }, { label: "Clear them" }] },
+      task: askedTask,
+    },
+  ];
+  w.chatResponses.set("chat-t1", () => ({ status: 503, body: { message: "unavailable" } }));
+  const app = await openApp(w);
+  await app.waitFor("text:Keep them");
+  await app.press("text:Keep them");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to Agent. The task goes on.")).toBe(true);
+  expect(app.texts().some((line) => line.includes("gemini-4-neon-high"))).toBe(false);
 });

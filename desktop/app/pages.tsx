@@ -286,8 +286,8 @@ export function useTaskControls(options: {
         const next = options.dependents?.()[0];
         if (next !== undefined) {
           const line = WORDS.mergingStarts(next.title ?? next.id);
-          status.set(line);
-          options.onStatus?.(line);
+          if (options.onStatus !== undefined) options.onStatus(line);
+          else status.set(line);
         }
       }
       options.onChange(changed);
@@ -654,7 +654,10 @@ function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => 
 function TableRow(props: {
   readonly task: TaskSummary;
   readonly check?: () => CheckResult | undefined;
+  readonly dependents?: () => readonly TaskSummary[];
   readonly waitingText?: string;
+  readonly statusText?: string;
+  readonly onStatus?: (line: string) => void;
   readonly cols: { readonly showModel: boolean; readonly showId: boolean };
   readonly from: ChatOrigin;
   readonly client: OperadClient;
@@ -666,6 +669,8 @@ function TableRow(props: {
   const controls = useTaskControls({
     task: () => task,
     check: () => props.check?.(),
+    ...(props.dependents === undefined ? {} : { dependents: props.dependents }),
+    ...(props.onStatus === undefined ? {} : { onStatus: props.onStatus }),
     client: props.client,
     onChange: props.onChange,
     onOpenRisk: (risk) => open(risk),
@@ -720,7 +725,10 @@ function TableRow(props: {
         </BaseButton>
         {() => controls.tableActions()}
       </View>
-      <View class="pb-1">{controls.notice()}</View>
+      <View class="pb-1">
+        {controls.notice()}
+        {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}
+      </View>
     </View>
   );
 }
@@ -850,7 +858,7 @@ function InboxTaskSheet(props: {
 export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly openLogin: () => void }) {
   const chosen = signal<string | undefined>(undefined);
   const opened = signal(false);
-  const statusBanner = signal<string | undefined>(undefined);
+  const statusBanner = signal<{ readonly key: string; readonly text: string } | undefined>(undefined);
   const nameOf = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
   const checks = useCheckCache(props.client);
 
@@ -989,8 +997,11 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             go={props.go}
             onReplace={(changed) => replace(key, changed)}
             onRemove={() => without(key)}
-            onStatus={(line) => statusBanner.set(line)}
-            statusBanner={statusBanner}
+            onStatus={(line) => statusBanner.set({ key, text: line })}
+            statusBanner={() => {
+              const current = statusBanner();
+              return current !== undefined && current.key === key ? current.text : undefined;
+            }}
           />
         );
       }}
@@ -1010,10 +1021,10 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                   <Title text={WORDS.inbox} />
                   <Text class="mt-2 mb-3 text-[15px] leading-6 text-mid">{WORDS.empty}</Text>
                   {() => {
-                    const line = statusBanner();
-                    return line === undefined ? null : (
+                    const current = statusBanner();
+                    return current === undefined ? null : (
                       <View class="mb-4">
-                        <Notice text={line} testID="status-notice" />
+                        <Notice text={current.text} testID="status-notice" />
                       </View>
                     );
                   }}
@@ -1058,6 +1069,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
   const filter = signal<TaskState | "all">(saved?.filter ?? "all");
+  const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
   const checks = useCheckCache(props.client);
   let scrollRef: ScrollRef | undefined;
   let restoredScroll = false;
@@ -1096,6 +1108,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     if (tick !== lastReset) {
       lastReset = tick;
       filter.set("all");
+      statusNotice.set(undefined);
       tasksMemory.set(scopeKey, { filter: "all", scrollY: 0 });
       scrollRef?.scrollTo({ y: 0, animated: false });
       reload();
@@ -1135,6 +1148,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               testID={(state) => `filter:${state}`}
               onChoose={(state) => {
                 filter.set(state);
+                statusNotice.set(undefined);
                 tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
                 reload();
                 queued.reload();
@@ -1145,6 +1159,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
             {({ tasks }) => {
               const cols = tasksTableColumns(tableAvailableWidth());
               const waitingPool = queuedTasks();
+              const activeNotice = statusNotice();
               return (
                 <View>
                   {groupByState(tasks).map((group) => (
@@ -1159,6 +1174,9 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                           <TableRow
                             task={task}
                             check={() => checks.checkOf(task)}
+                            dependents={() => waitingForTask(task.id, queuedTasks())}
+                            onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
+                            {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
                             {...(waitText === undefined ? {} : { waitingText: waitText })}
                             cols={cols}
                             from={from}
