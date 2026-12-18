@@ -1,0 +1,109 @@
+{
+  "name": "operad",
+  "id": "io.operad.ios.spike",
+  "version": "0.0.1",
+  "build": 1,
+  "theme": {
+    "cssVars": {
+      "theme": {
+        "radius": "10px"
+      },
+      "light": {
+        "ground": "#E7E7EC",
+        "panel": "#F1F1F4",
+        "sheet": "#FFFFFF",
+        "fill": "#F4F4F6",
+        "hov": "#DADAE1",
+        "edge": "#E6E6EA",
+        "faint": "#DCDCE2",
+        "ink": "#1A1A1E",
+        "mid": "#4D4D56",
+        "weak": "#5B5B65",
+        "pri": "#1A1A1E",
+        "onpri": "#FFFFFF",
+        "now": "#35569E",
+        "tint": "#EDF1FA",
+        "err": "#C3242C",
+        "onerr": "#FFFFFF",
+        "errbg": "#FCEFEF",
+        "warn": "#A65C00",
+        "ok": "#1D7A4B",
+        "background": "#E7E7EC",
+        "foreground": "#1A1A1E",
+        "card": "#FFFFFF",
+        "card-foreground": "#1A1A1E",
+        "muted": "#F4F4F6",
+        "muted-foreground": "#5B5B65",
+        "border": "#E6E6EA",
+        "input": "#E6E6EA",
+        "primary": "#1A1A1E",
+        "primary-foreground": "#FFFFFF",
+        "destructive": "#C3242C",
+        "ring": "#35569E"
+      },
+      "dark": {
+        "ground": "#09090B",
+        "panel": "#131317",
+        "sheet": "#1C1C21",
+        "fill": "#282830",
+        "hov": "#222228",
+        "edge": "#2B2B32",
+        "faint": "#42424C",
+        "ink": "#EDEDF0",
+        "mid": "#BEBEC7",
+        "weak": "#92929D",
+        "pri": "#EDEDF0",
+        "onpri": "#141417",
+        "now": "#8FAEF0",
+        "tint": "#202A45",
+        "err": "#F58086",
+        "onerr": "#141417",
+        "errbg": "#3A2023",
+        "warn": "#EDB04F",
+        "ok": "#62C795",
+        "background": "#09090B",
+        "foreground": "#EDEDF0",
+        "card": "#1C1C21",
+        "card-foreground": "#EDEDF0",
+        "muted": "#282830",
+        "muted-foreground": "#92929D",
+        "border": "#2B2B32",
+        "input": "#2B2B32",
+        "primary": "#EDEDF0",
+        "primary-foreground": "#141417",
+        "destructive": "#F58086",
+        "ring": "#8FAEF0"
+      }
+    }
+  },
+  "capabilities": {
+    "network": {
+      "http": [
+        {
+          "host": "*",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "pathPrefixes": [
+            "/v1/"
+          ]
+        }
+      ]
+    },
+    "statusBar": true,
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    }
+  },
+  "dependencies": {
+    "nsh-keychain": {
+      "path": "ext/nsh-keychain"
+    },
+    "nsh-mermaid": {
+      "path": "ext/nsh-mermaid"
+    }
+  }
+}
