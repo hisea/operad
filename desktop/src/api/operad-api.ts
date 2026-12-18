@@ -40,7 +40,7 @@ export interface ProjectList {
 
 export type TaskState = "queued" | "working" | "pending" | "done" | "closed";
 
-export type TaskStep = "prepare" | "work" | "check" | "merge";
+export type TaskStep = "prepare" | "work" | "check" | "merge" | "review";
 
 export type OwnerType = "project" | "bot";
 
@@ -80,10 +80,27 @@ export interface CheckResult {
   readonly logTail?: string;
 }
 
-/** The task a review reads and the commit it read. */
+export type FindingSeverity = "critical" | "major" | "minor" | "nit";
+
+export interface Finding {
+  readonly severity: FindingSeverity;
+  readonly file: string;
+  readonly line: number;
+  readonly summary: string;
+  readonly fix: string;
+}
+
+/**
+ * The latest review of a task: its task id and state, the commit it read, and its findings
+ * once it ended.
+ */
 export interface Review {
-  readonly of: string;
+  /** The id of the review task. */
+  readonly id: string;
+  readonly state: TaskState;
+  /** The commit the review read. */
   readonly commit: string;
+  readonly findings?: readonly Finding[];
 }
 
 export interface TaskDetail {

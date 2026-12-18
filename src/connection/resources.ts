@@ -30,7 +30,7 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
-import { answerFor, startWaiting, type ServedProject } from "./tools.ts";
+import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
 
 /** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
 export const PROJECT_CHAT_PREFIX = "project-";
@@ -459,6 +459,7 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
 function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const { task, tasks, project } = taskNamed(options, param(input, "task"));
   const check = project === undefined ? undefined : latestCheck(options.store, project.projects.projectPath, task.id);
+  const review = reviewView(tasks, task);
   return {
     ...taskSummary(tasks, task),
     after: [...task.rules.after],
@@ -484,7 +485,7 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
             ...optional("logTail", check.logTail),
           },
         }),
-    ...(task.review === undefined ? {} : { review: { of: task.review.of, commit: task.review.commit } }),
+    ...(review === undefined ? {} : { review }),
   };
 }
 

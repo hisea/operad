@@ -10,7 +10,7 @@ import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
-import { ago, checksFailed, groupByState, shortModel, tasksTableColumns } from "../src/logic/steps";
+import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, type TasksFilter } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { Button as UiButton, Column, FRAME, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
@@ -39,6 +39,7 @@ export interface PageProps {
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
   readonly reset?: () => number;
+  readonly sidebarClosed?: () => boolean;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -46,7 +47,7 @@ export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
 /** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
-const tasksMemory = new Map<string, { filter: TaskState | "all"; scrollY: number }>();
+const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number }>();
 
 type Loaded<T> =
   | { readonly state: "loading" }
@@ -217,7 +218,7 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-12) border border-edge bg-sheet p-[5px] shadow-lg"
+      popupClass="w-[176px] rounded-(--radius-14) border border-edge bg-sheet p-1.5 shadow-lg"
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
@@ -232,7 +233,7 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          class="w-full rounded-[7px] px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
+          class="w-full rounded-(--radius-8) px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
         >
           <Text class="text-[13px] leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
@@ -341,7 +342,7 @@ export function useTaskControls(options: {
 
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
@@ -366,7 +367,7 @@ export function useTaskControls(options: {
 
   const tableActions = (): JSX.Element => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return <View class="w-[84px] shrink-0" />;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("runChecksAgain")) {
@@ -483,7 +484,7 @@ export function TaskMetadata(props: { readonly check?: CheckResult; readonly dep
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-2 rounded-(--radius-12) bg-fill px-4 py-3.5">
+        <View testID="check-failure" class="gap-2 rounded-(--radius-14) bg-fill px-4 py-3.5">
           {check.reason === undefined ? null : (
             <View class="flex-row items-center gap-2">
               <Icon name="x" color={token("err")} size={14} />
@@ -685,13 +686,13 @@ function TableRow(props: {
   };
   const model = shortModel(task.model);
   return (
-    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-10) px-3.5 hover:bg-fill">
+    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-8) px-3.5 hover:bg-fill">
       <View class="min-h-(--size-table-row) flex-row items-center gap-4">
         <BaseButton
           testID={`open:${task.id}`}
           accessibilityLabel={task.title ?? task.id}
           onPress={() => open()}
-          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-6) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
+          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-8) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
         >
           <View class="min-w-0 flex-1">
             <Text testID={`title:${task.id}`} class="text-sm leading-5 font-medium text-ink line-clamp-1">
@@ -733,8 +734,8 @@ function TableRow(props: {
   );
 }
 
-function tableAvailableWidth(): number {
-  const sidebar = FRAME.sidebarWidthPx(isNarrow());
+function tableAvailableWidth(closed: boolean): number {
+  const sidebar = FRAME.sidebarWidthPx(closed);
   return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80));
 }
 
@@ -1013,7 +1014,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
       {() => {
         const state = loaded();
         if (state.state === "loaded" && state.value.items.length === 0) {
-          const cols = tasksTableColumns(tableAvailableWidth());
+          const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
           return (
             <Sheet>
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-10 pt-[26px] pb-8">
@@ -1062,13 +1063,11 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   );
 }
 
-const FILTERS: readonly (TaskState | "all")[] = ["all", "pending", "working", "queued", "done", "closed"];
-
 /** Tasks, of every project and bot or of one: a full-width table (up to 1120px) grouped by state on the sheet. */
 export function TasksPage(props: PageProps & { readonly project?: string; readonly bot?: string }) {
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
-  const filter = signal<TaskState | "all">(saved?.filter ?? "all");
+  const filter = signal<TasksFilter>(saved?.filter ?? "active");
   const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
   const checks = useCheckCache(props.client);
   let scrollRef: ScrollRef | undefined;
@@ -1079,7 +1078,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     return {
       ...(props.project === undefined ? {} : { project: props.project }),
       ...(props.bot === undefined ? {} : { bot: props.bot }),
-      ...(state === "all" ? {} : { state }),
+      ...(state === "active" ? {} : { state }),
     };
   };
   const { loaded, reload, set } = load(async () => {
@@ -1107,9 +1106,9 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     const tick = props.reset?.() ?? 0;
     if (tick !== lastReset) {
       lastReset = tick;
-      filter.set("all");
+      filter.set("active");
       statusNotice.set(undefined);
-      tasksMemory.set(scopeKey, { filter: "all", scrollY: 0 });
+      tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
       scrollRef?.scrollTo({ y: 0, animated: false });
       reload();
       queued.reload();
@@ -1142,9 +1141,10 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
             <Title text={owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`} />
             <View class="flex-1" />
             <Tabs
-              options={FILTERS}
+              trackTestID="tasks-filter"
+              options={TASKS_FILTERS}
               chosen={filter}
-              label={(state) => (state === "all" ? WORDS.allTasks : STATE_WORDS[state])}
+              label={(state) => (state === "active" ? WORDS.active : STATE_WORDS[state])}
               testID={(state) => `filter:${state}`}
               onChoose={(state) => {
                 filter.set(state);
@@ -1155,14 +1155,15 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               }}
             />
           </View>
-          <Rows loaded={loaded} rows={(list) => list.tasks}>
+          <Rows loaded={loaded} rows={(list) => filterTasks(list.tasks, filter())}>
             {({ tasks }) => {
-              const cols = tasksTableColumns(tableAvailableWidth());
+              const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
               const waitingPool = queuedTasks();
               const activeNotice = statusNotice();
+              const visible = filterTasks(tasks, filter());
               return (
                 <View>
-                  {groupByState(tasks).map((group) => (
+                  {groupByState(visible).map((group) => (
                     <View testID={`group:${group.state}`}>
                       <View class="flex-row items-center gap-2 pt-5 pb-1.5">
                         <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS[group.state]}</Text>

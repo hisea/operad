@@ -421,7 +421,7 @@
         "additionalProperties": false
       },
       "TaskState": { "type": "string", "enum": ["queued", "working", "pending", "done", "closed"] },
-      "TaskStep": { "type": "string", "enum": ["prepare", "work", "check", "merge"] },
+      "TaskStep": { "type": "string", "enum": ["prepare", "work", "check", "merge", "review"] },
       "OwnerType": { "type": "string", "enum": ["project", "bot"] },
       "Owner": {
         "type": "object",
@@ -465,11 +465,29 @@
         "required": ["passed", "current"],
         "additionalProperties": false
       },
+      "FindingSeverity": { "type": "string", "enum": ["critical", "major", "minor", "nit"] },
+      "Finding": {
+        "type": "object",
+        "properties": {
+          "severity": { "$ref": "#/components/schemas/FindingSeverity" },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "summary": { "type": "string" },
+          "fix": { "type": "string" }
+        },
+        "required": ["severity", "file", "line", "summary", "fix"],
+        "additionalProperties": false
+      },
       "Review": {
         "type": "object",
-        "description": "The task a review reads and the commit it read.",
-        "properties": { "of": { "type": "string" }, "commit": { "type": "string" } },
-        "required": ["of", "commit"],
+        "description": "The latest review of a task: its task id and state, the commit it read, and its findings once it ended.",
+        "properties": {
+          "id": { "type": "string", "description": "The id of the review task." },
+          "state": { "$ref": "#/components/schemas/TaskState" },
+          "commit": { "type": "string", "description": "The commit the review read." },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+        },
+        "required": ["id", "state", "commit"],
         "additionalProperties": false
       },
       "TaskDetail": {

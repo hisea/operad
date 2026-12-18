@@ -69,7 +69,7 @@ export interface ChatPageProps {
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
   return (
-    <View class="rounded-(--radius-12) bg-fill px-4 py-3.5">
+    <View class="rounded-(--radius-14) bg-fill px-4 py-3.5">
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{

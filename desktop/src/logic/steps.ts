@@ -8,6 +8,13 @@ import type { CheckResult, TaskState, TaskSummary } from "../api/operad-api";
 export type Bar = "done" | "now" | "todo" | "bad";
 
 const ORDER = ["prepare", "work", "check", "merge"] as const;
+const BAR_STEP: Readonly<Record<NonNullable<TaskSummary["step"]>, (typeof ORDER)[number]>> = {
+  prepare: "prepare",
+  work: "work",
+  check: "check",
+  merge: "merge",
+  review: "merge",
+};
 
 /** Whether a pending task's latest check failed (from `check.passed`, never from words in `reason`). */
 export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
@@ -24,7 +31,7 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
   if (task.state === "done") return ["done", "done", "done", "done"];
   if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
   if (task.state !== "working") return ["todo", "todo", "todo", "todo"];
-  const at = Math.max(0, ORDER.indexOf(task.step ?? "prepare"));
+  const at = Math.max(0, ORDER.indexOf(BAR_STEP[task.step ?? "prepare"]));
   return ORDER.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
 }
 
@@ -58,6 +65,18 @@ export function ago(now: number, then: number): string {
 
 /** The Tasks table's order of groups. */
 export const GROUP_ORDER: readonly TaskState[] = ["pending", "working", "queued", "done", "closed"];
+
+/** The Tasks page's filter options, in order (ADR 0002 D2). */
+export type TasksFilter = "active" | TaskState;
+export const TASKS_FILTERS: readonly TasksFilter[] = ["active", "pending", "working", "queued", "done", "closed"];
+
+/** Tasks shown by a Tasks page filter: Active shows Pending, Working and Queued; others show their single state. */
+export function filterTasks(tasks: readonly TaskSummary[], filter: TasksFilter): readonly TaskSummary[] {
+  if (filter === "active") {
+    return tasks.filter((task) => task.state === "pending" || task.state === "working" || task.state === "queued");
+  }
+  return tasks.filter((task) => task.state === filter);
+}
 
 /** Tasks grouped by state in the table's order, newest first in each; empty groups left out. */
 export function groupByState(tasks: readonly TaskSummary[]): { readonly state: TaskState; readonly tasks: readonly TaskSummary[] }[] {

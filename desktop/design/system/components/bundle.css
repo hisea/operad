@@ -5,7 +5,7 @@
 .op-surface :focus-visible{outline:2px solid var(--now);outline-offset:1px}
 .op-ground{background:var(--ground)}
 .op-list{border-right:1px solid var(--edge)}
-.op-glass{background:color-mix(in srgb,var(--ground) 74%,transparent)}
+.op-glass{background:color-mix(in srgb,var(--ground) 68%,transparent)}
 .op-sheet{background:var(--sheet);border:1px solid var(--edge);border-radius:var(--radius-14)}
 .op-pop{background:var(--sheet);border-radius:var(--radius-12);box-shadow:var(--pop)}
 .op-mono{font-family:var(--font-mono);font-size:12px}

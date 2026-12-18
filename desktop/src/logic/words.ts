@@ -19,6 +19,7 @@ export const STEP_WORDS: Readonly<Record<TaskStep, string>> = {
   work: "Working",
   check: "Running checks",
   merge: "Merging",
+  review: "in review",
 };
 
 export const WORDS = {
@@ -64,7 +65,7 @@ export const WORDS = {
   restartToUpdate: "Restart to update",
   reconnecting: "Reconnecting…",
   empty: "Nothing here",
-  allTasks: "All",
+  active: "Active",
   you: "You",
 
   // ADR 0002 D2: the menu bar's usage rows.
