@@ -23,8 +23,6 @@ function joinNotice(): void {
   if (name === "" || process.env.FAKE_LAUNCHER_FALLBACK !== "1") return;
   if (mode === "plain") {
     if (noticePath !== "") writeFileSync(noticePath, "fallback\n");
-    const noticeRecord = process.env.FAKE_LAUNCHER_NOTICE_RECORD;
-    if (noticeRecord !== undefined) writeFileSync(noticeRecord, "written\n");
     return;
   }
   process.stderr.write("fallback\n");
