@@ -480,15 +480,19 @@ describe("process groups", () => {
     // Repeating this makes the race likely; every run must end.
     for (let round = 0; round < 40; round += 1) {
       const root = await tempRoot();
-      const marker = join(root, "started");
+      const clock = manualClock();
       const controller = new AbortController();
       const running = runLine({
-        line: `echo $$ > '${marker}'; sleep 60`,
+        line: "echo started; sleep 60",
         cwd: root,
         signal: controller.signal,
-        clock: manualClock(),
+        stallMs: 60_000,
+        clock,
       });
-      await waitForFile(marker);
+      // The first stdout chunk from `echo started` resets the stall timer on the
+      // injected clock, waking us right as the shell forks `sleep 60` without
+      // paying macOS FSEvents setup cost in waitForFile 40 times.
+      await clock.when(() => clock.clears > 0);
       controller.abort();
       const outcome = await running;
       expect(outcome.cancelled).toBe(true);
