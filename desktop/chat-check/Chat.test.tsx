@@ -502,13 +502,14 @@ test("a task chat shows Checks and After it metadata rows from readTask and queu
   expect(app.shows("id:meta-after >> text:Next step")).toBe(true);
 });
 
-test("a failed readTask shows the error and Try again while keeping the brief folded, and Try again reloads it", async () => {
+test("a failed readTask shows the error while keeping the brief folded, and reloads on the next task event", async () => {
   let attempts = 0;
+  const pendingTask = task("pending", { reason: "Waiting for acceptance" });
   const w = world(
     chat({
       kind: "task",
       owner: "t9",
-      task: task("pending", { reason: "Waiting for acceptance" }),
+      task: pendingTask,
       messages: [
         message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
           from: "person",
@@ -523,7 +524,7 @@ test("a failed readTask shows the error and Try again while keeping the brief fo
     }
     return {
       value: {
-        ...task("pending", { reason: "Waiting for acceptance" }),
+        ...pendingTask,
         after: [],
         checks: ["bun test"],
         doneBy: "accept",
@@ -535,15 +536,16 @@ test("a failed readTask shows the error and Try again while keeping the brief fo
       },
     };
   };
-  const { app } = await openChat(w);
+  const { app, named, push } = await openChat(w);
   await app.waitFor("id:detail-error");
   expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
-  expect(app.shows("id:retry-detail >> text:Try again")).toBe(true);
   expect(app.shows("id:brief:m1")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
 
-  await app.press("id:retry-detail");
+  // The next event about this task reads the detail again.
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "task", task: { ...pendingTask, updatedAt: 2 } }, "6");
   await app.waitFor("id:detail-error", { state: "gone" });
   await app.waitFor("id:meta-checks");
   expect(app.shows("id:meta-checks >> text:passed")).toBe(true);

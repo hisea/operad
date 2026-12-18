@@ -1199,3 +1199,69 @@ test("before readTask answers, a task's embedded brief stays folded and gains it
   await app.waitFor("id:brief:m1 >> text:.operad/brief/work.md");
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
 });
+
+test("a failed readTask shows the error while keeping the brief folded, and reads the detail again when reopened", async () => {
+  const w = running();
+  const workingTask = task("t-fail", "working", { title: "Fix the bug", step: "work" });
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-fail", {
+    id: "chat-t-fail",
+    kind: "task",
+    owner: "t-fail",
+    agent: "claude",
+    task: workingTask,
+    messages: [
+      {
+        id: "m1",
+        from: "person",
+        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
+        attachments: [],
+        time: 1_000_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  let attempts = 0;
+  w.taskDetailResponses.set("t-fail", () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { status: 503, body: { message: "task store unavailable" } };
+    }
+    return {
+      body: {
+        ...workingTask,
+        after: [],
+        checks: ["bun test"],
+        doneBy: "accept",
+        openerMayAccept: false,
+        instructions: ["Fix the bug"],
+        brief: ".operad/brief/work.md",
+        reports: [],
+        check: { passed: true, current: true },
+      },
+    };
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-fail");
+  await app.press("id:open:t-fail");
+  await app.waitFor("id:detail-error");
+  expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  expect(app.shows("id:brief:m1")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+
+  // Returning to Tasks and opening the task again reads the detail anew and clears the error.
+  await app.press("id:back");
+  await app.waitFor("id:open:t-fail");
+  await app.press("id:open:t-fail");
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:detail-error")).toBe(false);
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(attempts).toBe(2);
+});

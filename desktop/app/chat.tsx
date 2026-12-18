@@ -39,7 +39,6 @@ import { waitingForTask } from "../src/logic/tasks";
 import { WORDS } from "../src/logic/words";
 import {
   BackButton,
-  Button,
   Muted,
   QuestionCard,
   Refusal,
@@ -419,8 +418,13 @@ export function ChatPage(props: ChatPageProps) {
           if (event.data.type === "task") loadDetail(event.data.task.id);
         },
         onState: (state) => {
+          const prev = live();
           live.set(state);
           props.onConnectionChange?.(state);
+          const currentTask = view()?.task;
+          if (state === "live" && prev === "reconnecting" && currentTask !== undefined && detailLoad().state === "failed") {
+            loadDetail(currentTask.id);
+          }
         },
       });
     },
@@ -571,9 +575,8 @@ export function ChatPage(props: ChatPageProps) {
                     <StateLine task={task} {...(check === undefined ? {} : { check })} />
                     {controls.notice()}
                     {loadedDetail.state === "failed" ? (
-                      <View testID="detail-error" class="flex-row items-center gap-3">
+                      <View testID="detail-error">
                         <Refusal text={loadedDetail.message} />
-                        <Button label={WORDS.tryAgain} quiet testID="retry-detail" onPress={() => loadDetail(task.id)} />
                       </View>
                     ) : null}
                     <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />
