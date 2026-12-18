@@ -4,7 +4,7 @@
 // clock (`setTimeout`, which `nsh test` runs on a manual clock), and again
 // when the app is reopened. nsh's tray tells the app of a primary click only
 // in place of opening the menu, so the menu does not read again as it opens.
-import { openUrl } from "nsh";
+import { host, openUrl } from "nsh";
 import { Application, Tray, windows } from "nsh/desktop";
 import type { OperadClient } from "../src/api/operad-api";
 import type { OpenTarget } from "../src/logic/host";
@@ -43,6 +43,11 @@ export function startMenuBar(options: { readonly client: () => OperadClient | un
   Application.on("reopen", () => {
     showWindow();
     void bar.opened();
+  });
+  host.on("tray-choose", (payload) => {
+    const fields = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {};
+    const action = fields["action"];
+    if (typeof action === "string") bar.choose(action, fields["data"]);
   });
   bar.start();
   return bar;

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -22,6 +22,7 @@ import {
   windowsShellArgv,
   startWindowsLine,
   startWindowsProgram,
+  watchLauncherNotice,
   stopKeptWorker,
   WINDOWS_NO_JOB_NOTICE,
   trackRoot,
@@ -358,13 +359,34 @@ describe("a Windows launcher", () => {
     expect(outcome.exitCode).toBe(0);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
   }, 20_000);
+  test("watchLauncherNotice finds a notice when the directory watch delivers no event", async () => {
+    const root = await tempRoot();
+    const dir = join(root, "launcher");
+    mkdirSync(dir);
+    const noticePath = join(dir, "fallback");
+    const clock = manualClock();
+    const warnings: string[] = [];
+    const stop = watchLauncherNotice(noticePath, (message) => warnings.push(message), {
+      watch: () => () => undefined,
+      clock,
+      pollMs: 25,
+    });
+    try {
+      writeFileSync(noticePath, "fallback\n");
+      clock.advance(25);
+      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    } finally {
+      stop();
+    }
+  });
+
   test("says once when a plain launcher cannot join a job, without writing to the server's stderr", async () => {
     const root = await tempRoot();
     const kernel = lineKernel();
     const warnings: string[] = [];
-    const warning = Promise.withResolvers<void>();
     let stderr = "";
     const release = join(root, "release");
+    const warned = Promise.withResolvers<void>();
     const started = startWindowsProgram({
       program: process.execPath,
       args: [
@@ -377,14 +399,14 @@ describe("a Windows launcher", () => {
       launcherPath: FAKE_LAUNCHER,
       warn: (message) => {
         warnings.push(message);
-        warning.resolve();
+        warned.resolve();
       },
     });
     started.child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
     // The warning arrives while the program still runs, not when its pipes close.
-    await warning.promise;
+    await warned.promise;
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(stderr).not.toContain("fallback");
     expect(started.child.exitCode).toBeNull();

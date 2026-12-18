@@ -107,7 +107,7 @@ test("reads the chat, follows from its last event id and applies the events in o
   // The same message again (the read and the stream overlap) is shown once.
   await push(1, { type: "message", message: message("m2", "The form posts twice.") }, "7");
   await push(1, { type: "task", task: task("pending", { reason: "waits to be accepted" }) }, "8");
-  await app.waitFor("text:waits to be accepted");
+  await app.waitFor("text:Pending, waits to be accepted");
   expect(app.count("id:message:m2")).toBe(1);
   await push(1, { type: "question", question: { id: "q1", text: "Keep the old form?", askedAt: 1 } }, "9");
   await app.waitFor("text:Keep the old form?");
@@ -247,19 +247,29 @@ test("Chinese typed through an input method is sent once it is committed, never 
   expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "你好" }]]);
 });
 
-test("a task's chat shows the task's state and its actions", async () => {
+test("a task's chat shows the task's state and its actions (Close behind More with risk notice)", async () => {
   const w = world(chat({ kind: "task", owner: "261217-aaaa", task: task("pending", { reason: "waits to be accepted" }) }));
   w.answers["doneTask"] = () => ({ value: task("done") });
   const { app, named } = await openChat(w);
   await app.waitFor("text:Fix the login page");
-  expect(app.shows("text:Pending")).toBe(true);
+  expect(app.shows("text:Pending, waits to be accepted")).toBe(true);
   expect(app.shows("id:runChecksAgain:t9")).toBe(true);
-  expect(app.shows("id:close:t9")).toBe(true);
+  // Close is behind the More menu, never directly on the page.
+  expect(app.shows("id:close:t9")).toBe(false);
+  expect(app.shows("id:more:t9")).toBe(true);
+  await app.press("id:more:t9");
+  await app.waitFor("id:close:t9");
+  await app.press("id:close:t9");
+  await app.waitFor("id:risk-close:t9");
+  expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  expect(app.shows("id:done:t9")).toBe(false);
+  await app.press("id:cancel-close:t9");
+  await app.waitFor("id:done:t9");
   await app.press("id:done:t9");
   await app.waitFor("text:Done");
   expect(named("doneTask")[0]?.args).toEqual(["t9", {}]);
   expect(app.shows("id:done:t9")).toBe(false);
-  expect(app.shows("id:close:t9")).toBe(false);
+  expect(app.shows("id:more:t9")).toBe(false);
 });
 
 test("an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named", async () => {
@@ -353,4 +363,252 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
   expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
+});
+
+test("the brief embedded in the first task message folds into one Brief line and opens as Markdown", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
+      messages: [
+        message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
+          from: "person",
+          added: "Commit your changes before finishing.",
+        }),
+      ],
+    }),
+  );
+  w.answers["readTask"] = () => ({
+    value: {
+      ...task("working", { step: "work" }),
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["Fix the bug"],
+      brief: ".operad/brief/work.md",
+      reports: [],
+    },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:brief:m1");
+  expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("Commit your changes"))).toBe(false);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("Commit your changes before finishing."))).toBe(true);
+});
+
+test("a review findings block renders as an ordered list (not raw JSON), and empty renders no findings", async () => {
+  const findingsJson = JSON.stringify([
+    { severity: "minor", file: "desktop/app/pages.tsx", line: 341, summary: "Model name is cut", fix: "Show after last slash." },
+    { severity: "major", file: "desktop/app/pages.tsx", line: 212, summary: "Long lists are cut off", fix: "Wrap in Scroll." },
+  ]);
+  const text = ["Two things must change.", "", "```findings", findingsJson, "```"].join("\n");
+  const w = world(chat({ messages: [message("m1", text)] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:findings-list");
+  expect(app.shows("id:finding:0 >> text:major")).toBe(true);
+  expect(app.shows("id:finding:0 >> text:Long lists are cut off")).toBe(true);
+  expect(app.shows("id:finding:0 >> text:desktop/app/pages.tsx:212")).toBe(true);
+  expect(app.shows("id:finding:1 >> text:minor")).toBe(true);
+  expect(app.shows("id:finding:1 >> text:Model name is cut")).toBe(true);
+  // Never shows raw JSON syntax.
+  expect(app.texts().some((line) => line.includes('"severity"'))).toBe(false);
+
+  // Empty findings array renders "no findings".
+  const clean = world(chat({ messages: [message("m1", "All good.\n\n```findings\n[]\n```")] }));
+  const { app: cleanApp } = await openChat(clean);
+  await cleanApp.waitFor("id:findings-empty");
+  expect(cleanApp.shows("text:no findings")).toBe(true);
+});
+
+test("speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header", async () => {
+  const longLines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7 hidden"].join("\n");
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "pi",
+      task: task("done"),
+      messages: [
+        message("m1", longLines, { from: "person", sender: { type: "session", id: "s1" }, time: 1_000_000 }),
+        message("m2", "Server note to agent", { from: "person", sender: { type: "server" }, time: 1_060_000 }),
+        message("m3", "First agent paragraph.", { from: "agent", time: 1_120_000 }),
+        message("m4", "Second agent paragraph.", { from: "agent", time: 1_180_000 }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:fold:m1");
+  expect(app.shows("id:message:m1 >> text:p1")).toBe(true);
+  expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(false);
+  await app.press("id:fold:m1");
+  await app.waitUntil(() => app.texts().some((line) => line.includes("Line 7 hidden")));
+  expect(app.shows("id:message:m2 >> text:operad")).toBe(true);
+  // Agent messages within 5 minutes show the speaker header once.
+  expect(app.shows("id:who:m3")).toBe(true);
+  expect(app.shows("id:who:m4")).toBe(false);
+});
+
+test("while a question is open only the question field is shown; the message field returns once answered", async () => {
+  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }] }] }));
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app } = await openChat(w);
+  await app.waitFor("text:9000");
+  expect(app.shows("id:message-field")).toBe(false);
+  expect(app.shows("id:draft")).toBe(false);
+  await app.press("text:9000");
+  await app.waitFor("id:message-field");
+  expect(app.shows("id:draft")).toBe(true);
+  // Outlined with edge (1px border, radius-14), not filled.
+  expect(app.viewStyle("id:message-field")?.borderWidths).toEqual([1, 1, 1, 1]);
+  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
+});
+
+test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { reason: "Waiting for acceptance" }) }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...task("pending", { reason: "Waiting for acceptance" }),
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" },
+    },
+  });
+  w.answers["listTasks"] = () => ({
+    value: {
+      tasks: [task("queued", { id: "t10", title: "Next step", reason: "waiting for tasks: t9" })],
+    },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
+  expect(app.shows("id:check-failure >> text:test failed")).toBe(true);
+  expect(app.shows("id:check-failure >> text:assertion failed at line 42")).toBe(true);
+  await app.waitFor("id:meta-after");
+  expect(app.shows("id:meta-after >> text:After it")).toBe(true);
+  expect(app.shows("id:meta-after >> text:Next step")).toBe(true);
+});
+
+test("a failed readTask shows the error while keeping the brief folded, and reloads on the next task event", async () => {
+  let attempts = 0;
+  const pendingTask = task("pending", { reason: "Waiting for acceptance" });
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: pendingTask,
+      messages: [
+        message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
+          from: "person",
+        }),
+      ],
+    }),
+  );
+  w.answers["readTask"] = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { refusal: { status: 503, message: "task store unavailable" } };
+    }
+    return {
+      value: {
+        ...pendingTask,
+        after: [],
+        checks: ["bun test"],
+        doneBy: "accept",
+        openerMayAccept: false,
+        instructions: ["Fix the bug"],
+        brief: ".operad/brief/work.md",
+        reports: [],
+        check: { passed: true, current: true },
+      },
+    };
+  };
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("id:detail-error");
+  expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  expect(app.shows("id:brief:m1")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+
+  // The next event about this task reads the detail again.
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "task", task: { ...pendingTask, updatedAt: 2 } }, "6");
+  await app.waitFor("id:detail-error", { state: "gone" });
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(attempts).toBe(2);
+});
+
+test("answering a task question shows 'Sent to <agent>. The task goes on.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "claude",
+      task: task("working", { step: "work" }),
+      questions: [{ id: "q1", text: "Keep the old form?", askedAt: 1, choices: [{ label: "Yes" }, { label: "No" }] }],
+    }),
+  );
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app } = await openChat(w);
+  await app.waitFor("text:Yes");
+  await app.press("text:Yes");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+});
+
+test("sending a reply to a pending task shows 'Sent to <agent>. The task is working again.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "pi",
+      task: task("pending", { reason: "Waiting for acceptance" }),
+    }),
+  );
+  w.answers["sendMessage"] = () => ({
+    value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "Try the other approach", { from: "person" }) },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Try the other approach");
+  await app.press("id:send");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to pi. The task is working again.")).toBe(true);
+});
+
+test("Done on a task with a waiting task shows 'Merging. When it is merged, <next> starts.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "claude",
+      task: task("pending", { reason: "Waiting for acceptance" }),
+    }),
+  );
+  w.answers["listTasks"] = () => ({
+    value: {
+      tasks: [task("queued", { id: "261217-ndk3", title: "Next step", reason: "waiting for tasks: t9" })],
+    },
+  });
+  w.answers["doneTask"] = () => ({ value: task("working", { step: "merge" }) });
+  const { app } = await openChat(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t9");
+  await app.waitFor("id:status:t9");
+  expect(app.shows("id:status:t9 >> text:Merging. When it is merged, Next step starts.")).toBe(true);
 });

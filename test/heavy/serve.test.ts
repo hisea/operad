@@ -4,20 +4,33 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { operadClient } from "../../desktop/src/api/operad-api.ts";
+import { main, SERVE_STOP_POLL_MS } from "../../src/cli/main.ts";
+import { startServe as openServe } from "../../src/cli/serve.ts";
+import type { ServiceHost } from "../../src/cli/service.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
 import {
+  alive,
   cleanupTempRoots,
+  manualClock,
   tempRoot,
   waitForFile,
-  waitForGone,
   waitForPid,
-  waitUntil,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
 const BIN = join(import.meta.dir, "../../bin/operad.ts");
+
+const noService: ServiceHost = {
+  platform: "linux",
+  uid: 1,
+  userHome: "/nowhere",
+  run: () => Promise.resolve({ code: 1, out: "" }),
+  write: () => undefined,
+  remove: () => undefined,
+  exists: () => false,
+};
 
 function freePort(): number {
   const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
@@ -128,9 +141,31 @@ describe("operad serve", () => {
     const refused = await fetch(`http://127.0.0.1:${port}/v1/projects`, { headers: { authorization: `Bearer ${token}` } });
     expect(refused.status).toBe(401);
 
-    const stopped = await output(operad(home, ["serve", "stop"], port));
-    expect(stopped.out).toContain("stopped");
+    const clock = manualClock();
+    let stoppedOut = "";
+    let stoppedErr = "";
+    const stopping = main(["serve", "stop"], {}, {
+      home,
+      port,
+      clock,
+      io: {
+        write: (text) => {
+          stoppedOut += text;
+        },
+        error: (text) => {
+          stoppedErr += text;
+        },
+      },
+      host: noService,
+      platform: "linux",
+    });
+    await clock.when(() => clock.pending > 0);
     expect(await first.exited).toBe(0);
+    clock.advance(SERVE_STOP_POLL_MS);
+    expect(await stopping).toBe(0);
+    expect(stoppedOut).toContain("stopped");
+    expect(stoppedErr).not.toContain("still stopping");
+    expect(clock.pending).toBe(0);
     expect(existsSync(join(home, "serve.json"))).toBe(false);
 
     const again = await startServe(home, port);
@@ -157,29 +192,30 @@ describe("operad serve", () => {
     makeProject(repo, { prepare: [script], checks: ["true"], doneBy: "checks" });
     await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
-    const port = freePort();
-    const first = await startServe(home, port);
+    const clock = manualClock();
+    const serve = await openServe({ home, port: 0, clock, log: () => undefined });
     let commandPid: number | undefined;
     let childPid: number | undefined;
     try {
-      const made = await output(operad(home, ["serve", "token", "--project", "p"], port));
-      expect(made.code).toBe(0);
-      const token = made.out.trim();
-      const client = { server: { url: `http://127.0.0.1:${port}/mcp` }, token } as unknown as Fixture;
-      const receipt = await ok(client, "open_task", { project: "p", title: "one", text: "do one" });
-      expect(String(receipt.task)).toMatch(/^\d{6}-/);
+      const project = serve.runner.served.find((item) => item.id === "p")?.projects;
+      if (project === undefined) throw new Error("no project p");
+      project.openTask({
+        owner: { type: "project", id: "p" },
+        opener: { type: "session", id: "lead" },
+        title: "one",
+        message: "do one",
+        rules: {},
+      });
       await waitForFile(marker);
       commandPid = await waitForPid(pidFile);
       childPid = await waitForPid(childPidFile);
 
-      const startedAt = Date.now();
-      first.kill("SIGTERM");
-      await waitUntil(() => first.exitCode !== null, 4_000);
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
-      expect(await first.exited).toBe(0);
-      await waitForGone(commandPid, 2_000);
-      await waitForGone(childPid, 2_000);
+      await serve.stop();
+      expect(clock.now()).toBe(0);
+      expect(alive(commandPid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(existsSync(join(home, "serve.json"))).toBe(false);
+      expect(clock.pending).toBe(0);
     } finally {
       for (const pid of [commandPid, childPid]) {
         if (pid === undefined) continue;
@@ -189,10 +225,7 @@ describe("operad serve", () => {
           // Already gone.
         }
       }
-      if (first.exitCode === null) {
-        first.kill("SIGKILL");
-        await first.exited;
-      }
+      await serve.stop();
     }
   });
 
@@ -218,30 +251,31 @@ describe("operad serve", () => {
     });
     await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
-    const port = freePort();
-    const first = await startServe(home, port);
+    const clock = manualClock();
+    const serve = await openServe({ home, port: 0, clock, log: () => undefined });
     let commandPid: number | undefined;
     let childPid: number | undefined;
     try {
-      const made = await output(operad(home, ["serve", "token", "--project", "p"], port));
-      expect(made.code).toBe(0);
-      const token = made.out.trim();
-      const client = { server: { url: `http://127.0.0.1:${port}/mcp` }, token } as unknown as Fixture;
-      const receipt = await ok(client, "open_task", { project: "p", title: "one", text: "do one" });
-      expect(String(receipt.task)).toMatch(/^\d{6}-/);
+      const project = serve.runner.served.find((item) => item.id === "p")?.projects;
+      if (project === undefined) throw new Error("no project p");
+      project.openTask({
+        owner: { type: "project", id: "p" },
+        opener: { type: "session", id: "lead" },
+        title: "one",
+        message: "do one",
+        rules: {},
+      });
       await waitForFile(marker);
       commandPid = await waitForPid(pidFile);
       childPid = await waitForPid(childPidFile);
 
-      const startedAt = Date.now();
-      first.kill("SIGTERM");
-      await waitUntil(() => first.exitCode !== null, 4_000);
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
-      expect(await first.exited).toBe(0);
+      await serve.stop();
+      expect(clock.now()).toBe(0);
+      expect(alive(commandPid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(existsSync(join(repo, ".operad-worktrees", ".gates", "merge-queue"))).toBe(false);
-      await waitForGone(commandPid, 250);
-      await waitForGone(childPid, 250);
       expect(existsSync(join(home, "serve.json"))).toBe(false);
+      expect(clock.pending).toBe(0);
     } finally {
       for (const pid of [commandPid, childPid]) {
         if (pid === undefined) continue;
@@ -251,10 +285,7 @@ describe("operad serve", () => {
           // Already gone.
         }
       }
-      if (first.exitCode === null) {
-        first.kill("SIGKILL");
-        await first.exited;
-      }
+      await serve.stop();
     }
   });
 
