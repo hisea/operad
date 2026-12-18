@@ -305,6 +305,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     endOutput = resolve;
   });
 
+  const stopNotice = watchLauncherNotice(noticePath, warn);
   const runtime = Bun as unknown as TerminalRuntime;
   const args = [
     ...LAUNCHER_FLAGS,
@@ -319,27 +320,35 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       options.shell ?? findGitShell(options.gitHost),
     ),
   ];
-  const child = runtime.spawn([process.execPath, ...args], {
-    cwd: options.cwd,
-    env: {
-      ...(options.baseEnv ?? process.env),
-      ...markerEnv(),
-      ...options.env,
-      [PTY_MARKER_ENV]: marker,
-      // Git's login shell stays in the terminal's folder instead of HOME.
-      CHERE_INVOKING: "1",
-    },
-    terminal: {
-      cols: options.cols,
-      rows: options.rows,
-      data: (_terminal, bytes) => options.onData(bytes),
-      exit: () => endOutput(),
-    },
-  });
+  let child: TerminalProcess;
+  try {
+    child = runtime.spawn([process.execPath, ...args], {
+      cwd: options.cwd,
+      env: {
+        ...(options.baseEnv ?? process.env),
+        ...markerEnv(),
+        ...options.env,
+        [PTY_MARKER_ENV]: marker,
+        // Git's login shell stays in the terminal's folder instead of HOME.
+        CHERE_INVOKING: "1",
+      },
+      terminal: {
+        cols: options.cols,
+        rows: options.rows,
+        data: (_terminal, bytes) => options.onData(bytes),
+        exit: () => endOutput(),
+      },
+    });
+  } catch (error) {
+    stopNotice();
+    rmSync(noticeDirectory, { recursive: true, force: true });
+    throw error;
+  }
   const device = child.terminal;
   if (device === undefined) {
     child.kill("SIGKILL");
     if (job !== undefined) kernel.close(job);
+    stopNotice();
     rmSync(noticeDirectory, { recursive: true, force: true });
     throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
   }
@@ -352,7 +361,6 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     launcherLive: () => !launcherExited && child.signalCode === null,
   });
   trackRoot(child.pid);
-  const stopNotice = watchLauncherNotice(noticePath, warn);
 
   let jobClosed = false;
   const inJob = (): readonly { readonly pid: number; readonly image: string | undefined }[] =>
