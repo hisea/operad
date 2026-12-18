@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -480,18 +480,27 @@ describe("process groups", () => {
     // Repeating this makes the race likely; every run must end.
     for (let round = 0; round < 40; round += 1) {
       const root = await tempRoot();
-      const marker = join(root, "started");
+      const ready = join(root, "started");
+      expect(Bun.spawnSync(["mkfifo", ready]).exitCode).toBe(0);
+      const reader = createReadStream(ready);
       const controller = new AbortController();
       const running = runLine({
-        line: `echo $$ > '${marker}'; sleep 60`,
+        line: `echo started > '${ready}'; sleep 60`,
         cwd: root,
         signal: controller.signal,
         clock: manualClock(),
       });
-      await waitForFile(marker);
-      controller.abort();
-      const outcome = await running;
-      expect(outcome.cancelled).toBe(true);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          reader.once("data", () => resolve());
+          reader.once("error", reject);
+        });
+        controller.abort();
+        const outcome = await running;
+        expect(outcome.cancelled).toBe(true);
+      } finally {
+        reader.destroy();
+      }
     }
   }, 60_000);
 
