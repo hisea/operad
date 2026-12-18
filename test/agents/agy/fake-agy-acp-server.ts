@@ -12,8 +12,9 @@
  *
  * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
  * `unknown-tool`, `tool-detail`, `text-blocks` (two streamed text blocks with a
- * tool call between them), `chunks`, `silent-then-text`, `silent`, `gated`,
- * `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
+ * tool call between them), `chunks`, `silent-then-text`, `silent`,
+ * `silent-cancel-end-turn`, `gated`, `cancel`, `stall`, `wall`, `no-load`,
+ * `signed-out`, `config-error`.
  */
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -246,12 +247,12 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
   if (mode === "gated") {
     await gated();
   }
-  if (mode === "cancel") {
+  if (mode === "cancel" || mode === "silent-cancel-end-turn") {
     if (marker !== undefined) writeFileSync(marker, String(process.pid));
     await new Promise<void>((resolve) => {
       cancelResolve = resolve;
     });
-    finish(id, "cancelled");
+    finish(id, mode === "cancel" ? "cancelled" : "end_turn");
     return;
   }
   if (mode === "signed-out") {
@@ -377,7 +378,6 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
 
   const silentTurn =
     mode === "silent" ||
-    mode === "silent-twice" ||
     (mode === "silent-then-text" && promptTurns === 1);
   if (!silentTurn) {
     if (mode === "chunks") {

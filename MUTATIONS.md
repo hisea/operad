@@ -1202,3 +1202,10 @@ merge.
 | 261217-89pa-M16 | src/chats/items.ts | did not merge consecutive thinking pieces into one item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
 | 261217-89pa-M17 | ios/Operad/Pages/ChatModel.swift | changed the running reply on a live item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
 | 261217-89pa-M18 | ios/Operad/API/OperadAPI.swift | made ChatEvent throw on an item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
+| 261218-qdf3-M1 | src/agents/radian/index.ts | overwrote the following flag after a --model in radian's extra arguments instead of inserting the model | the radian adapter > a task's model inserts after a --model that is followed by another flag |
+| 261218-qdf3-M2 | src/agents/settings.ts | accepted repeated tool names in agents.agy.readOnlyTools | reading the home's agents settings > refuses: read-only tools repeated, naming the file |
+| 261218-qdf3-M3 | src/agents/agy/tools.ts | readOnlyToolsProblem read an inherited property from the tool table as a known tool | a read-only tool list > may name only tools that ask, are stopped by the settings or are inert |
+| 261218-qdf3-M4 | src/agents/agy/tools.ts | checkAgyTools counted an inherited property as a tool named in tools | agy's shipped tool table > a shipped file with an added tool named like an inherited property fails its check with one line |
+| 261218-qdf3-M5 | src/agents/acp/session.ts | sent the follow-up prompt after a stop was requested during a silent turn | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
+| 261218-qdf3-M6 | src/agents/acp/acp.ts | replaced the accumulated usage with only the last follow-up turn's usage | the agy adapter > a silent turn gets one follow-up prompt in the same session and the second turn's text is the reply |
+| 261218-qdf3-M7 | src/cli/adapters.ts | named the adapter in the error for pi without a home | making an agent adapter > refuses pi without a home |

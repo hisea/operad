@@ -49,6 +49,7 @@ async function setup(
     readonly effort?: string;
     readonly vars?: Record<string, string>;
     readonly readOnlyTools?: readonly string[];
+    readonly cancelGraceMs?: number;
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -66,6 +67,7 @@ async function setup(
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.effort === undefined ? {} : { effort: options.effort }),
     ...(options.readOnlyTools === undefined ? {} : { readOnlyTools: options.readOnlyTools }),
+    ...(options.cancelGraceMs === undefined ? {} : { cancelGraceMs: options.cancelGraceMs }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -204,7 +206,17 @@ describe("the agy adapter", () => {
     const { events, end } = await runSession(
       await env.adapter.start(request(env, { readOnly: true })),
     );
-    expect(end).toMatchObject({ reason: "done", sessionId: "fake-agy-session" });
+    expect(end).toMatchObject({
+      reason: "done",
+      sessionId: "fake-agy-session",
+      usage: {
+        inputTokens: 22,
+        outputTokens: 14,
+        cacheReadTokens: 6,
+        cacheWriteTokens: 0,
+        costMicros: null,
+      },
+    });
     const prompts = env.paramsOf("session/prompt");
     expect(prompts).toHaveLength(2);
     expect(prompts[1]?.["sessionId"]).toBe("fake-agy-session");
@@ -513,6 +525,17 @@ describe("the agy adapter", () => {
     expect(end.reason).toBe("cancelled");
     expect(env.methods()).toContain("session/cancel");
     await waitForGone(pid);
+  });
+
+  test("stopping during a silent turn that ends end_turn sends no follow-up", async () => {
+    const env = await setup("silent-cancel-end-turn", { cancelGraceMs: 100 });
+    const session = await env.adapter.start(request(env, { level: "full" }));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    await session.stop();
+    const { end } = await running;
+    expect(end.reason).toBe("cancelled");
+    expect(env.paramsOf("session/prompt")).toHaveLength(1);
   });
 
   test("a config agy refuses ends failed naming the setting", async () => {
