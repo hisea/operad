@@ -33,7 +33,7 @@ answer instead of adding it.
 
 ## Rules
 
-- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is, except the iPhone app (Swift, `ios/`) and the desktop app's own Native Shell module (Rust, `desktop/native/`), which holds only what nsh lacks.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is, except the Swift iPhone app in `ios/` until the Native Shell phone app replaces it (ADR 0001 D4), and the apps' own Native Shell modules (Rust, `desktop/native/` and `ios/native/`), which hold only what nsh lacks.
 
 - Runtime is Bun. Run TypeScript directly; there is no build step. Use `bun:test`
   for tests and `bun:sqlite` rather than an npm SQLite package.
