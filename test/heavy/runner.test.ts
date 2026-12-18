@@ -866,7 +866,7 @@ describe("after the server is stopped", () => {
   test("more than three stops in a row during work do not count toward the repeat limit", async () => {
     const root = await tempRoot();
     makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
-    let w = openWorld({ root });
+    let w = openWorld({ root, follow: false });
     const task = w.open("one");
     try {
       for (let stop = 0; stop < 4; stop += 1) {
@@ -875,7 +875,7 @@ describe("after the server is stopped", () => {
         else expect(session.request.prompt).toContain("Continue the task.");
         await w.runner.stop();
         w.store.close();
-        w = openWorld({ root });
+        w = openWorld({ root, follow: false });
       }
       const session = await w.adapter.session();
       expect(session.request.prompt).toContain("Continue the task.");
