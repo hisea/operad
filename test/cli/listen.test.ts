@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { main, type CliIo } from "../../src/cli/main.ts";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
 import { createClientToken, lanAddresses, listenSettingsPath } from "../../src/connection/index.ts";
+import { writeServeStopRequest } from "../../src/platform/serve-presence.ts";
 import { openStore } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { injectableListen } from "../injectable-listener.ts";
 
 const running: RunningServe[] = [];
 
@@ -68,6 +70,47 @@ describe("serve and the addresses it listens on", () => {
       (caught: unknown) => caught,
     );
     expect(error instanceof Error ? error.message : error).toContain("listen.json");
+  });
+
+  test("a configured private address is passed to serve's server without a real interface", async () => {
+    const home = await tempRoot();
+    listen(home, ["192.168.1.20"]);
+    const injected = injectableListen();
+    const serve = await startServe({
+      home,
+      port: 0,
+      log: () => undefined,
+      interfaces: HERE,
+      listen: injected.listen,
+    });
+    running.push(serve);
+    try {
+      expect(injected.hosts).toEqual(["127.0.0.1", "192.168.1.20"]);
+      expect(serve.origins).toEqual([
+        `http://127.0.0.1:${serve.port}`,
+        `http://192.168.1.20:${serve.port}`,
+      ]);
+      const store = openStore({ path: join(home, "store.sqlite") });
+      const token = (() => {
+        try {
+          return createClientToken(store, { client: "phone" }).token;
+        } finally {
+          store.close();
+        }
+      })();
+      const host = { host: `192.168.1.20:${serve.port}` };
+      const url = `http://127.0.0.1:${serve.port}/v1/projects`;
+      expect((await fetch(url, { headers: { ...host, authorization: `Bearer ${token}` } })).status).toBe(200);
+      expect((await fetch(url, { headers: host })).status).toBe(401);
+      const refused = await fetch(`http://127.0.0.1:${serve.port}/v1/terminals`, {
+        method: "POST",
+        headers: { ...host, authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ cols: 80, rows: 24 }),
+      });
+      expect(refused.status).toBe(403);
+    } finally {
+      await serve.stop();
+    }
   });
 
   const lan = lanOfThisMachine();
@@ -139,6 +182,40 @@ describe("operad pair and the addresses", () => {
     const output = await pair(home);
     expect(output.text().split("\n")[0]).toBe("url http://10.0.0.5:9000");
     expect(output.errors()).toContain("10.0.0.5, the first of 2");
+  });
+
+  test("serve in the foreground prints each address with its /mcp path and stops on request", async () => {
+    const home = await tempRoot();
+    listen(home, ["192.168.1.20"]);
+    const output = capture();
+    const noted = Promise.withResolvers<void>();
+    const io: CliIo = {
+      write: (text) => output.io.write(text),
+      error: (text) => {
+        output.io.error(text);
+        if (text.includes("also on")) noted.resolve();
+      },
+    };
+    const injected = injectableListen();
+    const done = main(["serve"], {}, {
+      home,
+      port: 0,
+      io,
+      interfaces: HERE,
+      listen: injected.listen,
+    });
+    try {
+      await noted.promise;
+      const lines = output.errors().trim().split("\n");
+      expect(lines[0]).toMatch(/^serving on http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+      const port = new URL((lines[0] ?? "").slice("serving on ".length)).port;
+      expect(lines[1]).toBe(`also on http://192.168.1.20:${port}/mcp`);
+      writeServeStopRequest(home, [process.pid]);
+      expect(await done).toBe(0);
+    } finally {
+      writeServeStopRequest(home, [process.pid]);
+      await done;
+    }
   });
 
   test("an address given with --url wins", async () => {

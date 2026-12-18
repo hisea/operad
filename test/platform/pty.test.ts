@@ -242,6 +242,19 @@ describe("spawnPty", () => {
     expect(run.output().split("\r\n")).toEqual([cwd, "given", process.env["PATH"] ?? "", ""]);
   });
 
+  test("without a base environment the child gets the server's whole environment", async () => {
+    const previous = process.env["OPERAD_PTY_INHERITED"];
+    process.env["OPERAD_PTY_INHERITED"] = "from-server";
+    try {
+      const run = start(sh('printf %s "$OPERAD_PTY_INHERITED"'));
+      await run.pty.exited;
+      expect(run.output()).toBe("from-server");
+    } finally {
+      if (previous === undefined) delete process.env["OPERAD_PTY_INHERITED"];
+      else process.env["OPERAD_PTY_INHERITED"] = previous;
+    }
+  });
+
   test("the exit code is reported", async () => {
     expect(await start(sh("exit 7")).pty.exited).toEqual({ code: 7, signal: null });
   });
