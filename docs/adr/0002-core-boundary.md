@@ -40,6 +40,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - More words of the desktop task view: "Brief" on the folded line that holds a task's brief, "Review" as the label of the review's result, and "2 tasks wait for this" as the plural of "1 task waits for this"; owner, 2026-12-18.
 - "in review", the step of a task whose automatic review is open ("Working, in review"); owner, 2026-12-18.
 - "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18.
+- "Try again", the button beside a load that failed, which loads it again; on the desktop and the iPhone; owner, 2026-12-18.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
