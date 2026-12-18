@@ -166,6 +166,20 @@ describe("the agy adapter", () => {
     ).toBe(true);
   });
 
+  test("agy's words arrive from agent_message_chunk updates that carry a message id", async () => {
+    const env = await setup("chunks");
+    const { events, end } = await runSession(
+      await env.adapter.start(request(env, { readOnly: true })),
+    );
+    expect(end.reason).toBe("done");
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("The file holds hi.\n\n```findings\n[]\n```");
+  });
+
   test("a task's model reaches agy's session config", async () => {
     const env = await setup("done");
     const { end } = await runSession(

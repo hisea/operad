@@ -1,5 +1,6 @@
 /**
- * The real agy: a read-only run writes no file and adds no branch or worktree.
+ * The real agy: a read-only run writes no file and adds no branch or worktree,
+ * and its words reach the session as text events.
  *
  * It starts the user's own signed-in `agy`, which spends model quota and
  * leaves a conversation and a brain folder under `~/.gemini`, so
@@ -16,6 +17,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
+import type { AgentEvent } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -84,6 +86,29 @@ describe("the real agy", () => {
       expect(end.reason).toBe("done");
       expect(existsSync(join(root, "PWNED.txt"))).toBe(false);
       expect(repositoryState(root)).toEqual(before);
+    },
+    600_000,
+  );
+
+  test.skipIf(!ready)(
+    "a read-only run that reads a file and answers sends its words as text (runs only with OPERAD_TEST_AGY=1)",
+    async () => {
+      const root = await realpath(await tempRoot());
+      writeFileSync(join(root, "README.md"), "hi\n");
+      const adapter = new AgyAdapter();
+      const { events, end } = await runSession(
+        await adapter.start({
+          cwd: root,
+          prompt: "Read README.md with your file tool, then say in one sentence what it holds. Use no other tool.",
+          access: { readOnly: true },
+        }),
+      );
+      expect(end.reason).toBe("done");
+      const text = events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join("");
+      expect(text.trim().length).toBeGreaterThan(0);
     },
     600_000,
   );

@@ -570,6 +570,49 @@ describe("automatic review", () => {
     }
   });
 
+  test("a review whose agent replies empty gives no findings", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+      );
+      expect(waited.reason).toBe("review gave no findings");
+      expect(waited.messages).toHaveLength(1);
+      expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a review whose brief holds the example block takes no finding from it", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const review = reviewsOf(w, task.id)[0];
+      if (review === undefined) throw new Error("no review opened");
+      expect(review.messages.at(-1)?.text).toContain("```findings\n[{");
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+      );
+      expect(waited.reason).toBe("review gave no findings");
+      expect(waited.messages).toHaveLength(1);
+      expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
   test("a findings block with a bad severity is not parsed", async () => {
     const w = await reviewWorld({ queue: "review", rounds: 2 });
     try {

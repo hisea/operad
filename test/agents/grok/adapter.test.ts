@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { manualClock } from "../../manual-clock.ts";
 import { GrokAdapter } from "../../../src/agents/grok/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
@@ -48,6 +49,8 @@ async function setup(
     readonly model?: string;
     readonly effort?: string;
     readonly vars?: Record<string, string>;
+    readonly clock?: ReturnType<typeof manualClock>;
+    readonly watchLevel?: () => () => void;
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -61,8 +64,10 @@ async function setup(
   for (const [name, value] of Object.entries(options.vars ?? {})) setEnv(name, value);
   const adapter = new GrokAdapter({
     command: [process.execPath, FAKE],
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.effort === undefined ? {} : { effort: options.effort }),
+    ...(options.watchLevel === undefined ? {} : { watchLevel: options.watchLevel }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -369,6 +374,32 @@ describe("the grok adapter", () => {
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("lowered to ask");
     expect(env.methods()).not.toContain("session/cancel");
+  });
+
+  test("a lowered live level is found by the timer when the directory watch misses it", async () => {
+    const clock = manualClock();
+    const env = await setup("gated", { clock, watchLevel: () => () => undefined });
+    const directory = join(env.root, "chat");
+    mkdirSync(directory, { recursive: true });
+    const levelFile = join(directory, "access.json");
+    const base = { denyPaths: [directory] };
+    writeFileSync(levelFile, JSON.stringify({ access: base, level: "full" }));
+    const session = await env.adapter.start({
+      cwd: env.root,
+      prompt: "hello",
+      access: { level: "full", levelFile, denyPaths: [directory] },
+    });
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    // The file checked by the timer finds nothing while the level is full.
+    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
+    clock.fireTimeoutsOf(500);
+    writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
+    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
+    clock.fireTimeoutsOf(500);
+    const { end } = await running;
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("lowered to ask");
   });
 
   test("named MCP servers are sent in session/new", async () => {
