@@ -34,3 +34,8 @@ and tool calls) between its words, folded into one line with a count, with
 failed calls marked and refused calls never folded away. The design's three
 colour changes to `step` and `warn` were not taken: main keeps the values that
 pass the contrast checks.
+
+Updated 2026-12-18 from design system version 1797566067-42f5 and canvas
+version 1797566106-6101: three radii (owner, 2026-12-18). `radius-14` for
+free-standing blocks, `radius-8` for free-standing controls, `radius-6` for
+what sits 8px inside a `radius-14` block.
