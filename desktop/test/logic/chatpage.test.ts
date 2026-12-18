@@ -1,5 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { chatRows, chatTitle, draftToSend, formatTokens, formatTook, isDiagram, replyStats, speakerOf, svgSource, withSent } from "../../src/logic/chatpage";
+import {
+  chatRows,
+  chatTitle,
+  draftToSend,
+  foldLongText,
+  formatMessageTime,
+  formatTokens,
+  formatTook,
+  isBadFinding,
+  isDiagram,
+  isFindings,
+  parseFindings,
+  replyStats,
+  sameSenderRun,
+  senderLabel,
+  speakerOf,
+  splitMessageBrief,
+  svgSource,
+  withSent,
+} from "../../src/logic/chatpage";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../fake";
 
@@ -88,5 +107,125 @@ describe("the line under an agent's reply", () => {
     expect(replyStats({ from: "agent", tokens: 86_000 })).toBe("86k tokens");
     expect(replyStats({ from: "agent" })).toBeUndefined();
     expect(replyStats({ from: "person", tookMs: 1_000, tokens: 5 })).toBeUndefined();
+  });
+});
+
+describe("the transcript helpers", () => {
+  test("parses a findings block and orders critical, major, minor, nit", () => {
+    expect(isFindings({ language: "findings" })).toBe(true);
+    expect(isFindings({ language: "FINDINGS" })).toBe(true);
+    expect(isFindings({ language: "json" })).toBe(false);
+    const json = JSON.stringify([
+      { severity: "minor", file: "a.ts", line: 10, summary: "m", fix: "fm" },
+      { severity: "critical", file: "b.ts", line: 2, summary: "c", fix: "fc" },
+      { severity: "nit", file: "c.ts", line: 3, summary: "n", fix: "fn" },
+      { severity: "major", file: "d.ts", line: 4, summary: "M", fix: "fM" },
+    ]);
+    const findings = parseFindings(json);
+    expect(findings?.map((f) => f.severity)).toEqual(["critical", "major", "minor", "nit"]);
+    expect(findings?.map((f) => isBadFinding(f))).toEqual([true, true, false, false]);
+    expect(parseFindings("[]")).toEqual([]);
+    expect(parseFindings("not json")).toBeUndefined();
+    expect(parseFindings(JSON.stringify([{ severity: "bogus", file: "a", line: 1, summary: "s", fix: "f" }]))).toBeUndefined();
+  });
+
+  test("distinguishes person, session, server and agent senders and groups agent runs within 5 minutes", () => {
+    const view = chatView(chat({ agent: "pi", task: task({ owner: { type: "project", id: "p1" } }) }));
+    expect(senderLabel(message({ from: "person" }), view, "operad-next")).toBeUndefined();
+    expect(senderLabel(message({ from: "person", sender: { type: "server" } }), view, "operad-next")).toBe("operad");
+    expect(senderLabel(message({ from: "person", sender: { type: "session", id: "s1" } }), view, "operad-next")).toBe("operad-next");
+    expect(senderLabel(message({ from: "agent" }), view, "operad-next")).toBe("pi");
+
+    const a = message({ id: "m1", from: "agent", time: 100_000 });
+    const b = message({ id: "m2", from: "agent", time: 100_000 + 4 * 60_000 });
+    const c = message({ id: "m3", from: "agent", time: 100_000 + 10 * 60_000 });
+    const p = message({ id: "m4", from: "person", time: 100_000 + 10_000 });
+    expect(sameSenderRun(a, b)).toBe(true);
+    expect(sameSenderRun(a, c)).toBe(false);
+    expect(sameSenderRun(p, b)).toBe(false);
+  });
+
+  test("folds messages to the agent longer than six lines", () => {
+    expect(foldLongText("one\ntwo\nthree\nfour\nfive\nsix")).toEqual({
+      foldable: false,
+      preview: "one\ntwo\nthree\nfour\nfive\nsix",
+    });
+    expect(foldLongText("1\n2\n3\n4\n5\n6\n7")).toEqual({
+      foldable: true,
+      preview: "1\n2\n3\n4\n5\n6…",
+    });
+  });
+
+  test("splits the server's embedded brief out of the first task message and keeps merged instructions", () => {
+    const detail = { brief: ".operad/brief/work.md", instructions: ["Fix the sidebar"] };
+    expect(
+      splitMessageBrief(
+        message({
+          text: "Fix the sidebar\n\n---\n\n# Work brief\n\nNever skip tests.",
+          added: "Commit your changes before finishing.",
+        }),
+        { isFirst: true, detail },
+      ),
+    ).toEqual({
+      text: "Fix the sidebar",
+      brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
+      briefFile: ".operad/brief/work.md",
+    });
+
+    // Multiple instructions merged before the first run stay in the opener's text, not the brief.
+    expect(
+      splitMessageBrief(
+        message({
+          text: "First note\n\n---\n\n# Work brief\n\nRules here.\n\n---\n\nSecond note",
+        }),
+        { isFirst: true, detail: { brief: ".operad/brief/work.md", instructions: ["First note", "Second note"] } },
+      ),
+    ).toEqual({
+      text: "First note\n\n---\n\nSecond note",
+      brief: "# Work brief\n\nRules here.",
+      briefFile: ".operad/brief/work.md",
+    });
+
+    // Follow-up message with server-appended text folds `added` without claiming the task's brief file.
+    expect(
+      splitMessageBrief(
+        message({ text: "Try again", added: "The previous check failed." }),
+        { isFirst: false, detail },
+      ),
+    ).toEqual({
+      text: "Try again",
+      brief: "The previous check failed.",
+    });
+
+    // A message with its own horizontal rule and no brief is never falsely split once detail says there is no brief.
+    expect(
+      splitMessageBrief(
+        message({ text: "Part one\n\n---\n\nPart two" }),
+        { isFirst: true, isTask: true, detail: { instructions: ["Part one\n\n---\n\nPart two"] } },
+      ),
+    ).toEqual({
+      text: "Part one\n\n---\n\nPart two",
+    });
+
+    // Before readTask answers (or after it fails), the embedded brief is still folded on a task's first message.
+    expect(
+      splitMessageBrief(
+        message({
+          text: "Fix the sidebar\n\n---\n\n# Work brief\n\nNever skip tests.",
+          added: "Commit your changes before finishing.",
+        }),
+        { isFirst: true, isTask: true },
+      ),
+    ).toEqual({
+      text: "Fix the sidebar",
+      brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
+    });
+  });
+
+  test("formats a message's local time as 24-hour zero-padded HH:MM", () => {
+    expect(formatMessageTime(new Date(2026, 11, 18, 0, 0).getTime())).toBe("00:00");
+    expect(formatMessageTime(new Date(2026, 11, 18, 9, 5).getTime())).toBe("09:05");
+    expect(formatMessageTime(new Date(2026, 11, 18, 14, 30).getTime())).toBe("14:30");
+    expect(formatMessageTime(new Date(2026, 11, 18, 23, 59).getTime())).toBe("23:59");
   });
 });

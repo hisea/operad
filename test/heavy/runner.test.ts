@@ -4,6 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DRAIN_GRACE_MS,
+  KILL_GRACE_MS,
   TaskAuthorisationError,
   defaultBrief,
   gateWorktreePath,
@@ -785,9 +787,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      // Stop timing is checked with the injected clock in the process-group
-      // tests; here the group must be gone once the stop returns.
+      const startedAt = Date.now();
       await w.runner.stop();
+      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
       await waitForGone(pid, 250);
       await waitForGone(childPid, 250);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
@@ -841,9 +843,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      // Stop timing is checked with the injected clock in the process-group
-      // tests; here the group must be gone once the stop returns.
+      const startedAt = Date.now();
       await w.runner.stop();
+      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
       await waitForGone(pid, 250);
       await waitForGone(childPid, 250);
       expect(w.runner.tasks.get(task.id)).toMatchObject({

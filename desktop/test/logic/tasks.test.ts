@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, taskActions } from "../../src/logic/tasks";
+import { confirmationFor, taskActions, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -45,5 +45,57 @@ describe("taskActions", () => {
     expect(taskActions("working")).toEqual(["close"]);
     expect(taskActions("done")).toEqual([]);
     expect(taskActions("closed")).toEqual([]);
+  });
+});
+
+describe("taskStateLine", () => {
+  const sample = (state: "queued" | "working" | "pending" | "done" | "closed", extra: { step?: "prepare" | "work" | "check" | "merge"; reason?: string } = {}) => ({
+    id: "t1",
+    owner: { type: "project" as const, id: "p1" },
+    state,
+    queue: "default",
+    chat: "c1",
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  });
+
+  test("says the state once: step word while working, state and reason otherwise", () => {
+    expect(taskStateLine(sample("working", { step: "work" }))).toBe("Working");
+    expect(taskStateLine(sample("working", { step: "check" }))).toBe("Running checks");
+    expect(taskStateLine(sample("working"))).toBe("Working");
+    expect(taskStateLine(sample("pending", { reason: "waiting for acceptance" }))).toBe("Pending, waiting for acceptance");
+    expect(taskStateLine(sample("pending"))).toBe("Pending");
+    expect(taskStateLine(sample("queued", { reason: "waiting for t0" }))).toBe("Queued, waiting for t0");
+    expect(taskStateLine(sample("done"))).toBe("Done");
+    expect(taskStateLine(sample("closed"))).toBe("Closed");
+  });
+});
+
+describe("waitingForTask and waitingTasksText", () => {
+  const make = (id: string, state: "queued" | "working" | "pending" | "done" | "closed", extra: { reason?: string; after?: readonly string[]; title?: string } = {}) => ({
+    id,
+    owner: { type: "project" as const, id: "p1" },
+    state,
+    queue: "default",
+    chat: `c-${id}`,
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  });
+
+  test("finds queued or pending tasks waiting for a task via reason or after", () => {
+    const candidates = [
+      make("t1", "pending"),
+      make("t2", "queued", { reason: "waiting for tasks: t1, t9", title: "Follow up" }),
+      make("t3", "queued", { after: ["t1"], title: "Explicit after" }),
+      make("t4", "queued", { reason: "waiting for t10" }),
+      make("t5", "done", { reason: "waiting for tasks: t1" }),
+      make("t6", "queued", { reason: "waiting for t1", title: "Single form" }),
+    ];
+    expect(waitingForTask("t1", candidates).map((task) => task.id)).toEqual(["t2", "t3", "t6"]);
+    expect(waitingTasksText(0)).toBeUndefined();
+    expect(waitingTasksText(1)).toBe("1 task waits for this");
+    expect(waitingTasksText(2)).toBeUndefined();
   });
 });

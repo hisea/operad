@@ -14,7 +14,7 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { basename, dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGit,
@@ -28,7 +28,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { watchFile, type FileWatchOptions } from "./watch.ts";
+import { watchDirectory, type DirectoryWatchOptions } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -98,8 +98,6 @@ interface LauncherOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
-  /** Replaces the launcher process spawn in a test. */
-  readonly spawn?: typeof spawn | undefined;
   /** Where a plain-mode launcher writes that it could not join its job. */
   readonly noticePath?: string | undefined;
 }
@@ -128,9 +126,8 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     ...options.payload,
   ];
   let child: ChildProcess;
-  const spawnLauncher = options.spawn ?? spawn;
   try {
-    child = spawnLauncher(process.execPath, args, {
+    child = spawn(process.execPath, args, {
       cwd: options.cwd,
       env: options.env,
       stdio: options.stdio,
@@ -214,8 +211,6 @@ export interface WindowsProgramOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
-  /** Replaces the launcher process spawn in a test. */
-  readonly spawn?: typeof spawn | undefined;
 }
 
 /** Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's. */
@@ -223,7 +218,6 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
   const dir = mkdtempSync(join(tmpdir(), "operad-launcher-"));
   const noticePath = join(dir, "fallback");
   const warn = options.warn ?? ((message: string): void => console.error(message));
-  const stopNotice = watchLauncherNotice(noticePath, warn);
   let tree: WindowsTree;
   try {
     tree = startLauncher({
@@ -236,13 +230,12 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
       launcherPath: options.launcherPath,
       warn,
       noticePath,
-      spawn: options.spawn,
     });
   } catch (error) {
-    stopNotice();
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
+  const stopNotice = watchLauncherNotice(noticePath, warn);
   // An exiting launcher is gone even if the caller keeps its stdio open; clean
   // then too, so the temporary directory does not wait for a later close event.
   let finished = false;
@@ -261,14 +254,12 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
  * Warns once if a plain launcher could not join its job. The notice is a file
  * the launcher writes before it starts the program; reading it only when the
  * program's pipes close would delay the warning for the program's whole life
- * and lose it if the owner ends first. The watch is paired with its fallback
- * timer, so a missed directory event still finds the notice while the program
- * runs. Returns what stops the watch and its timer.
+ * and lose it if the owner ends first. Returns what stops the watch.
  */
 export function watchLauncherNotice(
   noticePath: string,
   warn: (message: string) => void,
-  options: Pick<FileWatchOptions, "watch" | "repeat" | "pollMs" | "clock"> = {},
+  options: Omit<DirectoryWatchOptions, "parent"> = {},
 ): () => void {
   let seen = false;
   const look = (): void => {
@@ -282,7 +273,13 @@ export function watchLauncherNotice(
     seen = true;
     warn(WINDOWS_NO_JOB_NOTICE);
   };
-  const unwatch = watchFile(noticePath, look, options);
+  const unwatch = watchDirectory(
+    dirname(noticePath),
+    (name) => {
+      if (name === null || name === basename(noticePath)) look();
+    },
+    { ...options, parent: true },
+  );
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not

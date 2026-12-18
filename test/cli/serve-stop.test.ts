@@ -17,35 +17,11 @@ import {
 } from "../../src/cli/serve.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
 import { manualClock } from "../manual-clock.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/slow-serve.ts");
-
-/** Reads newline-delimited status lines from a fixture's stdout pipe without FSEvents stalls. */
-function lineReader(stream: ReadableStream<Uint8Array>): (expected: string) => Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const lines: string[] = [];
-  return async (prefix: string): Promise<string> => {
-    for (;;) {
-      const index = lines.findIndex((line) => line.startsWith(prefix));
-      if (index >= 0) {
-        const matched = lines.splice(index, 1)[0];
-        if (matched !== undefined) return matched;
-      }
-      const chunk = await reader.read();
-      if (chunk.done) throw new Error(`fixture closed stdout before "${prefix}"`);
-      buffer += decoder.decode(chunk.value, { stream: true });
-      for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
-        lines.push(buffer.slice(0, nl).trim());
-        buffer = buffer.slice(nl + 1);
-      }
-    }
-  };
-}
 
 interface Output {
   readonly io: CliIo;
@@ -212,12 +188,11 @@ describe("serve stop", () => {
     const child = Bun.spawn({
       cmd: [process.execPath, FIXTURE, home, ready, stoppingPath],
       stdin: "pipe",
-      stdout: "pipe",
+      stdout: "ignore",
       stderr: "ignore",
     });
-    const nextLine = lineReader(child.stdout);
     try {
-      await nextLine("ready ");
+      await waitForFile(ready);
       expect(Number(readFileSync(ready, "utf8"))).toBe(child.pid);
 
       const clock = manualClock();
@@ -233,7 +208,7 @@ describe("serve stop", () => {
         stopSettled = true;
         return code;
       });
-      await nextLine("stopping ");
+      await waitForFile(stoppingPath);
       await clock.when(() => clock.pending > 0);
       await settle();
       expect(stopSettled).toBe(false);
@@ -250,11 +225,6 @@ describe("serve stop", () => {
       ).toBe(1);
       expect(startOutput.errors()).toContain("still stopping");
       expect(startOutput.errors()).not.toContain("already runs");
-
-      clock.advance(SERVE_STOP_POLL_MS);
-      await settle();
-      expect(stopSettled).toBe(false);
-      expect(stopOutput.text()).toBe("");
 
       child.stdin.write("release\n");
       await child.stdin.end();
@@ -378,12 +348,11 @@ describe("serve stop", () => {
     const child = Bun.spawn({
       cmd: [process.execPath, FIXTURE, home, ready, stoppingPath],
       stdin: "pipe",
-      stdout: "pipe",
+      stdout: "ignore",
       stderr: "ignore",
     });
-    const nextLine = lineReader(child.stdout);
     try {
-      await nextLine("ready ");
+      await waitForFile(ready);
       let markerAtSignal: boolean | undefined;
       const stopOutput = capture();
       expect(

@@ -27,7 +27,6 @@ await withLockFile(
   async () => {
     process.on("SIGTERM", () => {
       writeFileSync(stoppingPath, String(process.pid));
-      process.stdout.write(`stopping ${process.pid}\n`);
     });
     writeJsonAtomicSync(join(home, "serve.json"), {
       pid: process.pid,
@@ -35,7 +34,6 @@ await withLockFile(
       url: "http://127.0.0.1:1/mcp",
     });
     writeFileSync(readyPath, String(process.pid));
-    process.stdout.write(`ready ${process.pid}\n`);
     await release.promise;
     rmSync(join(home, "serve.json"), { force: true });
   },
