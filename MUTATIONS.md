@@ -1322,6 +1322,7 @@ merge.
 | 261218-r3pm-M13 | scripts/check.ts | printed only five slowest tests instead of ten | scripts/check.ts changed files > prints the ten slowest server tests and the total time at the end |
 | 261218-r3pm-M14 | scripts/check.ts | did not print the run's total time after the server suite | scripts/check.ts changed files > prints the ten slowest server tests and the total time at the end |
 | 261218-r3pm-M15 | scripts/check.ts | left lint out of the checks that always run | scripts/check.ts changed files > every run installs, type-checks and lints |
+| 261218-r3pm-M16 | scripts/check.ts | removed the break so later commands ran after a failed command | scripts/check.ts changed files > stops at the first failed command and does not report a pass |
 | 261217-v3tt-M1 | desktop/src/logic/sidebar.ts | `toggleSidebar` left `savedClosed` unchanged instead of flipping it on a wide window | sidebar.test.ts › sidebar state > follows the remembered choice on a wide window and persists toggles |
 | 261217-v3tt-M2 | desktop/src/logic/sidebar.ts | `sidebarClosed` ignored `narrow` and always returned `state.savedClosed` | sidebar.test.ts › sidebar state > starts closed on a narrow window and toggles temporarily without persisting |
 | 261217-v3tt-M3 | desktop/app/ui.tsx | `SidebarItem` in rail mode omitted the `now` dot when `hasCount` was true | App.test.tsx › sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |

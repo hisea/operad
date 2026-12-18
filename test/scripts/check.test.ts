@@ -346,6 +346,30 @@ describe("scripts/check.ts changed files", () => {
     expect(events).toEqual([...ALWAYS_COMMANDS, DESKTOP_COMMAND]);
   });
 
+  test("stops at the first failed command and does not report a pass", async () => {
+    const repo = makeRepo();
+    branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
+    const ran: string[] = [];
+    const log: string[] = [];
+    const failed = ALWAYS_COMMANDS[1] ?? "";
+    const result = await runCheck({
+      cwd: repo,
+      env: {},
+      phoneNshExists: false,
+      log: (line) => log.push(line),
+      run: (command) => {
+        ran.push(command);
+        return command === failed ? 7 : 0;
+      },
+    });
+    expect(result.exitCode).toBe(7);
+    expect(result.failedCommand).toBe(failed);
+    expect(ran).toEqual(ALWAYS_COMMANDS.slice(0, 2));
+    expect(result.commandsRun).toEqual(ran);
+    expect(log).toContain(`check: failed: ${failed} (exit 7)`);
+    expect(log).not.toContain("check: passed");
+  });
+
   test("prints the ten slowest server tests and the total time at the end", async () => {
     const repo = makeRepo();
     branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
