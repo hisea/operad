@@ -13,15 +13,16 @@ import {
   openStore,
   projectSettingsPath,
   releaseCheckPlace,
+  type Clock,
 } from "../../src/index.ts";
-import { commitFile, makeProject } from "../fixtures/runner-world.ts";
+import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
+  manualClock,
   tempRoot,
   waitForFile,
   waitUntil,
 } from "../support.ts";
-import { openWorld } from "../fixtures/runner-world.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -77,7 +78,11 @@ function commitIn(worktree: string, file: string): void {
   git(worktree, ["commit", "-qm", file]);
 }
 
-function openRepo(root: string, repo: string) {
+function openRepo(
+  root: string,
+  repo: string,
+  options: { readonly timerClock?: Clock } = {},
+) {
   const store = openStore({ path: join(root, "store.sqlite") });
   const projects = openProjects({
     store,
@@ -86,6 +91,7 @@ function openRepo(root: string, repo: string) {
     agents: {
       agents: { fake: { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 } },
     },
+    ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
   });
   return { store, projects };
 }
@@ -395,7 +401,8 @@ describe("the project's checks queue", () => {
       commandTimeoutSecs: 0.5,
       stallSecs: 0.3,
     });
-    const { store, projects } = openRepo(root, repo);
+    const clock = manualClock();
+    const { store, projects } = openRepo(root, repo, { timerClock: clock });
     const startedB = join(root, "started-b");
     let held = false;
     try {
@@ -411,8 +418,8 @@ describe("the project's checks queue", () => {
       await waitUntil(
         () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
       );
-      const entered = Date.now();
-      await waitUntil(() => Date.now() >= entered + 800);
+      expect(clock.pending).toBe(0);
+      clock.advance(5_000);
       expect(existsSync(startedB)).toBe(false);
       expect(projects.tasks.get("b")).toMatchObject({
         state: "working",
@@ -421,7 +428,7 @@ describe("the project's checks queue", () => {
       });
       releaseCheckPlace(repo);
       held = false;
-      await waitUntil(() => existsSync(startedB));
+      await waitForFile(startedB);
       await runB;
       expect(projects.tasks.get("b")?.checked).toBe(1);
       expect(projects.tasks.get("b")?.lastFailure).toBeUndefined();
@@ -429,6 +436,151 @@ describe("the project's checks queue", () => {
     } finally {
       if (held) releaseCheckPlace(repo);
       projects.tasks.close("b");
+      store.close();
+    }
+  });
+
+  test("a smaller checks queue size on reload stops no running check and holds new ones", async () => {
+    const root = await tempRoot();
+    const folder = join(root, "p");
+    makeProject(folder, {
+      checksQueue: "checks",
+      queues: baseQueues(2),
+      checks: ["true"],
+      doneBy: "accept",
+    });
+    const startedA = join(root, "started-a");
+    const startedB = join(root, "started-b");
+    const startedC = join(root, "started-c");
+    const releaseA = join(root, "release-a");
+    const releaseB = join(root, "release-b");
+    const w = openWorld({ root });
+    try {
+      const a = w.open("a", {
+        checks: [hold(startedA, releaseA)],
+        doneBy: "accept",
+      });
+      const sessionA = await w.adapter.session();
+      commitFile(sessionA.request.cwd, "a.txt");
+      sessionA.end("done");
+      const b = w.open("b", {
+        checks: [hold(startedB, releaseB).replace("echo A", "echo B")],
+        doneBy: "accept",
+      });
+      const sessionB = await w.adapter.session();
+      commitFile(sessionB.request.cwd, "b.txt");
+      sessionB.end("done");
+      await waitForFile(startedA);
+      await waitForFile(startedB);
+
+      const c = w.open("c", {
+        checks: [`touch '${startedC}'`],
+        doneBy: "accept",
+      });
+      const sessionC = await w.adapter.session();
+      commitFile(sessionC.request.cwd, "c.txt");
+      sessionC.end("done");
+      await waitUntil(
+        () => w.runner.tasks.get(c.id)?.reason === 'queue "checks" is full',
+      );
+
+      writeSettings(folder, {
+        checksQueue: "checks",
+        queues: baseQueues(1),
+        checks: ["true"],
+        doneBy: "accept",
+      });
+      await waitUntil(() => {
+        const line = w.logged.find((item) => item.startsWith("settings changed: "));
+        return (
+          line?.includes(projectSettingsPath(folder)) === true &&
+          w.project().settings().queues["checks"]?.places === 1
+        );
+      });
+      expect(w.runner.tasks.get(a.id)).toMatchObject({
+        state: "working",
+        step: "check",
+      });
+      expect(w.runner.tasks.get(b.id)).toMatchObject({
+        state: "working",
+        step: "check",
+      });
+
+      writeFileSync(releaseA, "go\n");
+      await waitUntil(
+        () => w.runner.tasks.get(a.id)?.state === "pending",
+      );
+      expect(w.runner.tasks.get(c.id)?.reason).toBe(
+        'queue "checks" is full',
+      );
+      expect(existsSync(startedC)).toBe(false);
+
+      writeFileSync(releaseB, "go\n");
+      await waitUntil(
+        () =>
+          w.runner.tasks.get(b.id)?.state === "pending" &&
+          w.runner.tasks.get(c.id)?.state === "pending",
+      );
+      expect(existsSync(startedC)).toBe(true);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("an unchecked merge runs no commands and takes no checks queue place", async () => {
+    const { root, repo } = await makeRepo({
+      checksQueue: "checks",
+      queues: baseQueues(1),
+      checks: ["false"],
+      doneBy: "accept",
+    });
+    const { store, projects } = openRepo(root, repo);
+    let held = false;
+    let merging: ReturnType<typeof projects.runMerge> | undefined;
+    try {
+      projects.openTask({
+        id: "m",
+        owner: OWNER,
+        opener: OPENER,
+        message: "do m",
+        rules: { queue: "default", checks: ["false"], doneBy: "accept" },
+      });
+      projects.tasks.start("m");
+      const ensured = projects.ensureWorktree("m");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      commitIn(ensured.path, "m.txt");
+      projects.tasks.finishWork("m");
+      projects.tasks.checkFailed("m", "red");
+      projects.tasks.finishWork("m");
+      projects.tasks.checkFailed("m", "red");
+      const accepted = projects.tasks.accept("m", "person", {
+        pastFailedChecks: true,
+      });
+      expect(accepted).toMatchObject({
+        state: "working",
+        step: "merge",
+        unchecked: accepted.head,
+      });
+      held = await acquireCheckPlace({
+        projectPath: repo,
+        queue: "checks",
+        places: 1,
+        kind: "task",
+      });
+      expect(held).toBe(true);
+      merging = projects.runMerge("m");
+      await waitUntil(
+        () => projects.tasks.get("m")?.state === "done",
+        1000,
+      );
+      const merged = await merging;
+      expect(merged.state).toBe("done");
+      expect(merged.merged).toBe(merged.head);
+      expect(merged.unchecked).toBe(merged.head);
+    } finally {
+      if (held) releaseCheckPlace(repo);
+      if (merging !== undefined) await merging.catch(() => undefined);
       store.close();
     }
   });
@@ -540,10 +692,26 @@ describe("the project's checks queue", () => {
         }, 1000);
         const first = readFileSync(join(root, "runs"), "utf8").trim().split("\n");
         expect(first).toHaveLength(1);
-        const startedAt = Date.now();
-        await waitUntil(() => Date.now() >= startedAt + 120);
-        const stillOne = readFileSync(join(root, "runs"), "utf8").trim().split("\n");
-        expect(stillOne).toHaveLength(1);
+        await waitUntil(() => {
+          const lines = readFileSync(join(root, "runs"), "utf8").trim().split("\n");
+          if (lines.length !== 1) return false;
+          const tasks = w.runner.tasks.list();
+          const one = tasks.find((task) => task.title === "one");
+          const two = tasks.find((task) => task.title === "two");
+          if (
+            one?.state !== "working" ||
+            one.step !== "check" ||
+            two?.state !== "working" ||
+            two.step !== "check"
+          ) {
+            return false;
+          }
+          const waiting = [one, two].filter(
+            (task) => task.reason === 'queue "checks" is full',
+          );
+          return waiting.length === 1;
+        });
+        expect(readFileSync(join(root, "runs"), "utf8").trim().split("\n")).toHaveLength(1);
         const firstId = first[0];
         if (firstId === undefined) throw new Error("no check started");
         writeFileSync(join(root, `release-${firstId}`), "go\n");

@@ -298,6 +298,7 @@ class TaskRunner implements Runner {
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
+  private readonly timerClock: Clock | undefined;
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -329,6 +330,7 @@ class TaskRunner implements Runner {
     this.store = options.store;
     this.home = options.home;
     const watchClock = isClock(options.clock) ? options.clock : undefined;
+    this.timerClock = watchClock;
     this.watchOptions = {
       ...(options.watchOptions ?? {}),
       ...(options.watchOptions?.clock === undefined && watchClock !== undefined
@@ -494,6 +496,7 @@ class TaskRunner implements Runner {
       home: this.home,
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
+      ...(this.timerClock === undefined ? {} : { timerClock: this.timerClock }),
     });
     return { id: project.id, projects };
   }

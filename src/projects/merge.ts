@@ -8,6 +8,7 @@
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Clock } from "../platform/index.ts";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -67,6 +68,7 @@ export interface MergeContext {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly timerClock?: Clock | undefined;
   readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
 }
 
@@ -469,9 +471,13 @@ async function attemptLand(
 
       // A task accepted past its checks is always alone and runs none.
       const unchecked = entries.some((entry) => skipsChecks(entry.task));
+      const prepareCommands = unchecked ? [] : resolved.prepare;
+      const checkCommands = unchecked ? [] : mergeCommands(entries, resolved);
+      const runsCommands =
+        prepareCommands.length > 0 || checkCommands.length > 0;
       const checks = checkQueueOf(resolved);
       let heldCheckPlace = false;
-      if (checks !== undefined) {
+      if (checks !== undefined && runsCommands) {
         const wait = waitHooksOf(entries);
         const acquired = await acquireCheckPlace({
           projectPath,
@@ -488,12 +494,13 @@ async function attemptLand(
       try {
         const prepared = await runPrepareCommands({
           cwd: gate,
-          commands: unchecked ? [] : resolved.prepare,
+          commands: prepareCommands,
           logDirectory: contextLogDirectory(context),
           logName: `${logName}-prepare`,
           timeoutSecs: resolved.commandTimeoutSecs,
           ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
           ...(context.env === undefined ? {} : { env: context.env }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
           signal: combined.signal,
           readNothingAnswer: false,
         });
@@ -511,13 +518,14 @@ async function attemptLand(
 
         const check = await runCheckCommands({
           cwd: gate,
-          commands: unchecked ? [] : mergeCommands(entries, resolved),
+          commands: checkCommands,
           logDirectory: contextLogDirectory(context),
           logName,
           timeoutSecs: resolved.commandTimeoutSecs,
           ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
           rerun: resolved.check.rerun,
           ...(context.env === undefined ? {} : { env: context.env }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
           signal: combined.signal,
           ...(context.store === undefined ? {} : { store: context.store }),
           repository: projectPath,
@@ -885,6 +893,7 @@ export function mergeContextOf(options: {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly timerClock?: Clock | undefined;
 }): MergeContext {
   return {
     projectPath: options.projectPath,
@@ -895,6 +904,7 @@ export function mergeContextOf(options: {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
   };
 }
 
