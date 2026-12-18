@@ -288,8 +288,9 @@ export class RadianAdapter implements AgentAdapter {
       if (at < 0) {
         extra.push("--model", request.model);
       } else if (extra[at] === "--model") {
-        if (at + 1 < extra.length) extra[at + 1] = request.model;
-        else extra.push(request.model);
+        const next = extra[at + 1];
+        if (next !== undefined && !next.startsWith("-")) extra[at + 1] = request.model;
+        else extra.splice(at + 1, 0, request.model);
       } else {
         extra[at] = `--model=${request.model}`;
       }

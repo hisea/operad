@@ -93,6 +93,7 @@ describe("reading the home's agents settings", () => {
     ["read-only tools for another agent", '{"agents":{"claude":{"readOnlyTools":["read_file"]}}}', "agents.claude.readOnlyTools is read only for agy"],
     ["read-only tools empty", '{"agents":{"agy":{"readOnlyTools":[]}}}', "readOnlyTools must be a non-empty list of tool names"],
     ["read-only tools not names", '{"agents":{"agy":{"readOnlyTools":["read_file",5]}}}', "readOnlyTools must be a non-empty list of tool names"],
+    ["read-only tools repeated", '{"agents":{"agy":{"readOnlyTools":["read_file","read_file"]}}}', "readOnlyTools names read_file more than once"],
   ];
 
   for (const [title, text, detail] of bad) {
