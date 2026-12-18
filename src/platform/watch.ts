@@ -62,11 +62,11 @@ export interface DirectoryWatchOptions {
    * false: watching a missing directory then does nothing.
    */
   readonly parent?: boolean | undefined;
-  /** Schedules the parent mode fallback; its timers use this clock when given. */
+  /** Parent mode only: schedules the fallback check; its timers use this clock when given. */
   readonly clock?: Clock | undefined;
-  /** The parent mode fallback period; defaults to DEFAULT_POLL_MS. */
+  /** Parent mode only: the fallback period; defaults to DEFAULT_POLL_MS. */
   readonly pollMs?: number | undefined;
-  /** Replaces the platform watch in a test. */
+  /** Parent mode only: replaces the platform watch in a test. */
   readonly watch?:
     | ((
         directory: string,

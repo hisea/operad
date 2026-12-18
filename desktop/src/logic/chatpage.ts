@@ -4,6 +4,7 @@
 // blocks are diagrams.
 import type { Message, TaskDetail } from "../api/operad-api";
 import type { ChatView, EndedQuestion } from "./chatstate";
+import { livePieces, type Piece } from "./transcript";
 import { WORDS } from "./words";
 
 /** One finding a review reports in its fenced findings block (ADR 0002 D6). */
@@ -211,8 +212,16 @@ export function splitMessageBrief(
 
 /** One row of the chat's list. */
 export type ChatRow =
-  | { readonly kind: "message"; readonly key: string; readonly message: Message; readonly continued: boolean; readonly first: boolean }
-  | { readonly kind: "output"; readonly key: string; readonly text: string }
+  | {
+      readonly kind: "message";
+      readonly key: string;
+      readonly message: Message;
+      /** The message's place in the chat: where its runs' fold state is kept. */
+      readonly index: number;
+      readonly continued: boolean;
+      readonly first: boolean;
+    }
+  | { readonly kind: "output"; readonly key: string; readonly text: string; readonly index: number; readonly pieces: readonly Piece[] }
   | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion };
 
 /** What sits at the chat's foot: the open question(s) while any wait for an answer, otherwise the message field. */
@@ -251,10 +260,14 @@ export function chatRows(view: ChatView): readonly ChatRow[] {
     kind: "message",
     key: `message:${message.id}`,
     message,
+    index,
     continued: sameSenderRun(view.messages[index - 1], message),
     first: index === firstPersonIndex,
   }));
-  if (view.output !== "") rows.push({ kind: "output", key: "output", text: view.output });
+  // The reply being written: its words so far and the steps it has taken, even before any words.
+  if (view.output !== "" || view.steps.length > 0) {
+    rows.push({ kind: "output", key: "output", text: view.output, index: view.messages.length, pieces: livePieces(view.steps, view.output) });
+  }
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
   return rows.reverse();
 }

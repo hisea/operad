@@ -1266,7 +1266,8 @@ class ClaudeSession {
       return;
     }
     this.taskMode = "other";
-    const reason = oneLine(`claude reported ${mode}; this task now refuses calls that would ask`);
+    const reported = mode.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 40);
+    const reason = oneLine(`claude reported ${reported}; this task now refuses calls that would ask`);
     turn.io.log(reason);
     turn.io.line({ type: "log", text: reason });
   }

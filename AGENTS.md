@@ -78,6 +78,17 @@ Run before you say a change is done. It must pass.
 bash scripts/verify.sh
 ```
 
-It runs `bun install --frozen-lockfile`, `bunx tsc -b` and `bun test`. Run
-`bun run lint` by hand too (no-explicit-any, ban-ts-comment,
-no-non-null-assertion, no-floating-promises).
+It runs `scripts/check.ts` from `scripts/verify.sh`. The script compares the
+work tree, committed, uncommitted and untracked, with the merge base of the
+main branch, sorts the changed files into documents, desktop, phone and server
+(an unknown path is server), and prints the counts and what it will run and
+skip. It always runs `bun install --frozen-lockfile`, `bunx tsc -b` and
+`bun run lint` (no-explicit-any, ban-ts-comment, no-non-null-assertion,
+no-floating-promises). A server change runs the whole `bun test` suite and, for
+shared or generated files, the desktop and phone checks too; a desktop change
+runs `bash scripts/verify-desktop.sh`; a phone change runs
+`bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
+a documents-only change runs no suite. When the base or difference cannot be
+found, or `OPERAD_CHECK_ALL=1` is set, it runs everything. A server test run
+ends with the ten slowest tests and the total time, and its `(fail) …` lines
+are printed for the failed-test rerun rule.
