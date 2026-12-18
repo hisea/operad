@@ -1767,6 +1767,50 @@ describe("automatic review", () => {
     }
   });
 
+  test("a clean review whose project review setting was removed waits pending as review is clean", async () => {
+    let reloaded = (): void => undefined;
+    const reloadLine = new Promise<void>((resolve) => {
+      reloaded = resolve;
+    });
+    const w = await reviewWorld(
+      { queue: "review", rounds: 2 },
+      {},
+      (line) => {
+        if (line.includes("project.json")) reloaded();
+      },
+    );
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      writeFileSync(
+        join(w.folder, ".operad", "project.json"),
+        JSON.stringify({
+          remote: null,
+          checks: ["true"],
+          doneBy: "accept",
+          openerMayAccept: true,
+          queues: {
+            default: { agents: ["fake"], places: 5 },
+            review: { agents: ["fake"], places: 5 },
+          },
+        }),
+      );
+      await reloadLine;
+      expect(w.project().settings().review).toBeUndefined();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const waited = await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      expect(waited.step).toBeUndefined();
+      expect(waited.messages).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
   test("read_task after a review was closed uses the latest review that was not closed", async () => {
     const w = await reviewWorld(undefined);
     const { server, client } = clientFor(w);
