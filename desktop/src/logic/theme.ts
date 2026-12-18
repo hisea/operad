@@ -106,6 +106,7 @@ const PX_RE = new RegExp(`^(${NUM})px$`);
 export interface ResolvedTheme {
   readonly id: string;
   readonly name: string;
+  readonly base?: BuiltInId;
   readonly color: Readonly<Record<ColorToken, string>>;
   readonly font: Readonly<Record<FontToken, string>>;
   readonly size: Readonly<Record<(typeof SIZE_TOKENS)[number], number>>;
@@ -266,9 +267,11 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
     const value = resolved.value;
     (out[group] ??= {})[name] = group === "color" ? value : group === "font" ? fontOf(value) : group === "opacity" ? value : dimensionOf(value);
   }
+  const baseId = file.extends ?? (isBuiltIn(file.id) ? file.id : undefined);
   const theme = {
     id: file.id,
     name: file.name ?? base?.name ?? file.id,
+    ...(baseId === undefined ? {} : { base: baseId }),
     ...out,
   } as unknown as ResolvedTheme;
   const failing = contrastFailure(theme);
@@ -539,7 +542,34 @@ export function hexOf(color: string): string {
   return `#${byte(rgba.r)}${byte(rgba.g)}${byte(rgba.b)}${byte(rgba.a)}`;
 }
 
-/** The terminal's colors: the sheet and ink of the theme (it sits on the sheet, with no dark slab in a light theme). */
-export function terminalPalette(theme: ResolvedTheme): { readonly foreground: string; readonly background: string } {
-  return { foreground: hexOf(theme.color.ink), background: hexOf(theme.color.sheet) };
+/** The 16 ANSI colors of each built-in theme (system/README.md, Terminal): 8 normal then 8 bright, each >= 4.5:1 on sheet. */
+export const TERMINAL_ANSI: Readonly<Record<BuiltInId, readonly string[]>> = {
+  light: [
+    "#1A1A1E", "#C3242C", "#1D7A4B", "#8A5A00", "#35569E", "#8A3FA0", "#0F7285", "#65656F",
+    "#65656F", "#B01E26", "#176B40", "#7A4F00", "#2B4A8F", "#7A338F", "#0B6374", "#4D4D56",
+  ],
+  dark: [
+    "#92929D", "#F58086", "#62C795", "#EDB04F", "#8FAEF0", "#CF9AE0", "#6CC5D6", "#BEBEC7",
+    "#92929D", "#FF9CA1", "#84DBAE", "#F7C778", "#AFC6F7", "#DDB4EA", "#92D8E5", "#EDEDF0",
+  ],
+  paper: [
+    "#2B2722", "#A33A2A", "#3F6B45", "#805212", "#3F5F8A", "#80497A", "#2F6B6B", "#6A5F51",
+    "#6A5F51", "#8F3022", "#345C3A", "#70470E", "#345279", "#703E6B", "#275D5D", "#54493E",
+  ],
+  "paper-dark": [
+    "#A89A88", "#E88A78", "#8FBF98", "#E3B34F", "#9DB4D6", "#D0A0C6", "#8CC0BC", "#C8BAA6",
+    "#A89A88", "#F2A595", "#A9D2B1", "#EFC978", "#B7C9E4", "#DFB9D6", "#A8D3CF", "#E8E0D4",
+  ],
+};
+
+/** The terminal's colors (nsh's `TerminalPalette`): sheet, ink, and the theme's 16 ANSI colors. */
+export function terminalPalette(theme: ResolvedTheme): { readonly foreground: string; readonly background: string; readonly ansi: string[] } {
+  const sheet = parseColor(theme.color.sheet);
+  const fallback: BuiltInId = sheet !== undefined && luminance(sheet) < 0.2 ? "dark" : "light";
+  const key: BuiltInId = theme.base ?? (isBuiltIn(theme.id) ? theme.id : fallback);
+  return {
+    foreground: hexOf(theme.color.ink),
+    background: hexOf(theme.color.sheet),
+    ansi: TERMINAL_ANSI[key].map((color) => hexOf(color)),
+  };
 }

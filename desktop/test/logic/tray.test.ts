@@ -273,6 +273,7 @@ describe("the menu's parts", () => {
       { label: "Send the summary now?", selects: true },
       { label: "Log in to Tailscale", selects: true },
       "—",
+      { label: "resets in", disabled: true },
       {
         label: "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d opus 20% left · resets in 4d",
         submenu: [
@@ -315,5 +316,22 @@ describe("the menu's parts", () => {
       { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
       { type: "divider" },
     ]);
+  });
+
+  test("the usage section's time column has the 'resets in' heading when usage rows exist", async () => {
+    const withUsage = setup({ usage: () => Promise.resolve({ usage: [CLAUDE] }) });
+    await withUsage.bar.refresh();
+    expect(labels(withUsage.menu())).toEqual([
+      "Inbox",
+      "—",
+      "resets in",
+      "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d opus 20% left · resets in 4d",
+      "—",
+      "Open operad",
+      "Quit operad",
+    ]);
+    const empty = setup({ usage: () => Promise.resolve({ usage: [] }) });
+    await empty.bar.refresh();
+    expect(labels(empty.menu())).not.toContain("resets in");
   });
 });

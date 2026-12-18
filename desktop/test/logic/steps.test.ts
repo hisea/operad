@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, groupByState, stepBars } from "../../src/logic/steps";
+import { ago, checksFailed, groupByState, shortModel, stepBars, tasksTableColumns } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -13,13 +13,34 @@ const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummar
   ...extra,
 });
 
-test("the four bars follow the state and the step", () => {
+test("the four bars follow the state, the step, and check.passed (never reason words)", () => {
   expect(stepBars(task("a", "working", { step: "check" }))).toEqual(["done", "done", "now", "todo"]);
   expect(stepBars(task("a", "working"))).toEqual(["now", "todo", "todo", "todo"]);
   expect(stepBars(task("a", "pending", { reason: "Waiting for acceptance" }))).toEqual(["done", "done", "done", "todo"]);
-  expect(stepBars(task("a", "pending", { reason: "Checks failed: a test" }))).toEqual(["done", "done", "bad", "todo"]);
+  // Reason text alone never marks check as failed; only check.passed === false does.
+  expect(checksFailed(task("a", "pending", { reason: "Checks failed: a test" }))).toBe(false);
+  expect(stepBars(task("a", "pending", { reason: "Checks failed: a test" }))).toEqual(["done", "done", "done", "todo"]);
+  expect(checksFailed(task("a", "pending", { reason: "Waiting" }), { passed: false, current: true })).toBe(true);
+  expect(stepBars(task("a", "pending", { reason: "Waiting" }), { passed: false, current: true })).toEqual(["done", "done", "bad", "todo"]);
+  expect(stepBars(task("a", "pending", { reason: "Checks failed" }), { passed: true, current: true })).toEqual(["done", "done", "done", "todo"]);
   expect(stepBars(task("a", "done"))).toEqual(["done", "done", "done", "done"]);
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
+});
+
+test("shortModel returns the part after the last slash", () => {
+  expect(shortModel(undefined)).toBe("");
+  expect(shortModel("")).toBe("");
+  expect(shortModel("opus")).toBe("opus");
+  expect(shortModel("anthropic/claude-opus-4")).toBe("claude-opus-4");
+  expect(shortModel("openrouter/deepseek/deepseek-v4.1-flash")).toBe("deepseek-v4.1-flash");
+});
+
+test("tasksTableColumns drops model first, then id, to keep title >= 240px", () => {
+  expect(tasksTableColumns(1120)).toEqual({ showModel: true, showId: true });
+  expect(tasksTableColumns(740)).toEqual({ showModel: true, showId: true });
+  expect(tasksTableColumns(739)).toEqual({ showModel: false, showId: true });
+  expect(tasksTableColumns(584)).toEqual({ showModel: false, showId: true });
+  expect(tasksTableColumns(583)).toEqual({ showModel: false, showId: false });
 });
 
 test("times are short", () => {

@@ -322,10 +322,18 @@ export class MenuBar {
     if (this.usage.length === 0 && this.usageFailure !== undefined) {
       usage.push({ type: "normal", label: cut(`${WORDS.notCurrent}: ${this.usageFailure}`), enabled: false });
     }
+    const usageSection: TrayEntry[] =
+      usage.length === 0
+        ? []
+        : [
+            { type: "divider" },
+            ...(this.usage.length > 0 ? [{ type: "normal" as const, label: WORDS.resetsIn, enabled: false }] : []),
+            ...usage,
+          ];
     const entries: TrayEntry[] = [
       { type: "normal", label: items.length === 0 ? WORDS.inbox : `${WORDS.inbox} (${items.length})`, action: "open-inbox" },
       ...items.slice(0, TRAY_ITEMS).map(itemEntry),
-      ...(usage.length === 0 ? [] : [{ type: "divider" } as const, ...usage]),
+      ...usageSection,
       { type: "divider" },
       { type: "normal", label: WORDS.openApp, action: "open-inbox" },
       { type: "normal", label: WORDS.quit, action: "quit" },
