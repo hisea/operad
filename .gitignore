@@ -4,3 +4,4 @@ node_modules/
 .DS_Store
 /.operad-worktrees/
 src/connection/tailnet/native/
+desktop/native/target/
