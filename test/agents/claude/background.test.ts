@@ -639,6 +639,19 @@ describe("claude background runs", () => {
     }
   });
 
+  test("a reported mode is capped at 40 characters and control characters are dropped from the log", async () => {
+    const mode = "\u001b" + "m".repeat(39) + "\u0007" + "n".repeat(10);
+    const { code, logs } = await runWithMessages([
+      systemInit(SESSION, undefined, "default"),
+      systemStatus(mode),
+    ]);
+    expect(code).toBe(0);
+    const warnings = logs.filter((line) => line.startsWith("claude reported"));
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toBe(`claude reported ${"m".repeat(39)}n; this task now refuses calls that would ask`);
+    expect(warnings[1]).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+  });
+
   test("a call before the first init is refused, not asked", async () => {
     const h = harness(tempDir(), {
       steps: [

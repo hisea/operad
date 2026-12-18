@@ -246,6 +246,16 @@ const FIND_TWO = new Set(["-fprintf"]);
 /** `-newerXY`, whose two-letter suffix names the timestamps to compare. */
 const FIND_NEWER_XY = /^-newer[A-Za-z]{2}$/;
 
+/** A shell redirection word, with any target glued to the operator. */
+const FIND_REDIRECT = /^(?:\d*|&)(?:>>|>|<)(.*)$/;
+
+/** How many words a redirection token takes, or 0 when the word is none. */
+function findRedirection(words: readonly string[], at: number): number {
+  const match = FIND_REDIRECT.exec(words[at] ?? "");
+  if (match === null) return 0;
+  return (match[1] ?? "").length > 0 ? 1 : 2;
+}
+
 interface FindExpression {
   /** Indices of filter pattern words, which are not paths find reads. */
   readonly filters: ReadonlySet<number>;
@@ -282,6 +292,11 @@ function findExpression(words: readonly string[]): FindExpression {
   let at = start;
   // Global options before the start paths.
   while (at < words.length) {
+    const redirection = findRedirection(words, at);
+    if (redirection > 0) {
+      at += redirection;
+      continue;
+    }
     const word = words[at] ?? "";
     if (word === "-H" || word === "-L" || word === "-P") {
       at += 1;
@@ -299,11 +314,21 @@ function findExpression(words: readonly string[]): FindExpression {
   }
   // Start paths come before the first expression token.
   while (at < words.length) {
+    const redirection = findRedirection(words, at);
+    if (redirection > 0) {
+      at += redirection;
+      continue;
+    }
     const word = words[at] ?? "";
     if (word === "!" || word === "(" || word === ")" || word === "," || word.startsWith("-")) break;
     at += 1;
   }
   while (at < words.length) {
+    const redirection = findRedirection(words, at);
+    if (redirection > 0) {
+      at += redirection;
+      continue;
+    }
     const word = words[at] ?? "";
     if (FIND_EXEC.has(word)) {
       const argsStart = at + 1;
