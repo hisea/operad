@@ -1181,3 +1181,6 @@ merge.
 | 261217-c6v6-M4 | desktop/src/logic/icons.ts | removed the side icon from ICONS | icons.test.ts › the icons are the design's files, stroke 2.5 |
 | 261217-k3z5-M1 | src/agents/access/index.ts | read find filter patterns as paths again (`if (filter && false) continue`) | match.test.ts › find filter patterns are not paths, while start paths and actions are still judged |
 | 261217-k3z5-M2 | src/agents/access/command.ts | scanned filter-looking options inside find exec arguments as find tests again (`if (FIND_EXEC.has(word) && false)`) | match.test.ts › find exec arguments are ordinary words until their terminator, then find filters resume |
+| 261217-k3z5-M3 | src/agents/access/command.ts | did not consume one-argument find primary operands (`at += 1`), hiding a later exec action | match.test.ts › find primaries consume their operands so later actions are still judged |
+| 261217-k3z5-M4 | src/agents/access/command.ts | skipped an unknown find primary instead of falling back to judging later words as paths | match.test.ts › an unknown find primary falls back to judging every later word as a path |
+| 261217-k3z5-M5 | src/agents/access/command.ts | treated find file-writing action operands as filter patterns rather than paths | match.test.ts › find file-writing action operands are judged as paths and writes |

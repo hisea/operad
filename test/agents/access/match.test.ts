@@ -304,6 +304,61 @@ test("find exec arguments are ordinary words until their terminator, then find f
   }
 });
 
+test("find primaries consume their operands so later actions are still judged", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const command of [
+    "find . -fprint -path -exec cat -- -name ~/.ssh/id {} +",
+    "find . -fprint0 -path -exec cat ~/.ssh/id {} +",
+    "find . -fls -path -exec cat ~/.ssh/id {} +",
+    "find . -fprintf -path -name -exec cat ~/.ssh/id {} +",
+    "find . -printf -path -exec cat ~/.ssh/id {} +",
+    "find . -type -path -exec cat ~/.ssh/id {} +",
+    "find . -newer -path -exec cat ~/.ssh/id {} +",
+    "find . -perm -path -exec cat ~/.ssh/id {} +",
+    "find . -name -path -exec cat ~/.ssh/id {} +",
+    "find . -path -path -exec cat ~/.ssh/id {} +",
+  ]) {
+    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
+  }
+  expect(bash(work, "find . -fprint -path '*/.git/*'")).toMatchObject({ allow: false, rule: ".git/config" });
+  expect(bash(work, "find . -fprint -path -exec sudo ls {} +")).toMatchObject({ allow: false, rule: "sudo" });
+});
+
+test("an unknown find primary falls back to judging every later word as a path", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const command of [
+    "find . -unknown -path '*/node_modules/*'",
+    "find . -unknown -name '.git/config'",
+    "find . -path '*/node_modules/*' -unknown -path '*/.git/*'",
+  ]) {
+    expect([command, bash(work, command).allow]).toEqual([command, false]);
+  }
+  expect(bash(work, "find . -unknown -exec sudo ls {} +")).toMatchObject({ allow: false, rule: "sudo" });
+  expect(bash(work, "find . -unknown -exec cat ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
+});
+
+test("find file-writing action operands are judged as paths and writes", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  const edits = withAccessLevel({}, "edits");
+  for (const command of [
+    "find . -fprint ~/.ssh/id",
+    "find . -fprint0 ~/.ssh/id",
+    "find . -fls ~/.ssh/id",
+    "find . -fprintf ~/.ssh/id %p",
+  ]) {
+    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
+  }
+  for (const command of [
+    "find . -fprint .git/info/exclude",
+    "find . -fprint0 .git/info/exclude",
+    "find . -fls .git/info/exclude",
+    "find . -fprintf .git/info/exclude %p",
+  ]) {
+    const verdict = bash(edits, command);
+    expect([command, verdict.allow, verdict.allow ? undefined : verdict.rule]).toEqual([command, false, ".git"]);
+  }
+});
+
 // -- grants ------------------------------------------------------------------
 
 const GRANTS: AccessProfile = {

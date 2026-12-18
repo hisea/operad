@@ -218,11 +218,41 @@ const FIND_FILTER = new Set([
   "-iregex",
 ]);
 
+/** Find primaries and operators that take no argument. */
+const FIND_ZERO = new Set([
+  "!", "-not", "-a", "-and", "-o", "-or", ",", "(", ")",
+  "-true", "-false", "-empty", "-readable", "-writable", "-executable",
+  "-nouser", "-nogroup", "-acl", "-xattr",
+  "-delete", "-ls", "-print", "-print0", "-prune", "-quit",
+  "-daystart", "-depth", "-d", "-follow", "-ignore_readdir_race", "-noignore_readdir_race",
+  "-mount", "-noleaf", "-nowarn", "-warn", "-xdev",
+]);
+
+/** Find primaries that take one argument. */
+const FIND_ONE = new Set([
+  ...FIND_FILTER,
+  "-amin", "-anewer", "-atime", "-cmin", "-cnewer", "-ctime", "-mmin", "-mtime",
+  "-Bmin", "-Bnewer", "-Btime", "-Bused", "-Bwtime",
+  "-gid", "-group", "-uid", "-user", "-inum", "-links",
+  "-perm", "-size", "-type", "-xtype", "-used", "-samefile", "-fstype", "-context",
+  "-newer", "-flags", "-xattrname",
+  "-maxdepth", "-mindepth", "-regextype", "-files0-from",
+  "-printf", "-fprint", "-fprint0", "-fls",
+]);
+
+/** Find actions that take two arguments. */
+const FIND_TWO = new Set(["-fprintf"]);
+
+/** `-newerXY`, whose two-letter suffix names the timestamps to compare. */
+const FIND_NEWER_XY = /^-newer[A-Za-z]{2}$/;
+
 interface FindExpression {
   /** Indices of filter pattern words, which are not paths find reads. */
   readonly filters: ReadonlySet<number>;
   /** Ranges of words after an exec action, before its `;` or `+` terminator. */
   readonly execs: ReadonlyArray<readonly [number, number]>;
+  /** An unknown primary was met, so later words are judged as paths. */
+  readonly fallback: boolean;
 }
 
 /** The index after a part's leading assignments and wrappers, when it runs `find`. */
@@ -248,8 +278,31 @@ function findExpression(words: readonly string[]): FindExpression {
   const filters = new Set<number>();
   const execs: Array<readonly [number, number]> = [];
   const start = findStart(words);
-  if (start === undefined) return { filters, execs };
+  if (start === undefined) return { filters, execs, fallback: false };
   let at = start;
+  // Global options before the start paths.
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (word === "-H" || word === "-L" || word === "-P") {
+      at += 1;
+      continue;
+    }
+    if (word === "-D") {
+      at += 2;
+      continue;
+    }
+    if (/^-O\d*$/.test(word)) {
+      at += 1;
+      continue;
+    }
+    break;
+  }
+  // Start paths come before the first expression token.
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (word === "!" || word === "(" || word === ")" || word === "," || word.startsWith("-")) break;
+    at += 1;
+  }
   while (at < words.length) {
     const word = words[at] ?? "";
     if (FIND_EXEC.has(word)) {
@@ -270,9 +323,21 @@ function findExpression(words: readonly string[]): FindExpression {
       at += 2;
       continue;
     }
-    at += 1;
+    if (FIND_TWO.has(word)) {
+      at += 3;
+      continue;
+    }
+    if (FIND_ONE.has(word) || FIND_NEWER_XY.test(word)) {
+      at += 2;
+      continue;
+    }
+    if (FIND_ZERO.has(word)) {
+      at += 1;
+      continue;
+    }
+    return { filters, execs, fallback: true };
   }
-  return { filters, execs };
+  return { filters, execs, fallback: false };
 }
 
 /** The indices of a part's words that are find filter patterns rather than paths. */
@@ -392,7 +457,13 @@ export function unreadableContentsOf(command: string, parts: readonly Part[]): s
       } else if (INLINE_E.has(name) && letters(args).has("e")) {
         add(optionArgument(args, "e"));
       } else if (name === "find") {
-        for (const [start, end] of findExpression(level).execs) add(level.slice(start, end).join(" "));
+        const expression = findExpression(level);
+        if (expression.fallback) {
+          const at = args.findIndex((arg) => FIND_EXEC.has(arg));
+          if (at !== -1) add(args.slice(at + 1).join(" "));
+        } else {
+          for (const [start, end] of expression.execs) add(level.slice(start, end).join(" "));
+        }
       } else if (name === "xargs" || name === "eval") {
         add(args.join(" "));
       }
