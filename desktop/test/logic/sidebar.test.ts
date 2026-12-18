@@ -7,7 +7,13 @@ import {
   railItemLabel,
   sidebarClosed,
   sidebarToggleLabel,
+  SIDEBAR_RAIL_WIDTH,
+  TITLE_BAR_HEIGHT,
+  TOOLBAR_ROW_CENTRE,
   toggleSidebar,
+  TRAFFIC_LIGHT_HEIGHT,
+  TRAFFIC_LIGHTS_WIDTH,
+  WINDOW_TITLE_BAR,
 } from "../../src/logic/sidebar";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
@@ -58,6 +64,25 @@ describe("sidebar state", () => {
     expect(railItemLabel("Inbox", 3)).toBe("Inbox, 3");
     expect(railItemLabel("Inbox", 0)).toBe("Inbox");
     expect(railItemLabel("Tasks")).toBe("Tasks");
+  });
+
+  test("passes a window controls offset centred in the rail and level with the toolbar's first row", () => {
+    const appSource = readFileSync(join(DESKTOP, "app", "App.tsx"), "utf8");
+    const config = JSON.parse(readFileSync(join(DESKTOP, "app", "nsh.json"), "utf8")) as {
+      readonly theme: { readonly cssVars: { readonly light: Record<string, string> } };
+    };
+
+    expect(appSource).toContain("titleBar={WINDOW_TITLE_BAR}");
+    expect(config.theme.cssVars.light["size-sidebar-icon"]).toBe(`${SIDEBAR_RAIL_WIDTH}px`);
+    expect(WINDOW_TITLE_BAR.style).toBe("hidden");
+    expect(WINDOW_TITLE_BAR.height).toBe(TITLE_BAR_HEIGHT);
+
+    const left = WINDOW_TITLE_BAR.controlsOffset.x;
+    const right = SIDEBAR_RAIL_WIDTH - (WINDOW_TITLE_BAR.controlsOffset.x + TRAFFIC_LIGHTS_WIDTH);
+    expect(left).toBe(6);
+    expect(right).toBe(left);
+    expect(WINDOW_TITLE_BAR.controlsOffset.y + TRAFFIC_LIGHT_HEIGHT / 2).toBe(TOOLBAR_ROW_CENTRE);
+    expect(TOOLBAR_ROW_CENTRE).toBe(37);
   });
 
   test("one glass surface: root carries the macOS backdrop and 68% tint matching bundle.css, sidebar carries neither", () => {

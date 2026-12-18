@@ -1425,3 +1425,4 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261218-fdny-M1 | desktop/src/logic/sidebar.ts | set `titleBar.controlsOffset.x` to 9 instead of centring the traffic lights in the 72px rail | desktop/test/logic/sidebar.test.ts › sidebar state > passes a window controls offset centred in the rail and level with the toolbar's first row |

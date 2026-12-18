@@ -1640,6 +1640,42 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   expect(restartedOpen.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
 });
 
+test("window controls are centred in the rail and level with the toolbar's first row", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "Pending task" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:back");
+
+  // Open sidebar keeps its toggle 6px from its right edge, and the toolbar row centres at 37px.
+  const openSidebar = app.layout("id:sidebar");
+  const openToggle = app.layout("id:sidebar-toggle");
+  expect(openSidebar?.width).toBe(196);
+  expect(openToggle !== null && openSidebar !== null && openSidebar.x + openSidebar.width - (openToggle.x + openToggle.width)).toBe(6);
+  const back = app.layout("id:back");
+  const breadcrumbId = app.layout("id:id:t1");
+  expect(back).not.toBeNull();
+  expect(breadcrumbId).not.toBeNull();
+  expect(back !== null ? back.y + back.height / 2 : -1).toBe(37);
+  expect(breadcrumbId !== null ? breadcrumbId.y + breadcrumbId.height / 2 : -1).toBe(37);
+
+  // Closed rail: 72px wide, the toggle centred on the group's axis, and the toolbar row still at 37px.
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
+  const rail = app.layout("id:sidebar");
+  const railToggle = app.layout("id:sidebar-toggle");
+  expect(rail?.width).toBe(72);
+  expect(railToggle).not.toBeNull();
+  expect(railToggle !== null ? railToggle.x + railToggle.width / 2 : -1).toBe((rail?.x ?? 0) + (rail?.width ?? 0) / 2);
+  expect(app.layout("id:sheet")?.x).toBe(72);
+  const railBack = app.layout("id:back");
+  expect(railBack !== null ? railBack.y + railBack.height / 2 : -1).toBe(37);
+});
+
 test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {
   const w = running();
   const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
