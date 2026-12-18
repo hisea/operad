@@ -306,6 +306,82 @@ public struct Attachment: Codable, Sendable, Equatable {
     }
 }
 
+public enum MessageToolResult: String, Codable, Sendable, Equatable, CaseIterable {
+    case ok
+    case failed
+    case refused
+}
+
+public struct MessageTextItem: Codable, Sendable, Equatable {
+    public var kind: String
+    public var text: String
+
+    public init(kind: String = "text", text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
+public struct MessageThinkingItem: Codable, Sendable, Equatable {
+    public var kind: String
+    public var text: String
+
+    public init(kind: String = "thinking", text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
+public struct MessageToolItem: Codable, Sendable, Equatable {
+    public var kind: String
+    public var name: String
+    public var summary: String?
+    public var result: MessageToolResult
+    public var error: String?
+    public var reason: String?
+
+    public init(kind: String = "tool", name: String, summary: String? = nil, result: MessageToolResult, error: String? = nil, reason: String? = nil) {
+        self.kind = kind
+        self.name = name
+        self.summary = summary
+        self.result = result
+        self.error = error
+        self.reason = reason
+    }
+}
+
+/// One item of an agent's reply, in order: a piece of text, a piece of thinking, or a tool
+/// call. Tool output is not stored.
+public enum MessageItem: Codable, Sendable, Equatable {
+    case text(MessageTextItem)
+    case thinking(MessageThinkingItem)
+    case tool(MessageToolItem)
+
+    private enum Tag: String, CodingKey {
+        case kind = "kind"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Tag.self)
+        let tag = try container.decode(String.self, forKey: .kind)
+        switch tag {
+        case "text": self = .text(try MessageTextItem(from: decoder))
+        case "thinking": self = .thinking(try MessageThinkingItem(from: decoder))
+        case "tool": self = .tool(try MessageToolItem(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "unknown kind \(tag)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .text(let value): try value.encode(to: encoder)
+        case .thinking(let value): try value.encode(to: encoder)
+        case .tool(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
 public struct Message: Codable, Sendable, Equatable {
     public var id: String
     public var from: MessageFrom
@@ -322,9 +398,14 @@ public struct Message: Codable, Sendable, Equatable {
     /// The input and output tokens an agent's reply used, as its agent reported them. Absent when
     /// the agent reported none.
     public var tokens: Int?
+    /// The agent reply's steps in order, between its pieces of text. Absent on old messages and
+    /// messages without steps.
+    public var items: [MessageItem]?
+    /// How many items were left out past the per-message limit. Absent when none were.
+    public var itemsOmitted: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -334,6 +415,8 @@ public struct Message: Codable, Sendable, Equatable {
         self.failed = failed
         self.tookMs = tookMs
         self.tokens = tokens
+        self.items = items
+        self.itemsOmitted = itemsOmitted
         self.time = time
     }
 }
@@ -619,13 +702,27 @@ public struct OutputEvent: Codable, Sendable, Equatable {
     }
 }
 
-/// One event of a chat's stream, by type: message, question, question-end, task, and output
-/// (the agent's reply while it is written; see OutputEvent).
+/// One step of the agent's running reply as it happens. It is not stored until the message
+/// ends. Item events have no id.
+public struct ItemEvent: Codable, Sendable, Equatable {
+    public var type: String
+    public var item: MessageItem
+
+    public init(type: String = "item", item: MessageItem) {
+        self.type = type
+        self.item = item
+    }
+}
+
+/// One event of a chat's stream, by type: message, question, question-end, task, item (a step
+/// of the agent's running reply; see ItemEvent), and output (the agent's reply while it is
+/// written; see OutputEvent).
 public enum ChatEvent: Codable, Sendable, Equatable {
     case message(MessageEvent)
     case question(QuestionEvent)
     case questionEnd(QuestionEndEvent)
     case task(TaskEvent)
+    case item(ItemEvent)
     case output(OutputEvent)
 
     private enum Tag: String, CodingKey {
@@ -640,6 +737,7 @@ public enum ChatEvent: Codable, Sendable, Equatable {
         case "question": self = .question(try QuestionEvent(from: decoder))
         case "question-end": self = .questionEnd(try QuestionEndEvent(from: decoder))
         case "task": self = .task(try TaskEvent(from: decoder))
+        case "item": self = .item(try ItemEvent(from: decoder))
         case "output": self = .output(try OutputEvent(from: decoder))
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown type \(tag)")
@@ -652,6 +750,7 @@ public enum ChatEvent: Codable, Sendable, Equatable {
         case .question(let value): try value.encode(to: encoder)
         case .questionEnd(let value): try value.encode(to: encoder)
         case .task(let value): try value.encode(to: encoder)
+        case .item(let value): try value.encode(to: encoder)
         case .output(let value): try value.encode(to: encoder)
         }
     }

@@ -136,6 +136,27 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(String(shown.characters), "See the fix (https://example.com/x) and https://example.org/y, done.")
     }
 
+    func testAMessageWithItemsStillDecodes() throws {
+        let json = """
+        {
+          "id": "m1",
+          "from": "agent",
+          "text": "Done.",
+          "attachments": [],
+          "time": 1,
+          "items": [
+            { "kind": "text", "text": "Done." },
+            { "kind": "thinking", "text": "thinking" },
+            { "kind": "tool", "name": "bash", "summary": "ls", "result": "ok" },
+            { "kind": "tool", "name": "bash", "summary": "rm", "result": "refused", "reason": "refused by the access profile" }
+          ]
+        }
+        """
+        let message = try JSONDecoder().decode(Message.self, from: Data(json.utf8))
+        XCTAssertEqual(message.text, "Done.")
+        XCTAssertEqual(message.items?.count, 4)
+    }
+
     func testAnAgentsReplyShowsItsTimeAndTokensEachOnlyWhenKnown() {
         func reply(_ from: MessageFrom, took: Int?, tokens: Int?) -> Message {
             Message(id: "m", from: from, text: "x", attachments: [], tookMs: took, tokens: tokens, time: 1)

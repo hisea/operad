@@ -20,6 +20,12 @@ describe("the chat's events", () => {
     expect(view.ended).toEqual([{ id: "q1", text: "Which database?", reason: "answered" }]);
   });
 
+  test("a step item leaves the chat as it is until the page shows steps", () => {
+    const before = chatView(chat());
+    const after = applyEvent(before, { data: { type: "item", item: { kind: "thinking", text: "weigh it" } } });
+    expect(after).toEqual(before);
+  });
+
   test("a person's message leaves the agent's reply so far", () => {
     let view = applyEvent(chatView(chat()), { data: { type: "output", from: 0, text: "half" } });
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m9", from: "person" }) } });

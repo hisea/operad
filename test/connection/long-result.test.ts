@@ -93,6 +93,32 @@ describe("long results", () => {
     await f.stop();
   });
 
+  test("read_task shows a message's items only when asked", async () => {
+    const f = await fixture();
+    const task = await open(f, "one");
+    const { session, round } = await runningChat(f, task);
+    session.text("Before");
+    session.emit({ type: "thinking", text: "think" });
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    session.text("After");
+    session.end("done");
+    await round;
+    const plain = await ok(f, "read_task", { task });
+    const plainReply = (plain.chat as { from: string; items?: unknown }[]).at(-1);
+    expect(plainReply?.from).toBe("agent");
+    expect(plainReply?.items).toBeUndefined();
+    const withItems = await ok(f, "read_task", { task, items: true });
+    const reply = (withItems.chat as { from: string; items?: unknown }[]).at(-1);
+    expect(reply?.items).toEqual([
+      { kind: "text", text: "Before" },
+      { kind: "thinking", text: "think" },
+      { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      { kind: "text", text: "After" },
+    ]);
+    await f.stop();
+  });
+
   test("a short result is unchanged in read_task and the channel event", async () => {
     const f = await fixture();
     const task = await finishedTask(f, SHORT);

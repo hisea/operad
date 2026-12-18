@@ -550,6 +550,47 @@
         "required": ["name", "type", "size"],
         "additionalProperties": false
       },
+      "MessageToolResult": { "type": "string", "enum": ["ok", "failed", "refused"] },
+      "MessageTextItem": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["text"] },
+          "text": { "type": "string" }
+        },
+        "required": ["kind", "text"],
+        "additionalProperties": false
+      },
+      "MessageThinkingItem": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["thinking"] },
+          "text": { "type": "string" }
+        },
+        "required": ["kind", "text"],
+        "additionalProperties": false
+      },
+      "MessageToolItem": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["tool"] },
+          "name": { "type": "string" },
+          "summary": { "type": "string" },
+          "result": { "$ref": "#/components/schemas/MessageToolResult" },
+          "error": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["kind", "name", "result"],
+        "additionalProperties": false
+      },
+      "MessageItem": {
+        "description": "One item of an agent's reply, in order: a piece of text, a piece of thinking, or a tool call. Tool output is not stored.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/MessageTextItem" },
+          { "$ref": "#/components/schemas/MessageThinkingItem" },
+          { "$ref": "#/components/schemas/MessageToolItem" }
+        ],
+        "discriminator": { "propertyName": "kind" }
+      },
       "Message": {
         "type": "object",
         "properties": {
@@ -562,6 +603,8 @@
           "failed": { "type": "boolean", "description": "The agent ended its reply without finishing." },
           "tookMs": { "type": "integer", "minimum": 0, "description": "How long an agent's reply took, in milliseconds, from the start of its turn to its last piece. Absent when not known." },
           "tokens": { "type": "integer", "minimum": 0, "description": "The input and output tokens an agent's reply used, as its agent reported them. Absent when the agent reported none." },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/MessageItem" }, "description": "The agent reply's steps in order, between its pieces of text. Absent on old messages and messages without steps." },
+          "itemsOmitted": { "type": "integer", "minimum": 0, "description": "How many items were left out past the per-message limit. Absent when none were." },
           "time": { "type": "integer" }
         },
         "required": ["id", "from", "text", "attachments", "time"],
@@ -744,13 +787,24 @@
         "required": ["type", "from", "text"],
         "additionalProperties": false
       },
+      "ItemEvent": {
+        "type": "object",
+        "description": "One step of the agent's running reply as it happens. It is not stored until the message ends. Item events have no id.",
+        "properties": {
+          "type": { "type": "string", "enum": ["item"] },
+          "item": { "$ref": "#/components/schemas/MessageItem" }
+        },
+        "required": ["type", "item"],
+        "additionalProperties": false
+      },
       "ChatEvent": {
-        "description": "One event of a chat's stream, by type: message, question, question-end, task, and output (the agent's reply while it is written; see OutputEvent).",
+        "description": "One event of a chat's stream, by type: message, question, question-end, task, item (a step of the agent's running reply; see ItemEvent), and output (the agent's reply while it is written; see OutputEvent).",
         "oneOf": [
           { "$ref": "#/components/schemas/MessageEvent" },
           { "$ref": "#/components/schemas/QuestionEvent" },
           { "$ref": "#/components/schemas/QuestionEndEvent" },
           { "$ref": "#/components/schemas/TaskEvent" },
+          { "$ref": "#/components/schemas/ItemEvent" },
           { "$ref": "#/components/schemas/OutputEvent" }
         ],
         "discriminator": { "propertyName": "type" }

@@ -1179,3 +1179,18 @@ merge.
 | 261217-c6v6-M2 | desktop/themes/light.tokens.json | reverted the light theme's warn token to a color that fails contrast on the new ground | theme.test.ts › built-in themes > load, and every contrast pair passes in all four |
 | 261217-c6v6-M3 | desktop/app/nsh.json | reverted the first-frame light theme's ground to the old value | theme.test.ts › nsh's tokens > app/nsh.json's theme is the built-in light and dark themes |
 | 261217-c6v6-M4 | desktop/src/logic/icons.ts | removed the side icon from ICONS | icons.test.ts › the icons are the design's files, stroke 2.5 |
+| 261217-89pa-M1 | src/chats/chats.ts | skipped recording a text event as a message item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
+| 261217-89pa-M2 | src/chats/items.ts | never marked a tool call refused | chats.test.ts › a reply's steps > records a failed tool with its error and a refused one with its reason, reading the call when it has no summary |
+| 261217-89pa-M3 | src/chats/items.ts | used only the event's summary and dropped the access summary of a tool call's input | chats.test.ts › a reply's steps > records a failed tool with its error and a refused one with its reason, reading the call when it has no summary |
+| 261217-89pa-M4 | src/chats/chats.ts | left a failed reply's items out of the stored message | chats.test.ts › a reply's steps > keeps a refused call with its reason when the agent ends with no words |
+| 261217-89pa-M5 | src/chats/items.ts | raised the thinking item cut from 4,000 to 5,000 characters | chats.test.ts › a reply's steps > cuts a thinking item to 4,000 characters and a summary or error to 300 |
+| 261217-89pa-M6 | src/chats/items.ts | raised the summary and error cut from 300 to 500 characters | chats.test.ts › a reply's steps > cuts a thinking item to 4,000 characters and a summary or error to 300 |
+| 261217-89pa-M7 | src/chats/items.ts | raised the item limit from 500 to 501 | chats.test.ts › a reply's steps > keeps at most 500 items and counts the rest |
+| 261217-89pa-M8 | src/chats/items.ts | always stored zero omitted items | chats.test.ts › a reply's steps > keeps at most 500 items and counts the rest |
+| 261217-89pa-M9 | src/chats/items.ts | skipped secret masking of stored text | chats.test.ts › a reply's steps > masks a secret in a tool's input or summary before it reaches the store |
+| 261217-89pa-M10 | src/connection/resources.ts | left items out of the HTTP chat message | http.test.ts › chats > a reply's steps are on the HTTP message, and person messages have none |
+| 261217-89pa-M11 | src/chats/items.ts | sent no live item events | chats.test.ts › a reply's steps > sends thinking and finished tool calls on the live stream as they happen; http.test.ts › the stream > streams each step of the running reply as an item event |
+| 261217-89pa-M12 | src/connection/tools.ts | ignored read_task's items argument | long-result.test.ts › long results > read_task shows a message's items only when asked |
+| 261217-89pa-M13 | src/chats/persistence.ts | dropped a message's items from its stored fact | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
+| 261217-89pa-M14 | ios/Operad/API/OperadAPI.swift | made MessageItem throw on a tool item | ChatTests.testAMessageWithItemsStillDecodes |
+| 261217-89pa-M15 | desktop/src/logic/chatstate.ts | threw on a live item event instead of leaving the chat view unchanged | chatstate.test.ts › the chat's events > a step item leaves the chat as it is until the page shows steps |

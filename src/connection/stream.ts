@@ -62,6 +62,7 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   const encoder = new TextEncoder();
   let stopWatch: (() => void) | undefined;
   let stopOutput: (() => void) | undefined;
+  let stopItems: (() => void) | undefined;
   let forget: (() => void) | undefined;
   let open = true;
   let lastTask = "";
@@ -76,6 +77,7 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
     if (beat !== undefined) clock.clearTimeout(beat);
     stopWatch?.();
     stopOutput?.();
+    stopItems?.();
     forget?.();
   };
 
@@ -122,6 +124,11 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         // A close during the replay inside the call ran before the stop was known.
         if (open) stopOutput = stopOutputNow;
         else stopOutputNow();
+        const stopItemsNow = options.chats.watchItems(chat, (item) => {
+          send({ type: "item", item }, undefined);
+        });
+        if (open) stopItems = stopItemsNow;
+        else stopItemsNow();
         const stopWatchNow = options.store.watch(
           (fact) => {
             // The rest of a replay after a close is not sent.

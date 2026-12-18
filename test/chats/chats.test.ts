@@ -1239,6 +1239,223 @@ describe("review regressions", () => {
   });
 });
 
+describe("a reply's steps", () => {
+  test("records text, thinking and tool calls in order, keeps the text, and stores no tool output", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      session.text("Before");
+      session.emit({ type: "thinking", text: "weigh the options" });
+      session.emit({
+        type: "tool-start",
+        id: "t1",
+        name: "bash",
+        input: { command: "ls -la", output: "OUTPUT_MUST_NOT_BE_STORED" },
+      });
+      session.emit({ type: "tool-end", id: "t1", name: "bash", durationMs: 1 });
+      session.text("After");
+      session.end("done");
+      await sending;
+
+      const messages = await f.chats.messages(chat.id);
+      const reply = messages.find((message) => message.role === "agent");
+      expect(reply?.text).toBe("Before\n\nAfter");
+      expect(reply?.items).toEqual([
+        { kind: "text", text: "Before" },
+        { kind: "thinking", text: "weigh the options" },
+        { kind: "tool", name: "bash", summary: "ls -la", result: "ok" },
+        { kind: "text", text: "After" },
+      ]);
+      const stored = JSON.stringify(await chatFacts(f.store, chat.id));
+      expect(stored).not.toContain("OUTPUT_MUST_NOT_BE_STORED");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("records a failed tool with its error and a refused one with its reason, reading the call when it has no summary", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({
+        agent: "fake",
+        folder: "/work",
+        access: { level: "edits", denyCommands: ["rm"] },
+      });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      session.emit({ type: "tool-start", id: "f1", name: "bash", input: { command: "cat notes.txt" } });
+      session.emit({ type: "tool-end", id: "f1", name: "bash", error: "boom\nmore detail" });
+      session.emit({ type: "tool-start", id: "r1", name: "bash", input: { command: "rm -rf /tmp/x" } });
+      session.emit({ type: "tool-end", id: "r1", name: "bash", error: "failed" });
+      session.text("done");
+      session.end("done");
+      await sending;
+
+      const messages = await f.chats.messages(chat.id);
+      const items = messages.find((message) => message.role === "agent")?.items;
+      expect(items).toEqual([
+        { kind: "tool", name: "bash", summary: "cat notes.txt", result: "failed", error: "boom more detail" },
+        {
+          kind: "tool",
+          name: "bash",
+          summary: "bash denied by the access profile (rule: rm)",
+          result: "refused",
+          reason: "bash denied by the access profile (rule: rm)",
+        },
+        { kind: "text", text: "done" },
+      ]);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("cuts a thinking item to 4,000 characters and a summary or error to 300", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      session.emit({ type: "thinking", text: "t".repeat(5_000) });
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "s".repeat(500) });
+      session.emit({ type: "tool-end", id: "t1", name: "bash", error: "e".repeat(500) });
+      session.end("done");
+      await sending;
+
+      const items = (await f.chats.messages(chat.id)).find((message) => message.role === "agent")?.items ?? [];
+      const thinking = items[0];
+      const tool = items[1];
+      expect(thinking?.kind === "thinking" ? thinking.text.length : 0).toBe(4_000);
+      expect(tool?.kind === "tool" ? tool.summary?.length : 0).toBe(300);
+      expect(tool?.kind === "tool" ? tool.error?.length : 0).toBe(300);
+      expect(thinking?.kind === "thinking" ? thinking.text.endsWith("…") : false).toBe(true);
+      expect(tool?.kind === "tool" ? tool.summary?.endsWith("…") : false).toBe(true);
+      expect(tool?.kind === "tool" ? tool.error?.endsWith("…") : false).toBe(true);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("keeps at most 500 items and counts the rest", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      for (let index = 0; index < 505; index += 1) {
+        session.emit({ type: "thinking", text: `thought ${index}` });
+      }
+      session.end("done");
+      await sending;
+
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toHaveLength(500);
+      expect(reply?.items?.at(-1)).toEqual({ kind: "thinking", text: "thought 499" });
+      expect(reply?.itemsOmitted).toBe(5);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("masks a secret in a tool's input or summary before it reaches the store", async () => {
+    const secret = "not-a-real-secret-123";
+    process.env["OPERAD_TEST_STEP_TOKEN"] = secret;
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      session.emit({ type: "thinking", text: `think ${secret}` });
+      session.emit({ type: "tool-start", id: "t1", name: "bash", input: { command: `echo ${secret}` } });
+      session.emit({ type: "tool-start", id: "t2", name: "bash", summary: `echo ${secret}` });
+      session.emit({ type: "tool-end", id: "t2", name: "bash", error: `failed with ${secret}` });
+      session.text("done");
+      session.end("done");
+      await sending;
+
+      const stored = JSON.stringify(await chatFacts(f.store, chat.id));
+      expect(stored).not.toContain(secret);
+      const items = (await f.chats.messages(chat.id)).find((message) => message.role === "agent")?.items ?? [];
+      expect(JSON.stringify(items)).not.toContain(secret);
+      expect(JSON.stringify(items)).toContain("***");
+    } finally {
+      delete process.env["OPERAD_TEST_STEP_TOKEN"];
+      f.store.close();
+    }
+  });
+
+  test("sends thinking and finished tool calls on the live stream as they happen", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const person = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      await person;
+      const session = await waitForSession(f.adapter, 1);
+
+      const thought = nextEvent(stream);
+      session.emit({ type: "thinking", text: "weigh it" });
+      expect(await thought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
+
+      const tool = nextEvent(stream);
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      session.emit({ type: "tool-end", id: "t1", name: "bash" });
+      expect(await tool).toEqual({
+        type: "item",
+        item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      });
+
+      session.text("done");
+      session.end("done");
+      await sending;
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("keeps a refused call with its reason when the agent ends with no words", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const outcome = sending.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      const session = await waitForSession(f.adapter, 1);
+      // The shape agy emits: a denied summary, then a failed end that hides the refusal.
+      session.emit({
+        type: "tool-start",
+        id: "c1",
+        name: "run_command",
+        summary: "bash denied by the access profile (rule: make test)",
+      });
+      session.emit({ type: "tool-end", id: "c1", name: "run_command", error: "failed" });
+      session.end("failed", { message: "the agent ended without an answer" });
+      const failed = await outcome;
+      expect(failed).toBeInstanceOf(ChatReplyFailedError);
+
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.text).toBe("");
+      expect(reply?.failed).toBe(true);
+      expect(reply?.items).toEqual([
+        {
+          kind: "tool",
+          name: "run_command",
+          summary: "bash denied by the access profile (rule: make test)",
+          result: "refused",
+          reason: "bash denied by the access profile (rule: make test)",
+        },
+      ]);
+    } finally {
+      f.store.close();
+    }
+  });
+});
+
 describe("attachments", () => {
   test("are stored with the message and named in the prompt", async () => {
     const f = await setup();

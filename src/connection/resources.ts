@@ -13,7 +13,7 @@ import {
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import type { Bot, Bots } from "../bots/index.ts";
-import type { Chat, ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
+import type { Chat, ChatMessage, ChatMessageItem, Chats, PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
@@ -258,6 +258,20 @@ function sessionTokenJson(grant: SessionGrant): Json {
   };
 }
 
+function messageItemJson(item: ChatMessageItem): Json {
+  if (item.kind === "text" || item.kind === "thinking") {
+    return { kind: item.kind, text: item.text };
+  }
+  return {
+    kind: "tool",
+    name: item.name,
+    ...optional("summary", item.summary),
+    result: item.result,
+    ...optional("error", item.error),
+    ...optional("reason", item.reason),
+  };
+}
+
 /** A message as a client reads it, with the text the server added and its sender when stored. */
 export function messageJson(message: ChatMessage): Json {
   const sender = message.sender;
@@ -278,6 +292,8 @@ export function messageJson(message: ChatMessage): Json {
     ...(message.failed === true ? { failed: true } : {}),
     ...optional("tookMs", message.tookMs),
     ...optional("tokens", message.tokens),
+    ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
+    ...optional("itemsOmitted", message.itemsOmitted),
     time: message.time,
   };
 }
