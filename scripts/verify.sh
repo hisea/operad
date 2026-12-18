@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# verify.sh: the full check before a change is done or merged.
+# verify.sh: the check before a change is done or merged. It runs the checks
+# of the parts the change touches (scripts/check.ts); set OPERAD_CHECK_ALL=1
+# to run all of them whatever changed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bun install --frozen-lockfile
-bunx tsc -b
-bun test --timeout 30000
+exec bun scripts/check.ts
