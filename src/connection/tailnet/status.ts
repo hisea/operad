@@ -285,7 +285,6 @@ export function statusMarkdown(data: NodeData): string {
   if (data.url !== undefined) lines.push(`- URL: ${data.url}`);
   const httpsOff = httpsOffText(data);
   if (httpsOff !== undefined) lines.push(`- HTTPS: ${httpsOff}`);
-  if (data.authUrl !== undefined) lines.push(`- Login: ${data.authUrl}`);
   if (data.note !== undefined) lines.push(`- Note: ${data.note}`);
   return `${lines.join("\n")}\n`;
 }

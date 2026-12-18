@@ -8,13 +8,16 @@ import { join } from "node:path";
 import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
 import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
 import {
+  checkListenAddresses,
   findLibraryPath,
   libraryMissingMessage,
   NODE_ID,
   NODE_TYPE,
   nodeDataOf,
+  readListenSettings,
   readTailnetSettings,
   telegramStatus,
+  type Interfaces,
 } from "../connection/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
@@ -51,6 +54,8 @@ export interface DoctorOptions {
   readonly platform?: NodeJS.Platform | undefined;
   /** Replaces the check for the built tailnet library. */
   readonly tailnetLibrary?: (() => string | undefined) | undefined;
+  /** The interfaces listen addresses are checked against; defaults to this machine. */
+  readonly interfaces?: Interfaces | undefined;
 }
 
 export function formatDoctorLine(line: DoctorLine): string {
@@ -176,6 +181,13 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);
   const projects = await readHomeProjects(home);
   add(projects.ok, "projects settings", projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message);
+  const listen = await readListenSettings(home);
+  if (!listen.ok) {
+    add(false, "listen settings", listen.message);
+  } else {
+    const listening = checkListenAddresses(listen.addresses, options.interfaces);
+    add(listening.ok, "listen settings", listening.ok ? "valid" : listening.message);
+  }
   lines.push(
     await tailnetLine(
       home,

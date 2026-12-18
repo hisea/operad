@@ -26,6 +26,34 @@ import type { ServedProject } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
 
+/** One listener the server binds; production uses Bun.serve. */
+export interface McpListener {
+  readonly hostname?: string | undefined;
+  readonly port?: number | undefined;
+  requestIP?(request: Request): { readonly address?: string | undefined } | null;
+  timeout?(request: Request, seconds: number): void;
+  stop(closeActiveConnections?: boolean): Promise<void>;
+}
+
+export interface McpListenerInput {
+  readonly hostname: string;
+  readonly port: number;
+  readonly fetch: (request: Request, self: McpListener) => Promise<Response>;
+}
+
+/** Starts one listener; a test supplies its own binding. */
+export type McpListenerStarter = (input: McpListenerInput) => McpListener;
+
+function bunListener(input: McpListenerInput): McpListener {
+  let server: Bun.Server<undefined>;
+  server = Bun.serve({
+    hostname: input.hostname,
+    port: input.port,
+    fetch: (request) => input.fetch(request, server),
+  });
+  return server;
+}
+
 export interface McpServerOptions {
   readonly store: Store;
   readonly chats: Chats;
@@ -35,6 +63,8 @@ export interface McpServerOptions {
   readonly hostname?: string | undefined;
   /** More addresses to listen on, each on the same port as the first (`listen.ts`). */
   readonly alsoListenOn?: readonly string[] | undefined;
+  /** Starts each listener; production uses Bun.serve. */
+  readonly listen?: McpListenerStarter | undefined;
   readonly log?: ((message: string) => void) | undefined;
   /** The time last use is recorded at; defaults to the resources' time or `Date.now`. */
   readonly now?: (() => number) | undefined;
@@ -121,12 +151,12 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     });
   };
 
-  const fetchOne = async (request: Request, self: Bun.Server<undefined>): Promise<Response> => {
+  const fetchOne = async (request: Request, self: McpListener): Promise<Response> => {
     if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
       return resources.answer(
         request,
-        () => self.timeout(request, 0),
-        isLocalRequest(self.requestIP(request)?.address, request),
+        () => self.timeout?.(request, 0),
+        isLocalRequest(self.requestIP?.(request)?.address, request),
       );
     }
     const token = bearer(request);
@@ -141,13 +171,13 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
     if (request.method === "GET") {
       // A quiet stream is not an idle connection.
-      self.timeout(request, 0);
+      self.timeout?.(request, 0);
       return events(token, grant);
     }
     if (request.method !== "POST") {
       return new Response("method not allowed", { status: 405, headers: { allow: "GET, POST" } });
     }
-    self.timeout(request, 0);
+    self.timeout?.(request, 0);
     let message: unknown;
     try {
       message = await request.json();
@@ -158,11 +188,12 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
   };
 
-  const servers: Bun.Server<undefined>[] = [];
+  const servers: McpListener[] = [];
+  const listen = options.listen ?? bunListener;
   let port = 0;
   const stopServers = (): Promise<unknown> => Promise.all(servers.splice(0).map((server) => server.stop(true)));
   try {
-    const first = Bun.serve({
+    const first = listen({
       hostname: options.hostname ?? "127.0.0.1",
       port: options.port ?? 0,
       fetch: fetchOne,
@@ -170,7 +201,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     servers.push(first);
     port = first.port ?? 0;
     for (const address of options.alsoListenOn ?? []) {
-      servers.push(Bun.serve({ hostname: address, port, fetch: fetchOne }));
+      servers.push(listen({ hostname: address, port, fetch: fetchOne }));
     }
   } catch (error) {
     void stopServers();
