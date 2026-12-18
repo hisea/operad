@@ -15,6 +15,7 @@ export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
 /** Frame and list surface classes in one place (commit f7fe18f: glass sidebar, one sheet, tinted rows). */
 export const FRAME = {
   glass: "bg-ground/74",
+  sidebarWidthPx: (narrow: boolean): number => (narrow ? 72 : 196),
   sidebarWidth: (narrow: boolean): string => (narrow ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
   sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet",
   listDivider: "border-r border-edge",

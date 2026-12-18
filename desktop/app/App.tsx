@@ -38,7 +38,10 @@ const terminals = signal<Terminals | undefined>(undefined);
 const terminalsVersion = signal(0);
 const projects = signal<readonly Project[]>([]);
 const bots = signal<readonly Bot[]>([]);
-const menuBar = startMenuBar({ client: () => client(), open: (target) => route.set(target) });
+const menuBar = startMenuBar({
+  client: () => client(),
+  open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
+});
 
 function ownerName(owner: Owner): string {
   if (owner.type === "project") {
@@ -132,11 +135,23 @@ function ServerPage() {
   );
 }
 
+function sameRoute(a: Route, b: Route): boolean {
+  if (a.page !== b.page) return false;
+  if (a.page === "project" && b.page === "project") return a.project === b.project;
+  if (a.page === "bot" && b.page === "bot") return a.bot === b.bot;
+  if (a.page === "tasks" && b.page === "tasks") return a.project === b.project && a.bot === b.bot;
+  if (a.page === "chat" && b.page === "chat") return a.chat === b.chat;
+  return true;
+}
+
 /** Navigate to a top-level page; clicking the current page returns to its start (closing any open task or narrow sheet). */
 function openPage(target: Route): void {
   streamReconnecting.set(false);
+  if (sameRoute(route(), target)) {
+    pageReset.update((count) => count + 1);
+    return;
+  }
   route.set(target);
-  pageReset.update((count) => count + 1);
 }
 
 /** The sidebar on the glass ground: the pages, the projects, the bots, and the server connection dot. */
@@ -264,7 +279,7 @@ function Page(props: { readonly client: OperadClient }) {
                 go={go}
                 ownerName={ownerName}
                 onConnectionChange={(state) => streamReconnecting.set(state === "reconnecting")}
-                {...(origin === undefined ? {} : { backLabel: originLabel(origin) })}
+                {...(origin === undefined ? {} : { origin, backLabel: originLabel(origin) })}
                 {...(onBack === undefined ? {} : { onBack })}
                 {...(now.risk === undefined ? {} : { initialRisk: now.risk })}
               />

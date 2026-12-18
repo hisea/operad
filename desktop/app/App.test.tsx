@@ -49,6 +49,8 @@ interface World {
   readonly takes: Map<string, string>;
   /** What `POST /v1/tasks/<id>/done` answers, by the body sent. */
   done: (body: string) => StubResponse;
+  /** Optional custom StubResponse handler for `POST /v1/chats/<id>/messages`. */
+  sendMessage?: (chatId: string, body: string) => StubResponse;
   readonly sentDone: string[];
   readonly sentClose: string[];
   /** What the person answers when asked about this computer's server, and how often they were asked. */
@@ -215,6 +217,11 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       const [id, action] = request.url.split("/").slice(-2);
       record(w, `${action ?? ""}:${id ?? ""}`, request.body);
       return { body: terminal(id ?? "") };
+    }),
+    [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
+      const id = request.url.split("/").at(-2) ?? "";
+      if (w.sendMessage !== undefined) return w.sendMessage(id, request.body ?? "");
+      return { body: { chat: id, delivered: true, message: { id: "m-sent", from: "person", text: "", attachments: [], time: 2 } } };
     }),
     [`POST ${origin}/v1/tasks/t1/done`]: guard((request) => {
       w.sentDone.push(request.body ?? "");
@@ -491,6 +498,7 @@ test("the menu bar has one row per agent with its tightest window; a failed one 
     "Inbox (1)",
     "task t1",
     "—",
+    "resets in",
     "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 20% left",
     "Grok · no numbers yet",
     "  Not current: grok is not logged in",
@@ -498,7 +506,7 @@ test("the menu bar has one row per agent with its tightest window; a failed one 
     "Open operad",
     "Quit operad",
   ]);
-  expect(labels(menu[3]?.submenu ?? [])).toEqual(["5h 60% left", "7d 20% left"]);
+  expect(labels(menu[4]?.submenu ?? [])).toEqual(["5h 60% left", "7d 20% left"]);
   expect(menu.at(-1)?.role).toBe("quit");
 });
 
@@ -1264,4 +1272,81 @@ test("a failed readTask shows the error while keeping the brief folded, and read
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
   expect(attempts).toBe(2);
+});
+
+test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Review parser" }) }];
+  const app = await openApp(w);
+  await app.waitUntil(() => (w.menus.at(-1)?.[1]?.label ?? "") === "Review parser");
+  // Move away from Inbox first so only the menu bar open marks Inbox again.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:group:pending");
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe("#dadae1ff");
+  // Trigger the menu bar item for task t1.
+  await app.host.send("tray-choose", { action: "open-chat", data: { chat: "chat-t1" } });
+  await app.waitFor("id:back >> text:Inbox");
+  expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe("#dadae1ff");
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontWeight).toBe(500);
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).not.toBe("#dadae1ff");
+  await app.press("id:back");
+  await app.waitFor("id:row:task:t1");
+});
+
+test("a reply that opens a new task keeps the origin's marked sidebar item and Back control", async () => {
+  const w = running();
+  w.tasks = [task("t4", "done", { title: "Finished task" }), task("t5", "working", { title: "Follow-up task", step: "work" })];
+  w.sendMessage = () => ({ body: { chat: "chat-t5", delivered: true } });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t4");
+  await app.press("id:open:t4");
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Follow up on this");
+  await app.press("id:send");
+  await app.waitFor("id:id:t5");
+  expect(app.shows("id:back >> text:Tasks")).toBe(true);
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe("#dadae1ff");
+  expect(app.spanStyle("id:nav:tasks >> text:Tasks").fontWeight).toBe(500);
+  await app.press("id:back");
+  await app.waitFor("id:task:t4");
+});
+
+test("clicking the current page's sidebar item returns Inbox, Project and Tasks to their start", async () => {
+  const w = running();
+  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, index < 25 ? "pending" : "working", { title: `item ${index + 1}` }));
+  w.inbox = [{ kind: "task", task: many[0] }];
+  w.tasks = many;
+  // Narrow window: clicking current Inbox or Project sidebar item closes the opened sheet back to the list.
+  const narrow = await openApp(w, { width: 760 });
+  await narrow.waitFor("id:row:task:t1");
+  await narrow.press("id:row:task:t1");
+  await narrow.waitFor("id:back");
+  await narrow.press("id:nav:inbox");
+  await narrow.waitFor("id:row:task:t1");
+  expect(narrow.shows("id:back")).toBe(false);
+
+  await narrow.press("id:nav:project:p1");
+  await narrow.waitFor("id:open-owner:p1");
+  await narrow.press("id:open-owner:p1");
+  await narrow.waitFor("id:tasks:p1");
+  await narrow.press("id:nav:project:p1");
+  await narrow.waitFor("id:open-owner:p1");
+  expect(narrow.shows("id:tasks:p1")).toBe(false);
+
+  // Wide window: clicking current Tasks sidebar item resets filter to All and scrolls back to top.
+  const wide = await openApp(w);
+  await wide.waitFor("id:nav:tasks");
+  await wide.press("id:nav:tasks");
+  await wide.waitFor("id:filter:pending");
+  await wide.press("id:filter:pending");
+  await wide.waitFor("id:task:t25");
+  await wide.scroll("id:tasks-scroll", 1200);
+  await wide.waitUntil(() => wide.layout("id:task:t25")?.clipped === false);
+  expect(wide.accessibility("id:filter:pending")?.selected).toBe(true);
+  await wide.press("id:nav:tasks");
+  await wide.waitFor("id:group:working");
+  expect(wide.accessibility("id:filter:all")?.selected).toBe(true);
+  await wide.waitUntil(() => wide.layout("id:task:t1")?.clipped === false);
 });

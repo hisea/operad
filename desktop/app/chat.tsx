@@ -47,16 +47,18 @@ import {
   TaskMetadata,
   Title,
   useTaskControls,
+  type ChatOrigin,
   type RiskKind,
   type Route,
 } from "./pages";
-import { Icon, IconButton, Toolbar, Weak } from "./ui";
+import { Icon, IconButton, Notice, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
   readonly chat: string;
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
+  readonly origin?: ChatOrigin;
   readonly backLabel?: string;
   readonly onBack?: () => void;
   readonly initialRisk?: RiskKind;
@@ -369,6 +371,7 @@ export function ChatPage(props: ChatPageProps) {
   const composing = signal(false);
   const sending = signal(false);
   const refusal = signal<string | undefined>(undefined);
+  const status = signal<string | undefined>(undefined);
   const stop = new AbortController();
   cleanup(() => stop.abort());
 
@@ -418,13 +421,8 @@ export function ChatPage(props: ChatPageProps) {
           if (event.data.type === "task") loadDetail(event.data.task.id);
         },
         onState: (state) => {
-          const prev = live();
           live.set(state);
           props.onConnectionChange?.(state);
-          const currentTask = view()?.task;
-          if (state === "live" && prev === "reconnecting" && currentTask !== undefined && detailLoad().state === "failed") {
-            loadDetail(currentTask.id);
-          }
         },
       });
     },
@@ -450,8 +448,10 @@ export function ChatPage(props: ChatPageProps) {
       return task;
     },
     check: () => detail()?.check,
+    dependents: () => dependents(),
     client,
     onChange: (changed) => {
+      status.set(undefined);
       change((current) => ({ ...current, task: changed }));
       loadDetail(changed.id);
     },
@@ -463,18 +463,21 @@ export function ChatPage(props: ChatPageProps) {
     if (text === undefined || sending()) return;
     sending.set(true);
     refusal.set(undefined);
+    const wasPending = view()?.task?.state === "pending";
+    const agentName = view()?.agent ?? WORDS.agent;
     try {
       const receipt = await client.sendMessage(chat, { text });
       // The page was left while the reply was sent: nothing here is shown any more.
       if (stop.signal.aborted) return;
       draft.set("");
       if (receipt.chat !== chat) {
-        // A reply to a done task opened a new task: follow it there.
-        props.go({ page: "chat", chat: receipt.chat });
+        // A reply to a done task opened a new task: follow it there, keeping this task's origin.
+        props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
         return;
       }
       const sent = receipt.message;
       if (sent !== undefined) change((now) => withSent(now, sent));
+      if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
     } catch (error) {
       if (!stop.signal.aborted) refusal.set(messageOf(error));
     } finally {
@@ -522,7 +525,15 @@ export function ChatPage(props: ChatPageProps) {
     const { question } = item;
     return (
       <View class={`w-full self-center ${columnClass}`}>
-        <QuestionCard chat={chat} question={question} client={client} onAnswered={(shown) => change((current) => rememberAnswer(current, question.id, shown))} />
+        <QuestionCard
+          chat={chat}
+          question={question}
+          client={client}
+          onAnswered={(shown) => {
+            change((current) => rememberAnswer(current, question.id, shown));
+            if (now.task !== undefined) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
+          }}
+        />
       </View>
     );
   };
@@ -574,6 +585,10 @@ export function ChatPage(props: ChatPageProps) {
                   <View testID="task" class="gap-3">
                     <StateLine task={task} {...(check === undefined ? {} : { check })} />
                     {controls.notice()}
+                    {() => {
+                      const line = status();
+                      return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+                    }}
                     {loadedDetail.state === "failed" ? (
                       <View testID="detail-error">
                         <Refusal text={loadedDetail.message} />

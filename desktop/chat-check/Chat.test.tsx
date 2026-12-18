@@ -552,3 +552,63 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
   expect(attempts).toBe(2);
 });
+
+test("answering a task question shows 'Sent to <agent>. The task goes on.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "claude",
+      task: task("working", { step: "work" }),
+      questions: [{ id: "q1", text: "Keep the old form?", askedAt: 1, choices: [{ label: "Yes" }, { label: "No" }] }],
+    }),
+  );
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app } = await openChat(w);
+  await app.waitFor("text:Yes");
+  await app.press("text:Yes");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+});
+
+test("sending a reply to a pending task shows 'Sent to <agent>. The task is working again.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "pi",
+      task: task("pending", { reason: "Waiting for acceptance" }),
+    }),
+  );
+  w.answers["sendMessage"] = () => ({
+    value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "Try the other approach", { from: "person" }) },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Try the other approach");
+  await app.press("id:send");
+  await app.waitFor("id:status-notice");
+  expect(app.shows("id:status-notice >> text:Sent to pi. The task is working again.")).toBe(true);
+});
+
+test("Done on a task with a waiting task shows 'Merging. When it is merged, <next> starts.'", async () => {
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      agent: "claude",
+      task: task("pending", { reason: "Waiting for acceptance" }),
+    }),
+  );
+  w.answers["listTasks"] = () => ({
+    value: {
+      tasks: [task("queued", { id: "261217-ndk3", title: "Next step", reason: "waiting for tasks: t9" })],
+    },
+  });
+  w.answers["doneTask"] = () => ({ value: task("working", { step: "merge" }) });
+  const { app } = await openChat(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t9");
+  await app.waitFor("id:status:t9");
+  expect(app.shows("id:status:t9 >> text:Merging. When it is merged, Next step starts.")).toBe(true);
+});

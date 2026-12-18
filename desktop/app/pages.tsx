@@ -251,12 +251,15 @@ export function MoreMenu(props: {
 export function useTaskControls(options: {
   readonly task: () => TaskSummary;
   readonly check?: () => CheckResult | undefined;
+  readonly dependents?: () => readonly TaskSummary[];
   readonly client: OperadClient;
   readonly onChange: (task: TaskSummary) => void;
+  readonly onStatus?: (line: string) => void;
   readonly initialRisk?: RiskKind;
   readonly onOpenRisk?: (risk: RiskKind) => void;
 }) {
   const refusal = signal<string | undefined>(undefined);
+  const status = signal<string | undefined>(undefined);
   const confirmDone = signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
   const confirmClose = signal(false);
 
@@ -274,10 +277,20 @@ export function useTaskControls(options: {
 
   const act = async (call: () => Promise<TaskSummary>, sent?: Done): Promise<void> => {
     refusal.set(undefined);
+    status.set(undefined);
     confirmDone.set(undefined);
     confirmClose.set(false);
     try {
-      options.onChange(await call());
+      const changed = await call();
+      if (sent !== undefined) {
+        const next = options.dependents?.()[0];
+        if (next !== undefined) {
+          const line = WORDS.mergingStarts(next.title ?? next.id);
+          status.set(line);
+          options.onStatus?.(line);
+        }
+      }
+      options.onChange(changed);
     } catch (error) {
       const message = messageOf(error);
       if (sent !== undefined && error instanceof OperadApiError) {
@@ -409,7 +422,9 @@ export function useTaskControls(options: {
           );
         }
         const line = refusal();
-        return line === undefined ? null : <Problem text={line} />;
+        if (line !== undefined) return <Problem text={line} />;
+        const info = status();
+        return info === undefined ? null : <Notice text={info} testID={`status:${task.id}`} />;
       }}
     </View>
   );
@@ -711,7 +726,7 @@ function TableRow(props: {
 }
 
 function tableAvailableWidth(): number {
-  const sidebar = isNarrow() ? 72 : 196;
+  const sidebar = FRAME.sidebarWidthPx(isNarrow());
   return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80));
 }
 
@@ -730,6 +745,8 @@ function InboxTaskSheet(props: {
   readonly go: (route: Route) => void;
   readonly onReplace: (task: TaskSummary) => void;
   readonly onRemove: () => void;
+  readonly onStatus: (line: string) => void;
+  readonly statusBanner: () => string | undefined;
 }) {
   const { item } = props;
   const task = item.task;
@@ -739,8 +756,10 @@ function InboxTaskSheet(props: {
       : useTaskControls({
           task: () => task,
           check: () => props.checkOf(task),
+          dependents: () => props.dependentsOf(task.id),
           client: props.client,
           onChange: (changed) => (changed.state === "pending" ? props.onReplace(changed) : props.onRemove()),
+          onStatus: props.onStatus,
         });
   return (
     <View class="flex-1 min-h-0">
@@ -776,6 +795,10 @@ function InboxTaskSheet(props: {
               )}
             </View>
             {controls?.notice()}
+            {() => {
+              const line = props.statusBanner();
+              return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+            }}
             {task === undefined ? null : (
               <View>
                 {() => {
@@ -785,7 +808,17 @@ function InboxTaskSheet(props: {
                 }}
               </View>
             )}
-            {item.kind === "question" ? <QuestionCard chat={item.chat} question={item.question} client={props.client} onAnswered={props.onRemove} /> : null}
+            {item.kind === "question" ? (
+              <QuestionCard
+                chat={item.chat}
+                question={item.question}
+                client={props.client}
+                onAnswered={() => {
+                  if (item.task !== undefined) props.onStatus(WORDS.sentGoesOn(shortModel(item.task.model) || WORDS.agent));
+                  props.onRemove();
+                }}
+              />
+            ) : null}
           </View>
         </Column>
       </Scroll>
@@ -797,6 +830,7 @@ function InboxTaskSheet(props: {
 export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly openLogin: () => void }) {
   const chosen = signal<string | undefined>(undefined);
   const opened = signal(false);
+  const statusBanner = signal<string | undefined>(undefined);
   const nameOf = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
   const checks = useCheckCache(props.client);
 
@@ -806,6 +840,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     if (tick !== lastReset) {
       lastReset = tick;
       opened.set(false);
+      statusBanner.set(undefined);
     }
   });
 
@@ -840,6 +875,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   const pick = (key: string): void => {
     chosen.set(key);
     opened.set(true);
+    statusBanner.set(undefined);
   };
 
   const list = (): JSX.Element => (
@@ -933,6 +969,8 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             go={props.go}
             onReplace={(changed) => replace(key, changed)}
             onRemove={() => without(key)}
+            onStatus={(line) => statusBanner.set(line)}
+            statusBanner={statusBanner}
           />
         );
       }}
@@ -951,6 +989,14 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
                   <Text class="mt-2 mb-3 text-[15px] leading-6 text-mid">{WORDS.empty}</Text>
+                  {() => {
+                    const line = statusBanner();
+                    return line === undefined ? null : (
+                      <View class="mb-4">
+                        <Notice text={line} testID="status-notice" />
+                      </View>
+                    );
+                  }}
                   {() => {
                     const workState = working.loaded();
                     if (workState.state !== "loaded" || workState.value.tasks.length === 0) return null;
@@ -1021,6 +1067,19 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       restoredScroll = true;
       const y = tasksMemory.get(scopeKey)?.scrollY ?? 0;
       if (y > 0) scrollRef?.scrollTo({ y, animated: false });
+    }
+  });
+
+  let lastReset = props.reset?.() ?? 0;
+  effect(() => {
+    const tick = props.reset?.() ?? 0;
+    if (tick !== lastReset) {
+      lastReset = tick;
+      filter.set("all");
+      tasksMemory.set(scopeKey, { filter: "all", scrollY: 0 });
+      scrollRef?.scrollTo({ y: 0, animated: false });
+      reload();
+      queued.reload();
     }
   });
 
