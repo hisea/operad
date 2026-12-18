@@ -10,10 +10,10 @@ import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
-import { ago, checksFailed, groupByState, shortModel, tasksTableColumns } from "../src/logic/steps";
+import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
-import { Button as UiButton, Column, FRAME, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { Button as UiButton, Column, FRAME, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -39,6 +39,7 @@ export interface PageProps {
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
   readonly reset?: () => number;
+  readonly sidebarClosed?: () => boolean;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -46,7 +47,7 @@ export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
 /** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
-const tasksMemory = new Map<string, { filter: TaskState | "all"; scrollY: number }>();
+const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number }>();
 
 type Loaded<T> =
   | { readonly state: "loading" }
@@ -57,6 +58,7 @@ type Loaded<T> =
 function load<T>(read: () => Promise<T>) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
   const reload = (): void => {
+    if (loaded().state === "failed") loaded.set({ state: "loading" });
     void read().then(
       (value) => loaded.set({ state: "loaded", value }),
       (error: unknown) => loaded.set({ state: "failed", message: messageOf(error) }),
@@ -121,13 +123,24 @@ export function TaskBreadcrumb(props: { readonly owner: string; readonly id: str
   );
 }
 
-function Rows<T>(props: { readonly loaded: () => Loaded<T>; readonly rows: (value: T) => readonly unknown[]; readonly children: (value: T) => JSX.Element }) {
+function Rows<T>(props: {
+  readonly loaded: () => Loaded<T>;
+  readonly onRetry?: () => void;
+  readonly rows: (value: T) => readonly unknown[];
+  readonly children: (value: T) => JSX.Element;
+}) {
   return (
     <View class="gap-2.5">
       {() => {
         const loaded = props.loaded();
         if (loaded.state === "loading") return <View class="px-3 pt-2"><Weak text="…" /></View>;
-        if (loaded.state === "failed") return <View class="px-3 pt-2"><Problem text={loaded.message} /></View>;
+        if (loaded.state === "failed") {
+          return (
+            <View class="px-3 pt-2">
+              <LoadFailed testID="load-error" retryTestID="retry-load" text={loaded.message} {...(props.onRetry === undefined ? {} : { onRetry: props.onRetry })} />
+            </View>
+          );
+        }
         if (props.rows(loaded.value).length === 0) return <View class="px-3 pt-2 pb-0.5"><Weak text={WORDS.empty} /></View>;
         return props.children(loaded.value);
       }}
@@ -217,7 +230,7 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-12) border border-edge bg-sheet p-[5px] shadow-lg"
+      popupClass="w-[176px] rounded-(--radius-14) border border-edge bg-sheet p-1.5 shadow-lg"
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
@@ -232,7 +245,7 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          class="w-full rounded-[7px] px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
+          class="w-full rounded-(--radius-8) px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
         >
           <Text class="text-[13px] leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
@@ -341,7 +354,7 @@ export function useTaskControls(options: {
 
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
@@ -366,7 +379,7 @@ export function useTaskControls(options: {
 
   const tableActions = (): JSX.Element => {
     const task = options.task();
-    const available = taskActions(task.state);
+    const available = taskActions(task.state, task.step);
     if (available.length === 0) return <View class="w-[84px] shrink-0" />;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("runChecksAgain")) {
@@ -450,6 +463,34 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
   );
 }
 
+/** A bounded, internally scrolling check log (about 12 lines tall) that opens at the end where failed tests appear. */
+function CheckLog(props: { readonly logTail: string }) {
+  let scrollRef: ScrollRef | undefined;
+  let scrolledFor: string | undefined;
+  const scrollToBottom = (): void => {
+    if (scrolledFor === props.logTail) return;
+    scrolledFor = props.logTail;
+    scrollRef?.scrollToEnd({ animated: false });
+  };
+  return (
+    <Scroll
+      ref={(el) => {
+        scrollRef = el;
+      }}
+      testID="check-log-scroll"
+      class="max-h-[240px]"
+      contentClass="pl-[22px]"
+    >
+      <View onLayout={scrollToBottom}>
+        <Text testID="check-log" class="font-mono text-[13px] leading-5 text-mid">
+          {props.logTail}
+        </Text>
+        <View testID="check-log-end" class="h-px" />
+      </View>
+    </Scroll>
+  );
+}
+
 /**
  * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
  * Checks (passed/failed, plus failure details card when failed) and "After it"
@@ -483,16 +524,14 @@ export function TaskMetadata(props: { readonly check?: CheckResult; readonly dep
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-2 rounded-(--radius-12) bg-fill px-4 py-3.5">
+        <View testID="check-failure" class="gap-2 rounded-(--radius-14) bg-fill px-4 py-3.5">
           {check.reason === undefined ? null : (
-            <View class="flex-row items-center gap-2">
+            <View testID="check-reason" class="flex-row items-center gap-2">
               <Icon name="x" color={token("err")} size={14} />
               <Text class="flex-1 text-sm font-medium text-ink">{check.reason}</Text>
             </View>
           )}
-          {check.logTail === undefined ? null : (
-            <Text class="pl-[22px] font-mono text-[13px] leading-5 text-mid">{check.logTail}</Text>
-          )}
+          {check.logTail === undefined ? null : <CheckLog logTail={check.logTail} />}
         </View>
       ) : null}
     </View>
@@ -577,13 +616,11 @@ export function QuestionCard(props: { readonly chat: string; readonly question: 
             onSubmit={() => void send({ choices: picked(), text: text() })}
             class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          {question.multiple === true || choices.length === 0 ? (
-            <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
-          ) : null}
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : question.multiple === true ? (
         <View class="flex-row justify-end px-1">
-          <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : null}
       {() => {
@@ -685,13 +722,13 @@ function TableRow(props: {
   };
   const model = shortModel(task.model);
   return (
-    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-10) px-3.5 hover:bg-fill">
+    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-8) px-3.5 hover:bg-fill">
       <View class="min-h-(--size-table-row) flex-row items-center gap-4">
         <BaseButton
           testID={`open:${task.id}`}
           accessibilityLabel={task.title ?? task.id}
           onPress={() => open()}
-          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-6) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
+          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-8) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
         >
           <View class="min-w-0 flex-1">
             <Text testID={`title:${task.id}`} class="text-sm leading-5 font-medium text-ink line-clamp-1">
@@ -733,8 +770,8 @@ function TableRow(props: {
   );
 }
 
-function tableAvailableWidth(): number {
-  const sidebar = FRAME.sidebarWidthPx(isNarrow());
+function tableAvailableWidth(closed: boolean): number {
+  const sidebar = FRAME.sidebarWidthPx(closed);
   return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80));
 }
 
@@ -821,7 +858,7 @@ function InboxTaskSheet(props: {
             {task === undefined ? null : (
               <View>
                 {() => {
-                  const check = props.checkOf(task);
+                  const check = visibleCheck(task, props.checkOf(task));
                   const deps = props.dependentsOf(task.id);
                   return <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />;
                 }}
@@ -872,7 +909,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     }
   });
 
-  const { loaded, set } = load(async () => {
+  const { loaded, reload, set } = load(async () => {
     const inbox = await props.client.readInbox();
     props.onRead(inbox);
     const pendingTasks = inbox.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
@@ -908,7 +945,15 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
 
   const list = (): JSX.Element => (
     <ListColumn heading={WORDS.inbox} count={items().length}>
-      <Rows loaded={loaded} rows={(inbox) => inbox.items}>
+      <Rows
+        loaded={loaded}
+        onRetry={() => {
+          reload();
+          working.reload();
+          queued.reload();
+        }}
+        rows={(inbox) => inbox.items}
+      >
         {({ items: all }) => (
           <View class="gap-2.5">
             {groupInboxItems(all, nameOf).map((group) => (
@@ -1013,7 +1058,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
       {() => {
         const state = loaded();
         if (state.state === "loaded" && state.value.items.length === 0) {
-          const cols = tasksTableColumns(tableAvailableWidth());
+          const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
           return (
             <Sheet>
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-10 pt-[26px] pb-8">
@@ -1062,13 +1107,11 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   );
 }
 
-const FILTERS: readonly (TaskState | "all")[] = ["all", "pending", "working", "queued", "done", "closed"];
-
 /** Tasks, of every project and bot or of one: a full-width table (up to 1120px) grouped by state on the sheet. */
 export function TasksPage(props: PageProps & { readonly project?: string; readonly bot?: string }) {
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
-  const filter = signal<TaskState | "all">(saved?.filter ?? "all");
+  const filter = signal<TasksFilter>(saved?.filter ?? "active");
   const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
   const checks = useCheckCache(props.client);
   let scrollRef: ScrollRef | undefined;
@@ -1079,7 +1122,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     return {
       ...(props.project === undefined ? {} : { project: props.project }),
       ...(props.bot === undefined ? {} : { bot: props.bot }),
-      ...(state === "all" ? {} : { state }),
+      ...(state === "active" ? {} : { state }),
     };
   };
   const { loaded, reload, set } = load(async () => {
@@ -1107,9 +1150,9 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     const tick = props.reset?.() ?? 0;
     if (tick !== lastReset) {
       lastReset = tick;
-      filter.set("all");
+      filter.set("active");
       statusNotice.set(undefined);
-      tasksMemory.set(scopeKey, { filter: "all", scrollY: 0 });
+      tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
       scrollRef?.scrollTo({ y: 0, animated: false });
       reload();
       queued.reload();
@@ -1142,9 +1185,10 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
             <Title text={owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`} />
             <View class="flex-1" />
             <Tabs
-              options={FILTERS}
+              trackTestID="tasks-filter"
+              options={TASKS_FILTERS}
               chosen={filter}
-              label={(state) => (state === "all" ? WORDS.allTasks : STATE_WORDS[state])}
+              label={(state) => (state === "active" ? WORDS.active : STATE_WORDS[state])}
               testID={(state) => `filter:${state}`}
               onChoose={(state) => {
                 filter.set(state);
@@ -1155,14 +1199,22 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               }}
             />
           </View>
-          <Rows loaded={loaded} rows={(list) => list.tasks}>
+          <Rows
+            loaded={loaded}
+            onRetry={() => {
+              reload();
+              queued.reload();
+            }}
+            rows={(list) => filterTasks(list.tasks, filter())}
+          >
             {({ tasks }) => {
-              const cols = tasksTableColumns(tableAvailableWidth());
+              const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
               const waitingPool = queuedTasks();
               const activeNotice = statusNotice();
+              const visible = filterTasks(tasks, filter());
               return (
                 <View>
-                  {groupByState(tasks).map((group) => (
+                  {groupByState(visible).map((group) => (
                     <View testID={`group:${group.state}`}>
                       <View class="flex-row items-center gap-2 pt-5 pb-1.5">
                         <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS[group.state]}</Text>
@@ -1215,7 +1267,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     }
   });
 
-  const { loaded } = load(async () => {
+  const { loaded, reload } = load(async () => {
     const list = await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id });
     checks.ensure(list.tasks);
     return list;
@@ -1241,7 +1293,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         ) : undefined
       }
     >
-      <Rows loaded={loaded} rows={(list) => list.tasks}>
+      <Rows loaded={loaded} onRetry={reload} rows={(list) => list.tasks}>
         {({ tasks }) => (
           <View class="gap-2.5">
             {groupByState(tasks)

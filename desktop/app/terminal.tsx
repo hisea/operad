@@ -12,7 +12,7 @@ import { shownOf, terminalName, type Terminals } from "../src/logic/terminals";
 import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { currentTheme } from "./theme";
-import { Button, Icon, Problem as Refusal, Weak as Muted } from "./ui";
+import { Button, Icon, LoadFailed, Problem as Refusal, Weak as Muted } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
 function TerminalScreenView(props: { readonly terminals: Terminals; readonly id: string }) {
@@ -98,7 +98,13 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
         props.version();
         const load = props.terminals().load();
         if (load.state === "loading") return <Muted text="…" />;
-        if (load.state === "failed") return <Refusal text={load.message} />;
+        if (load.state === "failed") {
+          return (
+            <View class="px-4">
+              <LoadFailed testID="terminals-error" retryTestID="retry-terminals" text={load.message} onRetry={() => void props.terminals().reload()} />
+            </View>
+          );
+        }
         const list = props.terminals().list();
         const shown = shownOf(list, chosen());
         if (shown === undefined) return <Muted text={WORDS.empty} />;

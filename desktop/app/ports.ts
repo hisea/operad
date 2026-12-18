@@ -11,7 +11,16 @@ import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { Choice } from "../src/logic/host";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
-import { askedOf, choiceOf, settingsFileIn, settingsFolderOf, withAsked, withChoice } from "../src/logic/settings";
+import {
+  askedOf,
+  choiceOf,
+  settingsFileIn,
+  settingsFolderOf,
+  sidebarClosedOf,
+  withAsked,
+  withChoice,
+  withSidebarClosed,
+} from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
 import { runOperad } from "./operad";
 
@@ -44,6 +53,17 @@ async function writeSettings(text: string): Promise<void> {
   const { folder, file } = await settingsFile();
   await mkdir(folder, { recursive: true });
   await writeFile(file, text);
+}
+
+let settingsChain: Promise<void> = Promise.resolve();
+
+async function updateSettings(change: (current: string | undefined) => string): Promise<void> {
+  const run = settingsChain.then(async () => {
+    const current = await readSettings();
+    await writeSettings(change(current));
+  });
+  settingsChain = run.catch(() => undefined);
+  await run;
 }
 
 /** Runs `operad` in the home folder; undefined when no absolute PATH folder has it. */
@@ -85,7 +105,7 @@ async function local(ask: boolean): Promise<LocalResult> {
       readServeFile: serveFile,
       operad,
       ask: async () => {
-        await writeSettings(withAsked(await readSettings()));
+        await updateSettings(withAsked);
         return askToRegister();
       },
       keychain,
@@ -101,9 +121,19 @@ export async function mayAsk(): Promise<boolean> {
   return !askedOf(await readSettings());
 }
 
+/** Whether the sidebar is saved as closed in `desktop.json`. */
+export async function readSidebarClosed(): Promise<boolean> {
+  return sidebarClosedOf(await readSettings());
+}
+
+/** Persists the sidebar choice in `desktop.json`, keeping every other key. */
+export async function writeSidebarClosed(closed: boolean): Promise<void> {
+  await updateSettings((current) => withSidebarClosed(current, closed));
+}
+
 export const sessionPorts: SessionPorts = {
   readChoice: async (): Promise<Choice> => choiceOf(await readSettings()),
-  writeChoice: async (choice) => writeSettings(withChoice(await readSettings(), choice)),
+  writeChoice: async (choice) => updateSettings((current) => withChoice(current, choice)),
   keychain,
   local,
   fetch: (url, init) => fetch(url, init),

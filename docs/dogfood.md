@@ -177,9 +177,12 @@ channel messages.
 4. Stop the old task so two workers cannot change the same branch: close it in
    the old system or pause it there. Do not run the old and new task on the
    same checkout at once.
-5. Follow the new task with `read_task` and `list_inbox`. When it waits for
-   acceptance, open a review in the `review` queue, read it, and reply with
-   what to change or accept it when the review has no open major finding.
+5. Follow the new task with `read_task` and `list_inbox`. The server opens the
+   review in the `review` queue itself after the checks pass; the task shows
+   `working` at step `review` and stays out of the inbox while the review is
+   queued or working. Read the review when it ends, then reply with what to
+   change or accept the task when the review has no open major finding. Without
+   a `review` setting, open a review yourself before accepting.
 
 Move one task first and watch it reach `done`. Then open new work only in the
 new server, and move the remaining tasks over one at a time. Keep the old

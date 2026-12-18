@@ -117,6 +117,13 @@ function requireText(value: unknown, label: string): string {
   return value;
 }
 
+function oneLine(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function normalizeRules(
   input: TaskRuleInput,
   defaultQueue: string,
@@ -169,9 +176,42 @@ function mergesOnStart(task: Task): boolean {
   );
 }
 
-/** Working and checking hold a queue place; a merge does not (D8). */
+/** Working and checking hold a queue place; a merge and a review do not (D8). */
 function holdsPlace(task: Task): boolean {
-  return task.state === "working" && task.step !== "merge";
+  return task.state === "working" && task.step !== "merge" && task.step !== "review";
+}
+
+function isOpenReview(task: Task | undefined): boolean {
+  return (
+    task !== undefined &&
+    task.review !== undefined &&
+    (task.state === "queued" || task.state === "working") &&
+    task.reviewCancelled !== true &&
+    task.reviewHandled !== true
+  );
+}
+
+function latestAutomaticReviewOf(
+  tasks: Iterable<Task>,
+  taskId: string,
+): Task | undefined {
+  let latest: Task | undefined;
+  for (const candidate of tasks) {
+    if (candidate.review?.of !== taskId || candidate.reviewAutomatic !== true) continue;
+    if (latest === undefined || newerTask(candidate, latest)) latest = candidate;
+  }
+  return latest;
+}
+
+function waitingForReview(task: Task, now: number, reason: string): Task {
+  return changeTask(task, now, {
+    state: "pending",
+    step: undefined,
+    reason,
+    agent: undefined,
+    agentModel: undefined,
+    mergingRevision: undefined,
+  });
 }
 
 function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
@@ -357,6 +397,7 @@ class TaskService implements Tasks {
     this.homeAgents = this.agentSettingsFrom(options);
     this.limiter =
       providedLimiter ?? new AgentLimiter({ settings: this.homeAgents });
+    this.restoreReviewStates();
     this.reconcileWorkingAgents();
   }
 
@@ -370,9 +411,57 @@ class TaskService implements Tasks {
     );
   }
 
+  private restoreReviewStates(): void {
+    const map = taskMap(this.store);
+    const now = this.clock();
+    const changed = new Map<string, Task>();
+    for (const task of map.values()) {
+      if (task.review !== undefined) continue;
+      const latest = latestAutomaticReviewOf(map.values(), task.id);
+      if (
+        task.state === "pending" &&
+        task.reason === "waiting for acceptance" &&
+        isOpenReview(latest)
+      ) {
+        changed.set(
+          task.id,
+          changeTask(task, now, {
+            state: "working",
+            step: "review",
+            reason: undefined,
+            agent: undefined,
+            agentModel: undefined,
+            mergingRevision: undefined,
+          }),
+        );
+        continue;
+      }
+      if (task.state !== "working" || task.step !== "review") continue;
+      if (latest === undefined) {
+        changed.set(task.id, waitingForReview(task, now, "review could not be opened"));
+        continue;
+      }
+      if (latest.state === "closed") {
+        changed.set(task.id, waitingForReview(task, now, "the review was closed"));
+        continue;
+      }
+      if (latest.state === "pending") {
+        const why = latest.reason === undefined ? "the review stopped" : oneLine(latest.reason);
+        changed.set(task.id, waitingForReview(task, now, `review failed: ${why}`));
+        continue;
+      }
+      if (latest.state === "done" && latest.reviewCancelled === true) {
+        changed.set(task.id, waitingForReview(task, now, "waiting for acceptance"));
+      }
+    }
+    for (const task of changed.values()) {
+      saveTask(this.store, task, "tasks:review-restore");
+    }
+  }
+
   private reconcileWorkingAgents(): void {
     for (const task of this.list({ state: "working" })) {
-      if (task.agent === undefined || task.step === "merge") continue;
+      if (task.agent === undefined || task.step === "merge" || task.step === "review") continue;
       const place = this.limiter.restore(task.agent, task.id);
       this.agentPlaces.set(task.id, place);
     }
@@ -1035,6 +1124,21 @@ class TaskService implements Tasks {
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     this.abortActive(id);
+    if (task.state === "working" && task.step === "review") {
+      // A review holds no place and no agent: a reply returns the task to its queue.
+      const map = taskMap(this.store);
+      const queued = changeTask(withMessage, now, {
+        state: "queued",
+        step: undefined,
+        reason: undefined,
+        agent: undefined,
+        mergingRevision: undefined,
+      });
+      const next = this.refreshDependencyState(queued, map, now);
+      const saved = saveTask(this.store, next, "tasks:reply");
+      this.leaveWorking(id);
+      return saved;
+    }
     if (task.state === "working" && task.step === "merge") {
       // A merge holds no place: a reply stops it and returns the task to its queue.
       const preparing = task.prepareAgain === true;
@@ -1691,7 +1795,8 @@ class TaskService implements Tasks {
       throw new TaskRuleError('an acceptance must come from "person", "opener" or "server"');
     }
     const task = this.requireTask(id);
-    if (task.state !== "pending") {
+    const inReview = task.state === "working" && task.step === "review";
+    if (task.state !== "pending" && !inReview) {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
     if (task.proposed === true) {
@@ -1918,9 +2023,34 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:review-findings");
   }
 
+  reviewStarted(id: string): Task {
+    const task = this.requireTask(id);
+    if (task.state === "working" && task.step === "review") return task;
+    if (task.state !== "pending" || task.reason !== "waiting for acceptance") {
+      throw new TaskStateError(`task "${id}" is not waiting for acceptance`);
+    }
+    const next = changeTask(task, this.clock(), {
+      state: "working",
+      step: "review",
+      reason: undefined,
+      agent: undefined,
+      agentModel: undefined,
+      mergingRevision: undefined,
+    });
+    const saved = saveTask(this.store, next, "tasks:review-started");
+    this.leaveWorking(id);
+    return saved;
+  }
+
   reviewWait(id: string, reason: string): Task {
     const task = this.requireTask(id);
     const text = requireText(reason, "reason");
+    if (task.state === "working" && task.step === "review") {
+      const next = waitingForReview(task, this.clock(), text);
+      const saved = saveTask(this.store, next, "tasks:review-wait");
+      this.leaveWorking(id);
+      return saved;
+    }
     if (task.state !== "pending" || task.reason === text) return task;
     const next = changeTask(task, this.clock(), { reason: text });
     return saveTask(this.store, next, "tasks:review-wait");

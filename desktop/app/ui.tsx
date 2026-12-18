@@ -7,16 +7,19 @@ import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, type IconName } from "../src/logic/icons";
+import { railItemLabel } from "../src/logic/sidebar";
 import { stepBars, type Bar } from "../src/logic/steps";
-import { STATE_WORDS } from "../src/logic/words";
+import { STATE_WORDS, WORDS } from "../src/logic/words";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
 
-/** Frame and list surface classes in one place (commit f7fe18f: glass sidebar, one sheet, tinted rows). */
+/** Frame and list surface classes in one place: one glass surface on macOS (solid ground elsewhere), one sheet, tinted rows. */
 export const FRAME = {
-  glass: "bg-ground/74",
-  sidebarWidthPx: (narrow: boolean): number => (narrow ? 72 : 196),
-  sidebarWidth: (narrow: boolean): string => (narrow ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
+  glass: "bg-ground/68",
+  solid: "bg-ground",
+  windowGround: (os: string): string => (os === "macos" ? FRAME.glass : FRAME.solid),
+  sidebarWidthPx: (closed: boolean): number => (closed ? 72 : 196),
+  sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
   sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet",
   listDivider: "border-r border-edge",
   rowSelected: "bg-ink/4 border border-edge",
@@ -154,7 +157,11 @@ export function GroupLabel(props: { readonly text: string; readonly count?: numb
   );
 }
 
-/** A page of the sidebar: weak, or a hov pill with ink text when it is the current page. No color, no badge; a count of what waits. */
+/**
+ * A page of the sidebar: weak, or a hov pill with ink text when it is the
+ * current page. When closed (`rail`), shows the icon only (or `initial` in a
+ * square for projects), with a `now` dot in place of a non-zero count.
+ */
 export function SidebarItem(props: {
   readonly label: string;
   readonly icon: IconName;
@@ -162,46 +169,78 @@ export function SidebarItem(props: {
   readonly onPress: () => void;
   readonly testID: string;
   readonly count?: number;
-  readonly narrow?: boolean;
+  readonly rail?: boolean;
+  readonly initial?: string;
 }) {
   return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      selected={props.on}
-      onPress={props.onPress}
-      class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${props.narrow === true ? "justify-center" : ""} ${props.on ? "bg-hov" : "hover:bg-hov"}`}
-    >
-      <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
-      {props.narrow === true ? null : (
-        <Text class={`line-clamp-1 flex-1 text-[13px] ${props.on ? "font-medium text-ink" : "text-weak"}`}>
-          {props.label}
-        </Text>
-      )}
-      {props.narrow === true || props.count === undefined || props.count === 0 ? null : (
-        <Text class="text-xs font-medium tabular-nums text-ink">{String(props.count)}</Text>
-      )}
-    </BaseButton>
+    <View>
+      {() => {
+        const hasCount = props.count !== undefined && props.count > 0;
+        if (props.rail === true) {
+          return (
+            <BaseButton
+              testID={props.testID}
+              accessibilityLabel={railItemLabel(props.label, props.count)}
+              selected={props.on}
+              onPress={props.onPress}
+              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+            >
+              {props.initial === undefined ? (
+                <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
+              ) : (
+                <View
+                  testID={`initial:${props.testID}`}
+                  class={`size-5 items-center justify-center rounded-(--radius-6) border-[1.5px] ${props.on ? "border-ink" : "border-weak"}`}
+                >
+                  <Text class={`text-xs leading-none font-semibold ${props.on ? "text-ink" : "text-weak"}`}>{props.initial}</Text>
+                </View>
+              )}
+              {hasCount ? <View testID={`dot:${props.testID}`} class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-now" /> : null}
+            </BaseButton>
+          );
+        }
+        return (
+          <BaseButton
+            testID={props.testID}
+            accessibilityLabel={props.label}
+            selected={props.on}
+            onPress={props.onPress}
+            class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+          >
+            <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
+            <Text class={`line-clamp-1 flex-1 text-[13px] ${props.on ? "font-medium text-ink" : "text-weak"}`}>
+              {props.label}
+            </Text>
+            {hasCount ? <Text class="text-xs font-medium tabular-nums text-ink">{String(props.count)}</Text> : null}
+          </BaseButton>
+        );
+      }}
+    </View>
   );
 }
 
-/** Filters as quiet tabs: the chosen one on fill. */
+/** Filters as pill tabs in a 1px edge-outlined track (radius 17, 3px padding; buttons 28px tall, radius 14). */
 export function Tabs<T extends string>(props: {
   readonly options: readonly T[];
   readonly chosen: () => T;
   readonly label: (option: T) => string;
   readonly onChoose: (option: T) => void;
   readonly testID: (option: T) => string;
+  readonly trackTestID?: string;
 }) {
   return (
-    <View role="tablist" class="flex-row gap-0.5">
+    <View
+      testID={props.trackTestID}
+      role="tablist"
+      class="flex-row items-center gap-0.5 rounded-[17px] border border-edge p-[3px]"
+    >
       {props.options.map((option) => (
         <BaseButton
           role="tab"
           testID={props.testID(option)}
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
-          class={`h-7 justify-center rounded-(--radius-8) px-[11px] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-fill" : "hover:bg-fill/50"}`}
+          class={`h-7 justify-center rounded-(--radius-14) px-[13px] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-fill" : ""}`}
         >
           <Text class={`text-[13px] ${props.chosen() === option ? "font-medium text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </BaseButton>
@@ -213,7 +252,7 @@ export function Tabs<T extends string>(props: {
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */
 export function Notice(props: { readonly text: string; readonly risk?: boolean; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
-    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-12) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
+    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-14) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
       <Text class="flex-1 text-sm font-medium text-ink">{props.text}</Text>
       {props.children}
     </View>
@@ -232,7 +271,7 @@ export function FormField(props: {
   return (
     <View class="gap-[7px]">
       <Text class="text-[13px] font-medium text-ink">{props.label}</Text>
-      <View class={`h-(--size-control-input) justify-center rounded-(--radius-10) px-[13px] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
+      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[13px] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
         <Input
           testID={props.testID}
           accessibilityLabel={props.label}
@@ -252,6 +291,28 @@ export function Problem(props: { readonly text: string }) {
     <Text role="alert" class="text-[13px] text-err">
       {props.text}
     </Text>
+  );
+}
+
+/** A failed load: the failure's message beside a quiet "Try again" button when a retry is given. */
+export function LoadFailed(props: {
+  readonly text: string;
+  readonly onRetry?: () => void;
+  readonly testID?: string;
+  readonly retryTestID?: string;
+}) {
+  return (
+    <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
+      <Problem text={props.text} />
+      {props.onRetry === undefined ? null : (
+        <Button
+          label={WORDS.tryAgain}
+          kind="fill"
+          onPress={props.onRetry}
+          {...(props.retryTestID === undefined ? {} : { testID: props.retryTestID })}
+        />
+      )}
+    </View>
   );
 }
 

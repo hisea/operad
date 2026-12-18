@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, checksFailed, groupByState, shortModel, stepBars, tasksTableColumns } from "../../src/logic/steps";
+import { ago, checksFailed, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -15,6 +15,7 @@ const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummar
 
 test("the four bars follow the state, the step, and check.passed (never reason words)", () => {
   expect(stepBars(task("a", "working", { step: "check" }))).toEqual(["done", "done", "now", "todo"]);
+  expect(stepBars(task("a", "working", { step: "review" }))).toEqual(["done", "done", "done", "now"]);
   expect(stepBars(task("a", "working"))).toEqual(["now", "todo", "todo", "todo"]);
   expect(stepBars(task("a", "pending", { reason: "Waiting for acceptance" }))).toEqual(["done", "done", "done", "todo"]);
   // Reason text alone never marks check as failed; only check.passed === false does.
@@ -25,6 +26,17 @@ test("the four bars follow the state, the step, and check.passed (never reason w
   expect(stepBars(task("a", "pending", { reason: "Checks failed" }), { passed: true, current: true })).toEqual(["done", "done", "done", "todo"]);
   expect(stepBars(task("a", "done"))).toEqual(["done", "done", "done", "done"]);
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
+});
+
+test("visibleCheck hides an earlier failed check while the task is working again", () => {
+  const failed = { passed: false, current: true, reason: "test failed", logTail: "FAIL line 1" };
+  const passed = { passed: true, current: true };
+  expect(visibleCheck(task("a", "working", { step: "work" }), failed)).toBeUndefined();
+  expect(visibleCheck(task("a", "working", { step: "check" }), failed)).toBeUndefined();
+  expect(visibleCheck(task("a", "working", { step: "merge" }), passed)).toEqual(passed);
+  expect(visibleCheck(task("a", "pending"), failed)).toEqual(failed);
+  expect(visibleCheck(task("a", "pending"), passed)).toEqual(passed);
+  expect(visibleCheck(task("a", "pending"), undefined)).toBeUndefined();
 });
 
 test("shortModel returns the part after the last slash", () => {
@@ -65,4 +77,19 @@ test("the table groups by state: pending, working, queued, done, closed; newest 
     ["queued", ["q"]],
     ["done", ["d"]],
   ]);
+});
+
+test("Tasks filters put Active first and exclude Done and Closed from Active", () => {
+  expect(TASKS_FILTERS).toEqual(["active", "pending", "working", "queued", "done", "closed"]);
+  const all = [
+    task("p", "pending"),
+    task("w", "working"),
+    task("q", "queued"),
+    task("d", "done"),
+    task("c", "closed"),
+  ];
+  expect(filterTasks(all, "active").map((one) => one.id)).toEqual(["p", "w", "q"]);
+  expect(filterTasks(all, "done").map((one) => one.id)).toEqual(["d"]);
+  expect(filterTasks(all, "closed").map((one) => one.id)).toEqual(["c"]);
+  expect(filterTasks([task("d", "done"), task("c", "closed")], "active")).toEqual([]);
 });
