@@ -1202,3 +1202,11 @@ merge.
 | 261217-89pa-M16 | src/chats/items.ts | did not merge consecutive thinking pieces into one item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
 | 261217-89pa-M17 | ios/Operad/Pages/ChatModel.swift | changed the running reply on a live item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
 | 261217-89pa-M18 | ios/Operad/API/OperadAPI.swift | made ChatEvent throw on an item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
+| 261218-de9x-M1 | docs/tla/Chains.tla | dropped the passed/override guard from MergeDo | TLC ChainsMC.cfg › Invariant CheckedOnMain is violated (318 states generated) |
+| 261218-de9x-M2 | docs/tla/Chains.tla | did not clear the old link from active in OpenNext | TLC ChainsMC.cfg › Invariant OneLinkRunning is violated (27 states generated) |
+| 261218-de9x-M3 | docs/tla/Chains.tla | made Crash add a nextOpens count for a running link | TLC ChainsMC.cfg › Invariant OneOpenPerEnd is violated (35 states generated) |
+| 261218-de9x-M4 | docs/tla/Chains.tla | recorded base instead of head as the last review's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (1,094 states generated) |
+| 261218-de9x-M5 | docs/tla/Chains.tla | recorded base instead of head as the last person approval's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (908 states generated) |
+| 261218-de9x-M6 | docs/tla/Chains.tla | left rounds unchanged in QueueAt so rework never runs out | TLC ChainsMC3.cfg › Temporal properties were violated (Liveness; 8,918 states generated, 2,722 distinct) |
+| 261218-de9x-M7 | docs/tla/Chains.tla | kept the old link's held place in OpenNext | TLC ChainsMC.cfg › Invariant NoPlaceBetweenLinks is violated (27 states generated) |
+| 261218-de9x-M8 | docs/tla/Chains.tla | dropped the queue capacity guard from StartInternal | TLC ChainsMC.cfg › Invariant QueueCap is violated (23 states generated) |
