@@ -32,6 +32,20 @@ describe("the chat page's rows", () => {
     expect(chatRows(view).map((row) => row.key)).toEqual(["question:q2", "ended:q1", "output", "message:m2", "message:m1"]);
   });
 
+  test("have a reply row for steps alone, before any words, with the steps in its pieces", () => {
+    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
+    expect(chatRows(view).map((row) => row.key)).toEqual(["output", "message:m1"]);
+    view = applyEvent(view, { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "b.ts", result: "ok" } } });
+    const row = chatRows(view)[0];
+    expect(row?.kind === "output" && row.pieces.map((piece) => piece.kind === "run" && piece.run.steps)).toEqual([2]);
+    expect(row?.kind === "output" && row.index).toBe(1);
+  });
+
+  test("place each message by its index in the chat", () => {
+    const view = chatView(chat());
+    expect(chatRows(view).map((row) => row.kind === "message" && row.index)).toEqual([0]);
+  });
+
   test("have no reply row once the agent's message came", () => {
     let view = applyEvent(chatView(chat()), { data: { type: "output", from: 0, text: "Rea" } });
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m2", text: "Read." }) } });
