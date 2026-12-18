@@ -800,9 +800,16 @@ mod tests {
 
     #[test]
     fn rejects_missing_or_wrong_secret_with_403_before_dialling() {
-        let upstream = TcpListener::bind("127.0.0.1:0").expect("bind mock");
-        let dialer = Arc::new(DirectTcpDialer::new(upstream.local_addr().unwrap()));
-        let proxy = LoopbackProxy::start(dialer.clone()).expect("start proxy");
+        let dialed = Arc::new(Mutex::new(Vec::<(String, u16)>::new()));
+        struct RecordingFailingDialer(Arc<Mutex<Vec<(String, u16)>>>);
+        impl UpstreamDialer for RecordingFailingDialer {
+            fn dial(&self, host: &str, port: u16) -> io::Result<DialedUpstream> {
+                self.0.lock().unwrap().push((host.to_string(), port));
+                Err(io::Error::new(io::ErrorKind::ConnectionRefused, "should not dial"))
+            }
+        }
+        let proxy = LoopbackProxy::start(Arc::new(RecordingFailingDialer(dialed.clone())))
+            .expect("start proxy");
 
         let no_secret = send_raw_http(
             proxy.addr(),
@@ -816,7 +823,7 @@ mod tests {
         );
         assert!(wrong_secret.starts_with("HTTP/1.1 403 Forbidden"));
         assert!(
-            dialer.dialed.lock().unwrap().is_empty(),
+            dialed.lock().unwrap().is_empty(),
             "unauthorized request must never dial upstream"
         );
         proxy.shutdown();
