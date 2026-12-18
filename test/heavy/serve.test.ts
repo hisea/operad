@@ -4,10 +4,13 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { operadClient } from "../../desktop/src/api/operad-api.ts";
+import { main, SERVE_STOP_POLL_MS } from "../../src/cli/main.ts";
+import type { ServiceHost } from "../../src/cli/service.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
+  manualClock,
   tempRoot,
   waitForFile,
   waitForGone,
@@ -17,6 +20,16 @@ import {
 afterAll(cleanupTempRoots);
 
 const BIN = join(import.meta.dir, "../../bin/operad.ts");
+
+const noService: ServiceHost = {
+  platform: "linux",
+  uid: 1,
+  userHome: "/nowhere",
+  run: () => Promise.resolve({ code: 1, out: "" }),
+  write: () => undefined,
+  remove: () => undefined,
+  exists: () => false,
+};
 
 function freePort(): number {
   const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
@@ -127,9 +140,31 @@ describe("operad serve", () => {
     const refused = await fetch(`http://127.0.0.1:${port}/v1/projects`, { headers: { authorization: `Bearer ${token}` } });
     expect(refused.status).toBe(401);
 
-    const stopped = await output(operad(home, ["serve", "stop"], port));
-    expect(stopped.out).toContain("stopped");
+    const clock = manualClock();
+    let stoppedOut = "";
+    let stoppedErr = "";
+    const stopping = main(["serve", "stop"], {}, {
+      home,
+      port,
+      clock,
+      io: {
+        write: (text) => {
+          stoppedOut += text;
+        },
+        error: (text) => {
+          stoppedErr += text;
+        },
+      },
+      host: noService,
+      platform: "linux",
+    });
+    await clock.when(() => clock.pending > 0);
     expect(await first.exited).toBe(0);
+    clock.advance(SERVE_STOP_POLL_MS);
+    expect(await stopping).toBe(0);
+    expect(stoppedOut).toContain("stopped");
+    expect(stoppedErr).not.toContain("still stopping");
+    expect(clock.pending).toBe(0);
     expect(existsSync(join(home, "serve.json"))).toBe(false);
 
     const again = await startServe(home, port);
