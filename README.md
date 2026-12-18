@@ -36,10 +36,11 @@ the server listens on:
 { "addresses": ["192.168.1.20"] }
 ```
 
-127.0.0.1 is always kept. Each other address must be a private address of this
-computer (10/8, 172.16/12, 192.168/16 or fc00::/7); `0.0.0.0`, `::`, a public
-address and an address this computer lacks stop the server from starting, with
-one line naming the address. Every address takes the same port. A request that
-arrives on one of them is not from this computer: terminals refuse it and every
-other request needs its token. `operad pair` with no `--url` uses the first
-listed address.
+127.0.0.1 is always kept. Each other address must be a loopback or private
+address of this computer (loopback, 10/8, 172.16/12, 192.168/16 or fc00::/7);
+`0.0.0.0`, `::`, a public address and an address this computer lacks stop the
+server from starting, with one line naming the address. Every address takes
+the same port. A request that arrives on one of them is not from this
+computer: terminals refuse it and every other request needs its token.
+`operad pair` with no `--url` uses the first private address (or 127.0.0.1 when
+there is none).

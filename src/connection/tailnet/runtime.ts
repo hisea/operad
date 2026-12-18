@@ -931,7 +931,7 @@ function logoutBackoffMs(failures: number): number {
 
 /** Strips control characters from text before it reaches a log line. */
 function cleanLogText(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "");
 }
 
 /** The description of a caller for the one refusal line. */
