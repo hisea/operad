@@ -1,6 +1,7 @@
 /** Validation and pure rules of a task's fields. */
 
 import { isRecord } from "../platform/support.ts";
+import type { ChainLink } from "./chain.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
 import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
 
@@ -195,3 +196,76 @@ export function nextRepeatTime(
   const steps = Math.floor((after - base) / start.everyMs) + 1;
   return base + steps * start.everyMs;
 }
+
+/** True for an agent link that is not a review (rule 1). */
+function isAgentLink(link: ChainLink): boolean {
+  return link.doer === "agent" && !link.reviews;
+}
+
+/** True for an agent link that changes files (rules 1 and 2). */
+function changesFiles(link: ChainLink): boolean {
+  return isAgentLink(link) && link.changes;
+}
+
+/**
+ * Rule 1: an exec failure or a review's critical or major finding goes back
+ * to the nearest earlier agent link that changes files; none means wait for
+ * the person.
+ */
+export function failureReturnTarget(
+  chain: readonly ChainLink[],
+  position: number,
+): number | undefined {
+  for (let index = Math.min(position - 1, chain.length - 1); index >= 0; index -= 1) {
+    const link = chain[index];
+    if (link !== undefined && changesFiles(link)) return index;
+  }
+  return undefined;
+}
+
+/**
+ * Rule 1: a person's reply at a person link goes back to the nearest earlier
+ * agent link, `changes: false` included (a plan can be redone); none means
+ * wait for the person.
+ */
+export function personReplyReturnTarget(
+  chain: readonly ChainLink[],
+  position: number,
+): number | undefined {
+  for (let index = Math.min(position - 1, chain.length - 1); index >= 0; index -= 1) {
+    const link = chain[index];
+    if (link !== undefined && isAgentLink(link)) return index;
+  }
+  return undefined;
+}
+
+/**
+ * Rules 2 and 3: after a return every link after the one returned to runs
+ * again; nothing runs again after the last link.
+ */
+export function linksRunAgainAfterReturn(
+  chain: readonly ChainLink[],
+  returnPosition: number | undefined,
+): readonly ChainLink[] {
+  if (returnPosition === undefined) return [];
+  if (returnPosition < 0) return [...chain];
+  return chain.slice(returnPosition + 1);
+}
+
+/**
+ * Rule 6: a person link is the last link and approves the merge; otherwise
+ * it approves only the next link.
+ */
+export function personLinkApprovesMerge(
+  chain: readonly ChainLink[],
+  position: number,
+): boolean {
+  const link = chain[position];
+  return link !== undefined && link.doer === "person" && position === chain.length - 1;
+}
+
+/** Aliases for the pure chain rules. */
+export const returnTargetForFailure = failureReturnTarget;
+export const returnTargetForPersonReply = personReplyReturnTarget;
+export const linksRunAgain = linksRunAgainAfterReturn;
+export const isPersonLinkLast = personLinkApprovesMerge;

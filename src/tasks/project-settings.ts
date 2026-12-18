@@ -5,7 +5,7 @@
  * is missing, so settings copied from the old repository still load.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { DEFAULT_AGENT_NAMES } from "../agents/settings.ts";
@@ -121,6 +121,41 @@ const ACCESS_LISTS = [
   "allowMcp",
 ] as const;
 
+/** Who a project kind hands work to: an agent, a command run, or a person. */
+export type ProjectKindDoer = "agent" | "exec" | "person";
+
+/** An agent kind: one agent in a queue works from a brief. */
+export interface AgentKindSettings {
+  readonly doer: "agent";
+  readonly queue: string;
+  readonly brief: string;
+  /** False when the agent reads only; `reviews: true` also makes it false. */
+  readonly changes: boolean;
+  /** True when its result is a findings list and it may only read. */
+  readonly reviews: boolean;
+  /** When "server", the server commits what the agent leaves. */
+  readonly commit?: "server" | undefined;
+  readonly then?: string | undefined;
+}
+
+/** An exec kind: the server runs commands in a queue with no agents. */
+export interface ExecKindSettings {
+  readonly doer: "exec";
+  readonly queue: string;
+  readonly run: readonly CheckCommand[];
+  readonly then?: string | undefined;
+}
+
+/** A person kind: the chain waits for the person. */
+export interface PersonKindSettings {
+  readonly doer: "person";
+  readonly person: true;
+  readonly then?: string | undefined;
+}
+
+/** One kind of link a project defines in its `kinds`. */
+export type ProjectKind = AgentKindSettings | ExecKindSettings | PersonKindSettings;
+
 /** The validated settings of one project, with every default filled. */
 export interface ProjectSettings {
   readonly defaultQueue: string;
@@ -149,6 +184,10 @@ export interface ProjectSettings {
   readonly acceptByPerson?: readonly string[] | undefined;
   /** Added to the access profile of every task agent of the project. */
   readonly access?: ProjectAccess | undefined;
+  /** The project's task kinds, when it defines a chain instead of the generated default. */
+  readonly kinds?: Readonly<Record<string, ProjectKind>> | undefined;
+  /** The kind a task starts with when it names none. */
+  readonly defaultKind?: string | undefined;
   readonly commandTimeoutSecs?: number | undefined;
   readonly stallSecs?: number | undefined;
   readonly check?: ProjectCheckSettings | undefined;
@@ -358,6 +397,8 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     ...(settings.openerMayAccept === true ? { openerMayAccept: true } : {}),
     acceptByPerson: settings.acceptByPerson ?? defaults.acceptByPerson,
     ...(settings.access === undefined ? {} : { access: settings.access }),
+    ...(settings.kinds === undefined ? {} : { kinds: settings.kinds }),
+    ...(settings.defaultKind === undefined ? {} : { defaultKind: settings.defaultKind }),
     commandTimeoutSecs: settings.commandTimeoutSecs ?? defaults.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     check: settings.check ?? defaults.check,
@@ -369,6 +410,9 @@ export const DEFAULT_PROJECT_SETTINGS: ResolvedProjectSettings = defaultProjectS
 
 /** The schema file name beside the module. */
 export const PROJECT_SCHEMA_FILE = "project.schema.json";
+
+/** The folder under a project that holds the brief files kinds name. */
+export const PROJECT_BRIEF_FOLDER = ".operad/brief";
 
 function fail(field: string, detail: string): never {
   throw new ProjectSettingsError(field, detail);
@@ -666,8 +710,195 @@ function queuesOf(raw: Record<string, unknown>): {
   return { queues, defaultQueue };
 }
 
+/** Options for reading a settings value. */
+export interface ValidateProjectSettingsOptions {
+  /** The project folder, when brief files can be checked on disk. */
+  readonly projectPath?: string | undefined;
+}
+
+function kindOf(
+  value: unknown,
+  name: string,
+  queues: Readonly<Record<string, QueueSettings>>,
+  projectPath: string | undefined,
+): ProjectKind {
+  const at = `kinds.${name}`;
+  if (!isRecord(value)) fail(at, "must be an object");
+  const raw = value;
+  if ("person" in raw && raw["person"] !== true) {
+    fail(`${at}.person`, "must be true for a person kind");
+  }
+  const hasBrief = "brief" in raw;
+  const hasRun = "run" in raw;
+  const isPerson = raw["person"] === true;
+  const doers = (hasBrief ? 1 : 0) + (hasRun ? 1 : 0) + (isPerson ? 1 : 0);
+  if (doers === 0) {
+    fail(
+      at,
+      "must have one doer: queue and brief for an agent kind, run and queue for an exec kind, or person: true for a person kind",
+    );
+  }
+  if (doers > 1) fail(at, "must have exactly one doer (agent, exec or person)");
+  const doer: ProjectKindDoer = hasBrief ? "agent" : hasRun ? "exec" : "person";
+  if (doer !== "agent") {
+    for (const key of ["changes", "reviews", "commit"]) {
+      if (key in raw) fail(`${at}.${key}`, "is only for an agent kind");
+    }
+  }
+  const allowed =
+    doer === "agent"
+      ? new Set(["queue", "brief", "changes", "reviews", "commit", "then"])
+      : doer === "exec"
+        ? new Set(["queue", "run", "then"])
+        : new Set(["person", "then"]);
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) fail(`${at}.${key}`, "is not a kind setting");
+  }
+  let then: string | undefined;
+  if (raw["then"] !== undefined) then = nonEmpty(raw["then"], `${at}.then`);
+  if (doer === "agent") {
+    const queue = nonEmpty(raw["queue"], `${at}.queue`);
+    const configured = queues[queue];
+    if (configured === undefined) {
+      fail(`${at}.queue`, `"${queue}" is not one of the project's queues`);
+    }
+    if (configured.agents.length === 0) {
+      fail(`${at}.queue`, `queue "${queue}" has no agents`);
+    }
+    const brief = nonEmpty(raw["brief"], `${at}.brief`);
+    const briefFile = relativePath(brief, `${at}.brief`);
+    if (projectPath !== undefined) {
+      const full = join(projectPath, ...PROJECT_BRIEF_FOLDER.split("/"), briefFile);
+      if (!existsSync(full) || !statSync(full).isFile()) {
+        fail(
+          `${at}.brief`,
+          `brief file "${PROJECT_BRIEF_FOLDER}/${briefFile}" does not exist`,
+        );
+      }
+    }
+    let changes = true;
+    if (raw["changes"] !== undefined) {
+      if (typeof raw["changes"] !== "boolean") {
+        fail(`${at}.changes`, "must be true or false");
+      }
+      changes = raw["changes"];
+    }
+    let reviews = false;
+    if (raw["reviews"] !== undefined) {
+      if (typeof raw["reviews"] !== "boolean") {
+        fail(`${at}.reviews`, "must be true or false");
+      }
+      reviews = raw["reviews"];
+    }
+    let commit: "server" | undefined;
+    if (raw["commit"] !== undefined) {
+      if (raw["commit"] !== "server") fail(`${at}.commit`, 'must be "server"');
+      commit = "server";
+    }
+    if (reviews) changes = false;
+    return {
+      doer: "agent",
+      queue,
+      brief,
+      changes,
+      reviews,
+      ...(commit === undefined ? {} : { commit }),
+      ...(then === undefined ? {} : { then }),
+    };
+  }
+  if (doer === "exec") {
+    const queue = nonEmpty(raw["queue"], `${at}.queue`);
+    const configured = queues[queue];
+    if (configured === undefined) {
+      fail(`${at}.queue`, `"${queue}" is not one of the project's queues`);
+    }
+    if (configured.agents.length > 0) {
+      fail(
+        `${at}.queue`,
+        `queue "${queue}" has agents; an exec kind needs a queue with no agents`,
+      );
+    }
+    const rawRun = raw["run"];
+    if (!Array.isArray(rawRun) || rawRun.length === 0) {
+      fail(`${at}.run`, "must name one or more commands");
+    }
+    const run = rawRun.map((item, index) => checkCommand(item, `${at}.run[${index}]`));
+    return {
+      doer: "exec",
+      queue,
+      run,
+      ...(then === undefined ? {} : { then }),
+    };
+  }
+  return {
+    doer: "person",
+    person: true,
+    ...(then === undefined ? {} : { then }),
+  };
+}
+
+function kindsOf(
+  raw: Record<string, unknown>,
+  queues: Readonly<Record<string, QueueSettings>>,
+  projectPath: string | undefined,
+): {
+  readonly kinds: Readonly<Record<string, ProjectKind>> | undefined;
+  readonly defaultKind: string | undefined;
+} {
+  if (raw["kinds"] === undefined) {
+    if (raw["defaultKind"] !== undefined) {
+      const given = nonEmpty(raw["defaultKind"], "defaultKind");
+      fail("defaultKind", `"${given}" is not a kind`);
+    }
+    return { kinds: undefined, defaultKind: undefined };
+  }
+  if (!isRecord(raw["kinds"])) fail("kinds", "must be an object");
+  const entries = Object.entries(raw["kinds"]);
+  if (entries.length === 0) fail("kinds", "must name at least one kind");
+  const kinds: Record<string, ProjectKind> = {};
+  for (const [name, value] of entries) {
+    if (name.trim().length === 0) fail("kinds", "a kind name must be a non-empty string");
+    kinds[name] = kindOf(value, name, queues, projectPath);
+  }
+  for (const [name, kind] of Object.entries(kinds)) {
+    if (kind.then !== undefined && kinds[kind.then] === undefined) {
+      fail(`kinds.${name}.then`, `"${kind.then}" is not a kind`);
+    }
+  }
+  for (const start of Object.keys(kinds)) {
+    const seen: string[] = [];
+    let current: string | undefined = start;
+    let previous: string | undefined;
+    while (current !== undefined) {
+      const repeated = seen.indexOf(current);
+      if (repeated >= 0) {
+        const cycle = [...seen.slice(repeated), current];
+        fail(
+          `kinds.${previous ?? start}.then`,
+          `chain meets kind "${current}" twice: ${cycle.join(" -> ")}`,
+        );
+      }
+      seen.push(current);
+      previous = current;
+      current = kinds[current]?.then;
+    }
+  }
+  let defaultKind: string | undefined;
+  if (raw["defaultKind"] === undefined) {
+    fail("defaultKind", "must name the kind a task starts with when it names none");
+  }
+  defaultKind = nonEmpty(raw["defaultKind"], "defaultKind");
+  if (kinds[defaultKind] === undefined) {
+    fail("defaultKind", `"${defaultKind}" is not a kind`);
+  }
+  return { kinds, defaultKind };
+}
+
 /** Validates a project settings value, filling every default. */
-export function validateProjectSettings(value: unknown): ResolvedProjectSettings {
+export function validateProjectSettings(
+  value: unknown,
+  options: ValidateProjectSettingsOptions = {},
+): ResolvedProjectSettings {
   if (!isRecord(value)) fail("settings", "must be a JSON object");
   const raw = value;
   const defaults = defaultProjectSettings();
@@ -705,6 +936,8 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "openerMayAccept",
     "acceptByPerson",
     "access",
+    "kinds",
+    "defaultKind",
     "commandTimeoutSecs",
     "timeoutSecs",
     "stallSecs",
@@ -867,6 +1100,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     }
     review = { queue, rounds, acceptWhenClean };
   }
+  const { kinds, defaultKind } = kindsOf(raw, queues, options.projectPath);
   return {
     ...(name === undefined ? {} : { name }),
     ...(remote === undefined ? {} : { remote }),
@@ -884,6 +1118,8 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     ...(openerMayAccept ? { openerMayAccept: true } : {}),
     acceptByPerson,
     ...(raw["access"] === undefined ? {} : { access: accessOf(raw["access"]) }),
+    ...(kinds === undefined ? {} : { kinds }),
+    ...(defaultKind === undefined ? {} : { defaultKind }),
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),
     check: {
@@ -896,14 +1132,21 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
 }
 
 /** Parses settings text. A problem is thrown as ProjectSettingsError. */
-export function projectSettingsFromText(text: string, source = "settings"): ResolvedProjectSettings {
+export function projectSettingsFromText(
+  text: string,
+  source = "settings",
+  projectPath?: string,
+): ResolvedProjectSettings {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (error) {
     throw new ProjectSettingsError(source, `is not valid JSON: ${messageOf(error)}`);
   }
-  return validateProjectSettings(raw);
+  return validateProjectSettings(
+    raw,
+    projectPath === undefined ? {} : { projectPath },
+  );
 }
 
 function invalid(path: string, detail: string): ProjectSettingsRead {
@@ -937,7 +1180,7 @@ export async function readProjectSettings(projectPath: string): Promise<ProjectS
     return { ok: true, settings: defaultProjectSettings() };
   }
   try {
-    return { ok: true, settings: projectSettingsFromText(text, path) };
+    return { ok: true, settings: projectSettingsFromText(text, path, projectPath) };
   } catch (error) {
     return invalid(path, messageOf(error).replace(`${path}: `, ""));
   }
@@ -962,7 +1205,7 @@ export function readProjectSettingsSync(projectPath: string): ProjectSettingsRea
     return { ok: true, settings: defaultProjectSettings() };
   }
   try {
-    return { ok: true, settings: projectSettingsFromText(text, path) };
+    return { ok: true, settings: projectSettingsFromText(text, path, projectPath) };
   } catch (error) {
     return invalid(path, messageOf(error).replace(`${path}: `, ""));
   }
@@ -979,7 +1222,7 @@ export function loadProjectSettingsSync(projectPath: string): ResolvedProjectSet
       if (isMissingFile(error)) continue;
       throw new ProjectSettingsError(full, `cannot be read: ${messageOf(error)}`);
     }
-    return projectSettingsFromText(text, full);
+    return projectSettingsFromText(text, full, projectPath);
   }
   return defaultProjectSettings();
 }
