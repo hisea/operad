@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
-import { main, type CliIo, type MainOptions } from "../../src/cli/main.ts";
-import { pairLink, verifyClientToken } from "../../src/connection/index.ts";
-import { openStore } from "../../src/store/index.ts";
+import { main, createPairClientToken, PAIR_CLIENT, type CliIo, type MainOptions } from "../../src/cli/main.ts";
+import { CLIENT_TOKEN_OBJECT_TYPE, createClientToken, listClientTokens, pairLink, verifyClientToken } from "../../src/connection/index.ts";
+import { openStore, type Store } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { decode, matrixFromRender } from "./qr-decode.ts";
 
@@ -199,6 +199,39 @@ describe("operad pair", () => {
       ).toBe(2);
       expect(output.text()).toBe("");
       expect(output.errors()).not.toContain("operad_");
+    }
+  });
+
+  test("a name taken between lookup and insert makes pair pick the next numbered name", async () => {
+    const home = await tempRoot();
+    const store = storeOf(home);
+    try {
+      let raced = false;
+      const racing: Store = {
+        append: (facts, options) => store.append(facts, options),
+        read: (options) => store.read(options),
+        watch: (listener, options) => store.watch(listener, options),
+        lastSeq: () => store.lastSeq(),
+        put: (type, id, data, cause) => store.put(type, id, data, cause),
+        insert: (type, id, data, cause) => store.insert(type, id, data, cause),
+        update: (type, id, change, cause) => store.update(type, id, change, cause),
+        get: (type, id) => {
+          const found = store.get(type, id);
+          if (!raced && type === CLIENT_TOKEN_OBJECT_TYPE && id === PAIR_CLIENT) {
+            raced = true;
+            createClientToken(store, { client: PAIR_CLIENT });
+          }
+          return found;
+        },
+        list: (type, options) => store.list(type, options),
+        remove: (type, id, cause) => store.remove(type, id, cause),
+        close: () => store.close(),
+      };
+      const token = createPairClientToken(racing);
+      expect(verifyClientToken(store, token)?.client).toBe("operad app 2");
+      expect(listClientTokens(store).map((item) => item.client).sort()).toEqual(["operad app", "operad app 2"]);
+    } finally {
+      store.close();
     }
   });
 

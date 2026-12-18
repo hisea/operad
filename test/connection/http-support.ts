@@ -24,6 +24,7 @@ import {
   openProjects,
   openStore,
   startMcpServer,
+  type McpListenerStarter,
   type ResourcesOptions,
   type SubscriptionUsage,
 } from "../../src/index.ts";
@@ -67,6 +68,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 export async function httpFixture(
   extra: Partial<Pick<ResourcesOptions, "terminals">> = {},
   alsoListenOn: readonly string[] = [],
+  listen?: McpListenerStarter,
 ) {
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
@@ -99,7 +101,15 @@ export async function httpFixture(
     clock: beats,
     now,
   };
-  const server = startMcpServer({ store, chats, projects, log, alsoListenOn, resources: given });
+  const server = startMcpServer({
+    store,
+    chats,
+    projects,
+    log,
+    alsoListenOn,
+    ...(listen === undefined ? {} : { listen }),
+    resources: given,
+  });
   /** What the server's resources run with, for a test that calls a part directly. */
   const resources: ResourcesOptions = { ...given, store, chats, projects, log };
   const { token } = createClientToken(store, { client: "desktop" });

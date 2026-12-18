@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { OperadApiError, readEvents, type TerminalEvent as ApiTerminalEvent } from "../../desktop/src/api/operad-api.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
@@ -12,7 +13,8 @@ import {
   type TerminalEvent,
   type TerminalProcess,
 } from "../../src/connection/index.ts";
-import { createClientToken, revokeClientToken } from "../../src/index.ts";
+import { createClientToken, renameClientToken, revokeClientToken } from "../../src/index.ts";
+import { terminalEventStream } from "../../src/connection/terminals.ts";
 import type { Clock, Exit } from "../../src/platform/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
@@ -306,6 +308,35 @@ describe("the terminals over HTTP", () => {
     const tooLarge = { status: 413, message: `the body is larger than ${TERMINAL_BODY_BYTES} bytes` };
     // Said by its length before anything is read.
     expect(await refusal(await input(JSON.stringify({ data: "x".repeat(TERMINAL_BODY_BYTES) })))).toEqual(tooLarge);
+    // The declared length alone refuses the body without reading it: no body is sent.
+    const declared = await new Promise<{ readonly status: number; readonly text: string }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          hostname: "127.0.0.1",
+          port: Number(new URL(f.server.origin).port),
+          path: `/v1/terminals/${id}/input`,
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${f.token}`,
+            "content-type": "application/json",
+            "content-length": String(TERMINAL_BODY_BYTES + 1),
+          },
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.once("end", () => {
+            req.destroy();
+            resolve({ status: response.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") });
+          });
+        },
+      );
+      req.once("error", reject);
+      req.setTimeout(2_000, () => req.destroy(new Error("the server waited for the body")));
+      req.flushHeaders();
+    });
+    expect(declared.status).toBe(413);
+    expect(JSON.parse(declared.text)).toEqual({ message: `the body is larger than ${TERMINAL_BODY_BYTES} bytes` });
     // Sent in pieces with no length: refused once what was read passes the limit.
     const piece = new TextEncoder().encode("x".repeat(64 * 1024));
     let sent = 0;
@@ -361,6 +392,39 @@ describe("the terminals over HTTP", () => {
     expect(t.terminals.list().map((item) => item.state)).toEqual(["running"]);
     await t.terminals.stop();
     await f.stop();
+  });
+
+  test("a terminal's stream closes on a renamed token fact", async () => {
+    const t = await terminalsWithFake();
+    const f = await httpFixture();
+    const clock = manualClock();
+    try {
+      const { id } = t.terminals.start({ cols: 80, rows: 24 });
+      let closed = false;
+      const response = terminalEventStream({
+        terminals: t.terminals,
+        id,
+        store: f.store,
+        clock,
+        authorised: () => false,
+        track: () => () => {
+          closed = true;
+        },
+      });
+      const reader = response.body?.getReader();
+      if (reader === undefined) throw new Error("no terminal stream body");
+      await reader.read();
+      renameClientToken(f.store, "desktop", "mac");
+      expect(closed).toBe(true);
+      clock.fireTimeouts();
+      expect((await reader.read()).done).toBe(true);
+      expect(clock.pending).toBe(0);
+      expect(t.terminals.list().map((item) => item.state)).toEqual(["running"]);
+      await reader.cancel();
+      await t.terminals.stop();
+    } finally {
+      await f.stop();
+    }
   });
 
   test("a server without terminals refuses the page's requests", async () => {

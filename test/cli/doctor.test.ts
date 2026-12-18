@@ -203,6 +203,24 @@ describe("doctor", () => {
     });
   });
 
+  test("listen settings: valid, a bad file and a refused address fail", async () => {
+    const root = await tempRoot();
+    const interfaces = { en0: [{ address: "192.168.1.20" }] };
+    expect((await lines(root, { interfaces })).get("listen settings")).toMatchObject({ ok: true, detail: "valid" });
+    writeFileSync(join(root, "listen.json"), JSON.stringify({ addresses: ["192.168.1.20"] }));
+    expect((await lines(root, { interfaces })).get("listen settings")).toMatchObject({ ok: true, detail: "valid" });
+    writeFileSync(join(root, "listen.json"), JSON.stringify({ addresses: ["8.8.8.8"] }));
+    expect((await lines(root, { interfaces })).get("listen settings")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("cannot listen on 8.8.8.8"),
+    });
+    writeFileSync(join(root, "listen.json"), "{");
+    expect((await lines(root)).get("listen settings")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("listen.json"),
+    });
+  });
+
   test("doctor names a bot with a missing folder", async () => {
     const root = await tempRoot();
     const missing = join(root, "gone");

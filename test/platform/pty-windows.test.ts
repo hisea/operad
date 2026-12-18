@@ -188,6 +188,20 @@ describe("a terminal on Windows", () => {
     expect(plain(run.output())).toBe(`1:${run.pty.marker}`);
   });
 
+  test("without a base environment the child gets the server's whole environment", async () => {
+    const previous = process.env["OPERAD_PTY_INHERITED"];
+    process.env["OPERAD_PTY_INHERITED"] = "from-server";
+    try {
+      const kernel = new PtyJobKernel();
+      const run = start(kernel, 'printf %s "$OPERAD_PTY_INHERITED"');
+      expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+      expect(plain(run.output())).toBe("from-server");
+    } finally {
+      if (previous === undefined) delete process.env["OPERAD_PTY_INHERITED"];
+      else process.env["OPERAD_PTY_INHERITED"] = previous;
+    }
+  });
+
   test("says once when the launcher cannot join the job, before the program ends", async () => {
     const kernel = new PtyJobKernel();
     const warnings: string[] = [];

@@ -13,6 +13,7 @@ import {
   readListenSettings,
 } from "../../src/connection/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { injectableListen } from "../injectable-listener.ts";
 import { httpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -107,6 +108,40 @@ describe("a server on addresses", () => {
       expect((await fetch(`${f.server.origin}/v1/projects`, { headers: { authorization: `Bearer ${f.token}` } })).status).toBe(200);
     } finally {
       await f.stop();
+    }
+  });
+
+  test("a configured private address serves with its token and refuses terminals without skipping", async () => {
+    const injected = injectableListen();
+    const terminals = new Terminals({
+      projectFolder: () => undefined,
+      start: () => {
+        throw new Error("a terminal started for a request from the network");
+      },
+    });
+    const f = await httpFixture({ terminals }, ["192.168.1.20"], injected.listen);
+    try {
+      const port = new URL(f.server.origin).port;
+      expect(injected.hosts).toEqual(["127.0.0.1", "192.168.1.20"]);
+      expect(f.server.origins).toEqual([f.server.origin, `http://192.168.1.20:${port}`]);
+      const host = { host: `192.168.1.20:${port}` };
+      const through = `http://127.0.0.1:${port}/v1/projects`;
+      expect((await fetch(through, { headers: { ...host, authorization: `Bearer ${f.token}` } })).status).toBe(200);
+      expect((await fetch(through, { headers: host })).status).toBe(401);
+      const refused = await fetch(`http://127.0.0.1:${port}/v1/terminals`, {
+        method: "POST",
+        headers: { ...host, authorization: `Bearer ${f.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ cols: 80, rows: 24 }),
+      });
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain(REMOTE_REFUSAL);
+      const list = await fetch(`http://127.0.0.1:${port}/v1/terminals`, {
+        headers: { ...host, authorization: `Bearer ${f.token}` },
+      });
+      expect(list.status).toBe(403);
+    } finally {
+      await f.stop();
+      await terminals.stop();
     }
   });
 

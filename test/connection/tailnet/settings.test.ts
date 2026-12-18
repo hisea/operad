@@ -176,7 +176,7 @@ test("the serve mode is HTTPS on 443 with certificates, else HTTP on 80", () => 
   });
 });
 
-test("the status section names the state, tailnet, node, URL and login link", () => {
+test("the status section names the state, tailnet, node, URL and not the login link", () => {
   expect(
     statusMarkdown({
       state: "needs login",
@@ -195,7 +195,6 @@ test("the status section names the state, tailnet, node, URL and login link", ()
       "- Name: operad-test.example.ts.net",
       "- Address: 100.64.0.7",
       "- URL: http://operad-test.example.ts.net",
-      "- Login: https://login.example.test/a",
       "- Note: waiting",
       "",
     ].join("\n"),
