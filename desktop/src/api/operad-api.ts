@@ -159,6 +159,33 @@ export interface Attachment {
   readonly caption?: string;
 }
 
+export type MessageToolResult = "ok" | "failed" | "refused";
+
+export interface MessageTextItem {
+  readonly kind: "text";
+  readonly text: string;
+}
+
+export interface MessageThinkingItem {
+  readonly kind: "thinking";
+  readonly text: string;
+}
+
+export interface MessageToolItem {
+  readonly kind: "tool";
+  readonly name: string;
+  readonly summary?: string;
+  readonly result: MessageToolResult;
+  readonly error?: string;
+  readonly reason?: string;
+}
+
+/**
+ * One item of an agent's reply, in order: a piece of text, a piece of thinking, or a tool
+ * call. Tool output is not stored.
+ */
+export type MessageItem = MessageTextItem | MessageThinkingItem | MessageToolItem;
+
 export interface Message {
   readonly id: string;
   readonly from: MessageFrom;
@@ -179,6 +206,13 @@ export interface Message {
    * the agent reported none.
    */
   readonly tokens?: number;
+  /**
+   * The agent reply's steps in order, between its pieces of text. Absent on old messages and
+   * messages without steps.
+   */
+  readonly items?: readonly MessageItem[];
+  /** How many items were left out past the per-message limit. Absent when none were. */
+  readonly itemsOmitted?: number;
   readonly time: number;
 }
 
@@ -326,10 +360,20 @@ export interface OutputEvent {
 }
 
 /**
- * One event of a chat's stream, by type: message, question, question-end, task, and output
- * (the agent's reply while it is written; see OutputEvent).
+ * One step of the agent's running reply as it happens. It is not stored until the message
+ * ends. Item events have no id.
  */
-export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | TaskEvent | OutputEvent;
+export interface ItemEvent {
+  readonly type: "item";
+  readonly item: MessageItem;
+}
+
+/**
+ * One event of a chat's stream, by type: message, question, question-end, task, item (a step
+ * of the agent's running reply; see ItemEvent), and output (the agent's reply while it is
+ * written; see OutputEvent).
+ */
+export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | TaskEvent | ItemEvent | OutputEvent;
 
 export interface AgentSetting {
   readonly name: string;

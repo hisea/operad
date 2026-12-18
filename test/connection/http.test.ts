@@ -272,6 +272,31 @@ describe("chats", () => {
     await f.stop();
   });
 
+  test("a reply's steps are on the HTTP message, and person messages have none", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.text("First");
+    session.emit({ type: "thinking", text: "think" });
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    session.text("Second");
+    session.end("done");
+    await round;
+    const chat = await f.api.readChat("project-alpha");
+    expect(chat.messages[0]?.items).toBeUndefined();
+    expect(chat.messages.at(-1)?.items).toEqual([
+      { kind: "text", text: "First" },
+      { kind: "thinking", text: "think" },
+      { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      { kind: "text", text: "Second" },
+    ]);
+    await f.stop();
+  });
+
   test("a reply whose agent reported no tokens has none, and a reply with no text still has a time", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
@@ -413,6 +438,27 @@ describe("the stream", () => {
     expect((await again.next())?.data).toEqual({ type: "question-end", question: "q1", reason: "answered" });
     expect((await again.next())?.data).toMatchObject({ type: "message", message: { from: "agent", text: "Hello" } });
     again.close();
+    await f.stop();
+  });
+
+  test("streams each step of the running reply as an item event", async () => {
+    const f = await httpFixture();
+    const stream = await follow(f, "project-alpha");
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    expect((await stream.next())?.data).toMatchObject({ type: "message" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.emit({ type: "thinking", text: "weigh it" });
+    expect((await stream.next())?.data).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    expect((await stream.next())?.data).toEqual({
+      type: "item",
+      item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+    });
+    session.end();
+    stream.close();
     await f.stop();
   });
 

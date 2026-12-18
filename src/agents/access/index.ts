@@ -14,7 +14,7 @@ import type { OutwardWrite } from "./base.ts";
 export type { Actor, AskAnswer, AskQuestion, AskQuestionAnswer, AskQuestionChoice, AskRequest, ChoiceInfo, FlowDefinition, OutwardTargets, OutwardWrite, OutwardWrites } from "./base.ts";
 import { outwardAllowed, outwardCommandWrites } from "./outward.ts";
 import { isReadOnlyCommand } from "./readonly.ts";
-import { findDenied, inlineFormOf, parseRule, scan, unreadableContentsOf, type Part, type Rule } from "./command.ts";
+import { findDenied, findFilterWords, inlineFormOf, parseRule, scan, unreadableContentsOf, type Part, type Rule } from "./command.ts";
 
 /**
  * The rules of the built-in default profile. A chat and a generated step start
@@ -763,6 +763,8 @@ interface BashWord {
   readonly index: number;
   /** The directory relative paths of this word mean; undefined once the directory is unknown. */
   readonly dir: string | undefined;
+  /** A find filter pattern, not a path find reads. */
+  readonly filter: boolean;
 }
 
 /**
@@ -777,7 +779,8 @@ function bashWords(parts: readonly Part[], cwd: string, home: string): { words: 
   let unresolvedCd = false;
   parts.forEach((part, at) => {
     const here = dir;
-    part.words.forEach((word, index) => words.push({ word, next: part.words.at(index + 1), index, dir: here }));
+    const filters = findFilterWords(part.words);
+    part.words.forEach((word, index) => words.push({ word, next: part.words.at(index + 1), index, dir: here, filter: filters.has(index) }));
     if (dir === undefined) return;
     if (part.sep === "(" || part.sep === ")") {
       dir = undefined;
@@ -867,7 +870,8 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
     if (extglob) unresolved ??= "an extended glob";
     if (ansiC) unresolved ??= "a $'…' word with escapes";
     const writes = !isReadOnlyCommand(command);
-    for (const [at, { word, index, dir }] of words.entries()) {
+    for (const [at, { word, index, dir, filter }] of words.entries()) {
+      if (filter) continue;
       if (dir === undefined && (index > 0 ? !word.startsWith("-") : word.includes("/")) && !expandWord(word, denied.home).text.startsWith("/")) {
         unresolved ??= `"${word}" after a directory change it cannot follow`;
       }

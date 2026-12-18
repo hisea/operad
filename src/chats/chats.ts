@@ -24,6 +24,7 @@ import {
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, Store } from "../store/index.ts";
 import { storeAttachments } from "./attachments.ts";
+import { MessageItemBuilder } from "./items.ts";
 import {
   ChatError,
   ChatInputError,
@@ -53,6 +54,7 @@ import {
   type ChatEvent,
   type ChatEventStream,
   type ChatMessage,
+  type ChatMessageItem,
   type ChatOutput,
   type ChatMessageSender,
   type ChatStreamOptions,
@@ -112,9 +114,15 @@ class EventStream implements ChatEventStream {
   private readonly queue: ChatEvent[] = [];
   private readonly waiters: ((result: IteratorResult<ChatEvent>) => void)[] = [];
   private readonly stopWatch: () => void;
+  private readonly stopItems: () => void;
   private closed = false;
 
-  constructor(store: Store, chatId: string, options: ChatStreamOptions) {
+  constructor(
+    store: Store,
+    chatId: string,
+    options: ChatStreamOptions,
+    watchItems?: (listener: (item: ChatMessageItem) => void) => () => void,
+  ) {
     this.stopWatch = store.watch(
       (fact) => {
         const event = chatEventOfFact(fact);
@@ -125,6 +133,7 @@ class EventStream implements ChatEventStream {
         ...(options.after === undefined ? {} : { after: options.after }),
       },
     );
+    this.stopItems = watchItems?.((item) => this.push({ type: "item", item })) ?? (() => undefined);
   }
 
   private push(event: ChatEvent): void {
@@ -155,6 +164,7 @@ class EventStream implements ChatEventStream {
     if (this.closed) return;
     this.closed = true;
     this.stopWatch();
+    this.stopItems();
     this.queue.length = 0;
     for (const waiter of this.waiters.splice(0)) {
       waiter({ value: undefined, done: true });
@@ -185,6 +195,8 @@ class ChatService implements Chats {
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
+  private readonly itemListeners = new Map<string, Set<(item: ChatMessageItem) => void>>();
+  private readonly secrets: readonly string[];
 
   constructor(options: ChatsOptions) {
     if (!isRecord(options)) throw new ChatInputError("openChats needs an options object");
@@ -201,6 +213,7 @@ class ChatService implements Chats {
     this.placeFor = options.placeFor;
     this.memoryFor = options.memoryFor;
     this.clock = options.clock ?? Date.now;
+    this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
     this.recoverOpenQuestions();
@@ -543,6 +556,27 @@ class ChatService implements Chats {
     }
   }
 
+  watchItems(id: string, listener: (item: ChatMessageItem) => void): () => void {
+    const chatId = requireText(id, "chat id");
+    let listeners = this.itemListeners.get(chatId);
+    if (listeners === undefined) {
+      listeners = new Set();
+      this.itemListeners.set(chatId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      const current = this.itemListeners.get(chatId);
+      current?.delete(listener);
+      if (current?.size === 0) this.itemListeners.delete(chatId);
+    };
+  }
+
+  private emitItem(chatId: string, item: ChatMessageItem): void {
+    for (const listener of [...(this.itemListeners.get(chatId) ?? [])]) {
+      listener(item);
+    }
+  }
+
   stream(id: string, options: ChatStreamOptions = {}): ChatEventStream {
     if (this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id")) === undefined) {
       throw new ChatNotFoundError(id);
@@ -550,7 +584,7 @@ class ChatService implements Chats {
     if (options.after !== undefined && (!Number.isInteger(options.after) || options.after < 0)) {
       throw new ChatInputError("stream after must be a non-negative integer");
     }
-    return new EventStream(this.store, id, options);
+    return new EventStream(this.store, id, options, (listener) => this.watchItems(id, listener));
   }
 
   private async readFacts(id: string): Promise<readonly Fact[]> {
@@ -809,12 +843,19 @@ class ChatService implements Chats {
     let turnStart: number | undefined;
     let lastPiece: number | undefined;
     let endUsage: AgentUsage | undefined;
+    let builder: MessageItemBuilder | undefined;
     try {
       const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
       if (stored === undefined) throw new ChatNotFoundError(chatId);
       const meta = decodeChatMeta(stored);
       const adapter = this.adapters.get(meta.agent);
       if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+      builder = new MessageItemBuilder({
+        profile: meta.access,
+        cwd: meta.folder,
+        ...(this.secrets.length === 0 ? {} : { secrets: this.secrets }),
+        emit: (item) => this.emitItem(chatId, item),
+      });
       const sessionId = pending.some((message) => message.newSession === true)
         ? undefined
         : currentSessionId(meta, messages);
@@ -856,13 +897,20 @@ class ChatService implements Chats {
         if (event.type === "text") {
           let piece = event.text;
           if (piece.length > 0) {
+            builder.text(event.text);
             if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
             replyText += piece;
             lastPiece = this.clock();
             this.addOutput(chatId, piece);
             afterTool = false;
           }
-        } else if (event.type === "tool-start" || event.type === "tool-end") {
+        } else if (event.type === "thinking") {
+          builder.thinking(event.text);
+        } else if (event.type === "tool-start") {
+          builder.toolStart(event);
+          if (replyText.length > 0) afterTool = true;
+        } else if (event.type === "tool-end") {
+          builder.toolEnd(event);
           if (replyText.length > 0) afterTool = true;
         } else if (event.type === "question") {
           await this.recordQuestion(chatId, active, event.question);
@@ -895,6 +943,7 @@ class ChatService implements Chats {
           ? undefined
           : Math.max(0, lastPiece - turnStart);
       const tokens = tokensOf(endUsage);
+      const built = builder.build();
       const replyPayload = messageFactPayload({
         id: replyId,
         role: "agent",
@@ -911,6 +960,8 @@ class ChatService implements Chats {
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),
         ...(tokens === undefined ? {} : { tokens }),
+        ...(built.items.length === 0 ? {} : { items: built.items }),
+        ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
@@ -940,6 +991,8 @@ class ChatService implements Chats {
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),
         ...(tokens === undefined ? {} : { tokens }),
+        ...(built.items.length === 0 ? {} : { items: built.items }),
+        ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
         time: replyFact.time,
         seq: replyFact.seq,
       };
@@ -959,11 +1012,13 @@ class ChatService implements Chats {
       }
       if (reply === undefined) {
         try {
+          const built = builder?.build();
           this.recordThrowReply(
             chatId,
             [...active.taken],
             pending[0]?.seq ?? "chats:reply",
             error,
+            built,
           );
         } catch {
           // The round's senders must still be settled.
@@ -990,6 +1045,7 @@ class ChatService implements Chats {
     replyTo: readonly string[],
     cause: number | string,
     error: unknown,
+    built?: { readonly items: readonly ChatMessageItem[]; readonly omitted: number } | undefined,
   ): void {
     const replyId = this.newMessageId();
     const detail = messageOf(error);
@@ -1002,6 +1058,8 @@ class ChatService implements Chats {
       failed: true,
       failureReason: "failed",
       ...(detail.length === 0 ? {} : { failureMessage: detail }),
+      ...(built === undefined || built.items.length === 0 ? {} : { items: built.items }),
+      ...(built === undefined || built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
     });
     this.store.append([
       {

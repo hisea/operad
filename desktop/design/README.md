@@ -39,3 +39,7 @@ Updated 2026-12-18 from design system version 1797566067-42f5 and canvas
 version 1797566106-6101: three radii (owner, 2026-12-18). `radius-14` for
 free-standing blocks, `radius-8` for free-standing controls, `radius-6` for
 what sits 8px inside a `radius-14` block.
+
+Updated 2026-12-18 from design system version 1797569154-6458 and canvas
+version 1797569162-2c47: the Tasks filter is pill tabs in an outlined track
+(`op-filter`), and "Active" replaces "All" (owner, 2026-12-18).

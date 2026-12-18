@@ -42,6 +42,25 @@ export interface Attachment {
   readonly caption?: string | undefined;
 }
 
+/** How a tool call ended. */
+export type ChatMessageToolResult = "ok" | "failed" | "refused";
+
+/**
+ * One item of an agent's reply, in the order it happened: a piece of text,
+ * a piece of thinking, or a tool call. Tool output is never stored.
+ */
+export type ChatMessageItem =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "thinking"; readonly text: string }
+  | {
+      readonly kind: "tool";
+      readonly name: string;
+      readonly summary?: string | undefined;
+      readonly result: ChatMessageToolResult;
+      readonly error?: string | undefined;
+      readonly reason?: string | undefined;
+    };
+
 /** A file a caller sends with a message. Exactly one of `path` and `bytes` is given. */
 export interface AttachmentInput {
   /** A file on disk to copy into the chat's attachment folder. */
@@ -90,6 +109,10 @@ export interface ChatMessage {
    * reported for the turn. Absent when the agent reported none.
    */
   readonly tokens?: number | undefined;
+  /** The reply's steps in order, between its pieces of text; absent on old and other messages. */
+  readonly items?: readonly ChatMessageItem[] | undefined;
+  /** How many items were left out past the per-message limit; absent when none were. */
+  readonly itemsOmitted?: number | undefined;
   readonly time: number;
   readonly seq: number;
 }
@@ -174,6 +197,7 @@ export interface DeliverOptions {
 /** One event of a chat's live stream. */
 export type ChatEvent =
   | { readonly type: "message"; readonly seq: number; readonly message: ChatMessage }
+  | { readonly type: "item"; readonly seq?: undefined; readonly item: ChatMessageItem }
   | { readonly type: "question"; readonly seq: number; readonly question: PendingQuestion }
   | {
       readonly type: "question-end";
@@ -215,6 +239,10 @@ export interface ChatsOptions {
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
   readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
+  /** Secret values masked in stored steps, beside the secret-named environment values. */
+  readonly secrets?: readonly string[] | undefined;
+  /** Another name for `secrets`, kept for callers that use the agents' option name. */
+  readonly secretValues?: readonly string[] | undefined;
   readonly clock?: (() => number) | undefined;
   /** Generates a chat id; defaults to a random id. */
   readonly newId?: (() => string) | undefined;
@@ -278,6 +306,9 @@ export interface Chats {
    * reply said so far, from 0, then each new piece.
    */
   watchOutput(id: string, listener: (output: ChatOutput) => void): () => void;
+
+  /** Each step of the running reply as it happens, before the reply is stored. */
+  watchItems(id: string, listener: (item: ChatMessageItem) => void): () => void;
 
   /** A live stream of the chat's new events, optionally from a sequence. */
   stream(id: string, options?: ChatStreamOptions): ChatEventStream;

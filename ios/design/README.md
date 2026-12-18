@@ -20,19 +20,20 @@ Where the phone differs from the desktop:
 - **Type.** Sizes 12, 14, 16, 17 and 24 only. Reading text is 16px; a page
   title is 24px.
 - **Targets.** Every target is at least 44px; buttons and fields are 52px
-  tall; filter chips 44px tall; text tabs at least 44px wide.
+  tall; text tabs at least 44px wide.
 - **Radii.** 16px for every free-standing block and control (the message
   field, buttons, fields, the person's message, the question block, a refused
   call, the camera frame); 12px for the send button inside the message field;
-  8px for options and the answer field inside the question block, filter chips
-  and theme swatches.
+  8px for options and the answer field inside the question block and
+  for theme swatches.
 - **Buttons.** A secondary button is a 1px `edge` outline with no fill. A page
   has one filled primary (Done, Answer or Pair). The send button is `fill` with
   a `weak` arrow while the field is empty and turns `pri` when it has text.
-  The selected filter chip is a 4% `ink` tint with a 1px `edge`, as the
-  desktop's selected row.
 - **A pending task.** Run checks again and Done are two buttons above the
   message field; Close is in the More menu.
+- **The Tasks filter.** The desktop's pill tabs in an outlined track, with a
+  track radius of 25 and 44px buttons of radius 22. "Active" is first and is
+  the default (canvas version 1797569155-b93a).
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.
