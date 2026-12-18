@@ -10,7 +10,6 @@ import {
   type AgentSession,
   type AgentStartRequest,
   type AgentsSettings,
-  type Clock,
   type FakeSession,
   type Store,
   type Task,
@@ -105,12 +104,16 @@ export interface WorldOptions {
   readonly projects?: readonly string[] | undefined;
   readonly agents?: AgentsSettings | undefined;
   readonly clock?: (() => number) | undefined;
-  readonly commandClock?: Clock | undefined;
   readonly onLog?: ((line: string) => void) | undefined;
+  /** False turns off the file watches of the store and the runner. */
+  readonly follow?: boolean | undefined;
 }
 
 export function openWorld(options: WorldOptions) {
-  const store = openStore({ path: join(options.root, "store.sqlite") });
+  const store = openStore({
+    path: join(options.root, "store.sqlite"),
+    ...(options.follow === false ? { follow: false } : {}),
+  });
   const adapter = new AwaitedAdapter("fake");
   const names = options.projects ?? ["p"];
   const agents = options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } };
@@ -132,7 +135,7 @@ export function openWorld(options: WorldOptions) {
     projects,
     home,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
+    ...(options.follow === false ? { watchOptions: { follow: false } } : {}),
     log: (line) => {
       logged.push(line);
       options.onLog?.(line);

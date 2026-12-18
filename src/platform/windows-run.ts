@@ -28,7 +28,8 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { watchDirectory } from "./watch.ts";
+import type { Clock } from "./process-group.ts";
+import { watchDirectory, type DirectoryWatchOptions } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -98,6 +99,8 @@ interface LauncherOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+  /** Replaces the launcher process spawn in a test. */
+  readonly spawn?: typeof spawn | undefined;
   /** Where a plain-mode launcher writes that it could not join its job. */
   readonly noticePath?: string | undefined;
 }
@@ -126,8 +129,9 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     ...options.payload,
   ];
   let child: ChildProcess;
+  const spawnLauncher = options.spawn ?? spawn;
   try {
-    child = spawn(process.execPath, args, {
+    child = spawnLauncher(process.execPath, args, {
       cwd: options.cwd,
       env: options.env,
       stdio: options.stdio,
@@ -211,6 +215,10 @@ export interface WindowsProgramOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+  /** Replaces the launcher process spawn in a test. */
+  readonly spawn?: typeof spawn | undefined;
+  /** Schedules the notice watch's fallback in a test. */
+  readonly clock?: Clock | undefined;
 }
 
 /** Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's. */
@@ -218,6 +226,11 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
   const dir = mkdtempSync(join(tmpdir(), "operad-launcher-"));
   const noticePath = join(dir, "fallback");
   const warn = options.warn ?? ((message: string): void => console.error(message));
+  const stopNotice = watchLauncherNotice(
+    noticePath,
+    warn,
+    options.clock === undefined ? {} : { clock: options.clock },
+  );
   let tree: WindowsTree;
   try {
     tree = startLauncher({
@@ -230,12 +243,13 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
       launcherPath: options.launcherPath,
       warn,
       noticePath,
+      spawn: options.spawn,
     });
   } catch (error) {
+    stopNotice();
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
-  const stopNotice = watchLauncherNotice(noticePath, warn);
   // An exiting launcher is gone even if the caller keeps its stdio open; clean
   // then too, so the temporary directory does not wait for a later close event.
   let finished = false;
@@ -259,6 +273,7 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
 export function watchLauncherNotice(
   noticePath: string,
   warn: (message: string) => void,
+  options: Omit<DirectoryWatchOptions, "parent"> = {},
 ): () => void {
   let seen = false;
   const look = (): void => {
@@ -272,9 +287,13 @@ export function watchLauncherNotice(
     seen = true;
     warn(WINDOWS_NO_JOB_NOTICE);
   };
-  const unwatch = watchDirectory(dirname(noticePath), (name) => {
-    if (name === null || name === basename(noticePath)) look();
-  });
+  const unwatch = watchDirectory(
+    dirname(noticePath),
+    (name) => {
+      if (name === null || name === basename(noticePath)) look();
+    },
+    { ...options, parent: true },
+  );
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not

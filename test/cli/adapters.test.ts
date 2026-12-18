@@ -32,6 +32,10 @@ describe("making an agent adapter", () => {
     expect(() => makeAdapter("nobody")).toThrow('no agent is named "nobody"');
   });
 
+  test("refuses pi without a home", () => {
+    expect(() => makeAdapter("pi")).toThrow("the pi agent needs the home");
+  });
+
   test("makes the home's adapters with each agent's configured model", () => {
     const settings = {
       agents: {

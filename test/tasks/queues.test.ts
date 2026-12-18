@@ -184,6 +184,7 @@ describe("a project's queue settings", () => {
 
   test("the JSON Schema beside the reader names the queues, agents and places", async () => {
     const path = fileURLToPath(new URL("../../src/tasks/project.schema.json", import.meta.url));
+    const projectsPath = fileURLToPath(new URL("../../src/projects/project.schema.json", import.meta.url));
     const schema = JSON.parse(await readFile(path, "utf8")) as {
       properties?: {
         defaultQueue?: { minLength?: number; default?: string };
@@ -208,6 +209,7 @@ describe("a project's queue settings", () => {
     ).toHaveLength(2);
     expect(queue?.["places"]).toMatchObject({ minimum: 1, default: 1 });
     expect(schema.required).toContain("queues");
+    expect(JSON.parse(await readFile(projectsPath, "utf8"))).toEqual(schema);
   });
 
   test("reads a queue agent entry with its allowed models and refuses malformed entries", async () => {

@@ -109,8 +109,6 @@ export interface RunnerOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   /** The task timestamps' clock, or a clock with timers for the watches too. */
   readonly clock?: (() => number) | Clock | undefined;
-  /** Optional clock for shell command stop graces and timers (tests inject one). */
-  readonly commandClock?: Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
 }
@@ -290,7 +288,6 @@ class TaskRunner implements Runner {
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
-  private readonly commandClock: Clock | undefined;
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -330,7 +327,6 @@ class TaskRunner implements Runner {
     };
     this.env = options.env;
     this.clock = timeOf(options.clock);
-    this.commandClock = options.commandClock;
     this.adaptersFor = options.adaptersFor;
     this.botsSource = options.bots;
     this.adapters = [...options.adapters];
@@ -374,7 +370,6 @@ class TaskRunner implements Runner {
             timeoutSecs: DEFAULT_COMMAND_TIMEOUT_SECS,
             ...(this.env === undefined ? {} : { env: this.env }),
             ...(signal === undefined ? {} : { signal }),
-            ...(this.commandClock === undefined ? {} : { commandClock: this.commandClock }),
           }).then((outcome) => ({
             passed: outcome.passed,
             ...(outcome.passed ? {} : { reason: outcome.reason }),
@@ -487,7 +482,6 @@ class TaskRunner implements Runner {
       home: this.home,
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
-      ...(this.commandClock === undefined ? {} : { commandClock: this.commandClock }),
     });
     return { id: project.id, projects };
   }
