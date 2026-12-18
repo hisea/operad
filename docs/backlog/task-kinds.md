@@ -142,9 +142,9 @@ java -cp <tla2tools.jar> tlc2.TLC -config ChainsMC.cfg ChainsMC
 
 | 配置 | 链 | 队列容量 | 界限 | 生成状态数 | 不同状态数 | 图深度 | 用时 |
 |---|---|---|---|---:|---:|---:|---:|
-| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4 | 3,736,902 | 760,602 | 35 | 1m19s |
-| `ChainsMC2` | a: plan→look→code; b: code→check→review→look | q=2, checks=1, review=1 | Rounds=2, Rev=3, Steps=2, Crashes=2, Events=16 | 3,205,909 | 662,202 | 69 | 1m14s |
-| `ChainsMC3` | a: plan→look→code→check→review | q=1, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8 | 2,413 | 836 | 28 | 2s |
+| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4 | 3,736,902 | 760,602 | 35 | 1m11s |
+| `ChainsMC2` | a: plan→look→code; b: code→check→review→look | q=2, checks=1, review=1 | Rounds=2, Rev=3, Steps=2, Crashes=2, Events=16 | 3,208,132 | 662,202 | 69 | 1m06s |
+| `ChainsMC3` | a: plan→look→code→check→review | q=1, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8 | 2,417 | 836 | 28 | 1s |
 
 模型里没有建 `acceptByPerson`、`openerMayAccept`、多个任务合成一次主分支检查、文件通配符和 agent 提问的字段;这些点在第 3 节按设计文字报告。内容 id 按提交和合并内容分配(每次新提交和新合并内容都不同,比“树的哈希相同”更严格,所以只会多跑检查,不会漏检查)。
 
@@ -162,14 +162,14 @@ java -cp <tla2tools.jar> tlc2.TLC -config ChainsMC.cfg ChainsMC
 
 | 序号 | 改坏的地方 | 跑的配置 | TLC 报告 |
 |---|---|---|---|
-| M1 | `MergeDo` 去掉“通过检查或人越过失败检查”的前提 | ChainsMC | `Invariant CheckedOnMain is violated`(318 生成,176 不同状态) |
+| M1 | `MergeDo` 去掉“通过检查或人越过失败检查”的前提 | ChainsMC | `Invariant CheckedOnMain is violated`(380 生成,204 不同状态) |
 | M2 | `OpenNext` 不清掉旧环的 `active` | ChainsMC | `Invariant OneLinkRunning is violated`(27 生成,21 不同) |
-| M3 | `Crash` 为运行中的链多加一次 `nextOpens` | ChainsMC | `Invariant OneOpenPerEnd is violated`(35 生成,25 不同) |
-| M4 | 最后一个 review 记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(1,094 生成,467 不同) |
-| M5 | 最后一个 person 批准记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(908 生成,374 不同) |
-| M6 | `QueueAt` 不增加 `rounds`(重试次数永不用完) | ChainsMC3 | `Temporal properties were violated`(Liveness;8,918 生成,2,722 不同) |
+| M3 | `Crash` 为运行中的链多加一次 `nextOpens` | ChainsMC | `Invariant OneOpenPerEnd is violated`(52 生成,37 不同) |
+| M4 | 最后一个 review 记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(819 生成,351 不同) |
+| M5 | 最后一个 person 批准记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(1,094 生成,462 不同) |
+| M6 | `QueueAt` 不增加 `rounds`(重试次数永不用完) | ChainsMC3 | `Temporal properties were violated`(Liveness;9,054 生成,2,722 不同) |
 | M7 | `OpenNext` 结束时仍保留旧环的 `held` | ChainsMC | `Invariant NoPlaceBetweenLinks is violated`(27 生成,21 不同) |
-| M8 | `StartInternal` 去掉队列容量上限检查 | ChainsMC | `Invariant QueueCap is violated`(23 生成,19 不同) |
+| M8 | `StartInternal` 去掉队列容量上限检查 | ChainsMC | `Invariant QueueCap is violated`(24 生成,24 不同) |
 
 M1 到 M8 也记在 `MUTATIONS.md`。
 

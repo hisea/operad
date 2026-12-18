@@ -252,15 +252,14 @@ FinishExecFail(c) ==
   /\ phase[c] = "running"
   /\ CurrentKind(c).type = "exec"
   /\ work[c] = MaxSteps
-  /\ checkFail' = IF CurrentKind(c).checks
-                  THEN [checkFail EXCEPT ![c] = "head"] ELSE checkFail
-  /\ overrode' = [overrode EXCEPT ![c] = FALSE]
   /\ \/ ( /\ NearestBeforeSet(c, pos[c]) # {}
           /\ rounds[c] < MaxRounds
           /\ QueueAt(c, CHOOSE j \in NearestBeforeSet(c, pos[c]) : TRUE, FALSE)
           /\ UNCHANGED <<head, base, passed, rev, main, goodEnds,
                          nextOpens, mergedAt, nextId, crashBudget>> )
      \/ ( /\ (NearestBeforeSet(c, pos[c]) = {} \/ rounds[c] >= MaxRounds)
+          /\ checkFail' = IF CurrentKind(c).checks
+                          THEN [checkFail EXCEPT ![c] = "head"] ELSE checkFail
           /\ ToPending(c)
           /\ UNCHANGED <<pos, head, base, passed, rounds, rev,
                          main, goodEnds, nextOpens, mergedAt, nextId,
