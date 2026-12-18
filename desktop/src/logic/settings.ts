@@ -43,6 +43,16 @@ export function withAsked(text: string | undefined): string {
   return `${JSON.stringify({ ...parsed(text), askedService: true }, null, 2)}\n`;
 }
 
+/** Whether the sidebar is saved as closed to the 72px rail; defaults to open (false). */
+export function sidebarClosedOf(text: string | undefined): boolean {
+  return parsed(text).sidebarClosed === true;
+}
+
+/** The file's text with the sidebar choice in it, every other key kept. */
+export function withSidebarClosed(text: string | undefined, closed: boolean): string {
+  return `${JSON.stringify({ ...parsed(text), sidebarClosed: closed }, null, 2)}\n`;
+}
+
 /**
  * The old operad-desktop app's settings folder, per system (`platform` as
  * Native Shell names it: macos, windows, linux), under the home folder `home`.

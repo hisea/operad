@@ -4,7 +4,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  DRAIN_GRACE_MS,
   KILL_GRACE_MS,
   TaskAuthorisationError,
   defaultBrief,
@@ -14,6 +13,7 @@ import {
   openProjects,
   openStore,
   readCheckRecord,
+  type Clock,
   type Task,
 } from "../../src/index.ts";
 import {
@@ -761,6 +761,20 @@ describe("after the server is stopped", () => {
     }
   });
 
+  /** Clock for command stop graces: records `sleep(ms)` without waiting on host timer jitter. */
+  function recordingCommandClock(): { readonly clock: Clock; readonly sleeps: number[] } {
+    const sleeps: number[] = [];
+    const clock: Clock = {
+      setTimeout: (handler, ms) => globalThis.setTimeout(handler, ms),
+      clearTimeout: (handle) =>
+        globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    };
+    return { clock, sleeps };
+  }
+
   test("a check command that ignores TERM has its group gone within the grace when stopped", async () => {
     const root = await tempRoot();
     const folder = join(root, "p");
@@ -776,7 +790,8 @@ describe("after the server is stopped", () => {
       "wait",
     ].join("\n");
     makeProject(folder, { checks: [script], doneBy: "accept" });
-    const w = openWorld({ root });
+    const { clock: commandClock, sleeps } = recordingCommandClock();
+    const w = openWorld({ root, commandClock });
     const task = w.open("one");
     let pid: number | undefined;
     let childPid: number | undefined;
@@ -787,9 +802,8 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      const startedAt = Date.now();
       await w.runner.stop();
-      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
+      expect(sleeps).toEqual([KILL_GRACE_MS]);
       await waitForGone(pid, 250);
       await waitForGone(childPid, 250);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
@@ -831,7 +845,8 @@ describe("after the server is stopped", () => {
       mergedCheck: { commands: [script], batch: 1 },
       doneBy: "checks",
     });
-    const w = openWorld({ root });
+    const { clock: commandClock, sleeps } = recordingCommandClock();
+    const w = openWorld({ root, commandClock });
     const task = w.open("one");
     const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
     let pid: number | undefined;
@@ -843,9 +858,8 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      const startedAt = Date.now();
       await w.runner.stop();
-      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
+      expect(sleeps).toEqual([KILL_GRACE_MS]);
       await waitForGone(pid, 250);
       await waitForGone(childPid, 250);
       expect(w.runner.tasks.get(task.id)).toMatchObject({

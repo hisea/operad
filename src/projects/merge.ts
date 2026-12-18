@@ -8,7 +8,7 @@
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { releaseFolder } from "../platform/index.ts";
+import { releaseFolder, type Clock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import type {
@@ -61,6 +61,7 @@ export interface MergeContext {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly commandClock?: Clock | undefined;
   readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
 }
 
@@ -451,6 +452,7 @@ async function attemptLand(
         ...(context.env === undefined ? {} : { env: context.env }),
         signal: combined.signal,
         readNothingAnswer: false,
+        ...(context.commandClock === undefined ? {} : { commandClock: context.commandClock }),
       });
       if (combined.signal.aborted) return cancelledAttempt();
       if (prepared.kind === "failed") {
@@ -480,6 +482,7 @@ async function attemptLand(
         taskId: entries[0]?.task.id ?? "merge",
         flakyTask: resolved.check.flakyTask,
         ...(context.clock === undefined ? {} : { now: context.clock }),
+        ...(context.commandClock === undefined ? {} : { commandClock: context.commandClock }),
       });
       if (combined.signal.aborted) return cancelledAttempt();
       if (!check.passed) {
@@ -837,6 +840,7 @@ export function mergeContextOf(options: {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly commandClock?: Clock | undefined;
 }): MergeContext {
   return {
     projectPath: options.projectPath,
@@ -847,6 +851,7 @@ export function mergeContextOf(options: {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
   };
 }
 

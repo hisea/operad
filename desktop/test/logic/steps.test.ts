@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, checksFailed, groupByState, shortModel, stepBars, tasksTableColumns } from "../../src/logic/steps";
+import { ago, checksFailed, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -65,4 +65,19 @@ test("the table groups by state: pending, working, queued, done, closed; newest 
     ["queued", ["q"]],
     ["done", ["d"]],
   ]);
+});
+
+test("Tasks filters put Active first and exclude Done and Closed from Active", () => {
+  expect(TASKS_FILTERS).toEqual(["active", "pending", "working", "queued", "done", "closed"]);
+  const all = [
+    task("p", "pending"),
+    task("w", "working"),
+    task("q", "queued"),
+    task("d", "done"),
+    task("c", "closed"),
+  ];
+  expect(filterTasks(all, "active").map((one) => one.id)).toEqual(["p", "w", "q"]);
+  expect(filterTasks(all, "done").map((one) => one.id)).toEqual(["d"]);
+  expect(filterTasks(all, "closed").map((one) => one.id)).toEqual(["c"]);
+  expect(filterTasks([task("d", "done"), task("c", "closed")], "active")).toEqual([]);
 });

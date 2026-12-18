@@ -5,7 +5,7 @@
  */
 
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { runLine, type LineOutcome } from "../platform/index.ts";
+import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
@@ -161,6 +161,7 @@ export interface RunLinePayload {
   readonly stallSecs?: number | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal: AbortSignal;
+  readonly commandClock?: Clock | undefined;
 }
 
 function stringEnv(
@@ -189,6 +190,7 @@ export async function runCommandLine(payload: RunLinePayload): Promise<CommandOu
       ...(payload.stallSecs === undefined ? {} : { stallMs: payload.stallSecs * 1000 }),
       signal: payload.signal,
       logger: payload.logger,
+      ...(payload.commandClock === undefined ? {} : { clock: payload.commandClock }),
     });
   } catch (error) {
     const reason = messageOf(error);
@@ -362,6 +364,7 @@ export interface RunPrepareOptions {
   readonly logCap?: CapLogOptions | undefined;
   /** Whether a prepare command may answer that there is nothing to do. */
   readonly readNothingAnswer?: boolean | undefined;
+  readonly commandClock?: Clock | undefined;
 }
 
 /** Runs prepare commands in order; the first failure or nothing-to-do answer stops them. */
@@ -383,6 +386,7 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
       ...(options.stallSecs === undefined ? {} : { stallSecs: options.stallSecs }),
       ...(options.env === undefined ? {} : { env: options.env }),
       signal,
+      ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
     });
     const output = await logSince(logger, start);
     const maySayNothing =
@@ -447,6 +451,7 @@ export interface RunChecksOptions {
   readonly flakyTask?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly secrets?: readonly string[] | undefined;
+  readonly commandClock?: Clock | undefined;
 }
 
 /** The check definitions a task gets: its command strings matched to the project's rerun settings. */
@@ -501,6 +506,7 @@ async function once(
     ...(base.stallSecs === undefined ? {} : { stallSecs: base.stallSecs }),
     ...(base.env === undefined ? {} : { env: base.env }),
     signal,
+    ...(base.commandClock === undefined ? {} : { commandClock: base.commandClock }),
   });
   return { outcome, start };
 }

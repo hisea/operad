@@ -10,6 +10,7 @@ import {
   type AgentSession,
   type AgentStartRequest,
   type AgentsSettings,
+  type Clock,
   type FakeSession,
   type Store,
   type Task,
@@ -104,6 +105,7 @@ export interface WorldOptions {
   readonly projects?: readonly string[] | undefined;
   readonly agents?: AgentsSettings | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly commandClock?: Clock | undefined;
   readonly onLog?: ((line: string) => void) | undefined;
 }
 
@@ -130,6 +132,7 @@ export function openWorld(options: WorldOptions) {
     projects,
     home,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
     log: (line) => {
       logged.push(line);
       options.onLog?.(line);

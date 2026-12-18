@@ -64,7 +64,7 @@ export const WORDS = {
   restartToUpdate: "Restart to update",
   reconnecting: "Reconnecting…",
   empty: "Nothing here",
-  allTasks: "All",
+  active: "Active",
   you: "You",
 
   // ADR 0002 D2: the menu bar's usage rows.

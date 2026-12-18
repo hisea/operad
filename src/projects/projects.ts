@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Clock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
@@ -77,6 +78,7 @@ export interface ProjectRunnerOptions {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly commandClock?: Clock | undefined;
 }
 
 function resolveContext(options: ProjectRunnerOptions): MergeContext {
@@ -95,6 +97,7 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
   });
 }
 
@@ -279,6 +282,7 @@ export async function runProjectChecks(
       ...(context.env === undefined ? {} : { env: context.env }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       readNothingAnswer: false,
+      ...(context.commandClock === undefined ? {} : { commandClock: context.commandClock }),
     });
     let outcome: CheckRunOutcome;
     if (prepared.kind === "failed") {
@@ -300,6 +304,7 @@ export async function runProjectChecks(
         taskId: task.id,
         flakyTask: settings.check.flakyTask,
         ...(context.clock === undefined ? {} : { now: context.clock }),
+        ...(context.commandClock === undefined ? {} : { commandClock: context.commandClock }),
       });
     }
     let work: readonly string[] = [];
@@ -447,6 +452,7 @@ export async function runProjectPrepare(
     ...(context.env === undefined ? {} : { env: context.env }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     readNothingAnswer: firstPrepare,
+    ...(context.commandClock === undefined ? {} : { commandClock: context.commandClock }),
   });
   if (aborted()) {
     return { task: tasks.get(taskId) ?? task, kind: "skipped", worktree: ensured.path };
@@ -555,6 +561,7 @@ export interface ProjectsOptions {
   readonly logDirectory?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly commandClock?: Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   readonly agents?: TasksOptions["agents"] | undefined;
@@ -606,6 +613,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
   };
   const checkRunner: TaskCheckRunner = {
     async run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> {
@@ -618,6 +626,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         home: options.home,
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
+        ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
         task,
         ...(signal === undefined ? {} : { signal }),
       });
@@ -638,6 +647,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.commandClock === undefined ? {} : { commandClock: options.commandClock }),
   };
   const queuePlaces =
     options.queuePlaces ??
