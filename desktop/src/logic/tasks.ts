@@ -104,8 +104,9 @@ export function waitingForTask(
 
 /**
  * The approved waiting-task line for list rows and table sublines:
- * ADR 0002 D2 approves "1 task waits for this" (singular only).
+ * ADR 0002 D2 approves "1 task waits for this" and "<count> tasks wait for this".
  */
 export function waitingTasksText(count: number): string | undefined {
-  return count === 1 ? WORDS.oneTaskWaits : undefined;
+  if (count < 1) return undefined;
+  return count === 1 ? WORDS.oneTaskWaits : WORDS.tasksWait(count);
 }

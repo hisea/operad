@@ -40,6 +40,9 @@ enum Words {
     static let moveToFront = "Move to front"
     static let runChecksAgain = "Run checks again"
 
+    /// The button beside a load that failed, which loads it again (owner, 2026-12-18).
+    static let tryAgain = "Try again"
+
     // MARK: Not in D2, waiting for the owner
 
     /// The step beside a working task (ADR 0002 D3, D5 name the steps).
@@ -74,7 +77,6 @@ enum Words {
     static let answer = "Answer"
     static let nothingWaits = "Nothing waits for you."
     static let none = "None yet."
-    static let tryAgain = "Try again"
     static let reconnecting = "Reconnecting…"
 
     // Done past a failed check or a review's findings (ADR 0002 D5, D6).

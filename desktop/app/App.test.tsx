@@ -35,6 +35,10 @@ interface World {
   usageReads: number;
   /** The terminals the server lists, what each stream sends, and the bodies sent to each route. */
   terminals: unknown[] | { status: number; body: unknown };
+  /** Optional custom StubResponse handler for `GET /v1/inbox`. */
+  inboxResponse?: () => StubResponse;
+  /** Optional custom StubResponse handler for `GET /v1/tasks*`. */
+  tasksResponse?: (request: StubRequest) => StubResponse;
   /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
   tasks: unknown[] | undefined;
   /** Optional task details by id (for `check`, `brief`, etc.). */
@@ -137,7 +141,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   return {
     [`GET ${origin}/v1/projects`]: guard(() => ({ body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
     [`GET ${origin}/v1/bots`]: guard(() => ({ body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
-    [`GET ${origin}/v1/inbox`]: guard(() => ({ body: { items: w.inbox } })),
+    [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
     [`GET ${origin}/v1/tasks/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const custom = w.taskDetailResponses.get(id);
@@ -149,6 +153,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       return { body: { ...(found as Record<string, unknown>), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] } };
     }),
     [`GET ${origin}/v1/tasks*`]: guard((request) => {
+      if (w.tasksResponse !== undefined) return w.tasksResponse(request);
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const url = new URL(request.url);
       const state = url.searchParams.get("state");
@@ -1475,4 +1480,73 @@ test("answering a question from the Inbox falls back to Agent when readChat fail
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to Agent. The task goes on.")).toBe(true);
   expect(app.texts().some((line) => line.includes("gemini-4-neon-high"))).toBe(false);
+});
+
+test("two or more waiting tasks show '<count> tasks wait for this' in Inbox, Tasks and Project", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+  const t3 = task("t3", "queued", { title: "Menu bar", reason: "waiting for tasks: t1" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, t2, t3];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1 >> text:2 tasks wait for this");
+
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1 >> text:Waiting for acceptance, 2 tasks wait for this");
+
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1 >> text:2 tasks wait for this");
+});
+
+test("Try again reloads failed loads on Inbox, Tasks, Project and Terminal pages", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Ship patch" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1];
+
+  let failInbox = false;
+  let failTasks = false;
+  w.inboxResponse = () =>
+    failInbox ? { status: 503, body: { message: "inbox unavailable" } } : { body: { items: w.inbox } };
+  w.tasksResponse = (request) => {
+    const url = new URL(request.url);
+    if (url.searchParams.get("state") !== null) return { body: { tasks: [] } };
+    return failTasks ? { status: 503, body: { message: "tasks unavailable" } } : { body: { tasks: w.tasks ?? [] } };
+  };
+  w.terminals = { status: 503, body: { message: "terminals unavailable" } };
+
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+
+  failTasks = true;
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:load-error >> text:tasks unavailable");
+  expect(app.shows("id:retry-load >> text:Try again")).toBe(true);
+  failTasks = false;
+  await app.press("id:retry-load");
+  await app.waitFor("id:task:t1");
+
+  failTasks = true;
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:load-error >> text:tasks unavailable");
+  expect(app.shows("id:retry-load >> text:Try again")).toBe(true);
+  failTasks = false;
+  await app.press("id:retry-load");
+  await app.waitFor("id:row:t1");
+
+  failInbox = true;
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:load-error >> text:inbox unavailable");
+  expect(app.shows("id:retry-load >> text:Try again")).toBe(true);
+  failInbox = false;
+  await app.press("id:retry-load");
+  await app.waitFor("id:row:task:t1");
+
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:terminals-error >> text:terminals unavailable");
+  expect(app.shows("id:retry-terminals >> text:Try again")).toBe(true);
+  w.terminals = [];
+  await app.press("id:retry-terminals");
+  await app.waitFor("id:terminals-error", { state: "gone" });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  agentMark,
+  chatFootKind,
   chatRows,
   chatTitle,
   draftToSend,
@@ -23,13 +25,15 @@ import { applyEvent, chatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../fake";
 
 describe("the chat page's rows", () => {
-  test("are newest first: open questions, ended ones, the reply being written, then the messages", () => {
+  test("are newest first: ended questions, the reply being written, then the messages (open questions dock at the foot)", () => {
     let view = chatView(chat({ questions: [question({ id: "q2", text: "Which port?" })] }));
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m2", from: "person", text: "Go on" }) } });
     view = applyEvent(view, { id: "7", data: { type: "question", question: question({ id: "q1" }) } });
     view = applyEvent(view, { id: "8", data: { type: "question-end", question: "q1", reason: "closed" } });
     view = applyEvent(view, { data: { type: "output", from: 0, text: "Reading" } });
-    expect(chatRows(view).map((row) => row.key)).toEqual(["question:q2", "ended:q1", "output", "message:m2", "message:m1"]);
+    expect(chatRows(view).map((row) => row.key)).toEqual(["ended:q1", "output", "message:m2", "message:m1"]);
+    expect(chatFootKind(view)).toBe("question");
+    expect(chatFootKind(chatView(chat()))).toBe("message");
   });
 
   test("have no reply row once the agent's message came", () => {
@@ -220,6 +224,14 @@ describe("the transcript helpers", () => {
       text: "Fix the sidebar",
       brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
     });
+  });
+
+  test("takes the uppercase first letter of an agent's name for its round mark", () => {
+    expect(agentMark("claude")).toBe("C");
+    expect(agentMark("pi")).toBe("P");
+    expect(agentMark("  codex")).toBe("C");
+    expect(agentMark("")).toBe("");
+    expect(agentMark("🤖bot")).toBe("🤖");
   });
 
   test("formats a message's local time as 24-hour zero-padded HH:MM", () => {

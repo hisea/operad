@@ -13,6 +13,7 @@
   },
   "capabilities": {
     "application": true,
+    "clipboard": true,
     "homeDir": true,
     "windows": {
       "kinds": [

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, checksFailed, groupByState, shortModel, stepBars, tasksTableColumns } from "../../src/logic/steps";
+import { ago, checksFailed, groupByState, shortModel, stepBars, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -25,6 +25,17 @@ test("the four bars follow the state, the step, and check.passed (never reason w
   expect(stepBars(task("a", "pending", { reason: "Checks failed" }), { passed: true, current: true })).toEqual(["done", "done", "done", "todo"]);
   expect(stepBars(task("a", "done"))).toEqual(["done", "done", "done", "done"]);
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
+});
+
+test("visibleCheck hides an earlier failed check while the task is working again", () => {
+  const failed = { passed: false, current: true, reason: "test failed", logTail: "FAIL line 1" };
+  const passed = { passed: true, current: true };
+  expect(visibleCheck(task("a", "working", { step: "work" }), failed)).toBeUndefined();
+  expect(visibleCheck(task("a", "working", { step: "check" }), failed)).toBeUndefined();
+  expect(visibleCheck(task("a", "working", { step: "merge" }), passed)).toEqual(passed);
+  expect(visibleCheck(task("a", "pending"), failed)).toEqual(failed);
+  expect(visibleCheck(task("a", "pending"), passed)).toEqual(passed);
+  expect(visibleCheck(task("a", "pending"), undefined)).toBeUndefined();
 });
 
 test("shortModel returns the part after the last slash", () => {

@@ -8,7 +8,7 @@ import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, type IconName } from "../src/logic/icons";
 import { stepBars, type Bar } from "../src/logic/steps";
-import { STATE_WORDS } from "../src/logic/words";
+import { STATE_WORDS, WORDS } from "../src/logic/words";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
 
@@ -252,6 +252,28 @@ export function Problem(props: { readonly text: string }) {
     <Text role="alert" class="text-[13px] text-err">
       {props.text}
     </Text>
+  );
+}
+
+/** A failed load: the failure's message beside a quiet "Try again" button when a retry is given. */
+export function LoadFailed(props: {
+  readonly text: string;
+  readonly onRetry?: () => void;
+  readonly testID?: string;
+  readonly retryTestID?: string;
+}) {
+  return (
+    <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
+      <Problem text={props.text} />
+      {props.onRetry === undefined ? null : (
+        <Button
+          label={WORDS.tryAgain}
+          kind="fill"
+          onPress={props.onRetry}
+          {...(props.retryTestID === undefined ? {} : { testID: props.retryTestID })}
+        />
+      )}
+    </View>
   );
 }
 
