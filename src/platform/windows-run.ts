@@ -14,7 +14,7 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { basename, dirname, join, posix, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGit,
@@ -28,7 +28,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { watchDirectory } from "./watch.ts";
+import { watchFile, type FileWatchOptions } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -259,6 +259,7 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
 export function watchLauncherNotice(
   noticePath: string,
   warn: (message: string) => void,
+  options: FileWatchOptions = {},
 ): () => void {
   let seen = false;
   const look = (): void => {
@@ -272,14 +273,12 @@ export function watchLauncherNotice(
     seen = true;
     warn(WINDOWS_NO_JOB_NOTICE);
   };
-  const unwatch = watchDirectory(dirname(noticePath), (name) => {
-    if (name === null || name === basename(noticePath)) look();
-  });
+  const stopWatch = watchFile(noticePath, look, options);
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not
     // lost to the watch stopping first.
     look();
-    unwatch();
+    stopWatch();
   };
 }

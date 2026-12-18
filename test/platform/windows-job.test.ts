@@ -23,6 +23,7 @@ import {
   startWindowsLine,
   startWindowsProgram,
   stopKeptWorker,
+  watchLauncherNotice,
   WINDOWS_NO_JOB_NOTICE,
   trackRoot,
   withStepMarker,
@@ -340,6 +341,25 @@ describe("a Windows launcher", () => {
     await exited;
     expect(kernel.taskkills).toContain(pid);
   }, 20_000);
+
+  test("notices a plain launcher join failure even when the directory event is missed", async () => {
+    const root = await tempRoot();
+    const noticePath = join(root, "notice");
+    const warnings: string[] = [];
+    let fallback: (() => void) | undefined;
+    const stop = watchLauncherNotice(noticePath, (message) => warnings.push(message), {
+      watch: () => () => undefined,
+      repeat: (_ms, callback) => {
+        fallback = callback;
+        return () => undefined;
+      },
+    });
+    writeFileSync(noticePath, "fallback\n");
+    expect(warnings).toEqual([]);
+    fallback?.();
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    stop();
+  });
 
   test("says once when the launcher cannot join a job that exists", async () => {
     const root = await tempRoot();
