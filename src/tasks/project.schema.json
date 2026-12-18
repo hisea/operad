@@ -149,7 +149,7 @@
     "review": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Automatic reviews: when a task that changed code waits for acceptance, the server opens its review in this queue.",
+      "description": "Automatic reviews: when a task that changed code passes its checks, the server opens its review in this queue.",
       "properties": {
         "queue": {
           "type": "string",

@@ -38,14 +38,20 @@ longer says what the task does, call `rename_task` with the new title.
 ## Review and acceptance
 
 - If the project's settings name a `review` queue, the server opens the review
-  itself when a task changes code and waits for acceptance (`pending`, reason
-  `waiting for acceptance`). Do not call `open_review` for it. When
-  `acceptWhenClean` is on, the server accepts a clean review itself unless the
-  task changed a file matching `acceptByPerson`; such a task stays pending
-  until the person accepts. Act on what the inbox escalates (such as `review
-  found major problems` or `review gave no findings`) and on the minor findings
-  shown in `list_inbox`: open a task that comes after the accepted task for
-  them, or call `dismiss_findings`.
+  itself when a task that changed code passes its checks. While the review is
+  queued or working the task is `working` at step `review`: it is not in the
+  inbox and holds no place in its queue. Do not call `open_review` for it. When
+  the review ends, the task becomes pending only when the person must act: its
+  review was clean but it is not accepted by itself, a changed file matches
+  `acceptByPerson`, the rounds are used up, the review gave no findings, or the
+  review failed or was closed. When `acceptWhenClean` is on, the server accepts
+  a clean review itself unless the task changed a file matching
+  `acceptByPerson`; such a task becomes pending until the person accepts. You
+  may still accept, reply or close the task while its review is open under the
+  usual rules. Act on what the inbox escalates (such as `review found major
+  problems` or `review gave no findings`) and on the minor findings shown in
+  `list_inbox`: open a task that comes after the accepted task for them, or
+  call `dismiss_findings`.
 - Without that setting, when a task changes code and waits for acceptance
   (`pending`, reason `waiting for acceptance`), open a review task with
   `open_review` before you accept it. Give a clear `text`: what to check. The

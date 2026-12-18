@@ -61,12 +61,16 @@ export type TaskAction = "done" | "runChecksAgain" | "moveToFront" | "close";
 
 /**
  * The actions a task in `state` offers, as the window offers them: Done and
- * Run checks again while it is pending, Move to front while it is queued, and
- * Close until it is done or closed.
+ * Run checks again while it is pending, Done while its review is open, Move to
+ * front while it is queued, and Close until it is done or closed.
  */
-export function taskActions(state: TaskSummary["state"]): readonly TaskAction[] {
+export function taskActions(
+  state: TaskSummary["state"],
+  step?: TaskSummary["step"],
+): readonly TaskAction[] {
   const actions: TaskAction[] = [];
   if (state === "pending") actions.push("done", "runChecksAgain");
+  if (state === "working" && step === "review") actions.push("done");
   if (state === "queued") actions.push("moveToFront");
   if (state !== "done" && state !== "closed") actions.push("close");
   return actions;
@@ -104,8 +108,9 @@ export function waitingForTask(
 
 /**
  * The approved waiting-task line for list rows and table sublines:
- * ADR 0002 D2 approves "1 task waits for this" (singular only).
+ * ADR 0002 D2 approves "1 task waits for this" and "<count> tasks wait for this".
  */
 export function waitingTasksText(count: number): string | undefined {
-  return count === 1 ? WORDS.oneTaskWaits : undefined;
+  if (count < 1) return undefined;
+  return count === 1 ? WORDS.oneTaskWaits : WORDS.tasksWait(count);
 }

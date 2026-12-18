@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { Choice } from "../../src/logic/host";
 import { Session, type SessionPorts } from "../../src/logic/session";
-import { askedOf, choiceOf, settingsFileIn, settingsFolderOf, withAsked, withChoice } from "../../src/logic/settings";
+import {
+  askedOf,
+  choiceOf,
+  settingsFileIn,
+  settingsFolderOf,
+  sidebarClosedOf,
+  withAsked,
+  withChoice,
+  withSidebarClosed,
+} from "../../src/logic/settings";
 import type { Keychain, LocalResult } from "../../src/logic/service";
 
 const REMOTE = "http://10.0.0.5:8766";
@@ -111,6 +120,18 @@ describe("settings", () => {
     const asked = withAsked(withChoice(undefined, { kind: "remote", address: REMOTE }));
     expect(askedOf(asked)).toBe(true);
     expect(choiceOf(asked)).toEqual({ kind: "remote", address: REMOTE });
+  });
+
+  test("remembers whether the sidebar is closed beside other keys", () => {
+    expect(sidebarClosedOf(undefined)).toBe(false);
+    expect(sidebarClosedOf("not json")).toBe(false);
+    const base = JSON.stringify({ askedService: true, theme: { light: "paper" } });
+    const closed = withSidebarClosed(base, true);
+    expect(sidebarClosedOf(closed)).toBe(true);
+    expect(JSON.parse(closed)).toEqual({ askedService: true, theme: { light: "paper" }, sidebarClosed: true });
+    const open = withSidebarClosed(closed, false);
+    expect(sidebarClosedOf(open)).toBe(false);
+    expect(JSON.parse(open)).toEqual({ askedService: true, theme: { light: "paper" }, sidebarClosed: false });
   });
 
   test("is in the old operad-desktop folder", () => {

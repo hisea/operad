@@ -7,14 +7,16 @@
 // folds into one line above the message. Messages to the agent sit on `fill` (person at
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
-// While a question is open, only the question's field is shown.
-import { cleanup, Image, keymap, List, signal, Text, token, View } from "nsh";
+// While a question is open, it docks at the chat's foot in place of the message field.
+import { cleanup, Clipboard, Image, keymap, List, Scroll, signal, Text, token, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import type { InputRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
+  agentMark,
+  chatFootKind,
   chatRows,
   chatTitle,
   draftToSend,
@@ -35,6 +37,7 @@ import {
 } from "../src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
+import { visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
 import { WORDS } from "../src/logic/words";
 import {
@@ -51,7 +54,7 @@ import {
   type RiskKind,
   type Route,
 } from "./pages";
-import { Icon, IconButton, Notice, Toolbar, Weak } from "./ui";
+import { Icon, IconButton, LoadFailed, Notice, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -69,7 +72,7 @@ export interface ChatPageProps {
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
   return (
-    <View class="rounded-(--radius-12) bg-fill px-4 py-3.5">
+    <View class="rounded-(--radius-14) bg-fill px-4 py-3.5">
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{
@@ -183,13 +186,45 @@ function BriefFold(props: { readonly id: string; readonly added: string; readonl
   );
 }
 
-// The line under an agent's reply, its time and tokens at the right end; nothing when neither is known.
+/** An agent's header line: a round mark with its first letter, its name, and optional time. */
+function AgentWho(props: { readonly id?: string; readonly name: string; readonly time?: number }) {
+  const letter = agentMark(props.name);
+  return (
+    <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="-mb-[3px] flex-row items-center gap-2">
+      <View
+        {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })}
+        class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
+      >
+        <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
+      </View>
+      <Text class="text-[13px] leading-[18px] font-semibold text-ink">{props.name}</Text>
+      {props.time === undefined ? null : (
+        <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
+      )}
+    </View>
+  );
+}
+
+// The line under an agent's reply: Copy on the left, its time and tokens at the right end when known.
 function ReplyLine(props: { readonly message: Message }) {
   const stats = replyStats(props.message);
-  if (stats === undefined) return null;
   return (
-    <View testID={`stat:${props.message.id}`} class="flex-row justify-end">
-      <Text class="text-xs tabular-nums text-weak">{stats}</Text>
+    <View testID={`reply-line:${props.message.id}`} class="-mt-1 -ml-[7px] flex-row items-center gap-0.5">
+      <IconButton
+        icon="copy"
+        label={WORDS.copy}
+        testID={`copy:${props.message.id}`}
+        sm
+        onPress={() => {
+          void Clipboard.writeText(props.message.text);
+        }}
+      />
+      <View class="flex-1" />
+      {stats === undefined ? null : (
+        <Text testID={`stat:${props.message.id}`} class="text-xs leading-[26px] tabular-nums text-weak">
+          {stats}
+        </Text>
+      )}
     </View>
   );
 }
@@ -267,16 +302,11 @@ function MessageRow(props: {
     );
   }
 
-  // Agent message: no box; name and time shown once per run.
+  // Agent message: no box; round mark, name and time shown once per run.
   const label = senderLabel(message, props.view, props.ownerName) ?? WORDS.agent;
   return (
     <View testID={`message:${message.id}`} class="w-full gap-2.5">
-      {props.continued ? null : (
-        <View testID={`who:${message.id}`} class="flex-row items-center gap-2">
-          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
-          <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
-        </View>
-      )}
+      {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
       <Markdown text={message.text} />
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-weak">{attachment.name}</Text>
@@ -406,30 +436,34 @@ export function ChatPage(props: ChatPageProps) {
     );
   };
 
-  void client.readChat(chat, stop.signal).then(
-    (read) => {
-      if (stop.signal.aborted) return;
-      view.set(chatView(read));
-      if (read.task !== undefined) loadDetail(read.task.id);
-      void followChat({
-        client,
-        chat,
-        from: read.lastEventId,
-        signal: stop.signal,
-        onEvent: (event) => {
-          change((now) => applyEvent(now, event));
-          if (event.data.type === "task") loadDetail(event.data.task.id);
-        },
-        onState: (state) => {
-          live.set(state);
-          props.onConnectionChange?.(state);
-        },
-      });
-    },
-    (error: unknown) => {
-      if (!stop.signal.aborted) failure.set(messageOf(error));
-    },
-  );
+  const loadChat = (): void => {
+    failure.set(undefined);
+    void client.readChat(chat, stop.signal).then(
+      (read) => {
+        if (stop.signal.aborted) return;
+        view.set(chatView(read));
+        if (read.task !== undefined) loadDetail(read.task.id);
+        void followChat({
+          client,
+          chat,
+          from: read.lastEventId,
+          signal: stop.signal,
+          onEvent: (event) => {
+            change((now) => applyEvent(now, event));
+            if (event.data.type === "task") loadDetail(event.data.task.id);
+          },
+          onState: (state) => {
+            live.set(state);
+            props.onConnectionChange?.(state);
+          },
+        });
+      },
+      (error: unknown) => {
+        if (!stop.signal.aborted) failure.set(messageOf(error));
+      },
+    );
+  };
+  loadChat();
 
   const controls = useTaskControls({
     task: () => {
@@ -507,33 +541,17 @@ export function ChatPage(props: ChatPageProps) {
     if (item.kind === "output") {
       return (
         <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
-          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{now.agent ?? WORDS.agent}</Text>
+          <AgentWho name={now.agent ?? WORDS.agent} />
           <Markdown text={item.text} streaming />
         </View>
       );
     }
-    if (item.kind === "ended") {
-      const { ended } = item;
-      const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
-      return (
-        <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
-          <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
-          <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
-        </View>
-      );
-    }
-    const { question } = item;
+    const { ended } = item;
+    const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
     return (
-      <View class={`w-full self-center ${columnClass}`}>
-        <QuestionCard
-          chat={chat}
-          question={question}
-          client={client}
-          onAnswered={(shown) => {
-            change((current) => rememberAnswer(current, question.id, shown));
-            if (now.task !== undefined) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
-          }}
-        />
+      <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
+        <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
+        <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
       </View>
     );
   };
@@ -552,81 +570,99 @@ export function ChatPage(props: ChatPageProps) {
           </Toolbar>
         );
       }}
-      {() => {
-        const line = failure();
-        if (line !== undefined) {
-          return (
-            <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
-              <Refusal text={line} />
-            </View>
-          );
-        }
-        const now = view();
-        if (now === undefined) {
-          return (
-            <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
-              <Muted text="…" />
-            </View>
-          );
-        }
-        const task = now.task;
-        const loadedDetail = detailLoad();
-        const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
-        const deps = dependents();
-        return (
-          <View class="shrink-0 px-8 pt-[18px] pb-3">
-            <View class={`w-full self-center gap-4 ${columnClass}`}>
-              <View class="gap-[11px]">
-                <View class="flex-row items-center gap-2">
-                  <Title text={chatTitle(now)} />
-                  {live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null}
-                </View>
-                {task === undefined ? null : (
-                  <View testID="task" class="gap-3">
-                    <StateLine task={task} {...(check === undefined ? {} : { check })} />
-                    {controls.notice()}
-                    {() => {
-                      const line = status();
-                      return line === undefined ? null : <Notice text={line} testID="status-notice" />;
-                    }}
-                    {loadedDetail.state === "failed" ? (
-                      <View testID="detail-error">
-                        <Refusal text={loadedDetail.message} />
-                      </View>
-                    ) : null}
-                    <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />
-                  </View>
-                )}
+      <View class="flex-1 min-h-0 flex-col">
+        {() => {
+          const line = failure();
+          if (line !== undefined) {
+            return (
+              <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+                <LoadFailed testID="chat-error" retryTestID="retry-chat" text={line} onRetry={loadChat} />
               </View>
-            </View>
-          </View>
-        );
-      }}
-      <List
-        testID="messages"
-        class="flex-1 min-h-0"
-        contentClass="gap-6 px-8 py-3"
-        inverted
-        each={(() => {
+            );
+          }
           const now = view();
-          return now === undefined ? [] : chatRows(now);
-        })()}
-        keyExtractor={(item) => item.key}
-      >
-        {(item) => (
-          <View class="w-full">
-            {() => {
-              const now = view();
-              return now === undefined ? null : row(item(), now);
-            }}
-          </View>
-        )}
-      </List>
+          if (now === undefined) {
+            return (
+              <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+                <Muted text="…" />
+              </View>
+            );
+          }
+          const task = now.task;
+          const loadedDetail = detailLoad();
+          const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
+          const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
+          const deps = dependents();
+          return (
+            <Scroll testID="chat-header" class="shrink-0 max-h-[50%]" contentClass="px-8 pt-[18px] pb-3">
+              <View class={`w-full self-center gap-4 ${columnClass}`}>
+                <View class="gap-[11px]">
+                  <View class="flex-row items-center gap-2">
+                    <Title text={chatTitle(now)} />
+                    {live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null}
+                  </View>
+                  {task === undefined ? null : (
+                    <View testID="task" class="gap-3">
+                      <StateLine task={task} {...(check === undefined ? {} : { check })} />
+                      {controls.notice()}
+                      {() => {
+                        const line = status();
+                        return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+                      }}
+                      {loadedDetail.state === "failed" ? (
+                        <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                      ) : null}
+                      <TaskMetadata {...(shownCheck === undefined ? {} : { check: shownCheck })} dependents={deps} />
+                    </View>
+                  )}
+                </View>
+              </View>
+            </Scroll>
+          );
+        }}
+        <List
+          testID="messages"
+          class="flex-1 min-h-0"
+          contentClass="gap-6 px-8 py-3"
+          inverted
+          each={(() => {
+            const now = view();
+            return now === undefined ? [] : chatRows(now);
+          })()}
+          keyExtractor={(item) => item.key}
+        >
+          {(item) => (
+            <View class="w-full">
+              {() => {
+                const now = view();
+                return now === undefined ? null : row(item(), now);
+              }}
+            </View>
+          )}
+        </List>
+      </View>
       {() => {
         const now = view();
         if (now === undefined || failure() !== undefined) return null;
-        // While a question is open, show only the question's field; message field comes back once answered.
-        if (now.questions.length > 0) return null;
+        if (chatFootKind(now) === "question") {
+          return (
+            <View testID="question-dock" class="shrink-0 px-8 pt-2 pb-5">
+              <View class={`w-full self-center gap-2 ${columnClass}`}>
+                {now.questions.map((question) => (
+                  <QuestionCard
+                    chat={chat}
+                    question={question}
+                    client={client}
+                    onAnswered={(shown) => {
+                      change((current) => rememberAnswer(current, question.id, shown));
+                      if (now.task !== undefined) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          );
+        }
         return (
           <ChatFoot
             {...(now.agent === undefined ? {} : { agent: now.agent })}

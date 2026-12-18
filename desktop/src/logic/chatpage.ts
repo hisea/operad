@@ -2,7 +2,7 @@
 // message, the rows of its list (newest first, for a list that rests at the
 // bottom), the reply this window sent, the draft it may send and which code
 // blocks are diagrams.
-import type { Message, Question, TaskDetail } from "../api/operad-api";
+import type { Message, TaskDetail } from "../api/operad-api";
 import type { ChatView, EndedQuestion } from "./chatstate";
 import { WORDS } from "./words";
 
@@ -88,6 +88,12 @@ export function senderLabel(message: Message, view: ChatView, ownerName?: string
   if (kind === "server") return "operad";
   if (kind === "session") return ownerName ?? view.task?.owner.id ?? view.owner;
   return view.agent ?? WORDS.agent;
+}
+
+/** The single-letter mark shown in the circle before an agent's name. */
+export function agentMark(name: string): string {
+  const first = Array.from(name.trim())[0];
+  return first === undefined ? "" : first.toUpperCase();
 }
 
 /** Whether `curr` continues `prev`'s agent run (same agent within 5 minutes, so name and time show once). */
@@ -207,8 +213,14 @@ export function splitMessageBrief(
 export type ChatRow =
   | { readonly kind: "message"; readonly key: string; readonly message: Message; readonly continued: boolean; readonly first: boolean }
   | { readonly kind: "output"; readonly key: string; readonly text: string }
-  | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
-  | { readonly kind: "question"; readonly key: string; readonly question: Question };
+  | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion };
+
+/** What sits at the chat's foot: the open question(s) while any wait for an answer, otherwise the message field. */
+export type ChatFootKind = "question" | "message";
+
+export function chatFootKind(view: Pick<ChatView, "questions">): ChatFootKind {
+  return view.questions.length > 0 ? "question" : "message";
+}
 
 /** The page's title: the task's, else the bot's or project's. */
 export function chatTitle(view: ChatView): string {
@@ -230,8 +242,8 @@ export function speakerOf(message: Message, view: ChatView): string {
 
 /**
  * The rows in reading order (the messages, the reply being written, the
- * questions that ended, the open questions) given newest first: item 0 is
- * the bottom of an inverted list.
+ * questions that ended) given newest first: item 0 is the bottom of an
+ * inverted list. Open questions dock at the chat's foot instead.
  */
 export function chatRows(view: ChatView): readonly ChatRow[] {
   const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
@@ -244,7 +256,6 @@ export function chatRows(view: ChatView): readonly ChatRow[] {
   }));
   if (view.output !== "") rows.push({ kind: "output", key: "output", text: view.output });
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
-  for (const question of view.questions) rows.push({ kind: "question", key: `question:${question.id}`, question });
   return rows.reverse();
 }
 

@@ -83,6 +83,7 @@ public enum TaskStep: String, Codable, Sendable, Equatable, CaseIterable {
     case work
     case check
     case merge
+    case review
 }
 
 public enum OwnerType: String, Codable, Sendable, Equatable, CaseIterable {
@@ -159,14 +160,44 @@ public struct CheckResult: Codable, Sendable, Equatable {
     }
 }
 
-/// The task a review reads and the commit it read.
-public struct Review: Codable, Sendable, Equatable {
-    public var of: String
-    public var commit: String
+public enum FindingSeverity: String, Codable, Sendable, Equatable, CaseIterable {
+    case critical
+    case major
+    case minor
+    case nit
+}
 
-    public init(of: String, commit: String) {
-        self.of = of
+public struct Finding: Codable, Sendable, Equatable {
+    public var severity: FindingSeverity
+    public var file: String
+    public var line: Int
+    public var summary: String
+    public var fix: String
+
+    public init(severity: FindingSeverity, file: String, line: Int, summary: String, fix: String) {
+        self.severity = severity
+        self.file = file
+        self.line = line
+        self.summary = summary
+        self.fix = fix
+    }
+}
+
+/// The latest review of a task: its task id and state, the commit it read, and its findings
+/// once it ended.
+public struct Review: Codable, Sendable, Equatable {
+    /// The id of the review task.
+    public var id: String
+    public var state: TaskState
+    /// The commit the review read.
+    public var commit: String
+    public var findings: [Finding]?
+
+    public init(id: String, state: TaskState, commit: String, findings: [Finding]? = nil) {
+        self.id = id
+        self.state = state
         self.commit = commit
+        self.findings = findings
     }
 }
 
