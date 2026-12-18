@@ -469,3 +469,32 @@ test("while a question is open only the question field is shown; the message fie
   expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
   expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
 });
+
+test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { reason: "Waiting for acceptance" }) }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...task("pending", { reason: "Waiting for acceptance" }),
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" },
+    },
+  });
+  w.answers["listTasks"] = () => ({
+    value: {
+      tasks: [task("queued", { id: "t10", title: "Next step", reason: "waiting for tasks: t9" })],
+    },
+  });
+  const { app } = await openChat(w);
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
+  expect(app.shows("id:check-failure >> text:test failed")).toBe(true);
+  expect(app.shows("id:check-failure >> text:assertion failed at line 42")).toBe(true);
+  await app.waitFor("id:meta-after");
+  expect(app.shows("id:meta-after >> text:After it")).toBe(true);
+  expect(app.shows("id:meta-after >> text:Next step")).toBe(true);
+});

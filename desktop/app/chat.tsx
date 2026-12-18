@@ -12,7 +12,7 @@ import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import type { InputRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { Message, OperadClient, Owner, TaskDetail } from "../src/api/operad-api";
+import type { Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
   chatRows,
   chatTitle,
@@ -33,6 +33,7 @@ import {
 } from "../src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
+import { waitingForTask } from "../src/logic/tasks";
 import { WORDS } from "../src/logic/words";
 import {
   BackButton,
@@ -41,6 +42,7 @@ import {
   Refusal,
   StateLine,
   TaskBreadcrumb,
+  TaskMetadata,
   Title,
   useTaskControls,
   type RiskKind,
@@ -341,6 +343,7 @@ export function ChatPage(props: ChatPageProps) {
   const { client, chat } = props;
   const view = signal<ChatView | undefined>(undefined);
   const detail = signal<TaskDetail | undefined>(undefined);
+  const dependents = signal<readonly TaskSummary[]>([]);
   const failure = signal<string | undefined>(undefined);
   const live = signal<FollowState>("live");
   const draft = signal("");
@@ -367,6 +370,12 @@ export function ChatPage(props: ChatPageProps) {
     void client.readTask(taskId, stop.signal).then(
       (read) => {
         if (!stop.signal.aborted) detail.set(read);
+      },
+      () => undefined,
+    );
+    void client.listTasks({ state: "queued" }, stop.signal).then(
+      (list) => {
+        if (!stop.signal.aborted) dependents.set(waitingForTask(taskId, list?.tasks ?? []));
       },
       () => undefined,
     );
@@ -497,7 +506,7 @@ export function ChatPage(props: ChatPageProps) {
         const task = now?.task;
         if (props.onBack === undefined && task === undefined) return null;
         return (
-          <Toolbar actions={task === undefined ? undefined : (controls.toolbarActions() ?? undefined)}>
+          <Toolbar actions={task === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {props.onBack !== undefined && task !== undefined ? <View class="w-2.5" /> : null}
             {task === undefined ? null : <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />}
@@ -522,6 +531,8 @@ export function ChatPage(props: ChatPageProps) {
           );
         }
         const task = now.task;
+        const check = detail()?.check;
+        const deps = dependents();
         return (
           <View class="shrink-0 px-8 pt-[18px] pb-3">
             <View class={`w-full self-center gap-4 ${columnClass}`}>
@@ -532,8 +543,9 @@ export function ChatPage(props: ChatPageProps) {
                 </View>
                 {task === undefined ? null : (
                   <View testID="task" class="gap-3">
-                    <StateLine task={task} {...(detail()?.check === undefined ? {} : { check: detail()?.check })} />
+                    <StateLine task={task} {...(check === undefined ? {} : { check })} />
                     {controls.notice()}
+                    <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />
                   </View>
                 )}
               </View>

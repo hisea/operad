@@ -1049,3 +1049,76 @@ test("keyboard Return opens a focused list row", async () => {
   await app.keyboard.press("enter");
   await app.waitFor("id:detail >> text:Second item");
 });
+
+test("Inbox sheet keeps Close and failed-checks Done risk notices visible until cancelled or confirmed", async () => {
+  const w = running();
+  const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: pending }];
+  w.taskDetails.set("t1", {
+    ...pending,
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" },
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:bar:bad");
+  // Failed-checks Done in Inbox sheet opens risk notice and keeps it visible.
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  expect(app.shows("id:done:t1")).toBe(false);
+  expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
+  expect(app.shows("id:check-failure >> text:expected 2, received 3")).toBe(true);
+  await app.press("id:cancel:t1");
+  await app.waitFor("id:done:t1");
+
+  // Close from Inbox sheet More menu opens Close risk notice and keeps it visible.
+  await app.press("id:more:t1");
+  await app.waitFor("id:close:t1");
+  await app.press("id:close:t1");
+  await app.waitFor("id:risk-close:t1");
+  expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  expect(app.shows("id:done:t1")).toBe(false);
+  await app.press("id:confirm-close:t1");
+  await app.waitUntil(() => w.sentClose.length === 1);
+  expect(w.sentClose).toEqual(["t1"]);
+});
+
+test("task view and Inbox show Checks, After it and '1 task waits for this' metadata", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, t2];
+  w.taskDetails.set("t1", {
+    ...t1,
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: true, current: true },
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:Checks")).toBe(true);
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  await app.waitFor("id:meta-after");
+  expect(app.shows("id:meta-after >> text:After it")).toBe(true);
+  expect(app.shows("id:meta-after >> text:Desktop shell")).toBe(true);
+  expect(app.shows("id:row:task:t1 >> text:1 task waits for this")).toBe(true);
+
+  // Tasks table also includes "1 task waits for this" in the pending subline, and opened task shows Checks + After it.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(app.shows("id:task:t1 >> text:Waiting for acceptance, 1 task waits for this")).toBe(true);
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  await app.waitFor("id:meta-after");
+  expect(app.shows("id:meta-after >> text:Desktop shell")).toBe(true);
+});

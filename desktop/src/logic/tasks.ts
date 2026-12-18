@@ -71,3 +71,41 @@ export function taskActions(state: TaskSummary["state"]): readonly TaskAction[] 
   if (state !== "done" && state !== "closed") actions.push("close");
   return actions;
 }
+
+const WAITING_PREFIX = "waiting for tasks: ";
+const WAITING_SINGLE_PREFIX = "waiting for ";
+
+/**
+ * Tasks in `candidates` that wait for `taskId`, read from `after` when known
+ * or from the server's queued reason (`waiting for tasks: id1, id2`).
+ */
+export function waitingForTask(
+  taskId: string,
+  candidates: readonly (TaskSummary & { readonly after?: readonly string[] })[],
+): readonly TaskSummary[] {
+  return candidates.filter((candidate) => {
+    if (candidate.id === taskId) return false;
+    if (candidate.state !== "queued" && candidate.state !== "pending") return false;
+    if (candidate.after !== undefined) return candidate.after.includes(taskId);
+    const reason = candidate.reason ?? "";
+    if (reason.startsWith(WAITING_PREFIX)) {
+      return reason
+        .slice(WAITING_PREFIX.length)
+        .split(",")
+        .map((part) => part.trim())
+        .includes(taskId);
+    }
+    if (reason.startsWith(WAITING_SINGLE_PREFIX)) {
+      return reason.slice(WAITING_SINGLE_PREFIX.length).trim() === taskId;
+    }
+    return false;
+  });
+}
+
+/**
+ * The approved waiting-task line for list rows and table sublines:
+ * ADR 0002 D2 approves "1 task waits for this" (singular only).
+ */
+export function waitingTasksText(count: number): string | undefined {
+  return count === 1 ? WORDS.oneTaskWaits : undefined;
+}
