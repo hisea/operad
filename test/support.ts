@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import { listEnvCarriers, systemClock, watchDirectory } from "../src/platform/index.ts";
 
 /**
@@ -129,7 +129,7 @@ export async function cleanupTempRoots(): Promise<void> {
 /** Resolves when the file exists, woken by the armed directory watch. */
 export async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
-    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
+    await waitForEntry(dirname(path), () => existsSync(path));
   }
 }
 
@@ -138,7 +138,7 @@ export async function waitForFile(path: string): Promise<void> {
  * the check runs again. A missing folder is watched through its nearest
  * existing ancestor until it is created or renamed into place.
  */
-async function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
+async function waitForEntry(directory: string, ready: () => boolean): Promise<void> {
   await new Promise<void>((resolve) => {
     let stopped = false;
     let stop = (): void => undefined;
@@ -150,8 +150,11 @@ async function waitForEntry(directory: string, entry: string, ready: () => boole
     };
     stop = watchDirectory(
       directory,
-      (name) => {
-        if (name === null || name === entry) finish();
+      () => {
+        // Check `ready()` on any event in the directory: on macOS FSEvents may
+        // coalesce sibling writes under another entry's name and advance the
+        // directory signature past our target file before the fallback runs.
+        finish();
       },
       { parent: true },
     );
@@ -201,7 +204,7 @@ export async function waitForPid(path: string): Promise<number> {
   for (;;) {
     const pid = readPidFile(path);
     if (pid !== undefined) return pid;
-    await waitForEntry(dirname(path), basename(path), () => {
+    await waitForEntry(dirname(path), () => {
       try {
         return readPidFile(path) !== undefined;
       } catch {
