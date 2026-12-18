@@ -1219,3 +1219,5 @@ merge.
 | 261217-h2x9-M15 | ios/Operad/App/Words.swift | showed the review step as reviewing instead of in review | ios/OperadTests/PagesTests.swift › testATaskShowsItsReasonWhenQueuedOrPendingAndItsStepWhenWorking |
 | 261217-h2x9-M16 | src/connection/api.json | left review out of the generated TaskStep enum | test/connection/api.test.ts › the generated files > are up to date with the description |
 | 261217-h2x9-M17 | src/tasks/tasks.ts | did not settle a closed review's task on restart | test/tasks/review-step.test.ts › the review step > restart settles a review task that was closed or failed and keeps one that is open |
+| 261217-h2x9-M18 | src/tasks/tasks.ts | did not return a review-step task with no review record to pending on restart | test/tasks/review-step.test.ts › the review step > restart returns a review-step task to pending when its review record is missing |
+| 261217-h2x9-M19 | src/tasks/tasks.ts | did not return a review-step task whose done review was cancelled to pending on restart | test/tasks/review-step.test.ts › the review step > restart returns a review-step task to pending when its done review was cancelled |

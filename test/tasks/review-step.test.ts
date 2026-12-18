@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
+  TASK_OBJECT_TYPE,
   openStore,
   openTasks,
   type AgentsSettings,
@@ -230,6 +231,58 @@ describe("the review step", () => {
         step: "review",
       });
       expect(restarted.get(openReview.id)?.state).toBe("queued");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("restart returns a review-step task to pending when its review record is missing", async () => {
+    const f = await setup();
+    try {
+      const task = pendingTask(f.tasks, "a");
+      f.tasks.reviewStarted(task.id);
+      expect(f.tasks.get(task.id)).toMatchObject({ state: "working", step: "review" });
+      const restarted = f.reopen();
+      expect(restarted.get(task.id)).toMatchObject({
+        state: "pending",
+        reason: "review could not be opened",
+      });
+      expect(restarted.get(task.id)?.step).toBeUndefined();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("restart returns a review-step task to pending when its done review was cancelled", async () => {
+    const f = await setup();
+    try {
+      const task = pendingTask(f.tasks, "a");
+      const review = automaticReview(f.tasks, task.id, "r");
+      f.tasks.reviewStarted(task.id);
+      f.tasks.start(review.id);
+      f.tasks.finishWork(review.id, {
+        changed: false,
+        result: "Checked.\n\n```findings\n[]\n```",
+      });
+      expect(f.tasks.checkPassed(review.id).state).toBe("done");
+      expect(
+        f.store.update(
+          TASK_OBJECT_TYPE,
+          review.id,
+          (data) => ({ ...data, reviewCancelled: true }),
+          "tests:review-cancelled",
+        ),
+      ).toBe(true);
+      expect(f.tasks.get(review.id)).toMatchObject({
+        state: "done",
+        reviewCancelled: true,
+      });
+      const restarted = f.reopen();
+      expect(restarted.get(task.id)).toMatchObject({
+        state: "pending",
+        reason: "waiting for acceptance",
+      });
+      expect(restarted.get(task.id)?.step).toBeUndefined();
     } finally {
       f.store.close();
     }
