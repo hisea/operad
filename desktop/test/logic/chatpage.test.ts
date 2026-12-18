@@ -4,6 +4,7 @@ import {
   chatTitle,
   draftToSend,
   foldLongText,
+  formatMessageTime,
   formatTokens,
   formatTook,
   isBadFinding,
@@ -219,5 +220,12 @@ describe("the transcript helpers", () => {
       text: "Fix the sidebar",
       brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
     });
+  });
+
+  test("formats a message's local time as 24-hour zero-padded HH:MM", () => {
+    expect(formatMessageTime(new Date(2026, 11, 18, 0, 0).getTime())).toBe("00:00");
+    expect(formatMessageTime(new Date(2026, 11, 18, 9, 5).getTime())).toBe("09:05");
+    expect(formatMessageTime(new Date(2026, 11, 18, 14, 30).getTime())).toBe("14:30");
+    expect(formatMessageTime(new Date(2026, 11, 18, 23, 59).getTime())).toBe("23:59");
   });
 });
