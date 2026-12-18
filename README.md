@@ -20,6 +20,16 @@ system keeps doing the daily work until this one replaces it
 | `docs/backlog/` | intended work |
 | `docs/tla/` | a TLA+ model of the task rules |
 
+## Project settings
+
+A project's settings are in `.operad/project.json` (schema:
+`src/projects/project.schema.json`): `prepare`, `checks`, `mergedCheck`,
+`queues` (each with `agents` and `places`; a queue may list no agents),
+`defaultQueue`, `checksQueue`, `review`, `doneBy`, `openerMayAccept`,
+`acceptByPerson`, `access`, `commandTimeoutSecs` and `stallSecs`.
+`checksQueue` names the queue whose places the project's check runs take
+while they run; absent, check runs are not bounded.
+
 ## Check
 
 ```sh

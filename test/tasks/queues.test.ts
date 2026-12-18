@@ -138,9 +138,9 @@ describe("a project's queue settings", () => {
         'defaultQueue "other"',
       ],
       [
-        "no agents",
+        "default queue no agents",
         JSON.stringify({ queues: { default: { agents: [], places: 1 } } }),
-        "non-empty list",
+        "is a queue with no agents",
       ],
       [
         "duplicate agent",

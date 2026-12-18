@@ -364,9 +364,9 @@ class TaskRunner implements Runner {
       agentsSettings: agents,
       projectSettings: settings,
       checks: {
-        run: (task, signal) => {
+        run: (task, signal, wait) => {
           if (task.owner.type !== "bot") {
-            return projectOf(task).checkRunner.run(task, signal);
+            return projectOf(task).checkRunner.run(task, signal, wait);
           }
           const bot = this.botOf(task.owner.id);
           if (bot === undefined) {
@@ -387,10 +387,10 @@ class TaskRunner implements Runner {
         },
       },
       merge: {
-        merge: (task, signal, commit) =>
+        merge: (task, signal, commit, wait) =>
           task.owner.type === "bot"
             ? { ok: true }
-            : projectOf(task).merger.merge(task, signal, commit),
+            : projectOf(task).merger.merge(task, signal, commit, wait),
       },
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.maxCheckFailures === undefined

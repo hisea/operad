@@ -485,7 +485,7 @@ describe("project merge", () => {
         commands: [`echo run >> '${marker}'`],
         batch: 2,
       },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);
@@ -515,7 +515,7 @@ describe("project merge", () => {
         commands: [`echo run >> '${marker}'; test ! -f b.txt`],
         batch: 2,
       },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);
@@ -1021,7 +1021,7 @@ describe("projects rework fixes", () => {
     writeSettings(repo, {
       checks: ["true"],
       mergedCheck: { commands: ["true"], batch: 2 },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);
@@ -1048,7 +1048,7 @@ describe("projects rework fixes", () => {
     writeSettings(repo, {
       checks: ["true"],
       mergedCheck: { commands: ["true"], batch: 6 },
-      queues: { default: { places: 6 } },
+      queues: { default: { agents: ["fake"], places: 6 } },
       doneBy: "checks",
     });
     const store = openStore({ path: join(root, "store.sqlite") });
@@ -1294,7 +1294,7 @@ describe("projects rework fixes", () => {
     writeSettings(repo, {
       checks: ["true"],
       mergedCheck: { commands: ["true"], batch: 2 },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);
@@ -1382,7 +1382,7 @@ describe("projects rework fixes", () => {
       prepare: [`if [ -f '${flag}' ]; then echo boom >&2; exit 2; fi`],
       checks: ["true"],
       mergedCheck: { commands: ["true"], batch: 2 },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);
@@ -1455,7 +1455,7 @@ describe("projects rework fixes", () => {
     writeSettings(repo, {
       checks: ["true"],
       mergedCheck: { commands: [script], batch: 2 },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
       check: { rerun: 0, flakyTask: 2 },
     });
@@ -1541,7 +1541,7 @@ describe("projects rework fixes", () => {
     writeSettings(repo, {
       checks: ["true"],
       mergedCheck: { commands: ["true"], batch: 2 },
-      queues: { default: { places: 2 } },
+      queues: { default: { agents: ["fake"], places: 2 } },
       doneBy: "checks",
     });
     const { store, projects } = openProject(root, repo);

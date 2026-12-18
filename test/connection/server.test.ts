@@ -358,4 +358,27 @@ describe("events", () => {
     stream.close();
     await f.stop();
   });
+
+  test("a project's checks queue is listed like any other queue", async () => {
+    const f = await fixture({
+      alpha: {
+        checksQueue: "checks",
+        queues: {
+          default: { agents: ["fake"], places: 1 },
+          checks: { places: 1 },
+        },
+      },
+    });
+    try {
+      const projects = (await ok(f, "list_projects")).projects as {
+        project: string;
+        queues: string[];
+      }[];
+      expect(projects.find((item) => item.project === "alpha")?.queues).toContain(
+        "checks",
+      );
+    } finally {
+      await f.stop();
+    }
+  });
 });

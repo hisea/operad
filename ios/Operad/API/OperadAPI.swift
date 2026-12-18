@@ -106,7 +106,7 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var title: String?
     public var owner: Owner
     public var state: TaskState
-    /// Why a queued or pending task waits, in one line.
+    /// Why a task waits, in one line.
     public var reason: String?
     public var step: TaskStep?
     public var queue: String
