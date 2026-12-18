@@ -1212,3 +1212,4 @@ merge.
 | 261218-e5wq-M8 | src/connection/tailnet/status.ts | put the login URL back in the status section | the status section names the state, tailnet, node, URL and not the login link; a login publishes the link, an inbox item and the login line |
 | 261218-7786-M1 | src/cli/serve.ts | made the stop wait a grace timer on the injected clock before unwinding | operad serve > serve stops a long prepare command and exits quickly |
 | 261218-7786-M2 | src/tasks/runner.ts | made the runner's stop resolve before waiting for the merge command | operad serve > serve waits for a merge command that ignores TERM before it exits |
+| 261218-7786-M3 | src/platform/windows-run.ts | watched the notice directory without the parent-mode fallback check, so a missed directory event never looked again | watchLauncherNotice finds a notice when the directory watch delivers no event |
