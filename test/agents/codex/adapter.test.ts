@@ -176,6 +176,19 @@ describe("the codex adapter", () => {
     ).toBe(true);
   });
 
+  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
+    const env = await setup("text-blocks");
+    const session = await env.adapter.start(accessOf(env, {}));
+    const { events } = await runSession(session);
+    expect(events.some((event) => event.type === "tool-start")).toBe(true);
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("First block.\n\nSecond block.");
+  });
+
   test("a task's model reaches codex's thread and turn requests", async () => {
     const env = await setup("done");
     const { end } = await runSession(

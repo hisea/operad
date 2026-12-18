@@ -13,7 +13,8 @@
  *
  * Modes: `done`, `write-permission`, `command-permission`, `x-read`,
  * `edit-permission`, `read-permission`,
- * `mcp-permission`, `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`,
+ * `mcp-permission`, `unknown-tool`, `tool-detail`, `text-blocks` (two streamed
+ * text blocks with a tool call between them), `gated`, `cancel`, `stall`,
  * `wall`, `no-load`, `signed-out`, `config-error`.
  */
 
@@ -348,6 +349,29 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
       status: "failed",
       rawOutput: { output: "boom\nSECRET OUTPUT" },
     });
+  }
+
+  if (mode === "text-blocks") {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "r1",
+      name: "read_file",
+      kind: "read",
+      title: "read_file",
+      rawInput: { target_file: "/w/notes.txt" },
+    });
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "r1",
+      status: "completed",
+      rawOutput: "ok",
+    });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    finish(id, "end_turn");
+    return;
   }
 
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });

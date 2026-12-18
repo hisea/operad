@@ -800,6 +800,7 @@ class ChatService implements Chats {
     this.active.set(chatId, active);
     if (this.stopping.has(chatId)) active.abort.abort();
     let replyText = "";
+    let afterTool = false;
     let endSessionId: string | undefined;
     let endMessage: string | undefined;
     let reason: AgentEndReason = "done";
@@ -853,9 +854,16 @@ class ChatService implements Chats {
       if (active.abort.signal.aborted) void session?.stop().catch(() => undefined);
       for await (const event of session?.events ?? []) {
         if (event.type === "text") {
-          replyText += event.text;
-          lastPiece = this.clock();
-          this.addOutput(chatId, event.text);
+          let piece = event.text;
+          if (piece.length > 0) {
+            if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
+            replyText += piece;
+            lastPiece = this.clock();
+            this.addOutput(chatId, piece);
+            afterTool = false;
+          }
+        } else if (event.type === "tool-start" || event.type === "tool-end") {
+          if (replyText.length > 0) afterTool = true;
         } else if (event.type === "question") {
           await this.recordQuestion(chatId, active, event.question);
         } else if (event.type === "question-end") {

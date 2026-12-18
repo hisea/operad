@@ -183,6 +183,19 @@ describe("the radian adapter", () => {
     ).toBe("fake final message");
   });
 
+  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
+    const env = await setup("text-blocks");
+    const session = await env.adapter.start(request(env, {}));
+    const { events } = await runSession(session);
+    expect(events.some((event) => event.type === "tool-start")).toBe(true);
+    expect(
+      events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("First block.\n\nSecond block.");
+  });
+
   test("a task's model reaches radian as its --model flag", async () => {
     const env = await setup("done");
     const { end } = await runSession(

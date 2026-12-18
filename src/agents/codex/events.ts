@@ -11,6 +11,7 @@ import {
 } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { maskSecrets, type SessionRuntime } from "../runtime/session.ts";
+import { TextBlocks } from "../worker/lines.ts";
 
 const TOOL_ITEMS = new Set([
   "commandExecution",
@@ -208,6 +209,8 @@ export class CodexEvents {
   private readonly messages = new Map<string, string>();
   private readonly outputs = new Map<string, string>();
   private readonly patches = new Map<string, unknown>();
+  private readonly blocks = new TextBlocks();
+  private lastTextId: string | undefined;
   private text = "";
 
   constructor(options: CodexEventsOptions) {
@@ -250,11 +253,7 @@ export class CodexEvents {
         if (typeof id === "string") {
           this.messages.set(id, (this.messages.get(id) ?? "") + delta);
         }
-        this.text += delta;
-        this.options.runtime.emit({
-          type: "text",
-          text: maskSecrets(delta, this.options.secrets),
-        });
+        this.emitText(typeof id === "string" ? id : undefined, delta);
         return;
       }
       case "item/reasoning/textDelta":
@@ -298,19 +297,26 @@ export class CodexEvents {
     const seen = this.messages.get(id) ?? "";
     const full = textOf(item["text"]);
     if (seen.length === 0 && full !== undefined) {
-      this.text += full;
       this.messages.set(id, full);
-      this.options.runtime.emit({
-        type: "text",
-        text: maskSecrets(full, this.options.secrets),
-      });
+      this.emitText(id, full);
     }
+  }
+
+  private emitText(id: string | undefined, text: string): void {
+    if (text.length === 0) return;
+    const key = id ?? this.lastTextId ?? "";
+    if (this.lastTextId !== undefined && key !== this.lastTextId) this.blocks.end();
+    this.lastTextId = key;
+    const masked = maskSecrets(text, this.options.secrets);
+    this.text += text;
+    this.options.runtime.emit({ type: "text", text: this.blocks.join(masked) });
   }
 
   private start(item: Readonly<Record<string, unknown>>): void {
     const id = item["id"];
     if (typeof id !== "string" || this.open.has(id)) return;
     this.text = "";
+    this.blocks.end();
     const name = toolNameOf(item);
     const at = this.options.now();
     const summary = summarizeCall(

@@ -11,8 +11,9 @@
  * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`, `FAKE_AGY_AGENT` (see `commandsUpdate`).
  *
  * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
- * `unknown-tool`, `tool-detail`, `chunks`, `silent-then-text`, `silent`,
- * `gated`, `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
+ * `unknown-tool`, `tool-detail`, `text-blocks` (two streamed text blocks with a
+ * tool call between them), `chunks`, `silent-then-text`, `silent`, `gated`,
+ * `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
  */
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -347,6 +348,31 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
       status: "failed",
       rawOutput: { output: "boom\nSECRET OUTPUT" },
     });
+  }
+
+  if (mode === "text-blocks") {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "r1",
+      name: "read_file",
+      kind: "read",
+      title: "read a file",
+      rawInput: { Path: "/w/notes.txt" },
+    });
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "r1",
+      name: "read_file",
+      status: "completed",
+      rawOutput: "ok",
+    });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second " } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
+    update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
+    finish(id, "end_turn");
+    return;
   }
 
   const silentTurn =
