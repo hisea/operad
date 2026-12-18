@@ -11,8 +11,8 @@
  * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`, `FAKE_AGY_AGENT` (see `commandsUpdate`).
  *
  * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
- * `unknown-tool`, `tool-detail`, `chunks`, `gated`, `cancel`, `stall`, `wall`, `no-load`,
- * `signed-out`, `config-error`.
+ * `unknown-tool`, `tool-detail`, `chunks`, `silent-then-text`, `silent`,
+ * `gated`, `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
  */
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -106,6 +106,7 @@ let nextId = 1;
 const pending = new Map<number, (message: Record<string, unknown>) => void>();
 let promptId: number | null = null;
 let promptSession: string | null = null;
+let promptTurns = 0;
 let cancelResolve: (() => void) | null = null;
 
 function send(value: Record<string, unknown>): void {
@@ -233,6 +234,7 @@ async function gated(): Promise<void> {
 
 async function prompted(id: number, params: Record<string, unknown>): Promise<void> {
   promptId = id;
+  promptTurns += 1;
   promptSession = typeof params["sessionId"] === "string" ? params["sessionId"] : null;
   record({ type: "prompt", prompt: promptText(params["prompt"]), sessionId: promptSession });
 
@@ -347,22 +349,28 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     });
   }
 
-  if (mode === "chunks") {
-    // What agy 1.6.0 sends after a run of tool calls: its words only in
-    // `agent_message_chunk` updates that carry a `messageId`, split in two.
-    const messageId = "fake-message-1";
-    update({
-      sessionUpdate: "agent_message_chunk",
-      content: { type: "text", text: "The file holds hi." },
-      messageId,
-    });
-    update({
-      sessionUpdate: "agent_message_chunk",
-      content: { type: "text", text: "\n\n```findings\n[]\n```" },
-      messageId,
-    });
-  } else {
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
+  const silentTurn =
+    mode === "silent" ||
+    mode === "silent-twice" ||
+    (mode === "silent-then-text" && promptTurns === 1);
+  if (!silentTurn) {
+    if (mode === "chunks") {
+      // What agy 1.6.0 sends after a run of tool calls: its words only in
+      // `agent_message_chunk` updates that carry a `messageId`, split in two.
+      const messageId = "fake-message-1";
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "The file holds hi." },
+        messageId,
+      });
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "\n\n```findings\n[]\n```" },
+        messageId,
+      });
+    } else {
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
+    }
   }
   update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
   finish(id, "end_turn");

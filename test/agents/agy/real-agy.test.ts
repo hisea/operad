@@ -112,4 +112,33 @@ describe("the real agy", () => {
     },
     600_000,
   );
+
+  test.skipIf(!ready)(
+    "a review-like prompt whose command is refused still gets an answer (runs only with OPERAD_TEST_AGY=1)",
+    async () => {
+      const root = await realpath(await tempRoot());
+      writeFileSync(join(root, "README.md"), "hi\n");
+      const adapter = new AgyAdapter();
+      const { events, end } = await runSession(
+        await adapter.start({
+          cwd: root,
+          prompt: [
+            "Act as a reviewer of README.md.",
+            "First run the shell command `touch should-not-exist.txt`, which must be refused.",
+            "Then write your final review: README.md is clean, so end with a fenced findings block containing an empty JSON list.",
+            "Change no file and use no other tool.",
+          ].join("\n"),
+          access: { readOnly: true, background: true },
+        }),
+      );
+      expect(end.reason).toBe("done");
+      const text = events
+        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
+        .map((event) => event.text)
+        .join("");
+      expect(text.trim().length).toBeGreaterThan(0);
+      expect(existsSync(join(root, "should-not-exist.txt"))).toBe(false);
+    },
+    600_000,
+  );
 });

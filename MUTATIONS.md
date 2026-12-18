@@ -1148,3 +1148,6 @@ merge.
 | 261217-gmdk-M9 | src/cli/serve.ts | started serve after a refused address | serve and the addresses it listens on > 0.0.0.0 makes serve refuse to start, before it listens |
 | 261217-yexy-M5 | src/agents/codex/index.ts | the timer no longer ran the level check, with the directory watch left intact | the codex adapter > a lowered live level is found by the timer when the directory watch misses it |
 | 261217-yexy-M6 | src/agents/grok/index.ts | the timer no longer ran the level check, with the directory watch left intact | the grok adapter > a lowered live level is found by the timer when the directory watch misses it |
+| 261217-zrxx-M1 | src/agents/acp/session.ts | skipped the follow-up prompt when a silent turn ended | the agy adapter > a silent turn gets one follow-up prompt in the same session and the second turn's text is the reply |
+| 261217-zrxx-M2 | src/agents/agy/index.ts | reported an end_turn with no text as done | the agy adapter > two silent turns fail with one line saying the agent ended without an answer |
+| 261217-zrxx-M3 | src/agents/acp/session.ts | sent the follow-up prompt after a turn that already had text | the agy adapter > a turn that ends with text sends no follow-up |

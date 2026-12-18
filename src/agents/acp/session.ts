@@ -441,6 +441,11 @@ export interface AcpRunOptions {
   readonly now: () => number;
   readonly clock: Clock;
   readonly cancelGraceMs?: number | undefined;
+  /**
+   * A follow-up prompt sent once in the same session when a turn ends
+   * `end_turn` with no message text; unset leaves the turn as it was.
+   */
+  readonly followUpWithoutText?: string | undefined;
   readonly mapCall: (
     name: string,
     input: Record<string, unknown>,
@@ -551,6 +556,8 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       runtime.end("cancelled", { sessionId: options.resumeSession ?? null });
       return;
     }
+    const followUpPrompt = options.followUpWithoutText;
+    let followedUp = false;
     client = new AcpClient({
       cwd: options.cwd,
       prompt: [{ type: "text", text: options.prompt }],
@@ -566,6 +573,17 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       onUpdate: (update) => {
         tracker.update(update);
       },
+      ...(followUpPrompt === undefined
+        ? {}
+        : {
+            nextPrompt: (stopped) => {
+              if (stopped.stopReason !== "end_turn") return undefined;
+              if (finalText.trim().length > 0) return undefined;
+              if (followedUp) return undefined;
+              followedUp = true;
+              return [{ type: "text", text: followUpPrompt }];
+            },
+          }),
       onPermission: async (request) => {
         const running = client;
         if (running === undefined) return false;
