@@ -1179,3 +1179,4 @@ merge.
 | 261217-c6v6-M2 | desktop/themes/light.tokens.json | reverted the light theme's warn token to a color that fails contrast on the new ground | theme.test.ts › built-in themes > load, and every contrast pair passes in all four |
 | 261217-c6v6-M3 | desktop/app/nsh.json | reverted the first-frame light theme's ground to the old value | theme.test.ts › nsh's tokens > app/nsh.json's theme is the built-in light and dark themes |
 | 261217-c6v6-M4 | desktop/src/logic/icons.ts | removed the side icon from ICONS | icons.test.ts › the icons are the design's files, stroke 2.5 |
+| 261217-k3z5-M1 | src/agents/access/index.ts | read find filter patterns as paths again (`if (filter && false) continue`) | match.test.ts › find filter patterns are not paths, while start paths and actions are still judged |

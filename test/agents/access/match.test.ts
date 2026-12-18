@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { findGrant, match, readProfile, type AccessProfile } from "../../../src/agents/access/index.ts";
+import { findGrant, match, readProfile, withDefaultAccess, type AccessProfile } from "../../../src/agents/access/index.ts";
 
 const HOME = "/home/u";
 const CWD = "/work/project";
@@ -215,6 +215,71 @@ test("readProfile names the field at fault and keeps only what the matcher reads
   expect(readProfile({ denyCommands: "sudo" })).toEqual({ ok: false, message: "denyCommands must be an array of strings" });
   expect(readProfile({ denyPaths: [1] })).toEqual({ ok: false, message: "denyPaths must be an array of strings" });
   expect(readProfile([])).toEqual({ ok: false, message: "the access profile must be an object" });
+});
+
+test("find filter patterns are not paths, while start paths and actions are still judged", () => {
+  const work = withDefaultAccess({ defaultAsks: false, background: true });
+  for (const command of [
+    "find desktop -maxdepth 4 -not -path '*/node_modules/*' -not -path '*/.git/*' | sort",
+    "find desktop -maxdepth 4 | sort",
+    "find . -path '*/node_modules/*'",
+    "find . -not -path '*/node_modules/*'",
+    "find . ! -path '*/.git/*'",
+    "find . -name '.git/config'",
+    "find . -iname '*/node_modules/*'",
+    "find . -ipath '*/.git/config'",
+    "find . -wholename '*/.git/hooks/*'",
+    "find . -regex '.*/[.]git/.*'",
+    "find . -iregex '.*/[.]ssh/.*'",
+    "env find . -path '*/.git/*' -name '*.ts'",
+  ]) {
+    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
+  }
+  for (const [command, rule] of [
+    ["find ~/.ssh", "~/.ssh"],
+    ["find .git/config", ".git/config"],
+    ["find ~/.ssh . -name '*.ts'", "~/.ssh"],
+    ["find . ~/.ssh -name x", "~/.ssh"],
+  ] as const) {
+    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule }]);
+  }
+  const gitDenied = withDefaultAccess({ defaultAsks: false, background: true, denyPaths: [".git"] });
+  expect(bash(gitDenied, "find .git -name '*.ts'")).toMatchObject({ allow: false, rule: ".git" });
+  for (const command of [
+    "find . -fprint ~/.ssh/authorized_keys",
+    "find . -fprint0 ~/.ssh/id",
+    "find . -fprintf ~/.ssh/id %p",
+    "find . -fls ~/.ssh/id",
+    "find . -exec rm ~/.ssh/id {} +",
+    "find . -execdir rm ~/.ssh/id {} +",
+    "find . -ok rm ~/.ssh/id {} ;",
+    "find . -okdir rm ~/.ssh/id {} ;",
+  ]) {
+    expect([command, bash(work, command).allow]).toEqual([command, false]);
+  }
+  for (const command of [
+    "find . -name '*.ts' -exec rm {} +",
+    "find . -execdir cat {} ;",
+    "find . -ok cat {} ;",
+    "find . -okdir cat {} ;",
+  ]) {
+    expect([command, bash(withDefaultAccess({}), command)]).toMatchObject([
+      command,
+      { allow: false, ask: true, rule: "inline code" },
+    ]);
+  }
+  for (const command of [
+    "find . -delete",
+    "find . -fprint out",
+    "find . -fprint0 out",
+    "find . -fprintf out %p",
+    "find . -fls out",
+  ]) {
+    expect([command, bash(withAccessLevel({}, "edits"), command)]).toMatchObject([
+      command,
+      { allow: false, ask: true, rule: "level" },
+    ]);
+  }
 });
 
 // -- grants ------------------------------------------------------------------

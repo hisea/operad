@@ -204,6 +204,50 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const INLINE_E = new Set(["node", "bun", "osascript"]);
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
+/** Find tests whose argument is a filter pattern, not a path find reads. */
+const FIND_FILTER = new Set([
+  "-path",
+  "-ipath",
+  "-wholename",
+  "-iwholename",
+  "-name",
+  "-iname",
+  "-lname",
+  "-ilname",
+  "-regex",
+  "-iregex",
+]);
+
+/** The indices of a part's words that are find filter patterns rather than paths. */
+export function findFilterWords(words: readonly string[]): ReadonlySet<number> {
+  const skipped = new Set<number>();
+  let index = 0;
+  while (index < words.length && ASSIGNMENT.test(words[index] ?? "")) index += 1;
+  while (index < words.length) {
+    const name = baseName(words[index] ?? "");
+    if (name === "find") {
+      let at = index + 1;
+      while (at < words.length) {
+        if (!FIND_FILTER.has(words[at] ?? "")) {
+          at += 1;
+          continue;
+        }
+        if (at + 1 < words.length) skipped.add(at + 1);
+        at += 2;
+      }
+      return skipped;
+    }
+    if (!WRAPPERS.has(name)) return skipped;
+    index += 1;
+    while (index < words.length) {
+      const word = words[index] ?? "";
+      if (word.startsWith("-") || ASSIGNMENT.test(word)) index += 1;
+      else break;
+    }
+  }
+  return skipped;
+}
+
 /** The inline-code form a part runs at one wrapper level, or undefined. */
 function inlineForm(words: readonly string[]): string | undefined {
   const name = baseName(words.at(0) ?? "");
