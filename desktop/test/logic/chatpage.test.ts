@@ -14,6 +14,7 @@ import {
   sameSenderRun,
   senderLabel,
   speakerOf,
+  splitMessageBrief,
   svgSource,
   withSent,
 } from "../../src/logic/chatpage";
@@ -151,6 +152,58 @@ describe("the transcript helpers", () => {
     expect(foldLongText("1\n2\n3\n4\n5\n6\n7")).toEqual({
       foldable: true,
       preview: "1\n2\n3\n4\n5\n6…",
+    });
+  });
+
+  test("splits the server's embedded brief out of the first task message and keeps merged instructions", () => {
+    const detail = { brief: ".operad/brief/work.md", instructions: ["Fix the sidebar"] };
+    expect(
+      splitMessageBrief(
+        message({
+          text: "Fix the sidebar\n\n---\n\n# Work brief\n\nNever skip tests.",
+          added: "Commit your changes before finishing.",
+        }),
+        { isFirst: true, detail },
+      ),
+    ).toEqual({
+      text: "Fix the sidebar",
+      brief: "# Work brief\n\nNever skip tests.\n\n---\n\nCommit your changes before finishing.",
+      briefFile: ".operad/brief/work.md",
+    });
+
+    // Multiple instructions merged before the first run stay in the opener's text, not the brief.
+    expect(
+      splitMessageBrief(
+        message({
+          text: "First note\n\n---\n\n# Work brief\n\nRules here.\n\n---\n\nSecond note",
+        }),
+        { isFirst: true, detail: { brief: ".operad/brief/work.md", instructions: ["First note", "Second note"] } },
+      ),
+    ).toEqual({
+      text: "First note\n\n---\n\nSecond note",
+      brief: "# Work brief\n\nRules here.",
+      briefFile: ".operad/brief/work.md",
+    });
+
+    // Follow-up message with server-appended text folds `added` without claiming the task's brief file.
+    expect(
+      splitMessageBrief(
+        message({ text: "Try again", added: "The previous check failed." }),
+        { isFirst: false, detail },
+      ),
+    ).toEqual({
+      text: "Try again",
+      brief: "The previous check failed.",
+    });
+
+    // A message with its own horizontal rule and no brief is never falsely split.
+    expect(
+      splitMessageBrief(
+        message({ text: "Part one\n\n---\n\nPart two" }),
+        { isFirst: true, detail: { instructions: ["Part one\n\n---\n\nPart two"] } },
+      ),
+    ).toEqual({
+      text: "Part one\n\n---\n\nPart two",
     });
   });
 });

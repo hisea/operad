@@ -218,14 +218,14 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   };
 }
 
-async function openApp(w: World, options: { readonly width?: number; readonly colorScheme?: "light" | "dark" } = {}) {
+async function openApp(w: World, options: { readonly width?: number; readonly colorScheme?: "light" | "dark"; readonly time?: number } = {}) {
   const app = await open("./App.tsx", {
     platform: "macos",
     // The window as the design draws it (1280 × 800); narrower than 900 is the narrow window.
     width: options.width ?? 1280,
     height: 800,
     colorScheme: options.colorScheme ?? "light",
-    clock: {},
+    clock: options.time === undefined ? {} : { time: options.time },
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
     modules: {
       os: { homedir: () => HOME },
@@ -935,7 +935,15 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
       agent: "pi",
       task: reviewTask,
       messages: [
-        { id: "m1", from: "person", text: "Review the change.", added: "## Review rules\n\nCheck every board.", sender: { type: "session", id: "s1" }, attachments: [], time: 1_000_000 },
+        {
+          id: "m1",
+          from: "person",
+          text: "Review the change.\n\n---\n\n## Review rules\n\nCheck every board.",
+          added: "Read only: change no file. The commit to review is abc123.",
+          sender: { type: "session", id: "s1" },
+          attachments: [],
+          time: 1_000_000,
+        },
         { id: "m2", from: "agent", text: `One thing must change.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, attachments: [], time: 1_060_000 },
       ],
       questions: [],
@@ -949,6 +957,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     await app.press("id:open:t-rev");
     await app.waitFor("id:brief:m1");
     expect(app.shows("id:brief-body:m1")).toBe(false);
+    expect(app.texts().some((line) => line.includes("Check every board."))).toBe(false);
     expect(app.shows("id:findings-list")).toBe(true);
     expect(app.shows("id:finding:0 >> text:major")).toBe(true);
     expect(app.shows("id:finding:0 >> text:desktop/app/pages.tsx:212")).toBe(true);
@@ -1003,16 +1012,16 @@ test("working task shows its state once (never Working Working) and id only in t
 });
 
 test("an inbox question with no task shows its own askedAt time, not 0m", async () => {
+  const now = 1_700_000_000_000;
   const w = running();
-  const fortyFiveMinutesAgo = Date.now() - 45 * 60_000;
   w.inbox = [
     {
       kind: "question",
       chat: "chat-b1",
-      question: { id: "q1", text: "Deploy now?", askedAt: fortyFiveMinutesAgo },
+      question: { id: "q1", text: "Deploy now?", askedAt: now - 45 * 60_000 },
     },
   ];
-  const app = await openApp(w);
+  const app = await openApp(w, { time: now });
   await app.waitFor("id:row:question:chat-b1:q1");
   expect(app.shows("id:row:question:chat-b1:q1 >> text:45m")).toBe(true);
 });

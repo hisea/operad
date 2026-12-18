@@ -365,16 +365,16 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
 });
 
-test("the brief (message.added) folds into one Brief line and opens as Markdown", async () => {
+test("the brief embedded in the first task message folds into one Brief line and opens as Markdown", async () => {
   const w = world(
     chat({
       kind: "task",
       owner: "t9",
       task: task("working", { step: "work" }),
       messages: [
-        message("m1", "Fix the bug", {
+        message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
           from: "person",
-          added: "## Rules\n\nNever skip tests.",
+          added: "Commit your changes before finishing.",
         }),
       ],
     }),
@@ -395,11 +395,14 @@ test("the brief (message.added) folds into one Brief line and opens as Markdown"
   await app.waitFor("id:brief:m1");
   expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("Commit your changes"))).toBe(false);
   await app.press("id:brief:m1");
   await app.waitFor("id:brief-body:m1");
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("Commit your changes before finishing."))).toBe(true);
 });
 
 test("a review findings block renders as an ordered list (not raw JSON), and empty renders no findings", async () => {

@@ -2,7 +2,7 @@
 // message, the rows of its list (newest first, for a list that rests at the
 // bottom), the reply this window sent, the draft it may send and which code
 // blocks are diagrams.
-import type { Message, Question } from "../api/operad-api";
+import type { Message, Question, TaskDetail } from "../api/operad-api";
 import type { ChatView, EndedQuestion } from "./chatstate";
 import { WORDS } from "./words";
 
@@ -113,9 +113,78 @@ export function foldLongText(text: string, maxLines = 6): { readonly foldable: b
   return { foldable: true, preview: `${lines.slice(0, maxLines).join("\n")}…` };
 }
 
+/** What separates the opener's text from the brief in the server's first task message (`src/projects/brief.ts`). */
+export const BRIEF_SEPARATOR = "\n\n---\n\n";
+
+export interface SplitMessageBrief {
+  /** The message text shown to the person (opener's own words, without the brief). */
+  readonly text: string;
+  /** The folded brief and/or server-added text, when present. */
+  readonly brief?: string;
+  /** The brief file path shown on the folded Brief line (only on the task's first message). */
+  readonly briefFile?: string;
+}
+
+/**
+ * Splits the task's brief out of its first message so the person sees their own
+ * words and the brief sits in one folded Brief line. The server embeds the brief
+ * in `messages[0].text` after `instructions[0] + "\n\n---\n\n"` and puts trailing
+ * server instructions (such as the commit line or failure details) in `message.added`.
+ */
+export function splitMessageBrief(
+  message: Pick<Message, "text" | "added">,
+  options: {
+    readonly isFirst: boolean;
+    readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
+  },
+): SplitMessageBrief {
+  const { isFirst, detail } = options;
+  const added = message.added?.trim();
+  const hasAdded = added !== undefined && added !== "";
+
+  if (isFirst && detail?.brief !== undefined && detail.instructions.length > 0) {
+    const opener = detail.instructions[0];
+    if (opener !== undefined) {
+      const prefix = `${opener}${BRIEF_SEPARATOR}`;
+      if (message.text.startsWith(prefix)) {
+        let rest = message.text.slice(prefix.length);
+        const extras: string[] = [];
+        for (let i = detail.instructions.length - 1; i >= 1; i -= 1) {
+          const extra = detail.instructions[i];
+          if (extra === undefined) continue;
+          const suffix = `${BRIEF_SEPARATOR}${extra}`;
+          if (rest.endsWith(suffix)) {
+            rest = rest.slice(0, rest.length - suffix.length);
+            extras.unshift(extra);
+          }
+        }
+        const text = [opener, ...extras].join(BRIEF_SEPARATOR);
+        const briefParts = [rest.trim(), ...(hasAdded ? [added] : [])].filter((part) => part !== "");
+        const brief = briefParts.length > 0 ? briefParts.join(BRIEF_SEPARATOR) : undefined;
+        return {
+          text,
+          ...(brief === undefined ? {} : { brief }),
+          briefFile: detail.brief,
+        };
+      }
+    }
+  }
+
+  if (hasAdded) {
+    const briefFile = isFirst ? detail?.brief : undefined;
+    return {
+      text: message.text,
+      brief: added,
+      ...(briefFile === undefined ? {} : { briefFile }),
+    };
+  }
+
+  return { text: message.text };
+}
+
 /** One row of the chat's list. */
 export type ChatRow =
-  | { readonly kind: "message"; readonly key: string; readonly message: Message; readonly continued: boolean }
+  | { readonly kind: "message"; readonly key: string; readonly message: Message; readonly continued: boolean; readonly first: boolean }
   | { readonly kind: "output"; readonly key: string; readonly text: string }
   | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
   | { readonly kind: "question"; readonly key: string; readonly question: Question };
@@ -144,11 +213,13 @@ export function speakerOf(message: Message, view: ChatView): string {
  * the bottom of an inverted list.
  */
 export function chatRows(view: ChatView): readonly ChatRow[] {
+  const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
   const rows: ChatRow[] = view.messages.map((message, index) => ({
     kind: "message",
     key: `message:${message.id}`,
     message,
     continued: sameSenderRun(view.messages[index - 1], message),
+    first: index === firstPersonIndex,
   }));
   if (view.output !== "") rows.push({ kind: "output", key: "output", text: view.output });
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });

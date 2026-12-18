@@ -2,8 +2,9 @@
 // design (desktop/design, commit f7fe18f): the chat as read, then live from
 // its stream (src/logic/chatstate.ts). Every message renders Markdown with
 // TextView (headings, lists, code, mermaid diagrams, and review findings as a
-// structured list — never raw JSON). The brief (`message.added`) folds into
-// one line above the message. Messages to the agent sit on `fill` (person at
+// structured list — never raw JSON). The brief (embedded after the opener's
+// text in the first task message, plus any server-appended `message.added`)
+// folds into one line above the message. Messages to the agent sit on `fill` (person at
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
 // While a question is open, only the question's field is shown.
@@ -26,6 +27,7 @@ import {
   replyStats,
   senderLabel,
   speakerKindOf,
+  splitMessageBrief,
   svgSource,
   withSent,
   type ChatRow,
@@ -153,7 +155,7 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
   );
 }
 
-/** The folded Brief line (`message.added`), opened on click to show the brief as Markdown in `mid` 13px. */
+/** The folded Brief line (brief embedded in the first task message and/or `message.added`), opened on click to show Markdown in `mid` 13px. */
 function BriefFold(props: { readonly id: string; readonly added: string; readonly file?: string }) {
   const open = signal(false);
   return (
@@ -195,22 +197,29 @@ function MessageRow(props: {
   readonly message: Message;
   readonly view: ChatView;
   readonly continued: boolean;
+  readonly first: boolean;
   readonly ownerName?: string;
-  readonly briefFile?: string;
+  readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
   if (kind === "note") return <Weak text={message.text} />;
 
-  const hasBrief = message.added !== undefined && message.added.trim() !== "";
-  const brief = hasBrief ? <BriefFold id={message.id} added={message.added ?? ""} {...(props.briefFile === undefined ? {} : { file: props.briefFile })} /> : null;
+  const split = splitMessageBrief(message, {
+    isFirst: props.first,
+    ...(props.detail === undefined ? {} : { detail: props.detail }),
+  });
+  const brief =
+    split.brief === undefined ? null : (
+      <BriefFold id={message.id} added={split.brief} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />
+    );
 
   if (kind === "person") {
     return (
       <View class="w-full gap-3">
         {brief}
         <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-1.5 rounded-(--radius-14) bg-fill px-4 py-2.5">
-          <Markdown text={message.text} />
+          <Markdown text={split.text} />
           {message.attachments.map((attachment) => (
             <Text class="text-xs text-weak">{attachment.name}</Text>
           ))}
@@ -221,7 +230,7 @@ function MessageRow(props: {
 
   if (kind === "session" || kind === "server") {
     const label = senderLabel(message, props.view, props.ownerName) ?? "";
-    const fold = foldLongText(message.text);
+    const fold = foldLongText(split.text);
     const expanded = signal(false);
     return (
       <View class="w-full gap-3">
@@ -233,7 +242,7 @@ function MessageRow(props: {
           </View>
           <View class="w-full flex-row items-end gap-2 rounded-(--radius-14) bg-fill pt-3 pr-2 pb-2 pl-4">
             <View class="min-w-0 flex-1 gap-1.5">
-              {() => <Markdown text={fold.foldable && !expanded() ? fold.preview : message.text} />}
+              {() => <Markdown text={fold.foldable && !expanded() ? fold.preview : split.text} />}
               {message.attachments.map((attachment) => (
                 <Text class="text-xs text-weak">{attachment.name}</Text>
               ))}
@@ -459,7 +468,7 @@ export function ChatPage(props: ChatPageProps) {
 
   const row = (item: ChatRow, now: ChatView) => {
     const owner = now.task === undefined ? undefined : ownerLabel(now.task.owner);
-    const briefFile = detail()?.brief;
+    const taskDetail = detail();
     if (item.kind === "message") {
       return (
         <View class={`w-full self-center ${columnClass}`}>
@@ -467,8 +476,9 @@ export function ChatPage(props: ChatPageProps) {
             message={item.message}
             view={now}
             continued={item.continued}
+            first={item.first}
             {...(owner === undefined ? {} : { ownerName: owner })}
-            {...(briefFile === undefined ? {} : { briefFile })}
+            {...(taskDetail === undefined ? {} : { detail: taskDetail })}
           />
         </View>
       );
