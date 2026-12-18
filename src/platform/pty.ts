@@ -305,7 +305,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     endOutput = resolve;
   });
 
-  const stopNotice = watchLauncherNotice(noticePath, warn);
+  const stopNotice = watchLauncherNotice(noticePath, warn, { clock });
   const runtime = Bun as unknown as TerminalRuntime;
   const args = [
     ...LAUNCHER_FLAGS,
@@ -340,6 +340,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       },
     });
   } catch (error) {
+    if (job !== undefined) kernel.close(job);
     stopNotice();
     rmSync(noticeDirectory, { recursive: true, force: true });
     throw error;

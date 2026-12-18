@@ -5,17 +5,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
-  openFileWatchCount,
   reapStep,
   shellCandidates,
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
   withStepMarker,
-  type Clock,
   type JobHandle,
   type JobKernel,
   type Pty,
 } from "../../src/platform/index.ts";
+import { manualClock } from "../manual-clock.ts";
 
 const directories: string[] = [];
 const started: Pty[] = [];
@@ -94,17 +93,6 @@ class PtyJobKernel implements JobKernel {
   }
 }
 
-function instantClock(): Clock {
-  return {
-    setTimeout: (handler) => {
-      handler();
-      return 0;
-    },
-    clearTimeout: () => undefined,
-    sleep: () => Promise.resolve(),
-  };
-}
-
 /** Strips the CSI and OSC sequences a Windows pseudo console adds. */
 function plain(text: string): string {
   return text
@@ -124,7 +112,7 @@ function start(kernel: PtyJobKernel, line: string, shell?: string) {
     jobKernel: kernel,
     launcherPath: FAKE_LAUNCHER,
     ...(shell === undefined ? {} : { shell }),
-    clock: instantClock(),
+    clock: manualClock(),
     onData: (bytes) => {
       output += decoder.decode(bytes, { stream: true });
     },
@@ -215,7 +203,7 @@ describe("a terminal on Windows", () => {
       platform: "win32",
       jobKernel: kernel,
       launcherPath: FAKE_LAUNCHER,
-      clock: instantClock(),
+      clock: manualClock(),
       warn: (message) => warnings.push(message),
       onData: () => undefined,
     });
@@ -290,7 +278,7 @@ describe("a terminal on Windows", () => {
       platform: "win32",
       jobKernel: kernel,
       launcherPath: FAKE_LAUNCHER,
-      clock: instantClock(),
+      clock: manualClock(),
       gitHost: {
         platform: "win32",
         env: { PATH: join(cwd, "Git", "cmd") },
@@ -332,14 +320,17 @@ describe("a terminal on Windows", () => {
     30_000,
   );
 
-  test("a launcher spawn that throws closes the notice watch and removes its directory", () => {
+  test("a launcher spawn that throws closes the job and notice watch and removes its directory", () => {
     const root = directory();
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = root;
+    const clock = manualClock();
+    let pendingDuringSpawn = 0;
     const spawn = spyOn(Bun, "spawn").mockImplementation((() => {
+      pendingDuringSpawn = clock.pending;
       throw new Error("launcher spawn failed");
     }) as never);
-    const before = openFileWatchCount();
+    const kernel = new PtyJobKernel();
     try {
       expect(() =>
         spawnPty({
@@ -348,13 +339,15 @@ describe("a terminal on Windows", () => {
           cols: 80,
           rows: 24,
           platform: "win32",
-          jobKernel: new PtyJobKernel(),
+          jobKernel: kernel,
           launcherPath: FAKE_LAUNCHER,
-          clock: instantClock(),
+          clock,
           onData: () => undefined,
         }),
       ).toThrow("launcher spawn failed");
-      expect(openFileWatchCount()).toBe(before);
+      expect(pendingDuringSpawn).toBeGreaterThan(0);
+      expect(clock.pending).toBe(0);
+      expect([...kernel.jobs.values()].map((job) => job.closed)).toEqual([true]);
       expect(readdirSync(root)).toEqual([]);
     } finally {
       spawn.mockRestore();
@@ -367,15 +360,19 @@ describe("a terminal on Windows", () => {
     const root = directory();
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = root;
+    const clock = manualClock();
+    let pendingDuringSpawn = 0;
     const killed: string[] = [];
-    const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({
-      pid: 4321,
-      exited: Promise.resolve(0),
-      signalCode: null,
-      kill: (signal: string) => killed.push(signal),
-    })) as never);
+    const spawn = spyOn(Bun, "spawn").mockImplementation((() => {
+      pendingDuringSpawn = clock.pending;
+      return {
+        pid: 4321,
+        exited: Promise.resolve(0),
+        signalCode: null,
+        kill: (signal: string) => killed.push(signal),
+      };
+    }) as never);
     const kernel = new PtyJobKernel();
-    const before = openFileWatchCount();
     try {
       expect(() =>
         spawnPty({
@@ -386,13 +383,14 @@ describe("a terminal on Windows", () => {
           platform: "win32",
           jobKernel: kernel,
           launcherPath: FAKE_LAUNCHER,
-          clock: instantClock(),
+          clock,
           onData: () => undefined,
         }),
       ).toThrow("no pseudo terminal");
+      expect(pendingDuringSpawn).toBeGreaterThan(0);
+      expect(clock.pending).toBe(0);
       expect(killed).toEqual(["SIGKILL"]);
-      expect([...kernel.jobs.values()].every((job) => job.closed)).toBe(true);
-      expect(openFileWatchCount()).toBe(before);
+      expect([...kernel.jobs.values()].map((job) => job.closed)).toEqual([true]);
       expect(readdirSync(root)).toEqual([]);
     } finally {
       spawn.mockRestore();
@@ -413,7 +411,7 @@ describe("a terminal on Windows", () => {
       platform: "win32",
       jobKernel: kernel,
       launcherPath: FAKE_LAUNCHER,
-      clock: instantClock(),
+      clock: manualClock(),
       warn: (message) => notices.push(message),
       onData: (bytes) => {
         output += new TextDecoder().decode(bytes, { stream: true });

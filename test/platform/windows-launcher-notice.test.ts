@@ -1,11 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  openFileWatchCount,
+  startWindowsProgram,
   WINDOWS_NO_JOB_NOTICE,
   watchLauncherNotice,
+  type JobHandle,
+  type JobKernel,
 } from "../../src/platform/index.ts";
 import { manualClock } from "../manual-clock.ts";
 
@@ -23,28 +26,32 @@ function scratch(): string {
   return directory;
 }
 
-test("a notice the watch missed is reported after one tick of the clock", () => {
-  const directory = scratch();
-  const notice = join(directory, "fallback");
-  const clock = manualClock();
-  const warnings: string[] = [];
-  const before = openFileWatchCount();
-  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
-    watch: () => () => undefined,
-    clock,
-    pollMs: 25,
-  });
-  try {
-    expect(clock.pending).toBe(1);
-    writeFileSync(notice, "fallback\n");
-    expect(warnings).toEqual([]);
-    clock.advance(25);
-    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-  } finally {
-    stop();
+class ClosingKernel implements JobKernel {
+  readonly closed: string[] = [];
+
+  create(name: string): JobHandle {
+    return { name };
   }
-  expect(openFileWatchCount()).toBe(before);
-});
+  open(_name: string): JobHandle | undefined {
+    return undefined;
+  }
+  assign(_job: JobHandle, _pid: number): void {}
+  terminate(_job: JobHandle): boolean {
+    return true;
+  }
+  members(_job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
+    return [];
+  }
+  close(job: JobHandle): void {
+    this.closed.push(job.name);
+  }
+  isProcessLive(_pid: number): boolean {
+    return false;
+  }
+  taskkillTree(_pid: number): boolean {
+    return false;
+  }
+}
 
 test("a notice seen by both the event and the tick is reported once", () => {
   const directory = scratch();
@@ -78,7 +85,6 @@ test("stopping closes the notice watch and its timer", () => {
   const opened: string[] = [];
   const closed: string[] = [];
   const warnings: string[] = [];
-  const before = openFileWatchCount();
   const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
     watch: (path) => {
       opened.push(path);
@@ -89,11 +95,43 @@ test("stopping closes the notice watch and its timer", () => {
   });
   expect(opened.length).toBeGreaterThan(0);
   expect(clock.pending).toBe(1);
-  expect(openFileWatchCount()).toBe(before + 1);
   stop();
   expect(closed).toEqual(opened);
   expect(clock.pending).toBe(0);
-  expect(openFileWatchCount()).toBe(before);
   clock.advance(25);
   expect(warnings).toEqual([]);
+});
+
+test("a plain launcher start that throws closes the notice watch and removes its directory", () => {
+  const root = scratch();
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = root;
+  const clock = manualClock();
+  let pendingDuringLaunch = 0;
+  const kernel = new ClosingKernel();
+  const failedSpawn = (() => {
+    pendingDuringLaunch = clock.pending;
+    throw new Error("launcher spawn failed");
+  }) as unknown as typeof spawn;
+  try {
+    expect(() =>
+      startWindowsProgram({
+        program: process.execPath,
+        args: ["-e", ""],
+        cwd: root,
+        env: { ...process.env },
+        kernel,
+        spawn: failedSpawn,
+        clock,
+        warn: () => undefined,
+      }),
+    ).toThrow("launcher spawn failed");
+    expect(pendingDuringLaunch).toBeGreaterThan(0);
+    expect(clock.pending).toBe(0);
+    expect(kernel.closed).toHaveLength(1);
+    expect(readdirSync(root)).toEqual([]);
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
 });
