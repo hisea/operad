@@ -204,6 +204,147 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const INLINE_E = new Set(["node", "bun", "osascript"]);
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
+/** Find tests whose argument is a filter pattern, not a path find reads. */
+const FIND_FILTER = new Set([
+  "-path",
+  "-ipath",
+  "-wholename",
+  "-iwholename",
+  "-name",
+  "-iname",
+  "-lname",
+  "-ilname",
+  "-regex",
+  "-iregex",
+]);
+
+/** Find primaries and operators that take no argument. */
+const FIND_ZERO = new Set([
+  "!", "-not", "-a", "-and", "-o", "-or", ",", "(", ")",
+  "-true", "-false", "-empty", "-readable", "-writable", "-executable",
+  "-nouser", "-nogroup", "-acl", "-xattr",
+  "-delete", "-ls", "-print", "-print0", "-prune", "-quit",
+  "-daystart", "-depth", "-d", "-follow", "-ignore_readdir_race", "-noignore_readdir_race",
+  "-mount", "-noleaf", "-nowarn", "-warn", "-xdev",
+]);
+
+/** Find primaries that take one argument. */
+const FIND_ONE = new Set([
+  ...FIND_FILTER,
+  "-amin", "-anewer", "-atime", "-cmin", "-cnewer", "-ctime", "-mmin", "-mtime",
+  "-Bmin", "-Bnewer", "-Btime", "-Bused", "-Bwtime",
+  "-gid", "-group", "-uid", "-user", "-inum", "-links",
+  "-perm", "-size", "-type", "-xtype", "-used", "-samefile", "-fstype", "-context",
+  "-newer", "-flags", "-xattrname",
+  "-maxdepth", "-mindepth", "-regextype", "-files0-from",
+  "-printf", "-fprint", "-fprint0", "-fls",
+]);
+
+/** Find actions that take two arguments. */
+const FIND_TWO = new Set(["-fprintf"]);
+
+/** `-newerXY`, whose two-letter suffix names the timestamps to compare. */
+const FIND_NEWER_XY = /^-newer[A-Za-z]{2}$/;
+
+interface FindExpression {
+  /** Indices of filter pattern words, which are not paths find reads. */
+  readonly filters: ReadonlySet<number>;
+  /** Ranges of words after an exec action, before its `;` or `+` terminator. */
+  readonly execs: ReadonlyArray<readonly [number, number]>;
+  /** An unknown primary was met, so later words are judged as paths. */
+  readonly fallback: boolean;
+}
+
+/** The index after a part's leading assignments and wrappers, when it runs `find`. */
+function findStart(words: readonly string[]): number | undefined {
+  let index = 0;
+  while (index < words.length && ASSIGNMENT.test(words[index] ?? "")) index += 1;
+  while (index < words.length) {
+    const name = baseName(words[index] ?? "");
+    if (name === "find") return index + 1;
+    if (!WRAPPERS.has(name)) return undefined;
+    index += 1;
+    while (index < words.length) {
+      const word = words[index] ?? "";
+      if (word.startsWith("-") || ASSIGNMENT.test(word)) index += 1;
+      else break;
+    }
+  }
+  return undefined;
+}
+
+/** Find's filter arguments and exec action ranges, in expression order. */
+function findExpression(words: readonly string[]): FindExpression {
+  const filters = new Set<number>();
+  const execs: Array<readonly [number, number]> = [];
+  const start = findStart(words);
+  if (start === undefined) return { filters, execs, fallback: false };
+  let at = start;
+  // Global options before the start paths.
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (word === "-H" || word === "-L" || word === "-P") {
+      at += 1;
+      continue;
+    }
+    if (word === "-D") {
+      at += 2;
+      continue;
+    }
+    if (/^-O\d*$/.test(word)) {
+      at += 1;
+      continue;
+    }
+    break;
+  }
+  // Start paths come before the first expression token.
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (word === "!" || word === "(" || word === ")" || word === "," || word.startsWith("-")) break;
+    at += 1;
+  }
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (FIND_EXEC.has(word)) {
+      const argsStart = at + 1;
+      let end = argsStart;
+      while (end < words.length) {
+        const token = words[end] ?? "";
+        const plusTerminator = token === "+" && (words[end - 1] === "{}" || end === words.length - 1);
+        if (token === ";" || plusTerminator) break;
+        end += 1;
+      }
+      execs.push([argsStart, end]);
+      at = end < words.length ? end + 1 : end;
+      continue;
+    }
+    if (FIND_FILTER.has(word)) {
+      if (at + 1 < words.length) filters.add(at + 1);
+      at += 2;
+      continue;
+    }
+    if (FIND_TWO.has(word)) {
+      at += 3;
+      continue;
+    }
+    if (FIND_ONE.has(word) || FIND_NEWER_XY.test(word)) {
+      at += 2;
+      continue;
+    }
+    if (FIND_ZERO.has(word)) {
+      at += 1;
+      continue;
+    }
+    return { filters, execs, fallback: true };
+  }
+  return { filters, execs, fallback: false };
+}
+
+/** The indices of a part's words that are find filter patterns rather than paths. */
+export function findFilterWords(words: readonly string[]): ReadonlySet<number> {
+  return findExpression(words).filters;
+}
+
 /** The inline-code form a part runs at one wrapper level, or undefined. */
 function inlineForm(words: readonly string[]): string | undefined {
   const name = baseName(words.at(0) ?? "");
@@ -316,8 +457,13 @@ export function unreadableContentsOf(command: string, parts: readonly Part[]): s
       } else if (INLINE_E.has(name) && letters(args).has("e")) {
         add(optionArgument(args, "e"));
       } else if (name === "find") {
-        const at = args.findIndex((arg) => FIND_EXEC.has(arg));
-        if (at !== -1) add(args.slice(at + 1).join(" "));
+        const expression = findExpression(level);
+        if (expression.fallback) {
+          const at = args.findIndex((arg) => FIND_EXEC.has(arg));
+          if (at !== -1) add(args.slice(at + 1).join(" "));
+        } else {
+          for (const [start, end] of expression.execs) add(level.slice(start, end).join(" "));
+        }
       } else if (name === "xargs" || name === "eval") {
         add(args.join(" "));
       }
