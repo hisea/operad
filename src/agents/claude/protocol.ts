@@ -85,6 +85,7 @@ export interface WorkerResult {
   readonly context?: { readonly used: number; readonly window?: number } | undefined;
   readonly reason?: FailureReason;
   readonly message?: string;
+  readonly retryable?: true | undefined;
   readonly modelError?: WorkerModelError;
   readonly signInCommand?: string;
 }

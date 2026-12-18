@@ -265,6 +265,10 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     error(id, -32000, "Authentication required");
     return;
   }
+  if (mode === "network-error") {
+    error(id, -32000, "ECONNRESET: The socket connection was closed unexpectedly");
+    return;
+  }
 
   update({ sessionUpdate: "session_info_update", title: "A fake Grok turn" });
   update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking about it" } });

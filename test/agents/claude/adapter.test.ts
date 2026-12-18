@@ -347,6 +347,24 @@ describe("the claude adapter session", () => {
       sessionId: SESSION,
       message: "the model fell over",
     });
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network or service failure is retryable", async () => {
+    for (const message of [
+      "ECONNRESET: The socket connection was closed unexpectedly",
+      "API Error: 529 overloaded",
+    ]) {
+      const h = setup({
+        steps: [{ say: systemInit() }, { say: result({ is_error: true, result: message }) }],
+      });
+      const { end } = await runSession(
+        await h.adapter.start(request(join(h.root, "work"))),
+      );
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe(message);
+      expect(end.retryable).toBe(true);
+    }
   });
 
   test("a claude that exits with no result ends failed", async () => {

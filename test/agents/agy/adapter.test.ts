@@ -239,6 +239,7 @@ describe("the agy adapter", () => {
     );
     expect(end.reason).toBe("failed");
     expect(end.message).toBe("the agent ended without an answer");
+    expect(end.retryable).toBeUndefined();
     expect(env.paramsOf("session/prompt")).toHaveLength(2);
     expect(events.some((event) => event.type === "text")).toBe(false);
   });
@@ -558,6 +559,15 @@ describe("the agy adapter", () => {
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("Authentication required");
     expect(end.signInCommand).toBe("agy login");
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network error is retryable", async () => {
+    const env = await setup("network-error");
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("ECONNRESET");
+    expect(end.retryable).toBe(true);
   });
 
   test("resume loads the session and rejects a different session id", async () => {

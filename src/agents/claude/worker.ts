@@ -7,6 +7,7 @@
  */
 
 import { messageOf } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import {
   query,
   type CanUseTool,
@@ -377,6 +378,7 @@ function failure(reason: FailureReason, message: string): WorkerResult {
     model: null,
     reason,
     message,
+    ...(reason === "model_error" && isPassingFailureMessage(message) ? { retryable: true as const } : {}),
   };
 }
 
@@ -1165,12 +1167,18 @@ class ClaudeSession {
           ? text
           : `claude stopped: ${final.subtype}`);
     const reason: FailureReason = isSessionMissing(message) ? "session_missing" : "model_error";
+    const retryable =
+      reason === "model_error" &&
+      !turn.signedOut &&
+      turn.modelError?.kind !== "usage_limit" &&
+      isPassingFailureMessage(message);
     return {
       line: {
         ...base,
         result: "failed",
         reason,
         message,
+        ...(retryable ? { retryable: true } : {}),
         ...(turn.modelError !== undefined ? { modelError: turn.modelError } : {}),
         ...signInOf(turn),
       },
