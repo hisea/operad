@@ -5,7 +5,7 @@
  */
 
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { runLine, type LineOutcome } from "../platform/index.ts";
+import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
@@ -161,6 +161,7 @@ export interface RunLinePayload {
   readonly stallSecs?: number | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal: AbortSignal;
+  readonly timerClock?: Clock | undefined;
 }
 
 function stringEnv(
@@ -189,6 +190,7 @@ export async function runCommandLine(payload: RunLinePayload): Promise<CommandOu
       ...(payload.stallSecs === undefined ? {} : { stallMs: payload.stallSecs * 1000 }),
       signal: payload.signal,
       logger: payload.logger,
+      ...(payload.timerClock === undefined ? {} : { clock: payload.timerClock }),
     });
   } catch (error) {
     const reason = messageOf(error);
@@ -360,6 +362,8 @@ export interface RunPrepareOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly logCap?: CapLogOptions | undefined;
+  /** The clock a command's timeout and stall timers read; defaults to the system clock. */
+  readonly timerClock?: Clock | undefined;
   /** Whether a prepare command may answer that there is nothing to do. */
   readonly readNothingAnswer?: boolean | undefined;
 }
@@ -383,6 +387,7 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
       ...(options.stallSecs === undefined ? {} : { stallSecs: options.stallSecs }),
       ...(options.env === undefined ? {} : { env: options.env }),
       signal,
+      ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     });
     const output = await logSince(logger, start);
     const maySayNothing =
@@ -440,6 +445,7 @@ export interface RunChecksOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly logCap?: CapLogOptions | undefined;
+  readonly timerClock?: Clock | undefined;
   readonly store?: Store | undefined;
   readonly repository?: string | undefined;
   readonly projectPath?: string | undefined;
@@ -501,6 +507,7 @@ async function once(
     ...(base.stallSecs === undefined ? {} : { stallSecs: base.stallSecs }),
     ...(base.env === undefined ? {} : { env: base.env }),
     signal,
+    ...(base.timerClock === undefined ? {} : { timerClock: base.timerClock }),
   });
   return { outcome, start };
 }

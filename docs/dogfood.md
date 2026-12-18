@@ -12,7 +12,10 @@ the old system, until the switch is complete. The old system keeps its home in
   touches; `OPERAD_CHECK_ALL=1` runs all of them), a `default` queue with `pi`,
   a `review` queue with `claude`, and `doneBy: "accept"` with
   `openerMayAccept: true` so a lead may accept after a clean review. `remote:
-  null` keeps merges on the local `main`.
+  null` keeps merges on the local `main`. A project may set `checksQueue` to a
+  queue (one with no agents is valid, for example `"checks": { "places": 1 }`)
+  to bound how many of its check commands run at once; this repository does not
+  set it yet.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
 - `.operad/brief/work.md` and `.operad/brief/review.md` for this repository:
   the brief the server adds to each task's first message. A project with none
@@ -170,7 +173,9 @@ channel messages.
    `read_task` or read the old task's brief. Open the same task in the new
    server with `open_task`: use project `operad-next`, copy the title and the
    full brief into `text`, and give any tasks it must wait for in `after`.
-   Omit `queue` for the default queue; use `"review"` for a review.
+   Omit `queue` for the default queue; use `"review"` for a review. A project
+   whose settings set `checksQueue` runs each check in that queue's places and
+   shows `queue "checks" is full` while a check waits for a place.
 3. Note the new task id and whether the receipt says it is working or queued.
    If the task needed to keep a dependency in the old system, finish that
    dependency first or open it too and put its new id in `after`.
