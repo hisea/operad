@@ -195,6 +195,7 @@ describe("serve stop", () => {
       await waitForFile(ready);
       expect(Number(readFileSync(ready, "utf8"))).toBe(child.pid);
 
+      const clock = manualClock();
       const stopOutput = capture();
       let stopSettled = false;
       const stop = main(["serve", "stop"], {}, {
@@ -202,11 +203,13 @@ describe("serve stop", () => {
         port: 0,
         io: stopOutput.io,
         host,
+        clock,
       }).then((code) => {
         stopSettled = true;
         return code;
       });
       await waitForFile(stoppingPath);
+      await clock.when(() => clock.pending > 0);
       await settle();
       expect(stopSettled).toBe(false);
       expect(stopOutput.text()).toBe("");
@@ -223,9 +226,15 @@ describe("serve stop", () => {
       expect(startOutput.errors()).toContain("still stopping");
       expect(startOutput.errors()).not.toContain("already runs");
 
+      clock.advance(SERVE_STOP_POLL_MS);
+      await settle();
+      expect(stopSettled).toBe(false);
+      expect(stopOutput.text()).toBe("");
+
       child.stdin.write("release\n");
       await child.stdin.end();
       expect(await child.exited).toBe(0);
+      clock.advance(SERVE_STOP_POLL_MS);
       expect(await stop).toBe(0);
       expect(stopOutput.text()).toBe("stopped\n");
       expect(stopOutput.errors()).not.toContain("did not stop");
