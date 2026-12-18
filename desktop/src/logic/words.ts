@@ -33,6 +33,7 @@ export const WORDS = {
   queue: "Queue",
   inbox: "Inbox",
   model: "Model",
+  brief: "Brief",
   report: "Report",
   done: "Done",
   close: "Close",
@@ -98,6 +99,24 @@ export const WORDS = {
   pairHint: "on the computer with the server, then paste its link here.",
   cancel: "Cancel",
   back: "Back",
+
+  // ADR 0002 D2: the desktop task view's words (owner, 2026-12-17).
+  closeNotice: "A closed task cannot be opened again.",
+  severityCritical: "critical",
+  severityMajor: "major",
+  severityMinor: "minor",
+  severityNit: "nit",
+  oneTaskWaits: "1 task waits for this",
+  afterIt: "After it",
+  noFindings: "no findings",
+  orWriteAnswer: "Or write an answer",
+  hideSidebar: "Hide sidebar",
+  showSidebar: "Show sidebar",
+  copy: "Copy",
+  messageAgent: (agent: string): string => `Message ${agent}…`,
+  sentGoesOn: (agent: string): string => `Sent to ${agent}. The task goes on.`,
+  sentWorkingAgain: (agent: string): string => `Sent to ${agent}. The task is working again.`,
+  mergingStarts: (next: string): string => `Merging. When it is merged, ${next} starts.`,
 
   // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18).
   unpair: "Unpair",

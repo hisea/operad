@@ -1,20 +1,27 @@
-// The fixed pages (ADR 0002 D10) in the settled design (desktop/design): the
-// Inbox (a list and the one sheet), Tasks (a table grouped by state), a
-// project's or a bot's page (its tasks and the sheet), with a task's actions
-// where its state allows them (D2). Every request is the generated client's.
-// The one chat page is ./chat.tsx (task 261217-5fb8, restyled in its own
-// task); the exports at the end keep the names it imports.
-import { Scroll, signal, Text, token, View, windowSize } from "nsh";
-import { Input } from "nsh/base";
-import type { JSX } from "nsh/types";
-import type { Done, Inbox, InboxItem, OperadClient, Question, TaskState, TaskSummary } from "../src/api/operad-api";
+// The fixed pages (ADR 0002 D10) in the settled design (desktop/design, commit
+// f7fe18f): the Inbox (one sheet with list and open thing, or empty page with
+// working tasks), Tasks (a full-width table grouped by state, up to 1120px),
+// and a project's or a bot's page (its tasks and sheet). Every request is the
+// generated client's.
+import { effect, Scroll, signal, Text, token, View, windowSize } from "nsh";
+import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
+import type { InputRef, JSX, ScrollRef } from "nsh/types";
+import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
-import { ago, groupByState } from "../src/logic/steps";
-import { answerFor, confirmationFor, taskActions, taskNote, type TaskAction } from "../src/logic/tasks";
+import { ago, checksFailed, groupByState, shortModel, tasksTableColumns } from "../src/logic/steps";
+import { answerFor, confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
-import { Button as UiButton, Column, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak, type ButtonKind } from "./ui";
+import { Button as UiButton, Column, FRAME, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+
+export type ChatOrigin =
+  | { readonly page: "inbox" }
+  | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
+  | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
+  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string };
+
+export type RiskKind = "close" | "failedChecks";
 
 export type Route =
   | { readonly page: "inbox" }
@@ -23,18 +30,23 @@ export type Route =
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
-  | { readonly page: "chat"; readonly chat: string }
+  | { readonly page: "chat"; readonly chat: string; readonly from?: ChatOrigin; readonly risk?: RiskKind }
   | { readonly page: "terminal" }
   | { readonly page: "server" };
 
 export interface PageProps {
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
+  readonly ownerName?: (owner: Owner) => string;
+  readonly reset?: () => number;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
 export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
+
+/** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
+const tasksMemory = new Map<string, { filter: TaskState | "all"; scrollY: number }>();
 
 type Loaded<T> =
   | { readonly state: "loading" }
@@ -54,30 +66,96 @@ function load<T>(read: () => Promise<T>) {
   return { loaded, reload, set: (value: T) => loaded.set({ state: "loaded", value }) };
 }
 
+/** Reads `TaskDetail` (for real `check.passed` results) for pending tasks, cached by id + updatedAt. */
+function useCheckCache(client: OperadClient) {
+  const details = signal<ReadonlyMap<string, TaskDetail>>(new Map());
+  const pending = new Set<string>();
+  const ensure = (tasks: readonly TaskSummary[]): void => {
+    for (const task of tasks) {
+      if (task.state !== "pending") continue;
+      const key = `${task.id}:${task.updatedAt}`;
+      if (details().has(key) || pending.has(key)) continue;
+      pending.add(key);
+      void client.readTask(task.id).then(
+        (detail) => {
+          pending.delete(key);
+          details.update((prev) => {
+            const next = new Map(prev);
+            next.set(key, detail);
+            return next;
+          });
+        },
+        () => {
+          pending.delete(key);
+        },
+      );
+    }
+  };
+  const checkOf = (task: TaskSummary): CheckResult | undefined => details().get(`${task.id}:${task.updatedAt}`)?.check;
+  return { ensure, checkOf };
+}
+
+/** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
+export function BackButton(props: { readonly label: string; readonly onPress: () => void }) {
+  return (
+    <BaseButton
+      testID="back"
+      accessibilityLabel={`${WORDS.back}: ${props.label}`}
+      onPress={props.onPress}
+      class="-ml-[13px] h-(--size-control) flex-row items-center gap-1 rounded-(--radius-8) pr-2.5 pl-1.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+    >
+      <Icon name="left" color={token("mid")} />
+      <Text class="text-[13px] font-medium text-mid">{props.label}</Text>
+    </BaseButton>
+  );
+}
+
+/** Breadcrumb in a task toolbar: `project / id` (mono). The id appears only here. */
+export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
+  return (
+    <View class="min-w-0 flex-row items-center gap-1">
+      <Text class="text-[13px] text-weak line-clamp-1">{props.owner}</Text>
+      <Text class="px-1 text-[13px] text-faint">/</Text>
+      <Text testID={`id:${props.id}`} class="font-mono text-xs text-weak">{props.id}</Text>
+    </View>
+  );
+}
+
 function Rows<T>(props: { readonly loaded: () => Loaded<T>; readonly rows: (value: T) => readonly unknown[]; readonly children: (value: T) => JSX.Element }) {
   return (
-    <View class="gap-0.5">
+    <View class="gap-2.5">
       {() => {
         const loaded = props.loaded();
-        if (loaded.state === "loading") return <View class="px-3.5 pt-2"><Weak text="…" /></View>;
-        if (loaded.state === "failed") return <View class="px-3.5 pt-2"><Problem text={loaded.message} /></View>;
-        if (props.rows(loaded.value).length === 0) return <View class="px-3.5 pt-2 pb-0.5"><Weak text={WORDS.empty} /></View>;
+        if (loaded.state === "loading") return <View class="px-3 pt-2"><Weak text="…" /></View>;
+        if (loaded.state === "failed") return <View class="px-3 pt-2"><Problem text={loaded.message} /></View>;
+        if (props.rows(loaded.value).length === 0) return <View class="px-3 pt-2 pb-0.5"><Weak text={WORDS.empty} /></View>;
         return props.children(loaded.value);
       }}
     </View>
   );
 }
 
-/** The list column on the ground: its heading, then its rows. */
-function ListColumn(props: { readonly heading: string; readonly children?: JSX.Element; readonly testID?: string }) {
+/** The list column inside the one sheet: its heading + count, then rows separated by 10px, with a right `edge` divider on wide. */
+function ListColumn(props: {
+  readonly heading: string;
+  readonly count?: number;
+  readonly action?: JSX.Element;
+  readonly children?: JSX.Element;
+  readonly testID?: string;
+}) {
   return (
-    <View testID={props.testID ?? "list"} class={`min-h-0 gap-0.5 pr-2.5 pl-1.5 ${isNarrow() ? "flex-1" : "w-(--size-list-column) shrink-0"}`}>
-      <View class="h-[52px] shrink-0 justify-center px-3.5">
+    <View testID={props.testID ?? "list"} class={`min-h-0 flex-col ${isNarrow() ? "flex-1" : `w-(--size-list-column) shrink-0 ${FRAME.listDivider}`}`}>
+      <View class="h-[52px] shrink-0 flex-row items-baseline gap-2 px-5 pt-[19px]">
         <Text role="header" class="text-[15px] leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
+        {props.count === undefined || props.count === 0 ? null : (
+          <Text testID="list-count" class="text-[13px] font-normal tabular-nums text-weak">{String(props.count)}</Text>
+        )}
+        <View class="flex-1" />
+        {props.action}
       </View>
-      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full pb-3">
+      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-2 pt-1 pb-3">
         {props.children}
       </Scroll>
     </View>
@@ -85,29 +163,37 @@ function ListColumn(props: { readonly heading: string; readonly children?: JSX.E
 }
 
 /**
- * The list and the sheet side by side; in a narrow window one of them, the
- * sheet once something is open, with a back button to the list.
+ * One sheet holding the list and the open thing side by side separated by one
+ * `edge` line; in a narrow window one of them at a time, with a back button.
  */
-function ListAndSheet(props: { readonly list: () => JSX.Element; readonly sheet: (backButton: JSX.Element | null) => JSX.Element; readonly open: () => boolean; readonly onBack: () => void }) {
+function ListAndSheet(props: {
+  readonly list: () => JSX.Element;
+  readonly sheet: (backButton: JSX.Element | null) => JSX.Element;
+  readonly open: () => boolean;
+  readonly backLabel: string;
+  readonly onBack: () => void;
+}) {
   return (
-    <View class="flex-1 flex-row">
+    <Sheet>
       {() => {
         if (!isNarrow()) {
           return (
-            <View class="flex-1 flex-row">
+            <View class="flex-1 min-h-0 flex-row">
               {props.list()}
-              {props.sheet(null)}
+              <View testID="detail" class="flex-1 min-w-0 min-h-0 flex-col">
+                {props.sheet(null)}
+              </View>
             </View>
           );
         }
         if (!props.open()) return props.list();
-        return props.sheet(
-          <View role="button" testID="back" accessibilityLabel={WORDS.back} onPress={props.onBack} class="size-(--size-control) items-center justify-center rounded-(--radius-8) hover:bg-hov">
-            <Icon name="left" color={token("weak")} />
-          </View>,
+        return (
+          <View testID="detail" class="flex-1 min-w-0 min-h-0 flex-col">
+            {props.sheet(<BackButton label={props.backLabel} onPress={props.onBack} />)}
+          </View>
         );
       }}
-    </View>
+    </Sheet>
   );
 }
 
@@ -118,79 +204,312 @@ const ACTION_WORDS: Readonly<Record<TaskAction, string>> = {
   close: WORDS.close,
 };
 
-/** Done is the view's one solid button; Close has no fill. */
-const ACTION_KIND: Readonly<Record<TaskAction, ButtonKind>> = { done: "pri", runChecksAgain: "fill", moveToFront: "fill", close: "gho" };
+/** The three-dot More menu (`⋯`) for secondary/destructive task actions. */
+export function MoreMenu(props: {
+  readonly taskId: string;
+  readonly items: readonly { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[];
+  readonly sm?: boolean;
+}) {
+  if (props.items.length === 0) return null;
+  const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
+  return (
+    <Menu
+      placement="bottom"
+      align="end"
+      offset={4}
+      popupClass="w-[176px] rounded-(--radius-12) border border-edge bg-sheet p-[5px] shadow-lg"
+      trigger={
+        <BaseButton
+          testID={`more:${props.taskId}`}
+          accessibilityLabel="…"
+          class={`${size} shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+        >
+          <Icon name="more" color={token("weak")} />
+        </BaseButton>
+      }
+    >
+      {props.items.map((item) => (
+        <MenuItem
+          testID={`${item.action}:${props.taskId}`}
+          onSelect={item.onSelect}
+          class="w-full rounded-[7px] px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
+        >
+          <Text class="text-[13px] leading-[18px] text-ink">{item.label}</Text>
+        </MenuItem>
+      ))}
+    </Menu>
+  );
+}
 
-/** The task's actions and what came of them: a refusal, and Done's confirmation when the server's line allows one. */
-function useTaskActions(task: TaskSummary, client: OperadClient, onChange: (task: TaskSummary) => void) {
+/**
+ * The task's toolbar actions and risk notices:
+ * - From the right: Done (solid `pri`, or secondary `fill` when checks failed), Run checks again, More `⋯`.
+ * - Close is ONLY in the More menu, and opens a `risk` Notice ("A closed task cannot be opened again.").
+ * - Done on failed checks opens a `risk` Notice and only "Done anyway" accepts.
+ * - While a risk Notice is shown, Done is hidden.
+ */
+export function useTaskControls(options: {
+  readonly task: () => TaskSummary;
+  readonly check?: () => CheckResult | undefined;
+  readonly dependents?: () => readonly TaskSummary[];
+  readonly client: OperadClient;
+  readonly onChange: (task: TaskSummary) => void;
+  readonly onStatus?: (line: string) => void;
+  readonly initialRisk?: RiskKind;
+  readonly onOpenRisk?: (risk: RiskKind) => void;
+}) {
   const refusal = signal<string | undefined>(undefined);
-  const confirm = signal<Done | undefined>(undefined);
+  const status = signal<string | undefined>(undefined);
+  const confirmDone = signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
+  const confirmClose = signal(false);
+
+  if (options.initialRisk === "close") {
+    confirmClose.set(true);
+  } else if (options.initialRisk === "failedChecks") {
+    const check = options.check?.();
+    confirmDone.set({
+      text: check?.reason ?? `${WORDS.checks} ${WORDS.failed}`,
+      body: { pastFailedChecks: true },
+    });
+  }
+
+  const showingRisk = (): boolean => confirmClose() || confirmDone() !== undefined;
+
   const act = async (call: () => Promise<TaskSummary>, sent?: Done): Promise<void> => {
     refusal.set(undefined);
-    confirm.set(undefined);
+    status.set(undefined);
+    confirmDone.set(undefined);
+    confirmClose.set(false);
     try {
-      onChange(await call());
+      const changed = await call();
+      if (sent !== undefined) {
+        const next = options.dependents?.()[0];
+        if (next !== undefined) {
+          const line = WORDS.mergingStarts(next.title ?? next.id);
+          if (options.onStatus !== undefined) options.onStatus(line);
+          else status.set(line);
+        }
+      }
+      options.onChange(changed);
     } catch (error) {
       const message = messageOf(error);
+      if (sent !== undefined && error instanceof OperadApiError) {
+        const next = confirmationFor(message, sent);
+        if (next !== undefined) {
+          confirmDone.set({ text: message, body: next });
+          return;
+        }
+      }
       refusal.set(message);
-      if (sent !== undefined && error instanceof OperadApiError) confirm.set(confirmationFor(message, sent));
     }
   };
-  const done = (body: Done): void => void act(() => client.doneTask(task.id, body), body);
-  const run = (action: TaskAction): void => {
-    if (action === "done") done({});
-    else if (action === "runChecksAgain") void act(() => client.runChecksAgain(task.id));
-    else if (action === "moveToFront") void act(() => client.moveTaskToFront(task.id));
-    else void act(() => client.closeTask(task.id));
+
+  const requestDone = (): void => {
+    const task = options.task();
+    const check = options.check?.();
+    if (checksFailed(task, check)) {
+      if (options.onOpenRisk !== undefined) {
+        options.onOpenRisk("failedChecks");
+        return;
+      }
+      refusal.set(undefined);
+      confirmClose.set(false);
+      confirmDone.set({
+        text: check?.reason ?? `${WORDS.checks} ${WORDS.failed}`,
+        body: { pastFailedChecks: true },
+      });
+      return;
+    }
+    void act(() => options.client.doneTask(task.id, {}), {});
   };
-  // Buttons right to left as the boards have them: Close, then the others, Done last.
-  const order: readonly TaskAction[] = ["close", "moveToFront", "runChecksAgain", "done"];
-  const buttons = (sm: boolean): JSX.Element => (
-    <View class="flex-row items-center gap-1">
-      {order
-        .filter((action) => taskActions(task.state).includes(action))
-        .map((action) => (
-          <UiButton label={ACTION_WORDS[action]} testID={`${action}:${task.id}`} kind={ACTION_KIND[action]} sm={sm} onPress={() => run(action)} />
-        ))}
-    </View>
-  );
-  const outcome = (): JSX.Element => (
+
+  const requestClose = (): void => {
+    if (options.onOpenRisk !== undefined) {
+      options.onOpenRisk("close");
+      return;
+    }
+    refusal.set(undefined);
+    confirmDone.set(undefined);
+    confirmClose.set(true);
+  };
+
+  const runImmediate = (action: "runChecksAgain" | "moveToFront"): void => {
+    const task = options.task();
+    if (action === "runChecksAgain") void act(() => options.client.runChecksAgain(task.id));
+    else void act(() => options.client.moveTaskToFront(task.id));
+  };
+
+  const toolbarActions = (): JSX.Element | null => {
+    const task = options.task();
+    const available = taskActions(task.state);
+    if (available.length === 0) return null;
+    const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
+    if (available.includes("moveToFront")) {
+      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: () => runImmediate("moveToFront") });
+    }
+    if (available.includes("close")) {
+      moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
+    }
+    const failed = checksFailed(task, options.check?.());
+    return (
+      <View class="flex-row items-center gap-1.5">
+        <MoreMenu taskId={task.id} items={moreItems} />
+        {available.includes("runChecksAgain") ? (
+          <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
+        ) : null}
+        {available.includes("done") && !showingRisk() ? (
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed ? "fill" : "pri"} onPress={requestDone} />
+        ) : null}
+      </View>
+    );
+  };
+
+  const tableActions = (): JSX.Element => {
+    const task = options.task();
+    const available = taskActions(task.state);
+    if (available.length === 0) return <View class="w-[84px] shrink-0" />;
+    const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
+    if (available.includes("runChecksAgain")) {
+      moreItems.push({ action: "runChecksAgain", label: ACTION_WORDS.runChecksAgain, onSelect: () => runImmediate("runChecksAgain") });
+    }
+    if (available.includes("moveToFront")) {
+      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: () => runImmediate("moveToFront") });
+    }
+    if (available.includes("close")) {
+      moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
+    }
+    const failed = checksFailed(task, options.check?.());
+    return (
+      <View class="w-[84px] shrink-0 flex-row items-center justify-end gap-1">
+        {available.includes("done") ? (
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed ? "fill" : "pri"} sm onPress={requestDone} />
+        ) : null}
+        <MoreMenu taskId={task.id} items={moreItems} sm />
+      </View>
+    );
+  };
+
+  const notice = (): JSX.Element => (
     <View>
       {() => {
+        const task = options.task();
+        if (confirmClose()) {
+          return (
+            <Notice text={WORDS.closeNotice} risk testID={`risk-close:${task.id}`}>
+              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel-close:${task.id}`} onPress={() => confirmClose.set(false)} />
+              <UiButton
+                label={WORDS.close}
+                kind="dng"
+                testID={`confirm-close:${task.id}`}
+                onPress={() => void act(() => options.client.closeTask(task.id))}
+              />
+            </Notice>
+          );
+        }
+        const pendingDone = confirmDone();
+        if (pendingDone !== undefined) {
+          const reason = pendingDone.text === `${WORDS.checks} ${WORDS.failed}` ? (options.check?.()?.reason ?? pendingDone.text) : pendingDone.text;
+          return (
+            <Notice text={reason} risk testID={`risk-done:${task.id}`}>
+              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
+              <UiButton
+                label={WORDS.confirmDone}
+                kind="dng"
+                testID={`confirm:${task.id}`}
+                onPress={() => void act(() => options.client.doneTask(task.id, pendingDone.body), pendingDone.body)}
+              />
+            </Notice>
+          );
+        }
         const line = refusal();
-        if (line === undefined) return null;
-        const body = confirm();
-        if (body === undefined) return <Problem text={line} />;
-        return (
-          <Notice text={line} risk>
-            <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => refusal.set(undefined)} />
-            <UiButton label={WORDS.confirmDone} kind="dng" testID={`confirm:${task.id}`} onPress={() => done(body)} />
-          </Notice>
-        );
+        if (line !== undefined) return <Problem text={line} />;
+        const info = status();
+        return info === undefined ? null : <Notice text={info} testID={`status:${task.id}`} />;
       }}
     </View>
   );
-  return { buttons, outcome };
+
+  const hasPrimaryAction = (): boolean => {
+    const task = options.task();
+    return task.state === "pending" && !checksFailed(task, options.check?.()) && !showingRisk();
+  };
+
+  return { toolbarActions, tableActions, notice, showingRisk, hasPrimaryAction };
 }
 
-/** The state in words beside the bars, the reason or step, and the id in mono. */
-function StateLine(props: { readonly task: TaskSummary }) {
-  const note = taskNote(props.task);
+/** The line under a task title: step bars, state said once, and model at the right end. No id, no elapsed time. */
+export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult }) {
+  const model = shortModel(props.task.model);
   return (
-    <View class="flex-row flex-wrap items-center gap-2.5">
-      <Steps task={props.task} />
-      <Text class="text-[13px] text-mid">{note === undefined ? STATE_WORDS[props.task.state] : `${STATE_WORDS[props.task.state]}, ${note}`}</Text>
-      <Text class="font-mono text-xs text-weak">{props.task.id}</Text>
+    <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
+      <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} />
+      <Text class="text-[13px] leading-[18px] text-weak">{taskStateLine(props.task)}</Text>
+      <View class="flex-1" />
+      {model === "" ? null : <Text class="text-[13px] leading-[18px] text-weak">{model}</Text>}
     </View>
   );
 }
 
-/** A question an agent asks, answered in place: Yes and No, one option per choice, or text. */
+/**
+ * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
+ * Checks (passed/failed, plus failure details card when failed) and "After it"
+ * (tasks waiting for this one). Uses only ADR 0002 D2 approved words.
+ */
+export function TaskMetadata(props: { readonly check?: CheckResult; readonly dependents?: readonly TaskSummary[] }) {
+  const check = props.check;
+  const dependents = props.dependents ?? [];
+  const hasChecks = check !== undefined;
+  const hasAfter = dependents.length > 0;
+  const hasFailureCard = check !== undefined && check.passed === false && (check.reason !== undefined || check.logTail !== undefined);
+  if (!hasChecks && !hasAfter) return null;
+  return (
+    <View testID="task-metadata" class="gap-3">
+      <View>
+        {hasChecks ? (
+          <View testID="meta-checks" class="flex-row items-center gap-5">
+            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.checks}</Text>
+            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+              {check.passed ? WORDS.passed : WORDS.failed}
+            </Text>
+          </View>
+        ) : null}
+        {hasAfter ? (
+          <View testID="meta-after" class="flex-row items-center gap-5">
+            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.afterIt}</Text>
+            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+              {dependents.map((task) => task.title ?? task.id).join(", ")}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      {hasFailureCard ? (
+        <View testID="check-failure" class="gap-2 rounded-(--radius-12) bg-fill px-4 py-3.5">
+          {check.reason === undefined ? null : (
+            <View class="flex-row items-center gap-2">
+              <Icon name="x" color={token("err")} size={14} />
+              <Text class="flex-1 text-sm font-medium text-ink">{check.reason}</Text>
+            </View>
+          )}
+          {check.logTail === undefined ? null : (
+            <Text class="pl-[22px] font-mono text-[13px] leading-5 text-mid">{check.logTail}</Text>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * A question an agent asks, answered in place: outlined with `edge` (radius-14),
+ * options `radius-6` (chosen on `fill` with number and check in `now`), and the
+ * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
+ */
 export function QuestionCard(props: { readonly chat: string; readonly question: Question; readonly client: OperadClient; readonly onAnswered: (shown: string) => void }) {
   const { question } = props;
   const text = signal("");
   const picked = signal<readonly string[]>([]);
   const refusal = signal<string | undefined>(undefined);
+  let inputRef: InputRef | undefined;
   const choices = question.choices ?? [];
   const send = async (given: Parameters<typeof answerFor>[1]): Promise<void> => {
     refusal.set(undefined);
@@ -204,49 +523,76 @@ export function QuestionCard(props: { readonly chat: string; readonly question: 
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
   return (
-    <View class="gap-3">
-      <QuestionText text={question.text} />
-      {yesNo ? (
-        <View class="flex-row gap-1">
-          <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
-          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
-        </View>
-      ) : null}
-      <View class="gap-0.5">
-        {choices.map((choice, index) => {
-          const on = (): boolean => picked().includes(choice.label);
-          return (
-            <View
-              role={question.multiple === true ? "checkbox" : "button"}
-              accessibilityState={{ checked: on() }}
-              onPress={() => {
-                if (question.multiple === true) picked.update((now) => (on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]));
-                else void send({ choice: choice.label, text: text() });
-              }}
-              class={`flex-row items-center gap-3.5 rounded-(--radius-10) px-4 py-[11px] ${on() ? "bg-tint" : "hover:bg-hov"}`}
-            >
-              <Text class={`w-3.5 text-[13px] font-semibold ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
-              <View class="flex-1">
-                <Text class="text-sm leading-5 font-medium text-ink">{choice.label}</Text>
-                {choice.description === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid">{choice.description}</Text>}
-              </View>
-            </View>
-          );
-        })}
+    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-14) border border-edge px-2 pt-4 pb-2">
+      <View class="px-2.5 pb-1">
+        <QuestionText text={question.text} />
       </View>
-      {question.freeText === true ? (
-        <View class="rounded-(--radius-14) bg-fill pt-[13px] pr-2 pb-2 pl-4">
-          <Input testID={`answer:${question.id}`} placeholder={WORDS.answer} value={text()} onChange={({ value }) => text.set(value)} class="text-[15px] leading-5 text-ink placeholder:text-weak" />
+      {yesNo ? (
+        <View class="flex-row gap-1.5 px-2.5">
+          <UiButton label={WORDS.no} testID={`no:${question.id}`} nested onPress={() => void send({ allow: false })} />
+          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" nested onPress={() => void send({ allow: true })} />
         </View>
       ) : null}
-      {question.multiple === true || (question.freeText === true && choices.length === 0) ? (
-        <View class="flex-row">
-          <UiButton label={WORDS.answer} kind="pri" onPress={() => void send({ choices: picked(), text: text() })} />
+      {choices.length === 0 ? null : (
+        <View class="gap-0.5">
+          {choices.map((choice, index) => {
+            const on = (): boolean => picked().includes(choice.label);
+            return (
+              <BaseButton
+                role={question.multiple === true ? "checkbox" : "button"}
+                accessibilityState={{ checked: on() }}
+                selected={on()}
+                onPress={() => {
+                  if (question.multiple === true) picked.update((now) => (on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]));
+                  else void send({ choice: choice.label, text: text() });
+                }}
+                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-6) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+              >
+                <Text class={`w-3.5 text-[13px] font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
+                <View class="flex-1">
+                  <Text class="text-sm leading-5 font-medium text-ink">{choice.label}</Text>
+                  {choice.description === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid">{choice.description}</Text>}
+                </View>
+                {on() ? <Icon name="check" color={token("now")} /> : null}
+              </BaseButton>
+            );
+          })}
+        </View>
+      )}
+      {question.freeText === true ? (
+        <View
+          testID={`answer-box:${question.id}`}
+          onPress={() => inputRef?.focus()}
+          class="flex-row items-center gap-2 rounded-(--radius-6) bg-fill p-1 pl-3 focus-within:ring-2 focus-within:ring-now"
+        >
+          <Input
+            ref={(el) => {
+              inputRef = el;
+            }}
+            testID={`answer:${question.id}`}
+            accessibilityLabel={WORDS.answer}
+            placeholder={WORDS.orWriteAnswer}
+            value={text()}
+            onChange={({ value }) => text.set(value)}
+            onSubmit={() => void send({ choices: picked(), text: text() })}
+            class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
+          />
+          {question.multiple === true || choices.length === 0 ? (
+            <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
+          ) : null}
+        </View>
+      ) : question.multiple === true ? (
+        <View class="flex-row justify-end px-1">
+          <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : null}
       {() => {
         const line = refusal();
-        return line === undefined ? null : <Problem text={line} />;
+        return line === undefined ? null : (
+          <View class="px-2.5">
+            <Problem text={line} />
+          </View>
+        );
       }}
     </View>
   );
@@ -266,20 +612,280 @@ function itemTitle(item: InboxItem): string {
 
 function itemLine(item: InboxItem): string | undefined {
   if (item.kind === "login") return undefined;
-  if (item.kind === "task") return taskNote(item.task);
+  if (item.kind === "task") return item.task.state === "queued" ? undefined : taskNote(item.task);
   return item.question.text;
 }
 
-/** The inbox: what waits for the person in the list, the chosen one on the sheet; when nothing waits, the working tasks. */
+/** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */
+export function inboxItemTime(item: InboxItem): number | undefined {
+  if (item.kind === "login") return undefined;
+  if (item.kind === "question") return item.question.askedAt;
+  return item.task.updatedAt;
+}
+
+/** Groups inbox items by project/bot owner name, preserving order of first appearance. */
+function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => string): readonly { readonly heading?: string; readonly items: readonly InboxItem[] }[] {
+  const groups: { readonly heading?: string; readonly items: InboxItem[] }[] = [];
+  const byHeading = new Map<string, InboxItem[]>();
+  for (const item of items) {
+    const owner = item.kind === "task" ? item.task.owner : item.kind === "question" ? item.task?.owner : undefined;
+    const heading = owner === undefined ? undefined : nameOf(owner);
+    if (heading === undefined) {
+      groups.push({ items: [item] });
+      continue;
+    }
+    let bucket = byHeading.get(heading);
+    if (bucket === undefined) {
+      bucket = [];
+      byHeading.set(heading, bucket);
+      groups.push({ heading, items: bucket });
+    }
+    bucket.push(item);
+  }
+  return groups;
+}
+
+/**
+ * One task's row in the Tasks table (and in the empty Inbox's working group):
+ * - Title takes free width (min 240px), steps 104, id 108, model 140, actions 84, gaps 16.
+ * - Drops model first, then id when narrow.
+ * - No row lines; hover fill; focusable button opens task on click or Return.
+ */
+function TableRow(props: {
+  readonly task: TaskSummary;
+  readonly check?: () => CheckResult | undefined;
+  readonly dependents?: () => readonly TaskSummary[];
+  readonly waitingText?: string;
+  readonly statusText?: string;
+  readonly onStatus?: (line: string) => void;
+  readonly cols: { readonly showModel: boolean; readonly showId: boolean };
+  readonly from: ChatOrigin;
+  readonly client: OperadClient;
+  readonly go: (route: Route) => void;
+  readonly onChange: (task: TaskSummary) => void;
+}) {
+  const { task } = props;
+  const open = (risk?: RiskKind): void => props.go({ page: "chat", chat: task.chat, from: props.from, ...(risk === undefined ? {} : { risk }) });
+  const controls = useTaskControls({
+    task: () => task,
+    check: () => props.check?.(),
+    ...(props.dependents === undefined ? {} : { dependents: props.dependents }),
+    ...(props.onStatus === undefined ? {} : { onStatus: props.onStatus }),
+    client: props.client,
+    onChange: props.onChange,
+    onOpenRisk: (risk) => open(risk),
+  });
+  const subline = (): string | undefined => {
+    if (task.state === "done" || task.state === "closed") return `${ago(Date.now(), task.updatedAt)} ${WORDS.ago}`;
+    const note = taskNote(task);
+    if (props.waitingText !== undefined) {
+      return note === undefined || note === "" ? props.waitingText : `${note}, ${props.waitingText}`;
+    }
+    return note;
+  };
+  const model = shortModel(task.model);
+  return (
+    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-10) px-3.5 hover:bg-fill">
+      <View class="min-h-(--size-table-row) flex-row items-center gap-4">
+        <BaseButton
+          testID={`open:${task.id}`}
+          accessibilityLabel={task.title ?? task.id}
+          onPress={() => open()}
+          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-6) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
+        >
+          <View class="min-w-0 flex-1">
+            <Text testID={`title:${task.id}`} class="text-sm leading-5 font-medium text-ink line-clamp-1">
+              {task.title ?? task.id}
+            </Text>
+            {(() => {
+              const line = subline();
+              return line === undefined ? null : (
+                <Text class="text-xs leading-[17px] tabular-nums text-weak line-clamp-1">
+                  {line}
+                </Text>
+              );
+            })()}
+          </View>
+          <View class="w-[104px] shrink-0">
+            {() => {
+              const check = props.check?.();
+              return <Steps task={task} {...(check === undefined ? {} : { check })} />;
+            }}
+          </View>
+          {props.cols.showId ? (
+            <Text testID={`col-id:${task.id}`} class="w-[108px] shrink-0 font-mono text-xs text-weak line-clamp-1">
+              {task.id}
+            </Text>
+          ) : null}
+          {props.cols.showModel ? (
+            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-[13px] text-mid line-clamp-1">
+              {model}
+            </Text>
+          ) : null}
+        </BaseButton>
+        {() => controls.tableActions()}
+      </View>
+      <View class="pb-1">
+        {controls.notice()}
+        {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}
+      </View>
+    </View>
+  );
+}
+
+function tableAvailableWidth(): number {
+  const sidebar = FRAME.sidebarWidthPx(isNarrow());
+  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80));
+}
+
+/**
+ * One Inbox task/question detail sheet with stable `useTaskControls` signals:
+ * keeping controls at component level (with toolbarActions inside a nested
+ * reactive closure) ensures Close and failed-check Done risk notices persist.
+ */
+function InboxTaskSheet(props: {
+  readonly item: Extract<InboxItem, { readonly kind: "task" | "question" }>;
+  readonly backButton: JSX.Element | null;
+  readonly checkOf: (task: TaskSummary) => CheckResult | undefined;
+  readonly dependentsOf: (taskId: string) => readonly TaskSummary[];
+  readonly nameOf: (owner: Owner) => string;
+  readonly client: OperadClient;
+  readonly go: (route: Route) => void;
+  readonly onReplace: (task: TaskSummary) => void;
+  readonly onRemove: () => void;
+  readonly onStatus: (line: string) => void;
+  readonly statusBanner: () => string | undefined;
+}) {
+  const { item } = props;
+  const task = item.task;
+  const agent = signal<string | undefined>(undefined);
+  const chatRead =
+    item.kind === "question"
+      ? props.client.readChat(item.chat).then(
+          (read) => {
+            agent.set(read.agent);
+            return read.agent;
+          },
+          () => undefined,
+        )
+      : undefined;
+  const controls =
+    task === undefined
+      ? undefined
+      : useTaskControls({
+          task: () => task,
+          check: () => props.checkOf(task),
+          dependents: () => props.dependentsOf(task.id),
+          client: props.client,
+          onChange: (changed) => (changed.state === "pending" ? props.onReplace(changed) : props.onRemove()),
+          onStatus: props.onStatus,
+        });
+  return (
+    <View class="flex-1 min-h-0">
+      <Toolbar actions={controls === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
+        {props.backButton}
+        {props.backButton !== null && task !== undefined ? <View class="w-2.5" /> : null}
+        {task === undefined ? null : <TaskBreadcrumb owner={props.nameOf(task.owner)} id={task.id} />}
+      </Toolbar>
+      <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
+        <Column>
+          <View class="gap-[26px]">
+            <View class="gap-[11px]">
+              <BaseButton
+                role="link"
+                onPress={() =>
+                  props.go({
+                    page: "chat",
+                    chat: item.kind === "question" ? item.chat : (task?.chat ?? ""),
+                    from: { page: "inbox" },
+                  })
+                }
+                class="rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now"
+              >
+                <Title text={itemTitle(item)} />
+              </BaseButton>
+              {task === undefined ? null : (
+                <View>
+                  {() => {
+                    const check = props.checkOf(task);
+                    return <StateLine task={task} {...(check === undefined ? {} : { check })} />;
+                  }}
+                </View>
+              )}
+            </View>
+            {controls?.notice()}
+            {() => {
+              const line = props.statusBanner();
+              return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+            }}
+            {task === undefined ? null : (
+              <View>
+                {() => {
+                  const check = props.checkOf(task);
+                  const deps = props.dependentsOf(task.id);
+                  return <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />;
+                }}
+              </View>
+            )}
+            {item.kind === "question" ? (
+              <QuestionCard
+                chat={item.chat}
+                question={item.question}
+                client={props.client}
+                onAnswered={() => {
+                  if (item.task !== undefined) {
+                    const known = agent();
+                    if (known !== undefined) {
+                      props.onStatus(WORDS.sentGoesOn(known));
+                    } else {
+                      void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
+                        props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
+                      });
+                    }
+                  }
+                  props.onRemove();
+                }}
+              />
+            ) : null}
+          </View>
+        </Column>
+      </Scroll>
+    </View>
+  );
+}
+
+/** The inbox: what waits for the person in the list beside its sheet, or an empty page with working tasks. */
 export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly openLogin: () => void }) {
   const chosen = signal<string | undefined>(undefined);
   const opened = signal(false);
+  const statusBanner = signal<{ readonly key: string; readonly text: string } | undefined>(undefined);
+  const nameOf = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
+  const checks = useCheckCache(props.client);
+
+  let lastReset = props.reset?.() ?? 0;
+  effect(() => {
+    const tick = props.reset?.() ?? 0;
+    if (tick !== lastReset) {
+      lastReset = tick;
+      opened.set(false);
+      statusBanner.set(undefined);
+    }
+  });
+
   const { loaded, set } = load(async () => {
     const inbox = await props.client.readInbox();
     props.onRead(inbox);
+    const pendingTasks = inbox.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
+    checks.ensure(pendingTasks);
     return inbox;
   });
   const working = load(() => props.client.listTasks({ state: "working" }));
+  const queued = load(() => props.client.listTasks({ state: "queued" }));
+  const queuedTasks = (): readonly TaskSummary[] => {
+    const state = queued.loaded();
+    return state.state === "loaded" ? state.value.tasks : [];
+  };
+  const dependentsOf = (taskId: string): readonly TaskSummary[] => waitingForTask(taskId, queuedTasks());
   const items = (): readonly InboxItem[] => {
     const now = loaded();
     return now.state === "loaded" ? now.value.items : [];
@@ -290,53 +896,65 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     set({ items: left });
     props.onRead({ items: left });
   };
-  const replace = (key: string, task: TaskSummary): void => set({ items: items().map((item) => (itemKey(item) === key ? { kind: "task", task } : item)) });
+  const replace = (key: string, task: TaskSummary): void => {
+    checks.ensure([task]);
+    set({ items: items().map((item) => (itemKey(item) === key ? { kind: "task", task } : item)) });
+  };
   const pick = (key: string): void => {
     chosen.set(key);
     opened.set(true);
+    statusBanner.set(undefined);
   };
 
   const list = (): JSX.Element => (
-    <ListColumn heading={WORDS.inbox}>
-      <Rows loaded={loaded} rows={() => [0]}>
+    <ListColumn heading={WORDS.inbox} count={items().length}>
+      <Rows loaded={loaded} rows={(inbox) => inbox.items}>
         {({ items: all }) => (
-          <View class="gap-0.5">
-            {all.map((item) => (
-              <Row
-                testID={`row:${itemKey(item)}`}
-                title={itemTitle(item)}
-                {...(item.kind === "login" ? {} : { time: ago(Date.now(), (item.kind === "task" ? item.task : item.task)?.updatedAt ?? Date.now()) })}
-                {...(itemLine(item) === undefined ? {} : { line: itemLine(item) ?? "" })}
-                on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === itemKey(item)}
-                onPress={() => pick(itemKey(item))}
-              />
-            ))}
-            {all.length > 0 ? null : (
-              <View testID="inbox-empty">
-                <View class="px-3.5 pt-2 pb-0.5">
-                  <Weak text={WORDS.empty} />
-                </View>
-                <Rows loaded={working.loaded} rows={(list) => list.tasks}>
-                  {({ tasks }) => (
-                    <View class="gap-0.5">
-                      <View class="px-3.5 pt-5 pb-1.5">
-                        <Text class="text-xs text-weak">{STATE_WORDS.working}</Text>
-                      </View>
-                      {tasks.map((task) => (
-                        <Row
-                          testID={`row:working:${task.id}`}
-                          title={task.title ?? task.id}
-                          time={ago(Date.now(), task.updatedAt)}
-                          foot={<Steps task={task} />}
-                          on={false}
-                          onPress={() => props.go({ page: "chat", chat: task.chat })}
-                        />
-                      ))}
-                    </View>
-                  )}
-                </Rows>
+          <View class="gap-2.5">
+            {groupInboxItems(all, nameOf).map((group) => (
+              <View class="gap-2.5">
+                {group.heading === undefined ? null : (
+                  <Text testID={`inbox-group:${group.heading}`} class="px-3 py-0.5 text-xs leading-4 text-weak">
+                    {group.heading}
+                  </Text>
+                )}
+                {group.items.map((item) => {
+                  const time = inboxItemTime(item);
+                  const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
+                  return (
+                    <Row
+                      testID={`row:${itemKey(item)}`}
+                      title={itemTitle(item)}
+                      {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
+                      {...(itemLine(item) === undefined ? {} : { line: itemLine(item) ?? "" })}
+                      {...(task === undefined
+                        ? {}
+                        : {
+                            foot: (
+                              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                {() => {
+                                  const check = checks.checkOf(task);
+                                  const footText =
+                                    task.state === "queued"
+                                      ? task.reason
+                                      : waitingTasksText(dependentsOf(task.id).length);
+                                  return (
+                                    <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                      <Steps task={task} {...(check === undefined ? {} : { check })} />
+                                      {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
+                                    </View>
+                                  );
+                                }}
+                              </View>
+                            ),
+                          })}
+                      on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === itemKey(item)}
+                      onPress={() => pick(itemKey(item))}
+                    />
+                  );
+                })}
               </View>
-            )}
+            ))}
           </View>
         )}
       </Rows>
@@ -344,7 +962,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   );
 
   const sheet = (backButton: JSX.Element | null): JSX.Element => (
-    <Sheet>
+    <View class="flex-1 min-h-0 flex-col">
       {() => {
         const item = shown();
         if (item === undefined) return <Toolbar>{backButton}</Toolbar>;
@@ -353,7 +971,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           return (
             <View class="flex-1 min-h-0">
               <Toolbar>{backButton}</Toolbar>
-              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full">
+              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
                 <Column>
                   <View class="gap-4">
                     <Title text={item.prompt} />
@@ -368,72 +986,94 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             </View>
           );
         }
-        const task = item.task;
-        const actions = task === undefined ? undefined : useTaskActions(task, props.client, (changed) => (changed.state === "pending" ? replace(key, changed) : without(key)));
         return (
-          <View class="flex-1 min-h-0">
-            <Toolbar actions={actions?.buttons(false)}>
-              {backButton}
-              {task === undefined ? null : <Text class="text-[13px] text-weak">{task.owner.id}</Text>}
-            </Toolbar>
-            <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full">
-              <Column>
-                <View class="gap-[26px]">
-                  <View class="gap-2.5">
-                    <View role="link" onPress={() => props.go({ page: "chat", chat: item.kind === "question" ? item.chat : (task?.chat ?? "") })}>
-                      <Title text={itemTitle(item)} />
-                    </View>
-                    {task === undefined ? null : <StateLine task={task} />}
-                  </View>
-                  {actions?.outcome()}
-                  {item.kind === "question" ? <QuestionCard chat={item.chat} question={item.question} client={props.client} onAnswered={() => without(key)} /> : null}
-                </View>
-              </Column>
-            </Scroll>
-          </View>
+          <InboxTaskSheet
+            item={item}
+            backButton={backButton}
+            checkOf={checks.checkOf}
+            dependentsOf={dependentsOf}
+            nameOf={nameOf}
+            client={props.client}
+            go={props.go}
+            onReplace={(changed) => replace(key, changed)}
+            onRemove={() => without(key)}
+            onStatus={(line) => statusBanner.set({ key, text: line })}
+            statusBanner={() => {
+              const current = statusBanner();
+              return current !== undefined && current.key === key ? current.text : undefined;
+            }}
+          />
         );
       }}
-    </Sheet>
+    </View>
   );
 
-  return <ListAndSheet list={list} sheet={sheet} open={opened} onBack={() => opened.set(false)} />;
-}
-
-/** One task's row in the table: title and reason, the bars, the id, the agent and model, its actions. */
-function TableRow(props: { readonly task: TaskSummary; readonly client: OperadClient; readonly go: (route: Route) => void; readonly onChange: (task: TaskSummary) => void }) {
-  const { task } = props;
-  const actions = useTaskActions(task, props.client, props.onChange);
-  const note = taskNote(task);
   return (
-    <View testID={`task:${task.id}`} class="border-b border-edge">
-      <View class="min-h-(--size-table-row) flex-row items-center gap-4">
-        <View role="link" class="min-w-0 flex-1" onPress={() => props.go({ page: "chat", chat: task.chat })}>
-          <Text class="text-sm font-medium text-ink line-clamp-1">
-            {task.title ?? task.id}
-          </Text>
-          {note === undefined ? null : (
-            <Text class="text-xs text-weak line-clamp-1">
-              {note}
-            </Text>
-          )}
-        </View>
-        <Steps task={task} />
-        <Text class="w-[92px] font-mono text-xs text-weak">{task.id}</Text>
-        <Text class="w-[110px] text-xs text-weak line-clamp-1">
-          {task.model === undefined ? task.queue : `${task.queue}, ${task.model}`}
-        </Text>
-        <View class="w-[220px] flex-row justify-end">{actions.buttons(true)}</View>
-      </View>
-      <View class="pb-2">{actions.outcome()}</View>
+    <View class="flex-1 min-h-0 flex-row">
+      {() => {
+        const state = loaded();
+        if (state.state === "loaded" && state.value.items.length === 0) {
+          const cols = tasksTableColumns(tableAvailableWidth());
+          return (
+            <Sheet>
+              <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-10 pt-[26px] pb-8">
+                <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
+                  <Title text={WORDS.inbox} />
+                  <Text class="mt-2 mb-3 text-[15px] leading-6 text-mid">{WORDS.empty}</Text>
+                  {() => {
+                    const current = statusBanner();
+                    return current === undefined ? null : (
+                      <View class="mb-4">
+                        <Notice text={current.text} testID="status-notice" />
+                      </View>
+                    );
+                  }}
+                  {() => {
+                    const workState = working.loaded();
+                    if (workState.state !== "loaded" || workState.value.tasks.length === 0) return null;
+                    const tasks = workState.value.tasks;
+                    return (
+                      <View testID="inbox-working">
+                        <View class="flex-row items-center gap-2 pt-5 pb-1.5">
+                          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS.working}</Text>
+                          <Text class="text-[13px] font-normal tabular-nums text-weak">{String(tasks.length)}</Text>
+                        </View>
+                        {tasks.map((task) => (
+                          <TableRow
+                            task={task}
+                            cols={cols}
+                            from={{ page: "inbox" }}
+                            client={props.client}
+                            go={props.go}
+                            onChange={(changed) => working.set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })}
+                          />
+                        ))}
+                      </View>
+                    );
+                  }}
+                </View>
+              </Scroll>
+            </Sheet>
+          );
+        }
+        return <ListAndSheet list={list} sheet={sheet} open={opened} backLabel={WORDS.inbox} onBack={() => opened.set(false)} />;
+      }}
     </View>
   );
 }
 
 const FILTERS: readonly (TaskState | "all")[] = ["all", "pending", "working", "queued", "done", "closed"];
 
-/** Tasks, of every project and bot or of one: a table grouped by state on the sheet. */
+/** Tasks, of every project and bot or of one: a full-width table (up to 1120px) grouped by state on the sheet. */
 export function TasksPage(props: PageProps & { readonly project?: string; readonly bot?: string }) {
-  const filter = signal<TaskState | "all">("all");
+  const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
+  const saved = tasksMemory.get(scopeKey);
+  const filter = signal<TaskState | "all">(saved?.filter ?? "all");
+  const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
+  const checks = useCheckCache(props.client);
+  let scrollRef: ScrollRef | undefined;
+  let restoredScroll = false;
+
   const query = (): { project?: string; bot?: string; state?: TaskState } => {
     const state = filter();
     return {
@@ -442,111 +1082,233 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       ...(state === "all" ? {} : { state }),
     };
   };
-  const { loaded, reload, set } = load(() => props.client.listTasks(query()));
+  const { loaded, reload, set } = load(async () => {
+    const list = await props.client.listTasks(query());
+    checks.ensure(list.tasks);
+    return list;
+  });
+  const queued = load(() => props.client.listTasks({ state: "queued" }));
+  const queuedTasks = (): readonly TaskSummary[] => {
+    const state = queued.loaded();
+    return state.state === "loaded" ? state.value.tasks : [];
+  };
+
+  effect(() => {
+    const state = loaded();
+    if (state.state === "loaded" && !restoredScroll) {
+      restoredScroll = true;
+      const y = tasksMemory.get(scopeKey)?.scrollY ?? 0;
+      if (y > 0) scrollRef?.scrollTo({ y, animated: false });
+    }
+  });
+
+  let lastReset = props.reset?.() ?? 0;
+  effect(() => {
+    const tick = props.reset?.() ?? 0;
+    if (tick !== lastReset) {
+      lastReset = tick;
+      filter.set("all");
+      statusNotice.set(undefined);
+      tasksMemory.set(scopeKey, { filter: "all", scrollY: 0 });
+      scrollRef?.scrollTo({ y: 0, animated: false });
+      reload();
+      queued.reload();
+    }
+  });
+
   const owner = props.project ?? props.bot;
+  const from: ChatOrigin = {
+    page: "tasks",
+    ...(props.project === undefined ? {} : { project: props.project }),
+    ...(props.bot === undefined ? {} : { bot: props.bot }),
+  };
+
   return (
     <Sheet>
-      <Toolbar>
-        <Text role="header" class="text-[15px] font-semibold text-ink">
-          {owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`}
-        </Text>
-        <View class="w-3" />
-        <Tabs
-          options={FILTERS}
-          chosen={filter}
-          label={(state) => (state === "all" ? WORDS.allTasks : STATE_WORDS[state])}
-          testID={(state) => `filter:${state}`}
-          onChoose={(state) => {
-            filter.set(state);
-            reload();
-          }}
-        />
-      </Toolbar>
-      <Scroll testID="tasks-scroll" class="flex-1 min-h-0" contentClass="w-full">
-        <Column wide>
+      <Scroll
+        ref={(el) => {
+          scrollRef = el;
+        }}
+        testID="tasks-scroll"
+        class="flex-1 min-h-0"
+        contentClass="w-full px-10 pt-[26px] pb-8"
+        onScroll={({ offset }) => {
+          const prev = tasksMemory.get(scopeKey);
+          tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: offset.y });
+        }}
+      >
+        <View class="w-full max-w-[1120px] self-center">
+          <View class="flex-row flex-wrap items-center gap-5">
+            <Title text={owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`} />
+            <View class="flex-1" />
+            <Tabs
+              options={FILTERS}
+              chosen={filter}
+              label={(state) => (state === "all" ? WORDS.allTasks : STATE_WORDS[state])}
+              testID={(state) => `filter:${state}`}
+              onChoose={(state) => {
+                filter.set(state);
+                statusNotice.set(undefined);
+                tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
+                reload();
+                queued.reload();
+              }}
+            />
+          </View>
           <Rows loaded={loaded} rows={(list) => list.tasks}>
-            {({ tasks }) => (
-              <View>
-                {groupByState(tasks).map((group) => (
-                  <View testID={`group:${group.state}`}>
-                    <View class="flex-row items-center gap-2 pt-[22px] pb-1.5">
-                      <Text class="text-xs font-medium text-ink">{STATE_WORDS[group.state]}</Text>
-                      <Text class="text-xs tabular-nums text-weak">{String(group.tasks.length)}</Text>
+            {({ tasks }) => {
+              const cols = tasksTableColumns(tableAvailableWidth());
+              const waitingPool = queuedTasks();
+              const activeNotice = statusNotice();
+              return (
+                <View>
+                  {groupByState(tasks).map((group) => (
+                    <View testID={`group:${group.state}`}>
+                      <View class="flex-row items-center gap-2 pt-5 pb-1.5">
+                        <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS[group.state]}</Text>
+                        <Text class="text-[13px] font-normal tabular-nums text-weak">{String(group.tasks.length)}</Text>
+                      </View>
+                      {group.tasks.map((task) => {
+                        const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, waitingPool).length) : undefined;
+                        return (
+                          <TableRow
+                            task={task}
+                            check={() => checks.checkOf(task)}
+                            dependents={() => waitingForTask(task.id, queuedTasks())}
+                            onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
+                            {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
+                            {...(waitText === undefined ? {} : { waitingText: waitText })}
+                            cols={cols}
+                            from={from}
+                            client={props.client}
+                            go={props.go}
+                            onChange={(changed) => {
+                              checks.ensure([changed]);
+                              set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) });
+                            }}
+                          />
+                        );
+                      })}
                     </View>
-                    {group.tasks.map((task) => (
-                      <TableRow task={task} client={props.client} go={props.go} onChange={(changed) => set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })} />
-                    ))}
-                  </View>
-                ))}
-              </View>
-            )}
+                  ))}
+                </View>
+              );
+            }}
           </Rows>
-        </Column>
+        </View>
       </Scroll>
     </Sheet>
   );
 }
 
-/** A project's or a bot's page: its tasks in the list, its chat on the sheet (a placeholder until the chat page). */
+/** A project's or a bot's page: its tasks in the list and its actions on the sheet, both inside one sheet. */
 export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot"; readonly id: string; readonly name: string; readonly chat: string }) {
   const opened = signal(false);
-  const { loaded } = load(() => props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id }));
+  const checks = useCheckCache(props.client);
+
+  let lastReset = props.reset?.() ?? 0;
+  effect(() => {
+    const tick = props.reset?.() ?? 0;
+    if (tick !== lastReset) {
+      lastReset = tick;
+      opened.set(false);
+    }
+  });
+
+  const { loaded } = load(async () => {
+    const list = await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id });
+    checks.ensure(list.tasks);
+    return list;
+  });
+
+  const from: ChatOrigin =
+    props.kind === "project"
+      ? { page: "project", project: props.id, name: props.name, chat: props.chat }
+      : { page: "bot", bot: props.id, name: props.name, chat: props.chat };
+
+  const taskCount = (): number => {
+    const now = loaded();
+    return now.state === "loaded" ? now.value.tasks.length : 0;
+  };
+
   const list = (): JSX.Element => (
-    <ListColumn heading={props.name}>
+    <ListColumn
+      heading={props.name}
+      count={taskCount()}
+      action={
+        isNarrow() ? (
+          <UiButton label={WORDS.chat} testID={`open-owner:${props.id}`} kind="gho" sm onPress={() => opened.set(true)} />
+        ) : undefined
+      }
+    >
       <Rows loaded={loaded} rows={(list) => list.tasks}>
         {({ tasks }) => (
-          <View class="gap-0.5">
+          <View class="gap-2.5">
             {groupByState(tasks)
               .flatMap((group) => group.tasks)
-              .map((task) => (
-                <Row
-                  testID={`row:${task.id}`}
-                  title={task.title ?? task.id}
-                  time={ago(Date.now(), task.updatedAt)}
-                  {...(taskNote(task) === undefined ? {} : { line: taskNote(task) ?? "" })}
-                  foot={<Steps task={task} />}
-                  on={false}
-                  onPress={() => props.go({ page: "chat", chat: task.chat })}
-                />
-              ))}
+              .map((task) => {
+                const queued = task.state === "queued";
+                const line = queued ? undefined : taskNote(task);
+                const footText = queued ? task.reason : waitingTasksText(waitingForTask(task.id, tasks).length);
+                return (
+                  <Row
+                    testID={`row:${task.id}`}
+                    title={task.title ?? task.id}
+                    {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
+                    {...(line === undefined ? {} : { line })}
+                    foot={
+                      <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                        {() => {
+                          const check = checks.checkOf(task);
+                          return (
+                            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                              <Steps task={task} {...(check === undefined ? {} : { check })} />
+                              {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
+                            </View>
+                          );
+                        }}
+                      </View>
+                    }
+                    on={false}
+                    onPress={() => props.go({ page: "chat", chat: task.chat, from })}
+                  />
+                );
+              })}
           </View>
         )}
       </Rows>
     </ListColumn>
   );
+
   const sheet = (backButton: JSX.Element | null): JSX.Element => (
-    <Sheet>
+    <View class="flex-1 min-h-0">
       <Toolbar
         actions={
-          <View class="flex-row gap-1">
-            <UiButton label={WORDS.tasks} testID={`tasks:${props.id}`} kind="gho" onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })} />
-            <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat })} />
+          <View class="flex-row gap-1.5">
+            <UiButton
+              label={WORDS.tasks}
+              testID={`tasks:${props.id}`}
+              kind="gho"
+              onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })}
+            />
+            <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat, from })} />
           </View>
         }
       >
         {backButton}
+        {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
-    </Sheet>
+    </View>
   );
-  return <ListAndSheet list={list} sheet={sheet} open={opened} onBack={() => opened.set(false)} />;
+
+  return <ListAndSheet list={list} sheet={sheet} open={opened} backLabel={props.name} onBack={() => opened.set(false)} />;
 }
 
-/** The names the chat page (./chat.tsx) imports, in the design's components; it is restyled in its own task. */
+/** The names the chat page (./chat.tsx) imports, in the design's components. */
 export function Button(props: { readonly label: string; readonly onPress: () => void; readonly testID?: string; readonly quiet?: boolean }) {
   return <UiButton label={props.label} onPress={props.onPress} kind={props.quiet === true ? "fill" : "pri"} {...(props.testID === undefined ? {} : { testID: props.testID })} />;
 }
 export const Muted = Weak;
 export const Refusal = Problem;
 export { Title };
-
-/** A task's actions and what came of them, as one block (the chat page's). */
-export function TaskActions(props: { readonly task: TaskSummary; readonly client: OperadClient; readonly onChange: (task: TaskSummary) => void }) {
-  const actions = useTaskActions(props.task, props.client, props.onChange);
-  return (
-    <View class="gap-2">
-      {actions.buttons(false)}
-      {actions.outcome()}
-    </View>
-  );
-}

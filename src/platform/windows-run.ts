@@ -28,7 +28,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { watchDirectory } from "./watch.ts";
+import { watchDirectory, type DirectoryWatchOptions } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -259,6 +259,7 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
 export function watchLauncherNotice(
   noticePath: string,
   warn: (message: string) => void,
+  options: Omit<DirectoryWatchOptions, "parent"> = {},
 ): () => void {
   let seen = false;
   const look = (): void => {
@@ -272,9 +273,13 @@ export function watchLauncherNotice(
     seen = true;
     warn(WINDOWS_NO_JOB_NOTICE);
   };
-  const unwatch = watchDirectory(dirname(noticePath), (name) => {
-    if (name === null || name === basename(noticePath)) look();
-  });
+  const unwatch = watchDirectory(
+    dirname(noticePath),
+    (name) => {
+      if (name === null || name === basename(noticePath)) look();
+    },
+    { ...options, parent: true },
+  );
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not
