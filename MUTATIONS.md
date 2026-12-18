@@ -1146,3 +1146,5 @@ merge.
 | 261217-gmdk-M7 | src/cli/main.ts | pair ignored the configured address | operad pair and the addresses > it pairs on the configured address and says which it chose |
 | 261217-gmdk-M8 | src/connection/server.ts | listened on 0.0.0.0 by default | a server on addresses > by default it listens on 127.0.0.1 only |
 | 261217-gmdk-M9 | src/cli/serve.ts | started serve after a refused address | serve and the addresses it listens on > 0.0.0.0 makes serve refuse to start, before it listens |
+| 261217-yexy-M5 | src/agents/codex/index.ts | the timer no longer ran the level check, with the directory watch left intact | the codex adapter > a lowered live level is found by the timer when the directory watch misses it |
+| 261217-yexy-M6 | src/agents/grok/index.ts | the timer no longer ran the level check, with the directory watch left intact | the grok adapter > a lowered live level is found by the timer when the directory watch misses it |

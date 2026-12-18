@@ -322,6 +322,8 @@ export interface CodexAdapterOptions {
   readonly effort?: string | undefined;
   readonly now?: (() => number) | undefined;
   readonly clock?: Clock | undefined;
+  /** Watches the folder of a chat's level file; a test names its own to miss events. */
+  readonly watchLevel?: typeof watchDirectory | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly secretValues?: readonly string[] | undefined;
   readonly cancelGraceMs?: number | undefined;
@@ -461,7 +463,7 @@ export class CodexAdapter implements AgentAdapter {
         void runtime.stop();
       };
       // The watch is the fast path; a missed directory event is caught by the check on a timer.
-      const stopWatch = watchDirectory(dirname(file), (name) => {
+      const stopWatch = (this.options.watchLevel ?? watchDirectory)(dirname(file), (name) => {
         if (name !== null && name !== basename(file)) return;
         check();
       });
