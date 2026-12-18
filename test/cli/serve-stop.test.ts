@@ -195,18 +195,21 @@ describe("serve stop", () => {
       await waitForFile(ready);
       expect(Number(readFileSync(ready, "utf8"))).toBe(child.pid);
 
+      const clock = manualClock();
       const stopOutput = capture();
       let stopSettled = false;
       const stop = main(["serve", "stop"], {}, {
         home,
         port: 0,
         io: stopOutput.io,
+        clock,
         host,
       }).then((code) => {
         stopSettled = true;
         return code;
       });
       await waitForFile(stoppingPath);
+      await clock.when(() => clock.pending > 0);
       await settle();
       expect(stopSettled).toBe(false);
       expect(stopOutput.text()).toBe("");
@@ -226,10 +229,13 @@ describe("serve stop", () => {
       child.stdin.write("release\n");
       await child.stdin.end();
       expect(await child.exited).toBe(0);
+      expect(stopSettled).toBe(false);
+      clock.advance(SERVE_STOP_POLL_MS);
       expect(await stop).toBe(0);
       expect(stopOutput.text()).toBe("stopped\n");
       expect(stopOutput.errors()).not.toContain("did not stop");
       expect(existsSync(serveStoppingPath(home))).toBe(false);
+      expect(clock.pending).toBe(0);
     } finally {
       if (child.exitCode === null) {
         child.kill("SIGKILL");
