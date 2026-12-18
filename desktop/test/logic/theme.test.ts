@@ -136,7 +136,7 @@ describe("a person's theme", () => {
     expect(set.refused).toEqual([]);
     const dusk = set.themes.get("dusk");
     expect(dusk?.name).toBe("Dusk");
-    expect(dusk?.color.ground).toBe("#0E0E11");
+    expect(dusk?.color.ground).toBe("#09090B");
     expect(dusk?.color.now).toBe("oklch(80% 0.1 250)");
     expect(dusk?.color["syn-k"]).toBe("oklch(80% 0.1 250)");
   });
@@ -177,12 +177,12 @@ describe("a person's theme", () => {
     [
       "a failing contrast pair",
       file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }),
-      "bad.tokens: weak on ground is 2.32:1, below 4.5:1",
+      "bad.tokens: weak on ground is 2.10:1, below 4.5:1",
     ],
     [
       "a faint step",
       file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { step: { $value: "#C0C8E0" } } }),
-      "bad.tokens: step on ground is 1.49:1, below 3:1",
+      "bad.tokens: step on ground is 1.35:1, below 3:1",
     ],
   ];
   for (const [what, text, line] of refusals) {
@@ -195,7 +195,7 @@ describe("a person's theme", () => {
 
   test("refused under a built-in name leaves the built-in theme", () => {
     const set = only({ "dark.tokens": file({ color: { ink: { $value: "#1C1C21" } } }) });
-    expect(set.refused).toEqual(["dark.tokens: ink on ground is 1.13:1, below 4.5:1"]);
+    expect(set.refused).toEqual(["dark.tokens: ink on ground is 1.17:1, below 4.5:1"]);
     expect(set.themes.get("dark")?.color.ink).toBe("#EDEDF0");
   });
 });
@@ -228,8 +228,8 @@ describe("nsh's tokens", () => {
     const light = only({}).themes.get("light");
     if (light === undefined) throw new Error("no light");
     const tokens = nshTokens(light);
-    expect(tokens.ground).toBe("#f2f2f4ff");
-    expect(tokens.background).toBe("#f2f2f4ff");
+    expect(tokens.ground).toBe("#e7e7ecff");
+    expect(tokens.background).toBe("#e7e7ecff");
     expect(tokens["primary-foreground"]).toBe("#ffffffff");
     expect(tokens["font-read"]).toBe(light.font.sans);
     expect(tokens["size-sidebar"]).toBe("196px");

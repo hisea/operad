@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Terminal, TerminalEvent } from "../../src/api/operad-api";
 import { KEPT_OUTPUT, shownOf, terminalName, Terminals, type TerminalScreen } from "../../src/logic/terminals";
-import { fakeClient, fakeStream, type FakeStream } from "../view/fake";
+import { fakeClient, fakeStream, type FakeStream } from "../fake";
 
 function terminal(overrides: Partial<Terminal> = {}): Terminal {
   return { id: "terminal-1", folder: "/Users/me", command: "", cols: 80, rows: 24, state: "running", startedAt: 1, ...overrides };

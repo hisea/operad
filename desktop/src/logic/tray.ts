@@ -3,7 +3,7 @@ import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { WORDS } from "./words";
 
-/** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu, `menuConfig` into Electrobun's. */
+/** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu, `menuConfig` into plain data. */
 export type TrayEntry =
   | { readonly type: "divider" }
   | {
@@ -65,7 +65,7 @@ function cut(text: string): string {
   return flat.length <= LABEL_MAX ? flat : `${flat.slice(0, LABEL_MAX - 1)}…`;
 }
 
-/** A menu entry as plain mutable data, the shape Electrobun's `setMenu` takes. */
+/** A menu entry as plain mutable data. */
 export type MenuConfig =
   | { type: "divider" }
   | { type: "normal"; label: string; action?: string; data?: { chat: string }; enabled?: boolean; submenu?: MenuConfig[] };

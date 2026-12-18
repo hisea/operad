@@ -9,7 +9,7 @@ import type {
   Project,
   Question,
   TaskSummary,
-} from "../../src/api/operad-api";
+} from "../src/api/operad-api";
 
 export interface Call {
   readonly name: string;

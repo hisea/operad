@@ -531,10 +531,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its ground, sheet and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#f2f2f4ff", sheet: "#ffffffff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#0e0e11ff", sheet: "#1c1c21ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#efe9dfff", sheet: "#fbf8f2ff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#13110eff", sheet: "#231e19ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", sheet: "#ffffffff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", sheet: "#1c1c21ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", sheet: "#fbf8f2ff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", sheet: "#231e19ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -624,7 +624,7 @@ test("a theme file that fails is refused with one line, and the built-in theme s
   w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "dim" } }));
   w.files.set(`${THEMES}/dim.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }));
   const app = await openApp(w);
-  await app.waitFor("text:dim.tokens: weak on ground is 2.32:1, below 4.5:1");
+  await app.waitFor("text:dim.tokens: weak on ground is 2.10:1, below 4.5:1");
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe("#ffffffff");
 });
 

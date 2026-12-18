@@ -5,7 +5,6 @@
     "moduleResolution": "bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["bun"],
-    "jsx": "react-jsx",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -20,5 +19,5 @@
     "resolveJsonModule": true
   },
   "include": ["src", "test"],
-  "exclude": ["src/bun/index.ts", "src/mainview/electrobun.ts", "src/mainview/main.tsx", "node_modules", "dist", "build"]
+  "exclude": ["node_modules", "dist", "build"]
 }

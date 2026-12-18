@@ -2,8 +2,7 @@
  * What the window and the shell say to each other. The window builds every
  * request with the generated client (`src/api/operad-api.ts`) and sends it
  * through `fetch` here; the shell adds the server's address and token, so the
- * token never reaches the window. This file names no Electrobun type: the
- * shell and the window wrap it in Electrobun's RPC schema.
+ * token never reaches the window.
  */
 
 /** Which server the app uses: this computer's, or another one paired by its address. */
@@ -63,7 +62,7 @@ export interface PairInput {
   readonly token?: string;
 }
 
-/** The shell's requests, in the shape Electrobun's RPC schema takes. */
+/** The shell's requests, as plain data. */
 export type ShellRequests = {
   /** Connects to the saved choice; for this computer, starts `operad serve` when none runs. */
   ensureServer: { params: Empty; response: ServerState };

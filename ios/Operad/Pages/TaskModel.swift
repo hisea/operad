@@ -42,7 +42,7 @@ final class TaskModel {
 
     /// The server's two refusals of Done that a person may go past
     /// (`src/tasks/tasks.ts`, `src/projects/review.ts`), as the desktop app
-    /// matches them (`confirmationFor` in desktop/src/mainview/ui.tsx). The
+    /// matches them (`confirmationFor` in desktop/src/logic/tasks.ts). The
     /// quoted task id is left out, so an id cannot change the choice.
     static let failedChecksLine = "has not passed its checks on the latest work; a person can confirm to merge it without them"
     static let reviewFindingsLine = "has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them"

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyEvent, chatView, followChat, type ChatView } from "../../src/logic/chatstate";
-import { chat, fakeClient, fakeStream, message, question } from "../view/fake";
+import { chat, fakeClient, fakeStream, message, question } from "../fake";
 
 describe("the chat's events", () => {
   test("are applied in order: output grows and is cut, the agent's message replaces it", () => {

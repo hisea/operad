@@ -306,7 +306,7 @@ describe("the menu's parts", () => {
     expect(t.reads()).toEqual({ inbox: 0, usage: 0 });
   });
 
-  test("the menu goes to Electrobun as plain data, submenus included", () => {
+  test("the menu as plain data keeps submenus", () => {
     const entries: TrayEntry[] = [
       { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
       { type: "divider" },
