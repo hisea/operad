@@ -6,6 +6,7 @@
 export * from "./access/index.ts";
 export * from "./adapter.ts";
 export * from "./fake.ts";
+export * from "./failures.ts";
 export * from "./limits.ts";
 export * from "./settings.ts";
 export * from "./usage/index.ts";

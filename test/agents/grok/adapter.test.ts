@@ -472,6 +472,15 @@ describe("the grok adapter", () => {
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("Authentication required");
     expect(end.signInCommand).toBe("grok login");
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network error is retryable", async () => {
+    const env = await setup("network-error");
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("ECONNRESET");
+    expect(end.retryable).toBe(true);
   });
 
   test("resume loads the session and rejects a different session id", async () => {

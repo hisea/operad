@@ -135,6 +135,7 @@ function encodeMessagePayload(message: {
   readonly failed?: boolean | undefined;
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
+  readonly retryable?: boolean | undefined;
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
@@ -160,6 +161,7 @@ function encodeMessagePayload(message: {
   if (message.failed === true) data.failed = true;
   if (message.failureReason !== undefined) data.failureReason = message.failureReason;
   if (message.failureMessage !== undefined) data.failureMessage = message.failureMessage;
+  if (message.retryable === true) data.retryable = true;
   if (message.newSession === true) data.newSession = true;
   if (message.tookMs !== undefined) data.tookMs = message.tookMs;
   if (message.tokens !== undefined) data.tokens = message.tokens;
@@ -181,6 +183,7 @@ export function messageFactPayload(message: {
   readonly failed?: boolean | undefined;
   readonly failureReason?: AgentEndReason | undefined;
   readonly failureMessage?: string | undefined;
+  readonly retryable?: boolean | undefined;
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
@@ -276,6 +279,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     ...(data.failed === true ? { failed: true } : {}),
     ...(failureReason === undefined ? {} : { failureReason }),
     ...(failureMessage === undefined ? {} : { failureMessage }),
+    ...(data.retryable === true ? { retryable: true } : {}),
     ...(data.newSession === true ? { newSession: true } : {}),
     ...(tookMs === undefined ? {} : { tookMs }),
     ...(tokens === undefined ? {} : { tokens }),

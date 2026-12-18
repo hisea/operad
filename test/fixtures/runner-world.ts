@@ -10,6 +10,7 @@ import {
   type AgentSession,
   type AgentStartRequest,
   type AgentsSettings,
+  type Clock,
   type FakeSession,
   type Store,
   type Task,
@@ -103,7 +104,7 @@ export interface WorldOptions {
   readonly root: string;
   readonly projects?: readonly string[] | undefined;
   readonly agents?: AgentsSettings | undefined;
-  readonly clock?: (() => number) | undefined;
+  readonly clock?: (() => number) | Clock | undefined;
   readonly onLog?: ((line: string) => void) | undefined;
   /** False turns off the file watches of the store and the runner. */
   readonly follow?: boolean | undefined;

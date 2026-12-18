@@ -6,6 +6,7 @@
  */
 
 import { messageOf } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -280,6 +281,7 @@ function failure(reason: FailureReason, message: string, input?: WorkerInput): W
     finalMessage: null,
     reason,
     message,
+    ...(reason === "model_error" && isPassingFailureMessage(message) ? { retryable: true as const } : {}),
     ...(signInCommand === undefined ? {} : { signInCommand }),
   };
 }

@@ -837,6 +837,7 @@ class ChatService implements Chats {
     let afterTool = false;
     let endSessionId: string | undefined;
     let endMessage: string | undefined;
+    let endRetryable = false;
     let reason: AgentEndReason = "done";
     let reply: ChatMessage | undefined;
     let settled = false;
@@ -925,6 +926,7 @@ class ChatService implements Chats {
           reason = event.reason;
           endSessionId = event.sessionId ?? undefined;
           endMessage = event.message;
+          endRetryable = event.retryable === true;
           endUsage = event.usage;
           lastPiece ??= this.clock();
           break;
@@ -956,6 +958,7 @@ class ChatService implements Chats {
               failed: true,
               failureReason: reason,
               ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
+              ...(endRetryable ? { retryable: true } : {}),
             }
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),
@@ -987,6 +990,7 @@ class ChatService implements Chats {
               failed: true,
               failureReason: reason,
               ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
+              ...(endRetryable ? { retryable: true } : {}),
             }
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),

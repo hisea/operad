@@ -22,6 +22,7 @@ import type {
   AgentUsage,
 } from "../adapter.ts";
 import { isRecord } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { AgentProcess, type AgentProcessExit } from "../runtime/process.ts";
 import {
   SessionRuntime,
@@ -422,6 +423,7 @@ export interface AcpEndMapping {
   readonly reason: AgentEndReason;
   readonly sessionId?: string | null | undefined;
   readonly message?: string | undefined;
+  readonly retryable?: true | undefined;
   readonly signInCommand?: string | undefined;
   readonly modelError?: AgentModelError | undefined;
   readonly usage?: AgentUsage | undefined;
@@ -697,6 +699,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
     runtime.end(mapped.reason, {
       ...(mapped.sessionId === undefined ? {} : { sessionId: mapped.sessionId }),
       ...(mapped.message === undefined ? {} : { message: mapped.message }),
+      ...(mapped.retryable === true && mapped.reason === "failed" ? { retryable: true } : {}),
       ...(mapped.signInCommand === undefined ? {} : { signInCommand: mapped.signInCommand }),
       ...(mapped.modelError === undefined ? {} : { modelError: mapped.modelError }),
       ...(mapped.usage === undefined ? {} : { usage: mapped.usage }),
@@ -704,9 +707,11 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
   } catch (error) {
     await cleanup();
     if (!runtime.finished) {
+      const message = error instanceof Error ? error.message : String(error);
       runtime.end("failed", {
         sessionId: options.resumeSession ?? null,
-        message: error instanceof Error ? error.message : String(error),
+        message,
+        ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
       });
     }
   } finally {

@@ -23,6 +23,7 @@ import {
   type AccessProfile,
 } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { findProgram } from "../../platform/command-program.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
 import { DEFAULT_POLL_MS, watchDirectory } from "../../platform/watch.ts";
@@ -144,8 +145,23 @@ interface LegacyModelError {
 export interface Failure {
   readonly reason: string;
   readonly message: string;
+  readonly retryable?: true | undefined;
   readonly modelError?: LegacyModelError;
   readonly signInCommand?: string;
+}
+
+const PASSING_INFO = new Set([
+  "serverOverloaded",
+  "httpConnectionFailed",
+  "responseStreamConnectionFailed",
+  "responseStreamDisconnected",
+  "internalServerError",
+]);
+
+function passingFailure(info: string | undefined, message: string, usage = false): boolean {
+  if (usage) return false;
+  if (info !== undefined && PASSING_INFO.has(info)) return true;
+  return isPassingFailureMessage(message);
 }
 
 const UNAVAILABLE = /\b429\b|\b(?:503|529)\b|overloaded|rate[ _-]?limit|too many requests/i;
@@ -237,14 +253,36 @@ export function failureOf(end: AppServerEnd, model: string | undefined): Failure
     const message = errorText(end.error);
     const mapped = modelFailure(info, message);
     if (mapped !== undefined) {
+      const retryable =
+        mapped.reason === "model_error" &&
+        info !== "modelNotFound" &&
+        info !== "usageLimitExceeded" &&
+        info !== "rateLimitExceeded" &&
+        info !== "contextWindowExceeded" &&
+        info !== "sessionBudgetExceeded" &&
+        passingFailure(info, message);
       if (mapped.reason === "model_error" && end.stage === "session" && model !== undefined) {
-        return { ...mapped, message: `Codex does not offer the model ${model}: ${message}` };
+        return {
+          ...mapped,
+          message: `Codex does not offer the model ${model}: ${message}`,
+          ...(retryable ? { retryable: true } : {}),
+        };
       }
-      return mapped;
+      return { ...mapped, ...(retryable ? { retryable: true } : {}) };
     }
     if (end.stage === "session") {
-      if (/resume|thread|session/i.test(message)) return { reason: "session_missing", message };
-      return { reason: "protocol", message: `Codex failed to start a thread: ${message}` };
+      if (/resume|thread|session/i.test(message)) {
+        return {
+          reason: "session_missing",
+          message,
+          ...(passingFailure(info, message) ? { retryable: true } : {}),
+        };
+      }
+      return {
+        reason: "protocol",
+        message: `Codex failed to start a thread: ${message}`,
+        ...(passingFailure(info, message) ? { retryable: true } : {}),
+      };
     }
     if (end.stage === "prompt") {
       if (/effort|reasoning/i.test(message)) {
@@ -257,21 +295,37 @@ export function failureOf(end: AppServerEnd, model: string | undefined): Failure
       return {
         reason: "model_error",
         message,
+        ...(passingFailure(info, message, byText.kind === "usage_limit") ? { retryable: true } : {}),
         modelError: modelErrorFrom(byText.kind, message),
       };
     }
-    return { reason: "protocol", message: `Codex failed at ${end.stage}: ${message}` };
+    return {
+      reason: "protocol",
+      message: `Codex failed at ${end.stage}: ${message}`,
+      ...(passingFailure(info, message) ? { retryable: true } : {}),
+    };
   }
   const error = end.error;
   if (error !== null) {
     const info = errorInfo(error);
     const message = errorText(error);
     const mapped = modelFailure(info, message);
-    if (mapped !== undefined) return mapped;
+    if (mapped !== undefined) {
+      const retryable =
+        mapped.reason === "model_error" &&
+        info !== "modelNotFound" &&
+        info !== "usageLimitExceeded" &&
+        info !== "rateLimitExceeded" &&
+        info !== "contextWindowExceeded" &&
+        info !== "sessionBudgetExceeded" &&
+        passingFailure(info, message);
+      return { ...mapped, ...(retryable ? { retryable: true } : {}) };
+    }
     const byText = modelErrorOf(message);
     return {
       reason: "model_error",
       message,
+      ...(passingFailure(info, message, byText.kind === "usage_limit") ? { retryable: true } : {}),
       modelError: modelErrorFrom(byText.kind, message),
     };
   }
@@ -689,6 +743,7 @@ export class CodexAdapter implements AgentAdapter {
         runtime.end("failed", {
           sessionId: sessionId ?? resumeSession ?? null,
           message: failure.message,
+          ...(failure.retryable === true ? { retryable: true } : {}),
           ...(failure.signInCommand === undefined ? {} : { signInCommand: failure.signInCommand }),
           ...(modelError === undefined ? {} : { modelError }),
         });
@@ -721,11 +776,13 @@ export class CodexAdapter implements AgentAdapter {
       }
       if (end === undefined) {
         const tail = exit.stderrTail.trim();
+        const message =
+          `the agent ended without a result (exit code ${exit.code ?? 0})` +
+          (tail.length > 0 ? `: ${tail}` : "");
         runtime.end("failed", {
           sessionId: resumeSession ?? null,
-          message:
-            `the agent ended without a result (exit code ${exit.code ?? 0})` +
-            (tail.length > 0 ? `: ${tail}` : ""),
+          message,
+          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
         });
         return;
       }
@@ -749,9 +806,11 @@ export class CodexAdapter implements AgentAdapter {
       finishFailure(failureOf(end, model));
     } catch (error) {
       if (!runtime.finished) {
+        const message = error instanceof Error ? error.message : String(error);
         runtime.end("failed", {
           sessionId: resumeSession ?? null,
-          message: error instanceof Error ? error.message : String(error),
+          message,
+          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
         });
       }
     } finally {

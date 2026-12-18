@@ -32,7 +32,7 @@ import {
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMessage, Chats } from "../chats/types.ts";
-import type { Clock } from "../platform/process-group.ts";
+import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
@@ -79,10 +79,18 @@ const RUN_STOP_OBJECT_TYPE = "task-run-stop";
 /** How many cancelled rounds in a row are continued before a person is asked. */
 const MAX_CONTINUES = 3;
 
+/** How many passing failures in a row are tried again before a person is asked. */
+const MAX_NETWORK_RETRIES = 3;
+
+/** How long each try after a passing failure waits, growing with each try. */
+const NETWORK_RETRY_WAIT_MS = [10_000, 60_000, 300_000] as const;
+
 /** How much of the end of a check log the agent gets with a failure. */
 const FAILURE_LOG_CHARS = 2000;
 
 const CONTINUE_PROMPT = "Continue the task.";
+const NETWORK_CONTINUE_PROMPT =
+  "The last round stopped on a network error. Go on from what is in the worktree.";
 const COMMIT_LINE = "Work in this folder, and commit your changes before you finish.";
 
 export interface RunnerProject {
@@ -149,12 +157,18 @@ interface RunRecord {
   /** The chat message of the last prompt. */
   readonly posted: string;
   readonly continues: number;
+  /** How many passing failures in a row have been tried again, or are waiting to be. */
+  readonly retries: number;
+  /** When the wait after a passing failure ends, while a wait is pending. */
+  readonly retryAt?: number | undefined;
+  /** The failed agent reply whose passing failure is being tried again. */
+  readonly retryReply?: string | undefined;
 }
 
 function readRecord(store: Store, id: string): RunRecord | undefined {
   const data = store.get(RUN_OBJECT_TYPE, id)?.data;
   if (!isRecord(data)) return undefined;
-  const { sent, failures, head, agent, posted, continues } = data;
+  const { sent, failures, head, agent, posted, continues, retries, retryAt, retryReply } = data;
   if (
     typeof sent !== "number" ||
     typeof failures !== "number" ||
@@ -165,11 +179,31 @@ function readRecord(store: Store, id: string): RunRecord | undefined {
   ) {
     return undefined;
   }
-  return { sent, failures, head, agent, posted, continues };
+  return {
+    sent,
+    failures,
+    head,
+    agent,
+    posted,
+    continues,
+    retries: typeof retries === "number" && Number.isFinite(retries) && retries >= 0 ? retries : 0,
+    ...(typeof retryAt === "number" && Number.isFinite(retryAt) ? { retryAt } : {}),
+    ...(typeof retryReply === "string" && retryReply.length > 0 ? { retryReply } : {}),
+  };
 }
 
 function writeRecord(store: Store, id: string, record: RunRecord): void {
-  const data: JsonObject = { ...record };
+  const data: JsonObject = {
+    sent: record.sent,
+    failures: record.failures,
+    head: record.head,
+    agent: record.agent,
+    posted: record.posted,
+    continues: record.continues,
+    retries: record.retries,
+    ...(record.retryAt === undefined ? {} : { retryAt: record.retryAt }),
+    ...(record.retryReply === undefined ? {} : { retryReply: record.retryReply }),
+  };
   store.put(RUN_OBJECT_TYPE, id, data, "tasks:run");
 }
 
@@ -178,6 +212,13 @@ function unsent(task: Task, record: RunRecord | undefined): readonly TaskMessage
   return task.messages
     .slice(record?.sent ?? 0)
     .filter((message) => message.note !== true && message.delivered !== true);
+}
+
+/** Whether a task message is a reply from the person or the task's opener. */
+function fromPersonOrOpener(task: Task, message: TaskMessage): boolean {
+  const sender = message.sender;
+  if (sender === undefined || sender.type === "person") return true;
+  return sender.type === "session" && sender.id === task.opener.id;
 }
 
 function sessionOf(messages: readonly ChatMessage[]): string | undefined {
@@ -298,6 +339,7 @@ class TaskRunner implements Runner {
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
+  private readonly timers: Clock;
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -318,6 +360,8 @@ class TaskRunner implements Runner {
   private readonly rounds = new Map<string, number>();
   /** Tasks that were working when this runner opened and were not resumed yet. */
   private readonly restarted = new Set<string>();
+  /** Wakes a task's wait after a passing failure, by task id. */
+  private readonly retryWaits = new Map<string, () => void>();
   private readonly unwatch: () => void;
   private readonly unwatchPlaces: () => void;
   private scheduling = false;
@@ -337,6 +381,7 @@ class TaskRunner implements Runner {
     };
     this.env = options.env;
     this.clock = timeOf(options.clock);
+    this.timers = isClock(options.clock) ? options.clock : systemClock;
     this.adaptersFor = options.adaptersFor;
     this.botsSource = options.bots;
     this.adapters = [...options.adapters];
@@ -789,11 +834,49 @@ class TaskRunner implements Runner {
     this.retiredTasks.clear();
   }
 
+  private nowMs(): number {
+    return this.clock === undefined ? Date.now() : this.clock();
+  }
+
+  /** Waits until `due` on the injected clock, or until a reply, close or stop wakes it. */
+  private waitForRetry(id: string, due: number): Promise<"due" | "woken" | "stopped"> {
+    const remaining = Math.max(0, due - this.nowMs());
+    if (remaining === 0) return Promise.resolve("due");
+    if (this.closed || this.stopController.signal.aborted) return Promise.resolve("stopped");
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: unknown;
+      const finish = (why: "due" | "woken" | "stopped"): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) this.timers.clearTimeout(timer);
+        this.retryWaits.delete(id);
+        this.stopController.signal.removeEventListener("abort", onAbort);
+        resolve(why);
+      };
+      const onAbort = (): void => finish("stopped");
+      this.retryWaits.set(id, () => finish("woken"));
+      this.stopController.signal.addEventListener("abort", onAbort, { once: true });
+      timer = this.timers.setTimeout(() => finish("due"), remaining);
+    });
+  }
+
   private changed(id: string, schedule = true): void {
     if (this.closed) return;
     const task = this.tasks.get(id);
     if (task !== undefined) this.advanceReview(task);
     if (task?.state !== "working") this.retiredTasks.delete(id);
+    const wakeRetry = this.retryWaits.get(id);
+    if (wakeRetry !== undefined) {
+      if (task === undefined || task.state !== "working") {
+        wakeRetry();
+      } else {
+        const record = readRecord(this.store, id);
+        if (unsent(task, record).some((message) => fromPersonOrOpener(task, message))) {
+          wakeRetry();
+        }
+      }
+    }
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -1167,12 +1250,42 @@ class TaskRunner implements Runner {
     const restarted = this.restarted.has(id);
     let again = false;
     let continues = 0;
+    let retries = record?.retries ?? 0;
+    let retryReply = record?.retryReply;
+    let retryAt = record?.retryAt;
+    let networkContinue = false;
+    if (record?.retryReply !== undefined && record.retryAt === undefined) {
+      const failedReply = messages.findLast(
+        (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
+      );
+      if (
+        failedReply?.id === record.retryReply &&
+        failedReply.failed === true &&
+        failedReply.retryable === true
+      ) {
+        networkContinue = true;
+      }
+    }
 
     if (!news && unanswered.length === 0 && record !== undefined && record.head === task.head) {
       const reply = messages.findLast(
         (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
       );
       if (reply !== undefined && reply.failed !== true) {
+        if (
+          record.continues !== 0 ||
+          record.retries !== 0 ||
+          record.retryAt !== undefined ||
+          record.retryReply !== undefined
+        ) {
+          writeRecord(this.store, id, {
+            ...record,
+            continues: 0,
+            retries: 0,
+            retryAt: undefined,
+            retryReply: undefined,
+          });
+        }
         this.restarted.delete(id);
         this.tasks.finishWork(id, {
           result: reply.text.length > 0 ? reply.text : undefined,
@@ -1186,11 +1299,72 @@ class TaskRunner implements Runner {
           (stoppedByServer || record.continues < MAX_CONTINUES)
         ) {
           continues = stoppedByServer ? record.continues : record.continues + 1;
+        } else if (
+          reply.failureReason === "failed" &&
+          reply.retryable === true &&
+          (record.retryReply === reply.id || retries < MAX_NETWORK_RETRIES)
+        ) {
+          if (record.retryReply === reply.id) {
+            retries = record.retries;
+            retryReply = record.retryReply;
+            if (record.retryAt !== undefined) {
+              retryAt = record.retryAt;
+              const why = await this.waitForRetry(id, retryAt);
+              const current = this.tasks.get(id);
+              if (why === "stopped" || this.closed || current?.state !== "working") return;
+              retryAt = undefined;
+              writeRecord(this.store, id, {
+                ...record,
+                continues,
+                retries,
+                retryReply,
+                retryAt: undefined,
+              });
+              return;
+            }
+            retryAt = undefined;
+            networkContinue = true;
+          } else {
+            retries = (record.retries ?? 0) + 1;
+            retryReply = reply.id;
+            const waitMs =
+              NETWORK_RETRY_WAIT_MS[retries - 1] ??
+              NETWORK_RETRY_WAIT_MS[NETWORK_RETRY_WAIT_MS.length - 1] ??
+              0;
+            retryAt = this.nowMs() + waitMs;
+            writeRecord(this.store, id, { ...record, continues, retries, retryReply, retryAt });
+            const why = await this.waitForRetry(id, retryAt);
+            const current = this.tasks.get(id);
+            if (why === "stopped" || this.closed || current?.state !== "working") return;
+            retryAt = undefined;
+            writeRecord(this.store, id, {
+              ...record,
+              continues,
+              retries,
+              retryReply,
+              retryAt: undefined,
+            });
+            return;
+          }
         } else if (restarted && reply.text.length === 0 && session !== undefined) {
           // The agent could not resume its session: start again from the record.
           again = true;
           this.restarted.delete(id);
         } else {
+          if (
+            record.continues !== 0 ||
+            record.retries !== 0 ||
+            record.retryAt !== undefined ||
+            record.retryReply !== undefined
+          ) {
+            writeRecord(this.store, id, {
+              ...record,
+              continues: 0,
+              retries: 0,
+              retryAt: undefined,
+              retryReply: undefined,
+            });
+          }
           const detail = reply.failureMessage === undefined ? "" : `: ${reply.failureMessage}`;
           this.tasks.stepFailed(id, `the agent stopped (${reply.failureReason ?? "failed"})${detail}`);
           return;
@@ -1248,6 +1422,7 @@ class TaskRunner implements Runner {
       if (failed || (full && task.lastFailure !== undefined)) {
         trailing.push(this.failureText(task, site));
       }
+      if (networkContinue) trailing.push(NETWORK_CONTINUE_PROMPT);
       if (posts.length === 0) {
         posts.push({
           text: trailing.shift() ?? CONTINUE_PROMPT,
@@ -1300,7 +1475,17 @@ class TaskRunner implements Runner {
       posted = unanswered.at(-1)?.id ?? "";
       sent = task.messages.length;
     }
-    writeRecord(this.store, id, { sent, failures, head: task.head, agent, posted, continues });
+    writeRecord(this.store, id, {
+      sent,
+      failures,
+      head: task.head,
+      agent,
+      posted,
+      continues,
+      retries,
+      ...(retryReply === undefined ? {} : { retryReply }),
+      ...(retryAt === undefined ? {} : { retryAt }),
+    });
 
     // The task may have changed while the message was stored.
     const current = this.tasks.get(id);

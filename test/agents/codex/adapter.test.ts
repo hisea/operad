@@ -412,6 +412,20 @@ describe("the codex adapter", () => {
       message: "Your ChatGPT allowance is used up. Try again in 30 seconds.",
     });
     expect(typeof end.modelError?.reported_at).toBe("number");
+    expect(end.retryable).toBeUndefined();
+  });
+
+  test("a passing network error is retryable", async () => {
+    const env = await setup("done", {
+      vars: {
+        FAKE_CODEX_TURN_START_ERROR:
+          "ECONNRESET: The socket connection was closed unexpectedly",
+      },
+    });
+    const { end } = await runSession(await env.adapter.start(accessOf(env, {})));
+    expect(end.reason).toBe("failed");
+    expect(end.message).toContain("ECONNRESET");
+    expect(end.retryable).toBe(true);
   });
 
   test("a model codex does not offer is an unavailable model error naming the model", async () => {
@@ -424,6 +438,7 @@ describe("the codex adapter", () => {
     expect(end.reason).toBe("failed");
     expect(end.modelError?.kind).toBe("unavailable");
     expect(end.message).toContain("gpt-nope");
+    expect(end.retryable).toBeUndefined();
   });
 
   test("no login fails with codex's sign-in command", async () => {

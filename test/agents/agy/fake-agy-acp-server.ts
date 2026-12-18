@@ -259,6 +259,10 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     error(id, -32000, "Authentication required");
     return;
   }
+  if (mode === "network-error") {
+    error(id, -32000, "ECONNRESET: The socket connection was closed unexpectedly");
+    return;
+  }
 
   update({ sessionUpdate: "session_info_update", title: "A fake Antigravity turn" });
   update({ sessionUpdate: "usage_update", used: 4, size: 1048576 });
