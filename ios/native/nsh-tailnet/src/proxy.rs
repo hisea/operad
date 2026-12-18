@@ -1134,4 +1134,47 @@ mod tests {
         server_thread.join().unwrap();
         proxy.shutdown();
     }
+
+    #[test]
+    fn forwards_chunked_request_body_to_upstream() {
+        let upstream = TcpListener::bind("127.0.0.1:0").expect("bind mock");
+        let upstream_addr = upstream.local_addr().unwrap();
+        let (tx, rx) = mpsc::channel::<String>();
+
+        let server_thread = thread::spawn(move || {
+            let (mut sock, _) = upstream.accept().expect("accept chunked");
+            let mut received = Vec::new();
+            let mut buf = [0u8; 512];
+            while !received.ends_with(b"0\r\n\r\n") {
+                let n = sock.read(&mut buf).expect("read");
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buf[..n]);
+            }
+            tx.send(String::from_utf8(received).unwrap()).unwrap();
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+            sock.flush().unwrap();
+        });
+
+        let dialer = Arc::new(DirectTcpDialer::new(upstream_addr));
+        let proxy = LoopbackProxy::start(dialer).expect("start proxy");
+
+        let request = format!(
+            "POST /v1/chats/c1/messages HTTP/1.1\r\nHost: {}\r\nTransfer-Encoding: chunked\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+            proxy.addr(),
+            proxy.secret(),
+        );
+        let response = send_raw_http(proxy.addr(), &request);
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.ends_with("ok"));
+
+        let seen = rx.recv().unwrap();
+        assert!(seen.contains("Transfer-Encoding: chunked\r\n"));
+        assert!(seen.ends_with("5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"));
+
+        server_thread.join().unwrap();
+        proxy.shutdown();
+    }
 }

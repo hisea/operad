@@ -36,7 +36,7 @@ pub struct NodeStatus {
     /// Current tailnet name when running.
     #[prop(skip_none)]
     pub tailnet: Option<String>,
-    /// Asynchronous start failure reported by `tailscale_up`, if any.
+    /// Asynchronous start failure reported by the node, if any (uses approved D2 wording).
     #[prop(skip_none)]
     pub error: Option<String>,
 }
@@ -59,7 +59,7 @@ impl Tailnet {
         let state_dir = storage::resolve_state_dir(data_dir());
         blocking(move || libtailscale::start(state_dir, hostname, control_url))
             .await
-            .unwrap_or_else(|_| Err("tailnet start did not finish".to_string()))
+            .unwrap_or_else(|_| Err(libtailscale::NOT_RUNNING.to_string()))
             .map(|started| ProxyInfo {
                 proxy_url: started.proxy_url,
                 secret: started.secret,
@@ -70,7 +70,7 @@ impl Tailnet {
     pub async fn status() -> Result<NodeStatus, String> {
         blocking(libtailscale::status)
             .await
-            .unwrap_or_else(|_| Err("tailnet status did not finish".to_string()))
+            .unwrap_or_else(|_| Err(libtailscale::NOT_RUNNING.to_string()))
             .map(|s| NodeStatus {
                 backend_state: s.backend_state,
                 auth_url: s.auth_url,
@@ -83,7 +83,7 @@ impl Tailnet {
     pub async fn stop() -> Result<(), String> {
         blocking(libtailscale::stop)
             .await
-            .unwrap_or_else(|_| Err("tailnet stop did not finish".to_string()))
+            .unwrap_or_else(|_| Err(libtailscale::NOT_RUNNING.to_string()))
     }
 
     /// Logs the node out, stops it, and deletes its state directory.
@@ -91,7 +91,7 @@ impl Tailnet {
         let state_dir = storage::resolve_state_dir(data_dir());
         blocking(move || libtailscale::log_out(state_dir))
             .await
-            .unwrap_or_else(|_| Err("tailnet logout did not finish".to_string()))
+            .unwrap_or_else(|_| Err(libtailscale::NOT_RUNNING.to_string()))
     }
 
     /// Drops open SSE stream connections on the loopback forwarder so they
@@ -99,6 +99,19 @@ impl Tailnet {
     pub async fn drop_session() -> Result<(), String> {
         blocking(libtailscale::drop_session)
             .await
-            .unwrap_or_else(|_| Err("tailnet drop_session did not finish".to_string()))
+            .unwrap_or_else(|_| Err(libtailscale::NOT_RUNNING.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::libtailscale::NOT_RUNNING;
+
+    #[test]
+    fn user_visible_error_text_matches_d2_without_internal_terms() {
+        assert_eq!(NOT_RUNNING, "the tailnet node is not running");
+        for forbidden in ["tailscale_", "drop_session", "loopback", "module", "adapter"] {
+            assert!(!NOT_RUNNING.contains(forbidden));
+        }
     }
 }
