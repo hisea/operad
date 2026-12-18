@@ -55,6 +55,7 @@ function stopChatStream(): void {
   streamAbort = undefined;
   activeChatId.set(undefined);
   activeChat.set(undefined);
+  streamState.set("live");
 }
 
 async function openChatStream(chatId: string): Promise<void> {
@@ -80,7 +81,7 @@ async function openChatStream(chatId: string): Promise<void> {
       },
     });
   } catch {
-    // Error leaves the inbox visible.
+    if (streamAbort === controller) stopChatStream();
   }
 }
 
@@ -120,7 +121,7 @@ async function pairNow(): Promise<void> {
 
 async function unpairNow(): Promise<void> {
   const current = server();
-  const currentUrl = current?.state === "running" ? current.url : current?.state === "unpaired" ? current.address : undefined;
+  const currentUrl = current?.state === "running" ? current.url : undefined;
   stopChatStream();
   await tailnetManager.stopForUnpair();
   await clearSavedPairing(currentUrl);
@@ -346,7 +347,7 @@ function InboxCard() {
           <View testID="chat-stream" class="gap-2 rounded-(--radius) border border-edge bg-panel p-3">
             <View class="flex-row items-center justify-between">
               <Text class="text-sm font-semibold text-ink">{WORDS.chat}</Text>
-              <View role="button" onPress={stopChatStream} class="px-2 py-1 active:opacity-60">
+              <View role="button" testID="chat-close" onPress={stopChatStream} class="px-2 py-1 active:opacity-60">
                 <Text class="text-xs text-weak">{WORDS.close}</Text>
               </View>
             </View>
@@ -361,8 +362,9 @@ function InboxCard() {
 }
 
 function App() {
-  startPlatformObservers(() => activeChatId() !== undefined);
-  void session.start(false).then((state) => applyServer(state));
+  void startPlatformObservers(() => activeChatId() !== undefined)
+    .then(() => session.start(false))
+    .then((state) => applyServer(state));
   return (
     <Scroll
       class="flex-1 bg-ground"

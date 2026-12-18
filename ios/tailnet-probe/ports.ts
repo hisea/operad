@@ -32,11 +32,13 @@ export const keychain: Keychain = {
 
 class NshNetworkPathSource implements NetworkPathSource {
   private epoch = 0;
+  private previousKind: string;
   private _current: NetworkPathSnapshot;
   private readonly observers = new Set<(snapshot: NetworkPathSnapshot) => void>();
 
   constructor() {
     const initial = network();
+    this.previousKind = initial.kind;
     this._current = {
       isOnWifi: initial.kind === "wifi",
       epoch: 0,
@@ -56,13 +58,16 @@ class NshNetworkPathSource implements NetworkPathSource {
   }
 
   update(kind: string): void {
-    const isKnown = kind !== "unknown";
-    const isOnWifi = kind === "wifi";
-    if (this._current.isKnown === isKnown && this._current.isOnWifi === isOnWifi && this.epoch > 0) {
+    if (kind === this.previousKind) {
       return;
     }
+    this.previousKind = kind;
     this.epoch += 1;
-    this._current = { isOnWifi, epoch: this.epoch, isKnown };
+    this._current = {
+      isOnWifi: kind === "wifi",
+      epoch: this.epoch,
+      isKnown: kind !== "unknown",
+    };
     for (const observer of [...this.observers]) {
       observer(this._current);
     }
@@ -109,23 +114,20 @@ export function openLoginLink(): void {
 }
 
 /** Loads the saved enabled switch and connects lifecycle & network observers once. */
-export function startPlatformObservers(hasOpenStream: () => boolean): void {
-  void Storage.getItem(TAILNET_ENABLED_KEY).then((stored) => {
-    if (stored === "1") {
-      cachedEnabled = true;
-      void tailnetManager.setEnabled(true);
-    }
-  });
-
+export async function startPlatformObservers(hasOpenStream: () => boolean): Promise<void> {
   let previousLifecycle: "active" | "inactive" | "background" | undefined;
+  let reachedBackground = false;
   effect(() => {
     const phase = lifecycle();
     if (phase === previousLifecycle) return;
-    const prev = previousLifecycle;
     previousLifecycle = phase;
     if (phase === "background") {
-      void Promise.resolve().then(() => tailnetManager.enteredBackground(hasOpenStream()));
-    } else if (phase === "active" && prev === "background") {
+      if (!reachedBackground) {
+        reachedBackground = true;
+        void Promise.resolve().then(() => tailnetManager.enteredBackground(hasOpenStream()));
+      }
+    } else if (phase === "active" && reachedBackground) {
+      reachedBackground = false;
       void Promise.resolve().then(() => tailnetManager.enteredForeground());
     }
   });
@@ -134,6 +136,12 @@ export function startPlatformObservers(hasOpenStream: () => boolean): void {
     const kind = network().kind;
     void Promise.resolve().then(() => networkSource.update(kind));
   });
+
+  const stored = await Storage.getItem(TAILNET_ENABLED_KEY);
+  if (stored === "1") {
+    cachedEnabled = true;
+    void tailnetManager.setEnabled(true);
+  }
 }
 
 export async function clearSavedPairing(address: string | undefined): Promise<void> {
