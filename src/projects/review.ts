@@ -103,6 +103,175 @@ export function filesOnlyPersonAccepts(
   return files.filter((file) => fileMatchesAcceptByPerson(patterns, file));
 }
 
+interface BranchFileChange {
+  readonly path: string;
+  readonly meta: string;
+  readonly content: string;
+}
+
+interface RawDiffEntry {
+  readonly path: string;
+  readonly meta: string;
+}
+
+function parseRawDiff(raw: string): readonly RawDiffEntry[] | undefined {
+  if (raw.length === 0) return [];
+  const parts = raw.split("\0");
+  const entries: RawDiffEntry[] = [];
+  for (let index = 0; index + 1 < parts.length; index += 2) {
+    const header = parts[index] ?? "";
+    const path = parts[index + 1] ?? "";
+    const match = /^:(\d+) (\d+) [0-9a-f]+ [0-9a-f]+ (.+)$/.exec(header);
+    if (match === null) return undefined;
+    const [, oldMode = "", newMode = "", status = ""] = match;
+    entries.push({ path, meta: `${oldMode} ${newMode} ${status}` });
+  }
+  return entries;
+}
+
+function parseBinaryPaths(numstat: string): ReadonlySet<string> | undefined {
+  const paths = new Set<string>();
+  if (numstat.length === 0) return paths;
+  for (const entry of numstat.split("\0")) {
+    if (entry.length === 0) continue;
+    const fields = entry.split("\t");
+    if (fields.length < 3) return undefined;
+    if (fields[0] === "-") paths.add(fields.slice(2).join("\t"));
+  }
+  return paths;
+}
+
+function textPatchContent(patch: string): string {
+  const lines = patch.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  let inBody = false;
+  let content = "";
+  for (const line of lines) {
+    if (!inBody) {
+      if (line.startsWith("@@")) inBody = true;
+      continue;
+    }
+    if (line.startsWith("diff --git ")) break;
+    if (line.startsWith("@@")) continue;
+    content += line;
+  }
+  return content;
+}
+
+/**
+ * What a commit changes against main, file by file: path, old/new mode and
+ * status, and the exact lines added and removed without line numbers or
+ * unchanged context. Binary files compare their full binary patch.
+ */
+function branchChanges(
+  projectPath: string,
+  main: string,
+  commit: string,
+): readonly BranchFileChange[] | undefined {
+  const base = git(projectPath, ["merge-base", main, commit]);
+  if (!base.ok || base.out.length === 0) return undefined;
+  const raw = git(
+    projectPath,
+    ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base.out, commit],
+    { raw: true },
+  );
+  if (!raw.ok) return undefined;
+  const entries = parseRawDiff(raw.out);
+  if (entries === undefined) return undefined;
+  if (entries.length === 0) return [];
+  const numstat = git(
+    projectPath,
+    ["diff", "--numstat", "-z", "--no-renames", base.out, commit],
+    { raw: true },
+  );
+  if (!numstat.ok) return undefined;
+  const binaries = parseBinaryPaths(numstat.out);
+  if (binaries === undefined) return undefined;
+  const sorted = [...entries].sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  );
+  const changes: BranchFileChange[] = [];
+  for (const entry of sorted) {
+    const pathspec = `:(literal)${entry.path}`;
+    const isBinary = binaries.has(entry.path);
+    const patch = isBinary
+      ? git(
+          projectPath,
+          [
+            "diff",
+            "--binary",
+            "--full-index",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            base.out,
+            commit,
+            "--",
+            pathspec,
+          ],
+          { raw: true },
+        )
+      : git(
+          projectPath,
+          [
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--unified=0",
+            base.out,
+            commit,
+            "--",
+            pathspec,
+          ],
+          { raw: true },
+        );
+    if (!patch.ok) return undefined;
+    changes.push({
+      path: entry.path,
+      meta: entry.meta,
+      content: isBinary ? patch.out : textPatchContent(patch.out),
+    });
+  }
+  return changes;
+}
+
+function sameBranchChanges(
+  before: readonly BranchFileChange[],
+  after: readonly BranchFileChange[],
+): boolean {
+  if (before.length !== after.length) return false;
+  return before.every((entry, index) => {
+    const other = after[index];
+    return (
+      other !== undefined &&
+      entry.path === other.path &&
+      entry.meta === other.meta &&
+      entry.content === other.content
+    );
+  });
+}
+
+/**
+ * True when two commits make the same change against main, file by file.
+ * False whenever either comparison cannot be made.
+ */
+export function sameTaskChange(
+  projectPath: string,
+  settings: ProjectSettings,
+  reviewedCommit: string,
+  presentCommit: string,
+): boolean {
+  const main = baseRef(resolveRemote(projectPath, settings));
+  const before = branchChanges(projectPath, main, reviewedCommit);
+  if (before === undefined) return false;
+  if (reviewedCommit === presentCommit) return true;
+  const after = branchChanges(projectPath, main, presentCommit);
+  if (after === undefined) return false;
+  return sameBranchChanges(before, after);
+}
+
 /** The latest review of a task that was not closed. */
 export function latestReview(tasks: Tasks, task: Task): Task | undefined {
   let latest: Task | undefined;
@@ -147,7 +316,7 @@ export function acceptProjectTask(
     const read = latest?.review?.commit;
     if (read !== undefined) {
       const now = taskCommit(projectPath, taskId);
-      if (now !== read) {
+      if (now === undefined || !sameTaskChange(projectPath, settings, read, now)) {
         throw new TaskStateError(
           `the latest review of task "${taskId}" read commit ${read.slice(0, 12)}, but the commit to be merged is ${
             now?.slice(0, 12) ?? "missing"

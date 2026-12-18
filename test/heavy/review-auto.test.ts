@@ -107,6 +107,19 @@ async function pendingTask(
   );
 }
 
+async function recheckPending(
+  w: Awaited<ReturnType<typeof reviewWorld>>,
+  taskId: string,
+): Promise<Task> {
+  w.runner.tasks.recheck(taskId);
+  return w.reach(
+    taskId,
+    (found) =>
+      (found.state === "pending" && found.reason === "waiting for acceptance") ||
+      (found.state === "working" && found.step === "review"),
+  );
+}
+
 function reviewsOf(
   w: { readonly runner: { readonly tasks: { list(): readonly Task[] } } },
   taskId: string,
@@ -814,6 +827,277 @@ describe("automatic review", () => {
       expect(() =>
         acceptProjectTask(w.runner.tasks, projectPath, task.id, "opener"),
       ).toThrow(/latest review .* read commit/);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a clean review stays good when main is merged into the task branch", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      commitFile(
+        w.folder,
+        "feature.txt",
+        "line1\nline2\nline3\nold\nline5\nline6\nline7\nline8\nline9\n",
+      );
+      const task = w.open("merge main");
+      const work = await w.adapter.session();
+      commitFile(
+        work.request.cwd,
+        "feature.txt",
+        "line1\nline2\nline3\nnew\nline5\nline6\nline7\nline8\nline9\n",
+      );
+      work.end("done");
+      await w.reach(task.id, (found) => found.state === "working" && found.step === "review");
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      commitFile(
+        w.folder,
+        "feature.txt",
+        "top1\ntop2\nline1\nline2\nline3\nold\nline5\nline6\nline7 changed\nline8\nline9\n",
+      );
+      git(w.project().worktreePath(task.id), [
+        "merge",
+        "--no-ff",
+        "main",
+        "-m",
+        "merge main",
+      ]);
+      await recheckPending(w, task.id);
+      const accepted = w.runner.done(task.id, { by: "person" });
+      expect(accepted.accepted).toBe(true);
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+      expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("an automatic clean review accepts after main is merged into the task branch", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const task = w.open("automatic merge main");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "task.txt", "task\n");
+      work.end("done");
+      await w.reach(task.id, (found) => found.state === "working" && found.step === "review");
+      const reviewer = await w.adapter.session();
+      commitFile(w.folder, "main.txt", "main\n");
+      git(w.project().worktreePath(task.id), [
+        "merge",
+        "--no-ff",
+        "main",
+        "-m",
+        "merge main",
+      ]);
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      const done = await w.reach(
+        task.id,
+        (found) =>
+          found.state === "done" ||
+          (found.state === "pending" && found.reason === "review is clean"),
+      );
+      expect(done.state).toBe("done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+      expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a clean review stays good when the task branch is rebased onto main", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      commitFile(w.folder, "main.txt", "main\n");
+      const projectPath = w.project().projectPath;
+      const before = taskCommit(projectPath, task.id);
+      git(w.project().worktreePath(task.id), ["rebase", "main"]);
+      expect(taskCommit(projectPath, task.id)).not.toBe(before);
+      await recheckPending(w, task.id);
+      const accepted = w.runner.done(task.id, { by: "person" });
+      expect(accepted.accepted).toBe(true);
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+      expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a conflict resolved keeping the task's own lines keeps the review", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      commitFile(w.folder, "conflict.txt", "one\ntwo\nthree\n");
+      const task = w.open("conflict kept");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "conflict.txt", "one\ntwo\ntask1\ntask2\nthree\n");
+      work.end("done");
+      await w.reach(task.id, (found) => found.state === "working" && found.step === "review");
+      const reviewer = await w.adapter.session();
+      commitFile(w.folder, "conflict.txt", "one\ntwo\nmain1\nmain2\nthree\n");
+      const worktree = w.project().worktreePath(task.id);
+      expect(() =>
+        git(worktree, ["merge", "--no-ff", "main", "-m", "merge main"]),
+      ).toThrow();
+      writeFileSync(join(worktree, "conflict.txt"), "one\ntwo\nmain1\nmain2\ntask1\ntask2\nthree\n");
+      git(worktree, ["add", "conflict.txt"]);
+      git(worktree, ["commit", "-qm", "resolve keeping task lines"]);
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      await recheckPending(w, task.id);
+      const accepted = w.runner.done(task.id, { by: "person" });
+      expect(accepted.accepted).toBe(true);
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+      expect(reviewsOf(w, task.id)).toHaveLength(1);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a conflict resolved by changing the task's own lines makes the review stale", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      commitFile(w.folder, "conflict.txt", "one\ntwo\nthree\n");
+      const task = w.open("conflict changed");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "conflict.txt", "one\ntwo\ntask1\ntask2\nthree\n");
+      work.end("done");
+      await w.reach(task.id, (found) => found.state === "working" && found.step === "review");
+      const reviewer = await w.adapter.session();
+      reviewer.text(findingsText([]));
+      reviewer.end("done");
+      await w.reach(
+        task.id,
+        (found) => found.state === "pending" && found.reason === "review is clean",
+      );
+      commitFile(w.folder, "conflict.txt", "one\ntwo\nmain1\nmain2\nthree\n");
+      const worktree = w.project().worktreePath(task.id);
+      expect(() =>
+        git(worktree, ["merge", "--no-ff", "main", "-m", "merge main"]),
+      ).toThrow();
+      writeFileSync(
+        join(worktree, "conflict.txt"),
+        "one\ntwo\nmain1\nmain2\ntask1 changed\ntask2\nthree\n",
+      );
+      git(worktree, ["add", "conflict.txt"]);
+      git(worktree, ["commit", "-qm", "resolve changing task lines"]);
+      expect(() => w.runner.done(task.id, { by: "person" })).toThrow(
+        /latest review .* read commit/,
+      );
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a new commit by the agent after a clean review makes the review stale", async () => {
+    const w = await reviewWorld(undefined);
+    try {
+      const task = await pendingTask(w);
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const review = openManualReview(w, task, commit);
+      w.runner.tasks.reviewFinished(review.id, []);
+      commitFile(w.project().worktreePath(task.id), "agent.txt", "agent\n");
+      expect(() => w.runner.done(task.id, { by: "person" })).toThrow(
+        /latest review .* read commit/,
+      );
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a review whose comparison cannot be made is stale", async () => {
+    const w = await reviewWorld(undefined);
+    try {
+      const task = await pendingTask(w);
+      const review = openManualReview(
+        w,
+        task,
+        "0000000000000000000000000000000000000000",
+      );
+      w.runner.tasks.reviewFinished(review.id, []);
+      expect(() => w.runner.done(task.id, { by: "person" })).toThrow(
+        /latest review .* read commit/,
+      );
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("a major finding still blocks accepting after main is merged into the branch", async () => {
+    const w = await reviewWorld(undefined);
+    try {
+      const { task } = await pendingWithFindings(w, [MAJOR]);
+      commitFile(w.folder, "main.txt", "main\n");
+      git(w.project().worktreePath(task.id), [
+        "merge",
+        "--no-ff",
+        "main",
+        "-m",
+        "merge main",
+      ]);
+      await recheckPending(w, task.id);
+      expect(() => w.runner.done(task.id, { by: "person" })).toThrow(/major or critical/);
+      expect(() => w.runner.done(task.id, { by: "opener" })).toThrow(/major or critical/);
+      const accepted = w.runner.done(task.id, { by: "person", pastReviewFindings: true });
+      expect(accepted.acceptedBy).toBe("person");
+      const done = await w.reach(task.id, (found) => found.state === "done");
+      expect(done.merged).toBeGreaterThanOrEqual(0);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("no second review when an opener's review covers the same change after main is merged", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = w.open("manual merge main");
+      const work = await w.adapter.session();
+      commitFile(work.request.cwd, "task.txt", "task\n");
+      const commit = taskCommit(w.project().projectPath, task.id);
+      if (commit === undefined) throw new Error("no commit to review");
+      const manual = openManualReview(w, task, commit);
+      await w.adapter.session();
+      commitFile(w.folder, "main.txt", "main\n");
+      git(work.request.cwd, ["merge", "--no-ff", "main", "-m", "merge main"]);
+      work.end("done");
+      const settled = await w.reach(
+        task.id,
+        (found) =>
+          (found.state === "pending" && found.reason === "waiting for acceptance") ||
+          (found.state === "working" && found.step === "review"),
+      );
+      expect(reviewsOf(w, task.id).map((review) => review.id)).toEqual([manual.id]);
+      expect(settled.state).toBe("pending");
     } finally {
       await w.runner.stop();
       w.store.close();

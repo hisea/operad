@@ -51,6 +51,7 @@ import {
   filesOnlyPersonAccepts,
   latestReview,
   reviewRangeText,
+  sameTaskChange,
   taskChangedFiles,
   taskCommit,
   taskReviewRange,
@@ -966,7 +967,14 @@ class TaskRunner implements Runner {
     const commit = range.commit;
     const opened = this.tasks.list({ owner: task.owner }).some(
       (candidate) =>
-        candidate.review?.of === task.id && candidate.review.commit === commit,
+        candidate.review?.of === task.id &&
+        (candidate.review.commit === commit ||
+          sameTaskChange(
+            served.projects.projectPath,
+            settings,
+            candidate.review.commit,
+            commit,
+          )),
     );
     if (opened) return;
     const previous = latestReview(this.tasks, task)?.review?.commit;
@@ -1034,7 +1042,7 @@ class TaskRunner implements Runner {
         reviewed.owner.type === "project" &&
         review.acceptWhenClean === true &&
         commit !== undefined &&
-        task.review.commit === commit &&
+        sameTaskChange(projectPath, settings, task.review.commit, commit) &&
         reviewed.head > 0 &&
         reviewed.checked === reviewed.head
       ) {
