@@ -8,6 +8,7 @@ import {
   COLOR_TOKENS,
   CONTRAST_PAIRS,
   GROUPS,
+  TERMINAL_ANSI,
   contrastRatio,
   hexOf,
   loadThemes,
@@ -234,7 +235,34 @@ describe("nsh's tokens", () => {
     expect(tokens["font-read"]).toBe(light.font.sans);
     expect(tokens["size-sidebar"]).toBe("196px");
     expect(tokens["radius-14"]).toBe("14px");
-    expect(terminalPalette(light)).toEqual({ foreground: "#1a1a1eff", background: "#ffffffff" });
+    expect(terminalPalette(light)).toEqual({
+      foreground: "#1a1a1eff",
+      background: "#ffffffff",
+      ansi: TERMINAL_ANSI.light.map((c) => hexOf(c)),
+    });
+  });
+
+  test("terminalPalette gives each theme its 16 ANSI colors, each >= 4.5:1 on sheet", () => {
+    const set = only({
+      "dusk.tokens": file({ $extensions: { "io.operad.desktop": { extends: "paper-dark" } } }),
+    });
+    for (const id of BUILT_IN_IDS) {
+      const theme = set.themes.get(id);
+      if (theme === undefined) throw new Error(`missing ${id}`);
+      const palette = terminalPalette(theme);
+      expect(palette.ansi.length).toBe(16);
+      expect(palette.ansi).toEqual(TERMINAL_ANSI[id].map((c) => hexOf(c)));
+      const sheet = parseColor(theme.color.sheet);
+      if (sheet === undefined) throw new Error("bad sheet");
+      for (const color of palette.ansi) {
+        const parsed = parseColor(color);
+        if (parsed === undefined) throw new Error(`bad ansi ${color}`);
+        expect(contrastRatio(parsed, sheet)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const dusk = set.themes.get("dusk");
+    if (dusk === undefined) throw new Error("missing dusk");
+    expect(terminalPalette(dusk).ansi).toEqual(TERMINAL_ANSI["paper-dark"].map((c) => hexOf(c)));
   });
 
   for (const folder of ["app", "chat-check"]) {

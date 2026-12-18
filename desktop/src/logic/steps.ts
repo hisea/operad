@@ -1,9 +1,9 @@
 /**
  * What the desktop's views draw from a task, apart from how: the four step
- * bars (prepare, work, check, merge), the short time since a change, and the
- * Tasks table's groups by state.
+ * bars (prepare, work, check, merge), the short time since a change, the
+ * model's short name, the Tasks table's columns, and its groups by state.
  */
-import type { TaskState, TaskSummary } from "../api/operad-api";
+import type { CheckResult, TaskState, TaskSummary } from "../api/operad-api";
 
 export type Bar = "done" | "now" | "todo" | "bad";
 
@@ -16,23 +16,42 @@ const BAR_STEP: Readonly<Record<NonNullable<TaskSummary["step"]>, (typeof ORDER)
   review: "merge",
 };
 
-/** Whether a pending task waits because its checks failed (the server's reason says so). */
-export function checksFailed(task: TaskSummary): boolean {
-  const reason = task.reason?.toLowerCase() ?? "";
-  return task.state === "pending" && reason.includes("check") && reason.includes("fail");
+/** Whether a pending task's latest check failed (from `check.passed`, never from words in `reason`). */
+export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
+  return task.state === "pending" && check?.passed === false;
 }
 
 /**
  * The four bars: a working task's steps before its step are done and its own
  * is now; a pending one has done all but the merge, its check broken when its
- * checks failed; a done one all four; a queued or closed one none.
+ * check result says `passed === false`; a done one all four; a queued or
+ * closed one none.
  */
-export function stepBars(task: TaskSummary): readonly Bar[] {
+export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[] {
   if (task.state === "done") return ["done", "done", "done", "done"];
-  if (task.state === "pending") return checksFailed(task) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
+  if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
   if (task.state !== "working") return ["todo", "todo", "todo", "todo"];
   const at = Math.max(0, ORDER.indexOf(BAR_STEP[task.step ?? "prepare"]));
   return ORDER.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
+}
+
+/** The model's short name: the part after its last slash, or empty when absent. */
+export function shortModel(model: string | undefined): string {
+  if (model === undefined || model === "") return "";
+  const slash = model.lastIndexOf("/");
+  return slash < 0 ? model : model.slice(slash + 1);
+}
+
+/**
+ * Which optional columns of the Tasks table fit beside a title of at least
+ * 240px, steps (104), actions (84) and 16px gaps. Drops model first, then id.
+ */
+export function tasksTableColumns(availableWidth: number): { readonly showModel: boolean; readonly showId: boolean } {
+  // 240 (title min) + 104 (steps) + 108 (id) + 140 (model) + 84 (actions) + 4 * 16 (gaps) = 740
+  const showModel = availableWidth >= 740;
+  // 240 (title min) + 104 (steps) + 108 (id) + 84 (actions) + 3 * 16 (gaps) = 584
+  const showId = availableWidth >= 584;
+  return { showModel, showId };
 }
 
 /** The time since `then`, short: 2m, 1h, 3d (under a minute is 0m). */
