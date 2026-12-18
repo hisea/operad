@@ -128,50 +128,66 @@
 
 ## TLA+ 检查(2026-12-18)
 
-模型在 `docs/tla/Chains.tla`,自己的检查文件是 `ChainsMC.tla` 与 `.cfg`、`ChainsMC2.tla` 与 `.cfg`、`ChainsMC3.tla` 与 `.cfg`。旧的 `Tasks.tla` 和 `MC*.tla`、`MC*.cfg` 没有改。本机有 Java 11.0.11 和 TLC2 2.19(08 August 2024 的 `tla2tools` jar,在本地缓存里,没有安装任何东西);运行方式:
+模型在 `docs/tla/Chains.tla`,按 2026-12-18 定下的 15 条规则改了可建模的部分;没有建模的部分在下面"模型范围"里写明。自己的检查文件是 `ChainsMC.tla` 与 `.cfg`、`ChainsMC2.tla` 与 `.cfg`、`ChainsMC3.tla` 与 `.cfg`。旧的 `Tasks.tla` 和 `MC*.tla`、`MC*.cfg` 没有改。本机有 Java 11.0.11 和 TLC2 2.19(08 August 2024 的 `tla2tools` jar,在本地缓存里,没有安装任何东西);运行方式:
 
 ```sh
 java -cp <tla2tools.jar> tlc2.TLC -config ChainsMC.cfg ChainsMC
 ```
 
-(另两个是 `ChainsMC2.cfg ChainsMC2`、`ChainsMC3.cfg ChainsMC3`;都给 TLC 传了仓库外的 `-metadir`。)
+(另两个是 `ChainsMC2.cfg ChainsMC2`、`ChainsMC3.cfg ChainsMC3`;都给 TLC 传了仓库外的 `-metadir`,仓库里没有 `states/` 目录。)
 
 ### 规模与状态数
 
-三个配置都检查六条不变式(`CheckedOnMain`、`OneLinkRunning`、`OneOpenPerEnd`、`FreshApproval`、`NoPlaceBetweenLinks`、`QueueCap`)和一条活性性质(`Liveness`)。下面都是完整跑完、没有报错的结果:
+三个配置都检查下面九条不变式和一条活性性质:`CheckedOnMain`、`OneLinkRunning`、`OneOpenPerEnd`、`FreshApproval`、`NoPlaceBetweenLinks`、`HeldIsRunningLink`、`ReturnTargetIsValid`、`RoundsBounded`、`QueueCap` 和 `Liveness`。下面都是完整跑完、没有报错的结果:
 
 | 配置 | 链 | 队列容量 | 界限 | 生成状态数 | 不同状态数 | 图深度 | 用时 |
 |---|---|---|---|---:|---:|---:|---:|
-| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4 | 3,736,902 | 760,602 | 35 | 1m13s |
-| `ChainsMC2` | a: plan→look→code; b: code→check→review→look | q=2, checks=1, review=1 | Rounds=2, Rev=3, Steps=2, Crashes=2, Events=16 | 3,208,132 | 662,202 | 69 | 1m11s |
-| `ChainsMC3` | a: plan→look→code→check→review | q=1, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8 | 2,417 | 836 | 28 | 1s |
+| `ChainsMC` | a: code→review; b: code→look | q=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=4, PersonActs=2 | 889,634 | 311,954 | 43 | 51s |
+| `ChainsMC2` | a: plan→look→code; b: code→check→look→review | q=2, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8, PersonActs=2 | 143,236 | 43,954 | 46 | 8s |
+| `ChainsMC3` | a: plan→look→code→check→review | q=1, checks=1, review=1 | Rounds=1, Rev=2, Steps=1, Crashes=1, Events=8, PersonActs=3 | 16,584 | 7,302 | 42 | 2s |
 
-模型里没有建 `acceptByPerson`、`openerMayAccept`、多个任务合成一次主分支检查、文件通配符和 agent 提问的字段;这些点在第 3 节按设计文字报告。内容 id 按提交和合并内容分配(每次新提交和新合并内容都不同,比“树的哈希相同”更严格,所以只会多跑检查,不会漏检查)。
+`ChainsMC2` 的 b 原来是 code→check→review→look,现改为 code→check→look→review,这样 person 环在所有会改文件的环之后但不在链尾,能检查第 6 条。模型范围:模型没有建 `acceptByPerson`、`openerMayAccept`、多个任务合成一次主分支检查、文件通配符和 `commit: "server"` 的字段;第 10 条只建模了一条链一次写主分支和按确切合并内容复用检查,没有建一次检查盖多个任务的批量证书;第 11 条只建模了写主分支和标完成的分步与幂等恢复,没有建 `commit: "server"` 的提交与会话恢复;规则 13 只建模了 agent 提问后等人、回答后同一环继续,没有建 agent 失败和会话恢复失败时重试一次再等人的路径;第 12、15 条没有模型改动,按设计文字报告。内容 id 按提交和合并内容分配(每次新提交和新合并内容都不同,比“树的哈希相同”更严格,所以只会多跑检查,不会漏检查)。
 
 ### 每条性质需要的建模
 
-1. 检查过的内容才合并(`CheckedOnMain`):每个分支提交和每个合并后的内容都有精确的内容 id;`passed` 记录项目 checks 在哪个 id 上通过;链路 check 环通过只记当前 head;`mergedAt` 记下写入主分支的 id。主分支一动,`head` 与 `main` 组合出的合并内容 id 就变,旧的 `passed` 自然不能复用。人越过失败检查时,`overrode` 只在失败检查针对当前确切内容时置位,换内容就清掉。
-2. 一条链同时一环、一次结束只开下一环一次(`OneLinkRunning`、`OneOpenPerEnd`):`active` 是当前运行的环集合,成功结束和打开下一环在同一步(不在两环之间留半个状态);`goodEnds` 和 `nextOpens` 是事件计数器。`Crash` 可在任何状态发生,只清运行中环节的进度,不清持久链状态;界内允许有限次崩溃。为有限状态,事件计数器封顶(`MaxEvents`)。
-3. 不使用旧提交上的审查或人的批准(`FreshApproval`):`authKind` 和 `authCommit` 记合并所依据的批准类型和提交;审查 clean 或最后一个 person 环批准时记当前 head;任何新提交或退回都清掉旧批准;`MergeDo` 要求 `authCommit = head`,性质检查 `merging` 和 `done` 状态。显式 `Accept` 同样记 head 并在换提交时失效。
-4. 链最终结束或等人(`Liveness`):每条链要求 `[]<>(phase ∈ {done, pending, closed})`,即从任何时刻起最终又会结束或等人,不能永远卡在 running 或 merging。假设的公平性是:每条链的内部步骤(开环、步进、结束、退回、合并检查、合并)的析取满足强公平(strong fairness);崩溃只发生有限次(`MaxCrashes`);没有永远沉默的 agent 或命令(运行中的环总有步进或结束步骤可走)。不强迫人的动作,所以人可以永远不答,链停在 pending 满足性质。重试次数有界,所有计数器有界,状态有限。
-5. 两环之间不占队列位置(`NoPlaceBetweenLinks`、`QueueCap`):`held` 显式记队列位置,只有运行中的 agent 或 exec 环在 `StartInternal` 置位;结束并打开下一环(`OpenNext`)在同一步清掉;person 环、等批准、排队等待、合并、完成都不占位置;`Places(q)` 按 `held` 计数并受 `Cap[q]` 限制。崩溃不丢运行中环已占的持久位置。
+1. 检查过的内容才合并(`CheckedOnMain`):每个分支提交和每个合并后的内容都有精确的内容 id;`passed` 记录项目 checks 在哪个 id 上通过;链路 check 环通过只记当前 head。`overrode` 记人显式确认越过的那个确切合并内容 id,只由 `PersonOverride` 设置(可从 `pending` 或 `merging` 确认失败合并检查,并清掉 `checkFail`);`PersonAccept`(Done)不设置 `overrode`,所以 Done 不能越过失败检查。性质检查 `overrode` 有值时 `checkFail = "none"`,也检查 `main` 要么是初始内容,要么等于某条链已通过的 `mergedAt`;主分支一动,另一条链的 `MergeWrite` 会清掉等待/合并中的 `checkFail` 和 `overrode`,新内容要重新检查。状态加 `landed`:`MergeWrite` 只写一次主分支并记 `mergedAt`, `MergeMarkDone` 再标完成;所以 `mergedAt` 一旦有值,链就在 `landed` 或 `done`,崩溃后也不会再写主分支。
+2. 一条链同时一环、一次结束只开下一环一次(`OneLinkRunning`、`OneOpenPerEnd`):`active` 是当前运行的环集合,成功结束和打开下一环在同一步;`goodEnds` 和 `nextOpens` 是事件计数器。`Crash` 可在任何状态发生,只清运行中环节的进度,不清持久链状态;界内允许有限次崩溃。为有限状态,事件计数器封顶(`MaxEvents`)。
+3. 不使用旧提交上的审查或人的批准(`FreshApproval`):`authKind` 和 `authCommit` 记合并所依据的批准类型和提交;任何新提交和任何退回都清掉旧批准、Done 和审查结果(`reviewMajor`/`majorOK` 也清掉);合并检查和写主分支要求 `authCommit = head`。主分支移动不会让读分支 head 的审查或批准过期(审查仍绑 head);合并检查才绑合并内容。`FreshApproval` 还检查第 6 条:只有位于所有会改文件环之后的 person 环才记合并批准,中间 person 环只批准下一环;链尾有这种 person 环时,合并必须用人的批准或 Done,链尾没有时才自动合并或按最后 review 的审查结果合并。显式 Done 记 `auth` 和当前 head,换提交或退回即失效。
+4. 链最终结束或等人(`Liveness`):每条链要求 `[]<>(phase ∈ {done, pending, closed})`,即从任何时刻起最终又会结束或等人,不能永远卡在 running 或 merging。公平性假设是:每条链的内部步骤(开环、步进、结束、退回、问答、合并检查、写主分支、标完成)的析取满足强公平(strong fairness);崩溃只发生有限次(`MaxCrashes`);人的动作只发生有限次(`MaxPersonActs`),因为第 4 条下人的回复清零 `rounds`,人可以靠无限次回复让链永不结束。没有哪个人、agent 或命令在公平运行里永远行动或永远沉默:自动退回有 `MaxRounds` 上限(`RoundsBounded` 要求每条链的 `rounds ≤ MaxRounds`,只有人的回复把它清零而不计数),运行中环节的步数和环数有界,内部公平保证不沉默;人一直不回答时链停在 `pending`,满足性质。所有计数器有界,状态有限。
+5. 两环之间和等待、结束时都不占队列位置(`NoPlaceBetweenLinks`、`HeldIsRunningLink`、`QueueCap`):`held` 显式记队列位置,只有运行中的 agent 或 exec 环在 `StartInternal` 置位;结束、退回、等批准、提问、合并、landed、完成都在同一步清掉;`HeldIsRunningLink` 要求有位置就必是运行中的 agent/exec 环,所以 pending、queued、merging、landed、done 或 person 环都不能占位置;`NoPlaceBetweenLinks` 仍要求排队的两环之间不占位置;`Places(q)` 按 `held` 计数并受 `Cap[q]` 限制。崩溃不丢运行中环已占的持久位置。排队链收到人的回复不改状态、也不占位置、不改 `rounds`。
+6. 退回目标(`ReturnTargetIsValid`):`waitWhy` 记退回是自动的、人的回复、提问后的继续,还是带回基点的回复。自动退回(exec 失败、review major、合并检查失败、合并冲突)落到会改文件的 agent 环(合并失败按当前或更早最近的);人的回复落到最近的 agent 环,包括 `changes: false` 的 plan,不含 review;从 `pending` 的合并冲突/失败回复和 `merging` 的回复把 `rebase` 置为 `base ≠ main`,这样重新提交会把基点更新为当前 main;排队未开始的回复不改状态也不改 `rounds`;运行中的 agent 环收到回复继续跑,运行中的 exec 或 review 停止并退回;用完轮数后停在 `pending` 的人仍可回复,回复把 `rounds` 清零。agent 提问会释放位置进入 `pending`,人回答后同一环重新排队继续跑。
 
 ### 故意的破坏(变异)检查
 
-每次只改坏 `docs/tla/Chains.tla` 一处,跑 TLC,看到报告后恢复;每次都是完整跑完该次检查(没有超时)。
+每次只改坏 `docs/tla/Chains.tla` 一处(有的把同一动作里的一个判断改坏),跑 TLC,看到报告后恢复;每次都是完整跑完该次检查(没有超时)。
 
 | 序号 | 改坏的地方 | 跑的配置 | TLC 报告 |
 |---|---|---|---|
-| M1 | `MergeDo` 去掉“通过检查或人越过失败检查”的前提 | ChainsMC | `Invariant CheckedOnMain is violated`(380 生成,204 不同状态) |
-| M2 | `OpenNext` 不清掉旧环的 `active` | ChainsMC | `Invariant OneLinkRunning is violated`(27 生成,21 不同) |
-| M3 | `Crash` 为运行中的链多加一次 `nextOpens` | ChainsMC | `Invariant OneOpenPerEnd is violated`(52 生成,37 不同) |
-| M4 | 最后一个 review 记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(819 生成,351 不同) |
-| M5 | 最后一个 person 批准记 `authCommit = base`(旧提交) | ChainsMC | `Invariant FreshApproval is violated`(1,094 生成,462 不同) |
-| M6 | `QueueAt` 不增加 `rounds`(重试次数永不用完) | ChainsMC3 | `Temporal properties were violated`(Liveness;9,054 生成,2,722 不同) |
-| M7 | `OpenNext` 结束时仍保留旧环的 `held` | ChainsMC | `Invariant NoPlaceBetweenLinks is violated`(27 生成,21 不同) |
-| M8 | `StartInternal` 去掉队列容量上限检查 | ChainsMC | `Invariant QueueCap is violated`(24 生成,24 不同) |
+| M1 | 第 1 条:person 环的回复只用更早的会改文件 agent 环,没有目标时退回当前 person 环(plan 不能重做) | ChainsMC3 | `Invariant ReturnTargetIsValid is violated`(104 生成,48 不同状态) |
+| M2 | 第 2 条:`MergeWrite` 去掉“检查通过或人在确切内容上越过”的前提 | ChainsMC3 | `Invariant CheckedOnMain is violated`(428 生成,180 不同状态) |
+| M3 | 第 3 条:合并冲突退回不更新基点也不增加 `rounds`,一直循环不等人 | ChainsMC | `Temporal properties were violated`(Liveness;1,361,297 生成,504,660 不同状态) |
+| M4 | 第 4 条:review major 自动退回不增加 `rounds` | ChainsMC3 | `Temporal properties were violated`(Liveness;22,683 生成,9,256 不同状态) |
+| M5 | 第 5 条:`PersonAccept` 停运行中的环时不清 `active` | ChainsMC3 | `Invariant OneLinkRunning is violated`(10 生成,10 不同状态) |
+| M6 | 第 6 条:最后一个 person 环不记合并批准 | ChainsMC | `Invariant FreshApproval is violated`(744 生成,274 不同状态) |
+| M7 | 第 11 条:`Crash` 把已经写主分支的 landed 链放回 merging | ChainsMC3 | `Invariant CheckedOnMain is violated`(691 生成,293 不同状态) |
+| M8 | 新不变式:`ToPending` 不放下队列位置 | ChainsMC3 | `Invariant HeldIsRunningLink is violated`(1,812 生成,781 不同状态) |
+| M9 | 第 9 条:`PersonAccept` 不记人对当前提交 review major 的确认 | ChainsMC3 | `Temporal properties were violated`(Liveness;16,420 生成,7,206 不同状态) |
+| M10 | 第 3 条:从 `pending` 合并冲突/失败回复不设 `rebase` | ChainsMC | `Invariant ReturnTargetIsValid is violated`(16,591 生成,5,181 不同状态) |
+| M11 | 第 2 条:让 `PersonAccept` 再设置 `overrode`,Done 就能越过失败检查 | ChainsMC3 | `Invariant CheckedOnMain is violated`(568 生成,239 不同状态) |
+| M12 | 第 13 条:agent 提问进入 `pending` 时仍占队列位置 | ChainsMC3 | `Invariant HeldIsRunningLink is violated`(8 生成,8 不同状态) |
+| M13 | 第 13 条:回答 agent 提问时排到下一环而不是原环 | ChainsMC3 | `Invariant ReturnTargetIsValid is violated`(30 生成,19 不同状态) |
+| M14 | 第 5 条:排队链收到回复时占了队列位置 | ChainsMC3 | `Invariant NoPlaceBetweenLinks is violated`(3 生成,3 不同状态) |
+| M15 | 第 5 条:排队链收到回复时改变 `rounds` | ChainsMC3 | `Invariant RoundsBounded is violated`(3 生成,3 不同状态) |
+| M16 | 第 5 条:运行中的 agent 环收到回复时停下改回排队(而不是继续跑) | ChainsMC3 | `Invariant OneLinkRunning is violated`(9 生成,9 不同状态) |
+| M17 | 第 4 条:运行中的 agent 环收到回复时增加 `rounds` 而不是清零 | ChainsMC3 | `Invariant RoundsBounded is violated`(36 生成,23 不同状态) |
+| M18 | 第 4 条:`pending` 中的人回复增加 `rounds` 而不是清零(zero) | ChainsMC3 | `Invariant RoundsBounded is violated`(491 生成,205 不同状态) |
+| M19 | 第 5 条:运行中的 exec/review 收到回复后退回它自己而不是更早的 agent 环 | ChainsMC3 | `Invariant ReturnTargetIsValid is violated`(406 生成,164 不同状态) |
+| M20 | 第 3 条:`merging` 中的人回复不设 `rebase` | ChainsMC | `Invariant ReturnTargetIsValid is violated`(31,318 生成,9,851 不同状态) |
+| M21 | 第 6 条:还有会改文件环在后时,person 环也记成合并批准 | ChainsMC3 | `Invariant FreshApproval is violated`(1,176 生成,470 不同状态) |
+| M22 | 第 5 条:`PersonClose` 不停运行中的环,留下 `active` | ChainsMC3 | `Invariant OneLinkRunning is violated`(11 生成,10 不同状态) |
+| M23 | 第 2 条:`PersonOverride` 记下越过但不清掉 `checkFail` | ChainsMC3 | `Invariant CheckedOnMain is violated`(567 生成,236 不同状态) |
 
-M1 到 M8 也记在 `MUTATIONS.md`。
+M1 到 M23 也记在 `MUTATIONS.md`。
 
 ### 设计没有决定或决定错的地方
 
