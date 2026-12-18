@@ -1,0 +1,12 @@
+[package]
+name = "operad-tailnet-probe"
+version = "0.0.1"
+edition = "2024"
+description = "A probe: libtailscale linked into a Native Shell app on the iOS simulator."
+keywords = ["nshm"]
+build = "build.rs"
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.0"
