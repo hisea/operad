@@ -88,6 +88,8 @@ export type NativeMenuItem =
   | {
       readonly label: string;
       readonly role?: "quit";
+      /** The shortcut the MenuBar board shows: ⌘O opens the app, ⌘Q quits. */
+      readonly shortcut?: string;
       readonly disabled?: boolean;
       readonly submenu?: readonly NativeMenuItem[];
       readonly onSelect?: () => void;
@@ -101,9 +103,10 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
   return entries.map((entry): NativeMenuItem => {
     if (entry.type === "divider") return { type: "separator" };
     const { action, data, submenu } = entry;
-    if (action === "quit") return { label: entry.label, role: "quit" };
+    if (action === "quit") return { label: entry.label, role: "quit", shortcut: "mod+q" };
     return {
       label: entry.label,
+      ...(entry.label === WORDS.openApp ? { shortcut: "mod+o" } : {}),
       ...(entry.enabled === false ? { disabled: true } : {}),
       ...(submenu === undefined ? {} : { submenu: nativeMenu(submenu, choose) }),
       ...(action === undefined ? {} : { onSelect: () => choose(action, data) }),

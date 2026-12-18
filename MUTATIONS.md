@@ -1100,6 +1100,24 @@ merge.
 | 261217-49ae-M3 | desktop/native/nsh-keychain/src/lib.rs | made Keychain.get return none instead of reading the keychain | the_modules_real_exports_give_fixed_texts_without_the_secret (cargo test, tests/keychain.rs) |
 | 261217-49ae-M4 | desktop/app/ports.ts | passed the keychain a service other than io.operad.desktop | App.test.tsx › on first open with no server, asks once, registers the service and waits for it (nsh test) |
 | 261217-49ae-M5 | desktop/native/nsh-keychain/check/App.tsx | passed the keychain another service than the app chose | App.test.tsx › keeps, reads and removes a secret by service and account (nsh test, desktop/native/nsh-keychain/check) |
+| 261217-6uz7-M1 | desktop/src/logic/theme.ts | the contrast check let every pair pass (`ratio < 0`) | theme.test.ts › a person's theme > is refused with one line for a failing contrast pair |
+| 261217-6uz7-M2 | desktop/src/logic/theme.ts | a theme file was not laid over the built-in theme it extends | theme.test.ts › a person's theme > extends a built-in theme and overrides some tokens; an alias follows the override |
+| 261217-6uz7-M3 | desktop/src/logic/theme.ts | any string was taken as a color | theme.test.ts › a person's theme > is refused with one line for a bad color |
+| 261217-6uz7-M4 | desktop/src/logic/theme.ts | the light theme was shown in both appearances | theme.test.ts › the light and dark choice > follows the system's appearance |
+| 261217-6uz7-M5 | desktop/src/logic/theme.ts | a refused theme file was still offered as a theme | theme.test.ts › a person's theme > is refused with one line for missing tokens without a base |
+| 261217-6uz7-M6 | desktop/src/logic/steps.ts | a pending task whose checks failed showed its check step as done, not broken | steps.test.ts › the four bars follow the state and the step |
+| 261217-6uz7-M7 | desktop/src/logic/steps.ts | the Tasks table kept empty state groups | steps.test.ts › the table groups by state: pending, working, queued, done, closed; newest first |
+| 261217-6uz7-M8 | desktop/src/logic/icons.ts | the current page's sidebar icon lost its `now` stroke | icons.test.ts › the six sidebar icons have one marked stroke, colored now on the current page |
+| 261217-6uz7-M9 | desktop/app/pages.tsx | the window was never narrow (`NARROW_WIDTH = 0`) | App.test.tsx › the narrow window: icons only, the list alone, and a back button from the sheet (nsh test) |
+| 261217-6uz7-M10 | desktop/app/theme.ts | the chosen theme was never made nsh's (`setTheme` not called) | App.test.tsx › paper: the ground, the one sheet, the title's face and the Inbox's rows and actions (nsh test) |
+| 261217-6uz7-M11 | desktop/app/pages.tsx | the Tasks table's groups were not named by their state | App.test.tsx › light: Tasks is a table grouped by state with four step bars (nsh test) |
+| 261217-6uz7-M12 | desktop/app/ports.ts | first open asked with the old words (Server) | App.test.tsx › first open asks in the board's words (nsh test) |
+| 261217-6uz7-M13 | desktop/src/logic/tray.ts | Quit operad lost the ⌘Q the MenuBar board shows | tray.test.ts › the menu's parts > the menu goes to Native Shell's tray: a chosen entry names its action, lines only say, quit is the tray's own |
+| 261217-6uz7-M14 | desktop/src/logic/theme.ts | `terminalPalette` gave the ground as the terminal's background instead of the sheet | theme.test.ts › nsh's tokens > name every color, font and size, and shadcn's tokens |
+| 261217-6uz7-M15 | desktop/src/logic/icons.ts | `iconSvg` left `currentColor` in the SVG instead of filling in the icon's color | icons.test.ts › the six sidebar icons have one marked stroke, colored now on the current page |
+| 261217-6uz7-M16 | desktop/src/logic/steps.ts | `ago` wrote minutes as `min` instead of `m` | steps.test.ts › times are short |
+| 261217-6uz7-M17 | desktop/app/pages.tsx | the empty Inbox's working list showed only done tasks | App.test.tsx › the Inbox with nothing waiting says so and lists the working tasks (nsh test) |
+| 261217-6uz7-M18 | desktop/app/pages.tsx | the project and bot page list showed only working tasks, hiding its pending rows | App.test.tsx › project and bot pages list their tasks and offer their actions (nsh test) |
 | 261217-ydcu-M1 | src/agents/acp/acp.ts | sent the prompt when agy's command list did not name the required command | the agy adapter > a read-only run whose agent agy did not start is refused before the prompt |
 | 261217-ydcu-M2 | src/agents/agy/index.ts | named the read-only agent with a fixed name instead of a random one | the agy adapter > a read-only run's agent is named anew each time |
 | 261217-ydcu-M3 | src/agents/agy/refusal.ts | gave the read-only agent invoke_subagent too | agy's tool table > a read-only run is given no tool that nothing holds |
@@ -1151,3 +1169,4 @@ merge.
 | 261217-zrxx-M1 | src/agents/acp/session.ts | skipped the follow-up prompt when a silent turn ended | the agy adapter > a silent turn gets one follow-up prompt in the same session and the second turn's text is the reply |
 | 261217-zrxx-M2 | src/agents/agy/index.ts | reported an end_turn with no text as done | the agy adapter > two silent turns fail with one line saying the agent ended without an answer |
 | 261217-zrxx-M3 | src/agents/acp/session.ts | sent the follow-up prompt after a turn that already had text | the agy adapter > a turn that ends with text sends no follow-up |
+| 261217-rh3e-M1 | desktop/app/pages.tsx | `ListColumn` rendered the list in a plain `View` instead of `Scroll`, so long lists could not scroll | App.test.tsx › a long Inbox list and a long Tasks list scroll to their last row (nsh test) |

@@ -261,6 +261,7 @@ describe("the menu's parts", () => {
           : {
               label: item.label,
               ...(item.role === undefined ? {} : { role: item.role }),
+              ...(item.shortcut === undefined ? {} : { shortcut: item.shortcut }),
               ...(item.disabled === true ? { disabled: true } : {}),
               ...(item.onSelect === undefined ? {} : { selects: true }),
               ...(item.submenu === undefined ? {} : { submenu: plain(item.submenu) }),
@@ -284,8 +285,8 @@ describe("the menu's parts", () => {
       { label: "Grok · no numbers yet", submenu: [{ label: "Not current: grok is not logged in", disabled: true }] },
       { label: "  Not current: grok is not logged in", disabled: true },
       "—",
-      { label: "Open operad", selects: true },
-      { label: "Quit operad", role: "quit" },
+      { label: "Open operad", shortcut: "mod+o", selects: true },
+      { label: "Quit operad", role: "quit", shortcut: "mod+q" },
     ]);
     for (const at of [1, 2]) {
       const item = menu[at];

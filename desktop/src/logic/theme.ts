@@ -1,0 +1,545 @@
+/**
+ * The app's themes: files in the W3C Design Tokens format (DTCG: `$value`,
+ * `$type`, `$description`, aliases such as `{color.now}`), checked against
+ * the contract in `desktop/theme.schema.json`. Four themes are built in
+ * (`desktop/themes/`, from the design system); a person adds or overrides one
+ * with `<id>.tokens` in the `themes` folder of the app's settings folder. A
+ * file is read, checked, laid over the built-in theme it extends, its aliases
+ * resolved, and every text-on-ground pair checked for contrast. A file that
+ * fails any of these is refused with one line, and the built-in theme stays.
+ * `desktop.json` chooses one theme for light and one for dark.
+ */
+import { THEME_REFUSAL_WORDS } from "./words";
+
+/** The 29 semantic colors: the only color names components use and a theme may set. */
+export const COLOR_TOKENS = [
+  "ground",
+  "sheet",
+  "fill",
+  "hov",
+  "edge",
+  "faint",
+  "ink",
+  "mid",
+  "weak",
+  "pri",
+  "onpri",
+  "now",
+  "step",
+  "tint",
+  "err",
+  "onerr",
+  "errbg",
+  "warn",
+  "ok",
+  "scrim",
+  "addbg",
+  "delbg",
+  "syn-k",
+  "syn-s",
+  "syn-c",
+  "syn-n",
+  "tl-close",
+  "tl-min",
+  "tl-max",
+] as const;
+export type ColorToken = (typeof COLOR_TOKENS)[number];
+
+export const FONT_TOKENS = ["sans", "read", "mono"] as const;
+export type FontToken = (typeof FONT_TOKENS)[number];
+
+export const SIZE_TOKENS = [
+  "title",
+  "question",
+  "reading",
+  "reading-line",
+  "control",
+  "control-sm",
+  "control-input",
+  "toolbar",
+  "sidebar",
+  "sidebar-icon",
+  "list-column",
+  "text-column",
+  "chat-column",
+  "table-row",
+  "step-w",
+  "step-h",
+] as const;
+export const RADIUS_TOKENS = ["2", "6", "8", "10", "12", "14", "16"] as const;
+export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] as const;
+export const OPACITY_TOKENS = ["disabled"] as const;
+
+/** The groups of a theme file, each with its DTCG type and its token names. */
+export const GROUPS = {
+  color: { type: "color", names: COLOR_TOKENS },
+  font: { type: "fontFamily", names: FONT_TOKENS },
+  size: { type: "dimension", names: SIZE_TOKENS },
+  radius: { type: "dimension", names: RADIUS_TOKENS },
+  space: { type: "dimension", names: SPACE_TOKENS },
+  opacity: { type: "number", names: OPACITY_TOKENS },
+} as const;
+export type Group = keyof typeof GROUPS;
+const GROUP_NAMES = Object.keys(GROUPS) as Group[];
+
+export const BUILT_IN_IDS = ["light", "dark", "paper", "paper-dark"] as const;
+export type BuiltInId = (typeof BUILT_IN_IDS)[number];
+
+/** The key of the app's own `$extensions`. */
+export const EXTENSION = "io.operad.desktop";
+
+/** A theme file's name in the settings folder: `<id>.tokens` (old theme files there end in `.json`). */
+export const THEME_FILE_SUFFIX = ".tokens";
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
+const NUM = "[0-9]*\\.?[0-9]+";
+const HEX = "#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})";
+const OKLCH = `oklch\\(\\s*${NUM}%?\\s+${NUM}%?\\s+${NUM}(deg)?\\s*(/\\s*${NUM}%?\\s*)?\\)`;
+const ALIAS = "\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}";
+/** A color value as the schema's `$defs.color.pattern` writes it. */
+export const COLOR_PATTERN = `^(${HEX}|${OKLCH}|${ALIAS})$`;
+const COLOR_RE = new RegExp(COLOR_PATTERN);
+const ALIAS_RE = new RegExp(`^${ALIAS}$`);
+const PX_RE = new RegExp(`^(${NUM})px$`);
+
+/** A theme with every token resolved: colors as CSS colors, sizes in points. */
+export interface ResolvedTheme {
+  readonly id: string;
+  readonly name: string;
+  readonly color: Readonly<Record<ColorToken, string>>;
+  readonly font: Readonly<Record<FontToken, string>>;
+  readonly size: Readonly<Record<(typeof SIZE_TOKENS)[number], number>>;
+  readonly radius: Readonly<Record<(typeof RADIUS_TOKENS)[number], number>>;
+  readonly space: Readonly<Record<(typeof SPACE_TOKENS)[number], number>>;
+  readonly opacity: Readonly<Record<(typeof OPACITY_TOKENS)[number], number>>;
+}
+
+/** A theme file read and checked, before it is laid over its base: `group.name` → raw `$value`. */
+export interface ThemeFile {
+  readonly id: string;
+  readonly name?: string;
+  readonly extends?: BuiltInId;
+  readonly values: ReadonlyMap<string, unknown>;
+}
+
+export type Checked<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function refuse<T>(reason: string): Checked<T> {
+  return { ok: false, reason };
+}
+
+function isBuiltIn(id: string): id is BuiltInId {
+  return (BUILT_IN_IDS as readonly string[]).includes(id);
+}
+
+/** Whether `value` is a valid `$value` for a token of `group`. */
+function validValue(group: Group, value: unknown): boolean {
+  if (typeof value === "string" && ALIAS_RE.test(value)) return true;
+  if (group === "color") return typeof value === "string" && COLOR_RE.test(value) && parseColor(value) !== undefined;
+  if (group === "font") {
+    if (typeof value === "string") return value.trim() !== "";
+    return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string" && item.trim() !== "");
+  }
+  if (group === "opacity") return typeof value === "number" && value >= 0 && value <= 1;
+  return dimensionOf(value) !== undefined;
+}
+
+function dimensionOf(value: unknown): number | undefined {
+  if (typeof value === "string") {
+    const match = PX_RE.exec(value);
+    return match?.[1] === undefined ? undefined : Number(match[1]);
+  }
+  if (!isRecord(value)) return undefined;
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || value.unit !== "px" || typeof value.value !== "number" || value.value < 0) return undefined;
+  return value.value;
+}
+
+function shown(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+/**
+ * Reads a theme file's text as the schema says: only the contract's groups
+ * and names, each token an object with a valid `$value`, each group's
+ * `$type` its own. `id` is the file's name without `.tokens`.
+ */
+export function parseThemeFile(id: string, text: string): Checked<ThemeFile> {
+  if (!ID_PATTERN.test(id)) return refuse(THEME_REFUSAL_WORDS.nameNotLowercase(shown(id)));
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return refuse(THEME_REFUSAL_WORDS.notJson);
+  }
+  if (!isRecord(data)) return refuse(THEME_REFUSAL_WORDS.notObject);
+  let name: string | undefined;
+  let base: BuiltInId | undefined;
+  const values = new Map<string, unknown>();
+  for (const [key, entry] of Object.entries(data)) {
+    if (key === "$schema" || key === "$description") {
+      if (typeof entry !== "string") return refuse(THEME_REFUSAL_WORDS.notString(key));
+      continue;
+    }
+    if (key === "$extensions") {
+      if (!isRecord(entry)) return refuse(THEME_REFUSAL_WORDS.extensionsNotObject);
+      const own = entry[EXTENSION];
+      if (own === undefined) continue;
+      if (!isRecord(own)) return refuse(THEME_REFUSAL_WORDS.ownExtensionsNotObject(EXTENSION));
+      for (const [field, value] of Object.entries(own)) {
+        if (field === "name" && typeof value === "string" && value.trim() !== "") name = value;
+        else if (field === "extends" && typeof value === "string" && isBuiltIn(value)) base = value;
+        else if (field === "extends") return refuse(THEME_REFUSAL_WORDS.extendsNotBuiltIn(shown(value), BUILT_IN_IDS.join(", ")));
+        else return refuse(THEME_REFUSAL_WORDS.notAllowed(`$extensions.${EXTENSION}.${field}`));
+      }
+      continue;
+    }
+    if (!(GROUP_NAMES as readonly string[]).includes(key)) return refuse(THEME_REFUSAL_WORDS.notGroup(key));
+    const group = key as Group;
+    if (!isRecord(entry)) return refuse(THEME_REFUSAL_WORDS.notObjectAt(group));
+    const spec = GROUPS[group];
+    for (const [tokenName, token] of Object.entries(entry)) {
+      if (tokenName === "$type") {
+        if (token !== spec.type) return refuse(THEME_REFUSAL_WORDS.typeNot(group, spec.type));
+        continue;
+      }
+      if (tokenName === "$description" || tokenName === "$extensions") continue;
+      const path = `${group}.${tokenName}`;
+      if (!(spec.names as readonly string[]).includes(tokenName)) return refuse(THEME_REFUSAL_WORDS.notToken(path));
+      if (!isRecord(token) || !("$value" in token)) return refuse(THEME_REFUSAL_WORDS.noValueMarker(path));
+      for (const field of Object.keys(token)) {
+        if (!["$value", "$type", "$description", "$extensions"].includes(field)) return refuse(THEME_REFUSAL_WORDS.notAllowed(`${path}.${field}`));
+      }
+      if (token.$type !== undefined && token.$type !== spec.type) return refuse(THEME_REFUSAL_WORDS.typeNot(path, spec.type));
+      const value = token.$value;
+      if (!validValue(group, value)) {
+        return refuse(THEME_REFUSAL_WORDS.invalidValue(path, shown(value), spec.type));
+      }
+      values.set(path, value);
+    }
+  }
+  if (base === undefined && isBuiltIn(id)) base = id;
+  return {
+    ok: true,
+    value: { id, values, ...(name === undefined ? {} : { name }), ...(base === undefined ? {} : { extends: base }) },
+  };
+}
+
+function allPaths(): string[] {
+  return GROUP_NAMES.flatMap((group) => GROUPS[group].names.map((name) => `${group}.${name}`));
+}
+
+/** Follows aliases (`{color.now}`) to a value, refusing a missing target or a loop. */
+function resolveValue(path: string, values: ReadonlyMap<string, unknown>, seen: readonly string[] = []): Checked<unknown> {
+  const value = values.get(path);
+  if (value === undefined) return refuse(THEME_REFUSAL_WORDS.noValue(path));
+  if (typeof value !== "string" || !ALIAS_RE.test(value)) return { ok: true, value };
+  const target = value.slice(1, -1);
+  if (seen.includes(target) || target === path) return refuse(THEME_REFUSAL_WORDS.loop([...seen, path, target].join(" → ")));
+  if (!values.has(target)) return refuse(THEME_REFUSAL_WORDS.namesNoToken(path, value));
+  if (target.split(".")[0] !== path.split(".")[0]) return refuse(THEME_REFUSAL_WORDS.otherGroup(path, value));
+  return resolveValue(target, values, [...seen, path]);
+}
+
+function fontOf(value: unknown): string {
+  const list = typeof value === "string" ? [value] : (value as readonly string[]);
+  return list.map((family) => (/^[A-Za-z0-9-]+$/.test(family) ? family : `'${family}'`)).join(", ");
+}
+
+/**
+ * Lays `file` over its base (the built-in theme it extends) and resolves every
+ * token. A file that extends nothing must give every token.
+ */
+export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, ThemeFile>): Checked<ResolvedTheme> {
+  const base = file.extends === undefined ? undefined : builtIns.get(file.extends);
+  const values = new Map<string, unknown>([...(base?.values ?? []), ...file.values]);
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const path of allPaths()) {
+    if (!values.has(path)) return refuse(THEME_REFUSAL_WORDS.missing(path));
+    const resolved = resolveValue(path, values);
+    if (!resolved.ok) return resolved;
+    const [group = "", name = ""] = path.split(".");
+    const value = resolved.value;
+    (out[group] ??= {})[name] = group === "color" ? value : group === "font" ? fontOf(value) : group === "opacity" ? value : dimensionOf(value);
+  }
+  const theme = {
+    id: file.id,
+    name: file.name ?? base?.name ?? file.id,
+    ...out,
+  } as unknown as ResolvedTheme;
+  const failing = contrastFailure(theme);
+  if (failing !== undefined) return refuse(failing);
+  return { ok: true, value: theme };
+}
+
+// --- Colors and contrast ----------------------------------------------------
+
+/** A color as sRGB channels 0..1 and alpha 0..1. */
+export interface Rgba {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly a: number;
+}
+
+function amount(text: string, percentOf: number): number {
+  return text.endsWith("%") ? (Number(text.slice(0, -1)) / 100) * percentOf : Number(text);
+}
+
+/** Reads a hex or `oklch()` color; undefined for anything else. */
+export function parseColor(text: string): Rgba | undefined {
+  const value = text.trim();
+  if (value.startsWith("#")) {
+    let hex = value.slice(1);
+    if (!/^[0-9A-Fa-f]+$/.test(hex) || ![3, 4, 6, 8].includes(hex.length)) return undefined;
+    if (hex.length <= 4) hex = [...hex].map((digit) => digit + digit).join("");
+    const byte = (index: number): number => parseInt(hex.slice(index, index + 2), 16) / 255;
+    return { r: byte(0), g: byte(2), b: byte(4), a: hex.length === 8 ? byte(6) : 1 };
+  }
+  const match = /^oklch\(\s*(\S+)\s+(\S+)\s+([0-9.]+)(?:deg)?\s*(?:\/\s*(\S+)\s*)?\)$/.exec(value);
+  if (match === null) return undefined;
+  const [, lText = "", cText = "", hText = "", aText] = match;
+  const l = amount(lText, 1);
+  const c = amount(cText, 0.4);
+  const h = (Number(hText) * Math.PI) / 180;
+  const alpha = aText === undefined ? 1 : amount(aText, 1);
+  if (![l, c, h, alpha].every(Number.isFinite)) return undefined;
+  // OKLCH → OKLab → linear sRGB (Björn Ottosson's matrices), clamped to the sRGB gamut.
+  const A = c * Math.cos(h);
+  const B = c * Math.sin(h);
+  const l3 = (l + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m3 = (l - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s3 = (l - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const linear = [
+    4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+    -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+    -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
+  ];
+  const [r = 0, g = 0, b = 0] = linear.map((channel) => {
+    const clamped = Math.min(1, Math.max(0, channel));
+    return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
+  });
+  return { r, g, b, a: Math.min(1, Math.max(0, alpha)) };
+}
+
+/** `top` drawn over the opaque `under`. */
+function over(top: Rgba, under: Rgba): Rgba {
+  const mix = (front: number, back: number): number => front * top.a + back * (1 - top.a);
+  return { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1 };
+}
+
+/** WCAG 2.x relative luminance of an opaque color. */
+function luminance(color: Rgba): number {
+  const lin = (channel: number): number => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(color.r) + 0.7152 * lin(color.g) + 0.0722 * lin(color.b);
+}
+
+/** The WCAG 2.x contrast ratio of two opaque colors, from 1 to 21. */
+export function contrastRatio(one: Rgba, two: Rgba): number {
+  const [light, dark] = [luminance(one), luminance(two)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** A color token on a ground token, and the least contrast the design asks of it. */
+export interface ContrastPair {
+  readonly text: ColorToken;
+  readonly on: ColorToken;
+  readonly min: number;
+}
+
+const TEXT = 4.5;
+const MARK = 3;
+
+/**
+ * Every pair the design system's token usages name (system/README.md,
+ * tokens.json): the text tokens each ground hosts at 4.5:1, and `step` and
+ * the focus ring (`now`) at 3:1 on `ground` and `sheet`.
+ */
+export const CONTRAST_PAIRS: readonly ContrastPair[] = [
+  ...(["ink", "mid", "weak", "now", "err", "warn"] as const).map((text) => ({ text, on: "ground" as const, min: TEXT })),
+  ...(["ink", "mid", "weak", "now", "err", "ok", "warn"] as const).map((text) => ({ text, on: "sheet" as const, min: TEXT })),
+  ...(["ink", "mid", "weak", "now", "err", "ok", "syn-k", "syn-s", "syn-c", "syn-n"] as const).map((text) => ({
+    text,
+    on: "fill" as const,
+    min: TEXT,
+  })),
+  ...(["ink", "mid", "weak"] as const).map((text) => ({ text, on: "hov" as const, min: TEXT })),
+  ...(["ink", "mid", "now"] as const).map((text) => ({ text, on: "tint" as const, min: TEXT })),
+  { text: "ink", on: "errbg", min: TEXT },
+  { text: "ink", on: "addbg", min: TEXT },
+  { text: "ink", on: "delbg", min: TEXT },
+  { text: "onpri", on: "pri", min: TEXT },
+  { text: "onerr", on: "err", min: TEXT },
+  { text: "step", on: "ground", min: MARK },
+  { text: "step", on: "sheet", min: MARK },
+];
+
+/** The ratio of one pair in `theme`; a translucent ground is drawn over `sheet`, a translucent text over its ground. */
+export function pairRatio(theme: ResolvedTheme, pair: ContrastPair): number {
+  const sheet = parseColor(theme.color.sheet) ?? { r: 1, g: 1, b: 1, a: 1 };
+  const opaqueSheet = over(sheet, { r: 1, g: 1, b: 1, a: 1 });
+  const ground = over(parseColor(theme.color[pair.on]) ?? opaqueSheet, opaqueSheet);
+  const text = over(parseColor(theme.color[pair.text]) ?? ground, ground);
+  return contrastRatio(text, ground);
+}
+
+/** The first pair of `theme` below its minimum, as one line; undefined when all pass. */
+export function contrastFailure(theme: ResolvedTheme): string | undefined {
+  for (const pair of CONTRAST_PAIRS) {
+    const ratio = pairRatio(theme, pair);
+    if (ratio < pair.min) return THEME_REFUSAL_WORDS.contrast(pair.text, pair.on, (Math.floor(ratio * 100) / 100).toFixed(2), pair.min);
+  }
+  return undefined;
+}
+
+// --- Loading and choosing ---------------------------------------------------
+
+/** What the app read: the themes it may use by id, and one line for each file it refused. */
+export interface ThemeSet {
+  readonly themes: ReadonlyMap<string, ResolvedTheme>;
+  readonly refused: readonly string[];
+}
+
+/** Reads the built-in theme files (their text as JSON values); a broken one is a bug, so it throws. */
+export function builtInFiles(files: Readonly<Record<BuiltInId, unknown>>): Map<string, ThemeFile> {
+  const out = new Map<string, ThemeFile>();
+  for (const id of BUILT_IN_IDS) {
+    const file = parseThemeFile(id, JSON.stringify(files[id]));
+    if (!file.ok) throw new Error(`built-in theme ${id}: ${file.reason}`);
+    // A built-in theme stands alone: it extends nothing.
+    const { extends: _ignored, ...own } = file.value;
+    out.set(id, own);
+  }
+  return out;
+}
+
+/**
+ * The built-in themes, then the person's files (`name` → text) over them. A
+ * file that fails is refused with `<name>: <reason>`, and the built-in theme
+ * of the same id, if any, stays.
+ */
+export function loadThemes(builtIns: ReadonlyMap<string, ThemeFile>, files: ReadonlyMap<string, string>): ThemeSet {
+  const themes = new Map<string, ResolvedTheme>();
+  const refused: string[] = [];
+  for (const file of builtIns.values()) {
+    const theme = resolveTheme(file, builtIns);
+    if (!theme.ok) throw new Error(`built-in theme ${file.id}: ${theme.reason}`);
+    themes.set(file.id, theme.value);
+  }
+  for (const [name, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!name.endsWith(THEME_FILE_SUFFIX)) continue;
+    const file = parseThemeFile(name.slice(0, -THEME_FILE_SUFFIX.length), text);
+    const theme = file.ok ? resolveTheme(file.value, builtIns) : file;
+    if (theme.ok) themes.set(theme.value.id, theme.value);
+    else refused.push(`${name}: ${theme.reason}`);
+  }
+  return { themes, refused };
+}
+
+/** The themes `desktop.json` chooses for light and for dark (`"theme": { "light": "paper", "dark": "paper-dark" }`). */
+export interface ThemeChoice {
+  readonly light: string;
+  readonly dark: string;
+}
+
+/** The theme ids in `desktop.json`'s text; light and dark when it names none. */
+export function themeChoiceOf(text: string | undefined): ThemeChoice {
+  let theme: unknown;
+  try {
+    theme = text === undefined ? undefined : (JSON.parse(text) as Record<string, unknown>).theme;
+  } catch {
+    theme = undefined;
+  }
+  const pick = (scheme: "light" | "dark"): string => {
+    const id = isRecord(theme) ? theme[scheme] : undefined;
+    return typeof id === "string" && id !== "" ? id : scheme;
+  };
+  return { light: pick("light"), dark: pick("dark") };
+}
+
+/**
+ * The theme for the system's appearance: the one chosen for it, or the
+ * built-in light or dark theme when that one is missing or was refused (then
+ * with the reason).
+ */
+export function themeFor(scheme: "light" | "dark", choice: ThemeChoice, set: ThemeSet): { readonly theme: ResolvedTheme; readonly problem?: string } {
+  const id = choice[scheme];
+  const chosen = set.themes.get(id);
+  if (chosen !== undefined) return { theme: chosen };
+  const fallback = set.themes.get(scheme);
+  if (fallback === undefined) throw new Error(`no built-in ${scheme} theme`);
+  const refusal = set.refused.find((line) => line.startsWith(`${id}${THEME_FILE_SUFFIX}:`));
+  return { theme: fallback, problem: refusal ?? THEME_REFUSAL_WORDS.noSuchTheme(id, THEME_FILE_SUFFIX) };
+}
+
+// --- Native Shell ---------------------------------------------------------
+
+/** shadcn/ui's tokens, which nsh's own components read, from the theme's colors. */
+const SHADCN: Readonly<Record<string, ColorToken>> = {
+  background: "ground",
+  foreground: "ink",
+  card: "sheet",
+  "card-foreground": "ink",
+  popover: "sheet",
+  "popover-foreground": "ink",
+  primary: "pri",
+  "primary-foreground": "onpri",
+  secondary: "fill",
+  "secondary-foreground": "ink",
+  muted: "fill",
+  "muted-foreground": "weak",
+  accent: "hov",
+  "accent-foreground": "ink",
+  destructive: "err",
+  border: "edge",
+  input: "fill",
+  ring: "now",
+  "chart-1": "now",
+  "chart-2": "ok",
+  "chart-3": "warn",
+  "chart-4": "err",
+  "chart-5": "step",
+  sidebar: "ground",
+  "sidebar-foreground": "weak",
+  "sidebar-primary": "pri",
+  "sidebar-primary-foreground": "onpri",
+  "sidebar-accent": "hov",
+  "sidebar-accent-foreground": "ink",
+  "sidebar-border": "edge",
+  "sidebar-ring": "now",
+};
+
+/**
+ * The theme as nsh's `cssVars` section: each color by its own name, shadcn's
+ * names over them, the fonts as `font-sans`, `font-mono` and `font-read`, and
+ * the sizes as `<group>-<name>` lengths (`size-title`, `radius-8`, `space-16`).
+ */
+export function nshTokens(theme: ResolvedTheme): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const name of COLOR_TOKENS) out[name] = hexOf(theme.color[name]);
+  for (const [name, token] of Object.entries(SHADCN)) out[name] = hexOf(theme.color[token]);
+  for (const name of FONT_TOKENS) out[`font-${name}`] = theme.font[name];
+  for (const name of SIZE_TOKENS) out[`size-${name}`] = `${theme.size[name]}px`;
+  for (const name of RADIUS_TOKENS) out[`radius-${name}`] = `${theme.radius[name]}px`;
+  for (const name of SPACE_TOKENS) out[`space-${name}`] = `${theme.space[name]}px`;
+  out["opacity-disabled"] = theme.opacity.disabled;
+  out.radius = `${theme.radius["8"]}px`;
+  return out;
+}
+
+/** A color as `#rrggbbaa`, which every nsh platform reads (an `oklch()` too). */
+export function hexOf(color: string): string {
+  const rgba = parseColor(color);
+  if (rgba === undefined) return color;
+  const byte = (channel: number): string => Math.round(channel * 255).toString(16).padStart(2, "0");
+  return `#${byte(rgba.r)}${byte(rgba.g)}${byte(rgba.b)}${byte(rgba.a)}`;
+}
+
+/** The terminal's colors: the sheet and ink of the theme (it sits on the sheet, with no dark slab in a light theme). */
+export function terminalPalette(theme: ResolvedTheme): { readonly foreground: string; readonly background: string } {
+  return { foreground: hexOf(theme.color.ink), background: hexOf(theme.color.sheet) };
+}

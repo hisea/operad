@@ -51,11 +51,11 @@ async function operad(args: readonly string[]): Promise<CommandResult | undefine
   return runOperad(args, await home());
 }
 
-/** The one question about this computer's server. */
+/** The one question about this computer's server (the FirstOpen board). */
 async function askToRegister(): Promise<boolean> {
   const answer = await AlertDialog.show({
-    title: WORDS.server,
-    description: WORDS.thisComputer,
+    title: WORDS.keepRunning,
+    description: WORDS.keepRunningDetail,
     actions: [
       { id: "no", label: WORDS.no, role: "cancel" },
       { id: "yes", label: WORDS.yes, role: "default" },
