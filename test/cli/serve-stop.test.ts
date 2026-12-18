@@ -226,6 +226,11 @@ describe("serve stop", () => {
       expect(startOutput.errors()).toContain("still stopping");
       expect(startOutput.errors()).not.toContain("already runs");
 
+      clock.advance(SERVE_STOP_POLL_MS);
+      await settle();
+      expect(stopSettled).toBe(false);
+      expect(stopOutput.text()).toBe("");
+
       child.stdin.write("release\n");
       await child.stdin.end();
       expect(await child.exited).toBe(0);

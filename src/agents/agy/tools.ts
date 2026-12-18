@@ -66,7 +66,7 @@ function unknownKey(value: Record<string, unknown>, allowed: readonly string[], 
 export function readOnlyToolsProblem(tools: readonly string[], table: AgyToolTable, at: string): string | undefined {
   if (tools.length === 0) return `${at} names no tool`;
   for (const tool of tools) {
-    const entry = table.tools[tool];
+    const entry = Object.hasOwn(table.tools, tool) ? table.tools[tool] : undefined;
     if (entry === undefined) return `${at} names ${tool}, which agy ${table.agyVersion} has not been read to have`;
     if (entry.hold === "unheld") {
       return `${at} names ${tool}, which agy runs without asking, so a read-only run cannot have it`;
@@ -103,7 +103,7 @@ export function checkAgyTools(value: unknown): AgyToolTable | string {
   if (!isRecord(rawAdded)) return "addedTools must be an object";
   const addedTools: Record<string, { reason: string }> = {};
   for (const [name, entry] of Object.entries(rawAdded)) {
-    if (tools[name] === undefined) return `addedTools.${name} is not in tools`;
+    if (!Object.hasOwn(tools, name)) return `addedTools.${name} is not in tools`;
     if (!isRecord(entry)) return `addedTools.${name} must be an object`;
     const bad = unknownKey(entry, ["reason"], `addedTools.${name}.`);
     if (bad !== undefined) return bad;

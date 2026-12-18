@@ -580,6 +580,7 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
         ? {}
         : {
             nextPrompt: (stopped) => {
+              if (runtime.stopped) return undefined;
               if (stopped.stopReason !== "end_turn") return undefined;
               if (finalText.trim().length > 0) return undefined;
               if (followedUp) return undefined;
