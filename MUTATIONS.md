@@ -1226,6 +1226,14 @@ merge.
 | 261217-h2x9-M22 | src/projects/review.ts | let read_task choose a closed review as the latest review | test/heavy/review-auto.test.ts › automatic review > read_task after a review was closed uses the latest review that was not closed |
 | 261217-h2x9-M23 | ios/Operad/Pages/TaskModel.swift | offered Run checks again while a task was in review | ios/OperadTests/TaskPageTests.swift › testATaskInReviewOffersDoneAndCloseButNotRunChecksAgain |
 | 261217-h2x9-M24 | src/tasks/runner.ts | returned a clean review whose review setting was gone to pending as review gave no findings | test/heavy/review-auto.test.ts › automatic review > a clean review whose project review setting was removed waits pending as review is clean |
+| 261218-de9x-M1 | docs/tla/Chains.tla | dropped the passed/override guard from MergeDo | TLC ChainsMC.cfg › Invariant CheckedOnMain is violated (318 states generated) |
+| 261218-de9x-M2 | docs/tla/Chains.tla | did not clear the old link from active in OpenNext | TLC ChainsMC.cfg › Invariant OneLinkRunning is violated (27 states generated) |
+| 261218-de9x-M3 | docs/tla/Chains.tla | made Crash add a nextOpens count for a running link | TLC ChainsMC.cfg › Invariant OneOpenPerEnd is violated (35 states generated) |
+| 261218-de9x-M4 | docs/tla/Chains.tla | recorded base instead of head as the last review's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (1,094 states generated) |
+| 261218-de9x-M5 | docs/tla/Chains.tla | recorded base instead of head as the last person approval's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (908 states generated) |
+| 261218-de9x-M6 | docs/tla/Chains.tla | left rounds unchanged in QueueAt so rework never runs out | TLC ChainsMC3.cfg › Temporal properties were violated (Liveness; 8,918 states generated, 2,722 distinct) |
+| 261218-de9x-M7 | docs/tla/Chains.tla | kept the old link's held place in OpenNext | TLC ChainsMC.cfg › Invariant NoPlaceBetweenLinks is violated (27 states generated) |
+| 261218-de9x-M8 | docs/tla/Chains.tla | dropped the queue capacity guard from StartInternal | TLC ChainsMC.cfg › Invariant QueueCap is violated (23 states generated) |
 | 261218-e5wq-M1 | src/cli/main.ts | stopped trying the next name when the picked client name was taken between lookup and insert | operad pair > a name taken between lookup and insert makes pair pick the next numbered name |
 | 261218-e5wq-M2 | src/connection/terminals.ts | did not close a terminal's stream on a renamed token fact | the terminals over HTTP > a terminal's stream closes on a renamed token fact |
 | 261218-e5wq-M3 | src/cli/service.ts | returned an empty PATH when no folder was absolute | service files > a PATH with no absolute folder keeps the default system PATH |
@@ -1237,3 +1245,4 @@ merge.
 | 261217-h2x9-M25 | src/platform/windows-run.ts | watched a plain launcher's notice without the timer fallback, losing it when the directory event was missed | test/platform/windows-launcher-notice.test.ts › a notice the watch missed is reported after one tick of the clock |
 | 261217-h2x9-M26 | src/platform/windows-run.ts | dropped the seen guard so an event and the timer both warn | test/platform/windows-launcher-notice.test.ts › a notice seen by both the event and the tick is reported once |
 | 261217-h2x9-M27 | src/platform/windows-run.ts | left the notice watch and its timer open when stopped | test/platform/windows-launcher-notice.test.ts › stopping closes the notice watch and its timer |
+| 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |
