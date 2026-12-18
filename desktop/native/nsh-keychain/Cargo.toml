@@ -12,7 +12,14 @@ keywords = ["nshm"]
 
 [dependencies]
 nsh-core = "0.10.0"
+
+# The desktops: the keyring crate. Its default Apple store does not compile for iOS.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 keyring = "=4.2.0"
+
+# iOS: generic password items through the Security framework.
+[target.'cfg(target_os = "ios")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt"] }
