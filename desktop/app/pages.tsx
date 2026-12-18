@@ -10,10 +10,10 @@ import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
-import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, type TasksFilter } from "../src/logic/steps";
+import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { answerFor, confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
-import { Button as UiButton, Column, FRAME, Icon, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { Button as UiButton, Column, FRAME, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -58,6 +58,7 @@ type Loaded<T> =
 function load<T>(read: () => Promise<T>) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
   const reload = (): void => {
+    if (loaded().state === "failed") loaded.set({ state: "loading" });
     void read().then(
       (value) => loaded.set({ state: "loaded", value }),
       (error: unknown) => loaded.set({ state: "failed", message: messageOf(error) }),
@@ -122,13 +123,24 @@ export function TaskBreadcrumb(props: { readonly owner: string; readonly id: str
   );
 }
 
-function Rows<T>(props: { readonly loaded: () => Loaded<T>; readonly rows: (value: T) => readonly unknown[]; readonly children: (value: T) => JSX.Element }) {
+function Rows<T>(props: {
+  readonly loaded: () => Loaded<T>;
+  readonly onRetry?: () => void;
+  readonly rows: (value: T) => readonly unknown[];
+  readonly children: (value: T) => JSX.Element;
+}) {
   return (
     <View class="gap-2.5">
       {() => {
         const loaded = props.loaded();
         if (loaded.state === "loading") return <View class="px-3 pt-2"><Weak text="…" /></View>;
-        if (loaded.state === "failed") return <View class="px-3 pt-2"><Problem text={loaded.message} /></View>;
+        if (loaded.state === "failed") {
+          return (
+            <View class="px-3 pt-2">
+              <LoadFailed testID="load-error" retryTestID="retry-load" text={loaded.message} {...(props.onRetry === undefined ? {} : { onRetry: props.onRetry })} />
+            </View>
+          );
+        }
         if (props.rows(loaded.value).length === 0) return <View class="px-3 pt-2 pb-0.5"><Weak text={WORDS.empty} /></View>;
         return props.children(loaded.value);
       }}
@@ -451,6 +463,34 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
   );
 }
 
+/** A bounded, internally scrolling check log (about 12 lines tall) that opens at the end where failed tests appear. */
+function CheckLog(props: { readonly logTail: string }) {
+  let scrollRef: ScrollRef | undefined;
+  let scrolledFor: string | undefined;
+  const scrollToBottom = (): void => {
+    if (scrolledFor === props.logTail) return;
+    scrolledFor = props.logTail;
+    scrollRef?.scrollToEnd({ animated: false });
+  };
+  return (
+    <Scroll
+      ref={(el) => {
+        scrollRef = el;
+      }}
+      testID="check-log-scroll"
+      class="max-h-[240px]"
+      contentClass="pl-[22px]"
+    >
+      <View onLayout={scrollToBottom}>
+        <Text testID="check-log" class="font-mono text-[13px] leading-5 text-mid">
+          {props.logTail}
+        </Text>
+        <View testID="check-log-end" class="h-px" />
+      </View>
+    </Scroll>
+  );
+}
+
 /**
  * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
  * Checks (passed/failed, plus failure details card when failed) and "After it"
@@ -486,14 +526,12 @@ export function TaskMetadata(props: { readonly check?: CheckResult; readonly dep
       {hasFailureCard ? (
         <View testID="check-failure" class="gap-2 rounded-(--radius-14) bg-fill px-4 py-3.5">
           {check.reason === undefined ? null : (
-            <View class="flex-row items-center gap-2">
+            <View testID="check-reason" class="flex-row items-center gap-2">
               <Icon name="x" color={token("err")} size={14} />
               <Text class="flex-1 text-sm font-medium text-ink">{check.reason}</Text>
             </View>
           )}
-          {check.logTail === undefined ? null : (
-            <Text class="pl-[22px] font-mono text-[13px] leading-5 text-mid">{check.logTail}</Text>
-          )}
+          {check.logTail === undefined ? null : <CheckLog logTail={check.logTail} />}
         </View>
       ) : null}
     </View>
@@ -578,13 +616,11 @@ export function QuestionCard(props: { readonly chat: string; readonly question: 
             onSubmit={() => void send({ choices: picked(), text: text() })}
             class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          {question.multiple === true || choices.length === 0 ? (
-            <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
-          ) : null}
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : question.multiple === true ? (
         <View class="flex-row justify-end px-1">
-          <UiButton label={WORDS.answer} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
         </View>
       ) : null}
       {() => {
@@ -822,7 +858,7 @@ function InboxTaskSheet(props: {
             {task === undefined ? null : (
               <View>
                 {() => {
-                  const check = props.checkOf(task);
+                  const check = visibleCheck(task, props.checkOf(task));
                   const deps = props.dependentsOf(task.id);
                   return <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />;
                 }}
@@ -873,7 +909,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     }
   });
 
-  const { loaded, set } = load(async () => {
+  const { loaded, reload, set } = load(async () => {
     const inbox = await props.client.readInbox();
     props.onRead(inbox);
     const pendingTasks = inbox.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
@@ -909,7 +945,15 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
 
   const list = (): JSX.Element => (
     <ListColumn heading={WORDS.inbox} count={items().length}>
-      <Rows loaded={loaded} rows={(inbox) => inbox.items}>
+      <Rows
+        loaded={loaded}
+        onRetry={() => {
+          reload();
+          working.reload();
+          queued.reload();
+        }}
+        rows={(inbox) => inbox.items}
+      >
         {({ items: all }) => (
           <View class="gap-2.5">
             {groupInboxItems(all, nameOf).map((group) => (
@@ -1155,7 +1199,14 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               }}
             />
           </View>
-          <Rows loaded={loaded} rows={(list) => filterTasks(list.tasks, filter())}>
+          <Rows
+            loaded={loaded}
+            onRetry={() => {
+              reload();
+              queued.reload();
+            }}
+            rows={(list) => filterTasks(list.tasks, filter())}
+          >
             {({ tasks }) => {
               const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
               const waitingPool = queuedTasks();
@@ -1216,7 +1267,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     }
   });
 
-  const { loaded } = load(async () => {
+  const { loaded, reload } = load(async () => {
     const list = await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id });
     checks.ensure(list.tasks);
     return list;
@@ -1242,7 +1293,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         ) : undefined
       }
     >
-      <Rows loaded={loaded} rows={(list) => list.tasks}>
+      <Rows loaded={loaded} onRetry={reload} rows={(list) => list.tasks}>
         {({ tasks }) => (
           <View class="gap-2.5">
             {groupByState(tasks)

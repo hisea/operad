@@ -109,8 +109,10 @@ describe("waitingForTask and waitingTasksText", () => {
       make("t6", "queued", { reason: "waiting for t1", title: "Single form" }),
     ];
     expect(waitingForTask("t1", candidates).map((task) => task.id)).toEqual(["t2", "t3", "t6"]);
+    expect(waitingTasksText(-1)).toBeUndefined();
     expect(waitingTasksText(0)).toBeUndefined();
     expect(waitingTasksText(1)).toBe("1 task waits for this");
-    expect(waitingTasksText(2)).toBeUndefined();
+    expect(waitingTasksText(2)).toBe("2 tasks wait for this");
+    expect(waitingTasksText(5)).toBe("5 tasks wait for this");
   });
 });

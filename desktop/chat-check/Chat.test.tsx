@@ -54,9 +54,11 @@ interface Drawing {
   readonly draw: (source: string) => string;
 }
 
-async function openChat(w: World, drawing?: Drawing) {
+async function openChat(w: World, drawing?: Drawing, viewport?: { readonly width?: number; readonly height?: number }) {
   const app = await open("./App.tsx", {
     platform: "macos",
+    ...(viewport?.width === undefined ? {} : { width: viewport.width }),
+    ...(viewport?.height === undefined ? {} : { height: viewport.height }),
     clock: {},
     ...(drawing === undefined
       ? {}
@@ -457,20 +459,75 @@ test("speakers: session and server messages show sender name and fold after 6 li
   expect(app.shows("id:who:m4")).toBe(false);
 });
 
-test("while a question is open only the question field is shown; the message field returns once answered", async () => {
-  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }] }] }));
+test("while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered", async () => {
+  const w = world(
+    chat({
+      questions: [
+        { id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }], freeText: true },
+      ],
+    }),
+  );
   w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
-  const { app } = await openChat(w);
-  await app.waitFor("text:9000");
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:question-dock");
+  expect(app.shows("id:question-card:q1")).toBe(true);
   expect(app.shows("id:message-field")).toBe(false);
   expect(app.shows("id:draft")).toBe(false);
-  await app.press("text:9000");
+  // Docked at the foot below the messages list, not inside it.
+  const list = app.layout("id:messages");
+  const dock = app.layout("id:question-dock");
+  expect(list !== null && dock !== null).toBe(true);
+  if (list !== null && dock !== null) {
+    expect(dock.y).toBeGreaterThanOrEqual(list.y + list.height - 1);
+  }
+  // Free-text answer field and Answer button live inside the docked block.
+  await app.type("id:answer:q1", "8080");
+  await app.press("id:submit-answer:q1");
   await app.waitFor("id:message-field");
+  expect(named("answerQuestion")[0]?.args).toEqual(["chat-task-aaaa", "q1", { text: "8080" }]);
+  expect(app.shows("id:question-dock")).toBe(false);
+  expect(app.shows("id:ended:q1")).toBe(true);
   expect(app.shows("id:draft")).toBe(true);
   // Outlined with edge (1px border, radius-14), not filled.
   expect(app.viewStyle("id:message-field")?.borderWidths).toEqual([1, 1, 1, 1]);
   expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
   expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
+});
+
+test("an agent's message shows a round first-letter mark and a Copy button that copies its Markdown source", async () => {
+  const markdown = "Fix **the parser** with `bun test`.";
+  const w = world(
+    chat({
+      agent: "claude",
+      messages: [
+        message("m1", "Please fix the parser", { from: "person", time: 1_000_000 }),
+        message("m2", markdown, { from: "agent", time: 1_060_000, tookMs: 228_000, tokens: 86_000 }),
+        message("m3", "Plain follow-up.", { from: "agent", time: 1_700_000 }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m3");
+  // Round mark with uppercase first letter before agent name; none on person messages.
+  expect(app.shows("id:mark:m2 >> text:C")).toBe(true);
+  expect(app.viewStyle("id:mark:m2")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.viewStyle("id:mark:m2")?.backgroundColor).toBe("#f4f4f6ff");
+  const markLayout = app.layout("id:mark:m2");
+  expect(markLayout?.width).toBe(22);
+  expect(markLayout?.height).toBe(22);
+  expect(app.shows("id:mark:m1")).toBe(false);
+  // Copy button labelled "Copy" under every agent message, never under person messages.
+  expect(app.shows("id:copy:m1")).toBe(false);
+  expect(app.accessibility("id:copy:m2")?.name).toBe("Copy");
+  expect(app.accessibility("id:copy:m3")?.name).toBe("Copy");
+  // Right end shows stats when known and stays empty otherwise.
+  expect(app.shows("id:stat:m2")).toBe(true);
+  expect(app.shows("id:reply-line:m2 >> text:3m 48s · 86k tokens")).toBe(true);
+  expect(app.shows("id:stat:m3")).toBe(false);
+  // Pressing Copy puts the message's Markdown source on the clipboard.
+  await app.press("id:copy:m2");
+  await app.waitUntil(() => app.clipboard() === markdown);
+  expect(app.clipboard()).toBe(markdown);
 });
 
 test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
@@ -589,6 +646,161 @@ test("sending a reply to a pending task shows 'Sent to <agent>. The task is work
   await app.press("id:send");
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to pi. The task is working again.")).toBe(true);
+});
+
+test("a failed readTask shows Try again beside the error while keeping the brief folded, and Try again reloads it", async () => {
+  let attempts = 0;
+  const pendingTask = task("pending", { reason: "Waiting for acceptance" });
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: pendingTask,
+      messages: [
+        message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", {
+          from: "person",
+        }),
+      ],
+    }),
+  );
+  w.answers["readTask"] = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { refusal: { status: 503, message: "task store unavailable" } };
+    }
+    return {
+      value: {
+        ...pendingTask,
+        after: [],
+        checks: ["bun test"],
+        doneBy: "accept",
+        openerMayAccept: false,
+        instructions: ["Fix the bug"],
+        brief: ".operad/brief/work.md",
+        reports: [],
+        check: { passed: true, current: true },
+      },
+    };
+  };
+  const { app } = await openChat(w);
+  await app.waitFor("id:detail-error");
+  expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  expect(app.shows("id:retry-detail >> text:Try again")).toBe(true);
+  expect(app.shows("id:brief:m1")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+
+  await app.press("id:retry-detail");
+  await app.waitFor("id:detail-error", { state: "gone" });
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(attempts).toBe(2);
+});
+
+test("a refused readChat shows Try again beside the error, and Try again reloads the chat", async () => {
+  let attempts = 0;
+  const w = world();
+  w.answers["readChat"] = () => {
+    attempts += 1;
+    if (attempts === 1) return { refusal: { status: 503, message: "chat store unavailable" } };
+    return { value: w.read };
+  };
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:chat-error");
+  expect(app.shows("id:chat-error >> text:chat store unavailable")).toBe(true);
+  expect(app.shows("id:retry-chat >> text:Try again")).toBe(true);
+  expect(named("chatEvents")).toEqual([]);
+  await app.press("id:retry-chat");
+  await app.waitFor("id:message:m1");
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  expect(attempts).toBe(2);
+});
+
+test("a 200-line failed check log in a small window keeps the message field visible, the list scrollable, the reason shown, and the log's end reachable", async () => {
+  const logLines = Array.from({ length: 200 }, (_, index) =>
+    index === 199 ? "FAIL test/final-line.test.ts: expected true, got false" : `log line ${index + 1}`,
+  );
+  const messages = Array.from({ length: 20 }, (_, index) =>
+    message(`m${index + 1}`, `Message ${index + 1}: checking the layout in a small window.`, {
+      from: index % 2 === 0 ? "person" : "agent",
+      time: 1_000_000 + index * 60_000,
+    }),
+  );
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("pending", { reason: "its checks failed twice" }),
+      messages,
+    }),
+  );
+  w.answers["readTask"] = () => ({
+    value: {
+      ...task("pending", { reason: "its checks failed twice" }),
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: {
+        passed: false,
+        current: true,
+        reason: "2 tests failed in verify.sh",
+        logTail: logLines.join("\n"),
+      },
+    },
+  });
+  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  await app.waitFor("id:check-log-scroll");
+  // Reason line is shown whole.
+  expect(app.shows("id:check-reason >> text:2 tests failed in verify.sh")).toBe(true);
+  // Check log scroll box is bounded (~12 lines = 240px max).
+  const logBox = app.layout("id:check-log-scroll");
+  expect(logBox !== null && logBox.height > 0 && logBox.height <= 240).toBe(true);
+  // Header is bounded so both the messages list and message field remain on screen.
+  const field = app.layout("id:message-field");
+  const list = app.layout("id:messages");
+  expect(field !== null && field.clipped === false && field.y + field.height <= 500).toBe(true);
+  expect(list !== null && list.height > 80).toBe(true);
+  // The list rests at the bottom (m20) and scrolls up to older messages (m1).
+  expect(app.layout("id:message:m20")?.clipped).toBe(false);
+  await app.scroll("id:messages", -2000);
+  await app.waitUntil(() => app.layout("id:message:m1")?.clipped === false);
+  // The last line of the 200-line log is reachable because the log box opened at its end.
+  expect(app.texts().some((line) => line.includes("FAIL test/final-line.test.ts"))).toBe(true);
+  await app.scroll("id:chat-header", 400);
+  await app.waitUntil(() => app.layout("id:check-log-end")?.clipped === false);
+  // And the log box itself scrolls up to read earlier lines.
+  await app.scroll("id:check-log-scroll", -600);
+  await app.waitUntil(() => app.layout("id:check-log-end")?.clipped === true);
+});
+
+test("a task that is working again hides an earlier failed check from its header", async () => {
+  const pendingTask = task("pending", { reason: "its checks failed" });
+  const w = world(chat({ kind: "task", owner: "t9", task: pendingTask }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...pendingTask,
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: { passed: false, current: true, reason: "test failed", logTail: "FAIL old.test.ts" },
+    },
+  });
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("id:check-failure");
+  expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  // Task starts working again (server still carries the earlier failed check record).
+  await push(1, { type: "task", task: task("working", { step: "work" }) }, "6");
+  await app.waitFor("id:check-failure", { state: "gone" });
+  expect(app.shows("id:meta-checks")).toBe(false);
 });
 
 test("Done on a task with a waiting task shows 'Merging. When it is merged, <next> starts.'", async () => {

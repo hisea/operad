@@ -101,19 +101,21 @@ export const WORDS = {
   cancel: "Cancel",
   back: "Back",
 
-  // ADR 0002 D2: the desktop task view's words (owner, 2026-12-17).
+  // ADR 0002 D2: the desktop task view's words (owner, 2026-12-17, 2026-12-18).
   closeNotice: "A closed task cannot be opened again.",
   severityCritical: "critical",
   severityMajor: "major",
   severityMinor: "minor",
   severityNit: "nit",
   oneTaskWaits: "1 task waits for this",
+  tasksWait: (count: number): string => `${count} tasks wait for this`,
   afterIt: "After it",
   noFindings: "no findings",
   orWriteAnswer: "Or write an answer",
   hideSidebar: "Hide sidebar",
   showSidebar: "Show sidebar",
   copy: "Copy",
+  tryAgain: "Try again",
   messageAgent: (agent: string): string => `Message ${agent}…`,
   sentGoesOn: (agent: string): string => `Sent to ${agent}. The task goes on.`,
   sentWorkingAgain: (agent: string): string => `Sent to ${agent}. The task is working again.`,
