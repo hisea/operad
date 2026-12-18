@@ -22,6 +22,7 @@ import {
   type WorldOptions,
 } from "../fixtures/runner-world.ts";
 import {
+  alive,
   cleanupTempRoots,
   tempRoot,
   waitForFile,
@@ -398,7 +399,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "prepare-started");
     const pidFile = join(root, "prepare.pid");
     const ran = join(root, "prepare-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, { prepare: [script], checks: ["true"], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -436,7 +437,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "check-started");
     const pidFile = join(root, "check.pid");
     const ran = join(root, "check-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, { checks: [script], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -477,7 +478,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "merge-started");
     const pidFile = join(root, "merge.pid");
     const ran = join(root, "merge-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; sleep 5; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
     makeProject(folder, {
       checks: ["true"],
       mergedCheck: { commands: [script], batch: 1 },
@@ -786,8 +787,8 @@ describe("after the server is stopped", () => {
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
       await w.runner.stop();
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "check",
@@ -840,8 +841,8 @@ describe("after the server is stopped", () => {
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
       await w.runner.stop();
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "merge",
@@ -865,7 +866,7 @@ describe("after the server is stopped", () => {
   test("more than three stops in a row during work do not count toward the repeat limit", async () => {
     const root = await tempRoot();
     makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
-    let w = openWorld({ root });
+    let w = openWorld({ root, follow: false });
     const task = w.open("one");
     try {
       for (let stop = 0; stop < 4; stop += 1) {
@@ -874,7 +875,7 @@ describe("after the server is stopped", () => {
         else expect(session.request.prompt).toContain("Continue the task.");
         await w.runner.stop();
         w.store.close();
-        w = openWorld({ root });
+        w = openWorld({ root, follow: false });
       }
       const session = await w.adapter.session();
       expect(session.request.prompt).toContain("Continue the task.");

@@ -740,6 +740,10 @@ describe("claude background runs", () => {
       initWithoutMode(),
       systemStatus("default"),
       systemInit(SESSION, undefined, "default"),
+      { ...systemStatus(), permissionMode: "" },
+      { ...systemInit(SESSION, undefined, "default"), permissionMode: "" },
+      { ...systemStatus(), permissionMode: 7 },
+      { ...systemInit(SESSION, undefined, "default"), permissionMode: 7 },
     ];
     for (const report of reports) {
       const h = harness(tempDir(), {
@@ -785,6 +789,58 @@ describe("claude background runs", () => {
 
   test("a later auto report makes the next profile ask refused", async () => {
     for (const report of [systemStatus("auto"), systemInit(SESSION, undefined, "auto")]) {
+      const h = harness(tempDir(), {
+        steps: [
+          { say: systemInit(SESSION, undefined, "default") },
+          { say: report },
+          {
+            hook: "PreToolUse",
+            toolName: "Bash",
+            toolUseId: "tool-1",
+            input: { command: "git push origin main" },
+          },
+          {
+            ask: {
+              toolName: "Bash",
+              toolUseId: "tool-1",
+              input: { command: "git push origin main" },
+            },
+          },
+          { say: result() },
+        ],
+      });
+      const session = await h.adapter.start({
+        cwd: h.work,
+        prompt: "hello",
+        access: { background: true, askCommands: ["git push"] },
+      });
+      const questions: AgentQuestion[] = [];
+      let end: Extract<AgentEvent, { type: "end" }> | undefined;
+      for await (const event of session.events) {
+        if (event.type === "question") {
+          questions.push(event.question);
+          expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
+        }
+        if (event.type === "end") end = event;
+      }
+      expect(hookDecision(h.lines()).decision).toBe("deny");
+      expect(String(hookDecision(h.lines()).reason)).toContain('askCommands rule "git push"');
+      expect(askAnswer(h.lines()).behavior).toBe("deny");
+      expect(questions).toEqual([]);
+      expect(end?.reason).toBe("done");
+    }
+  });
+
+  test("a later plan, acceptEdits or unknown report makes the next profile ask refused", async () => {
+    const reports: ReadonlyArray<Record<string, unknown>> = [
+      systemStatus("plan"),
+      systemInit(SESSION, undefined, "plan"),
+      systemStatus("acceptEdits"),
+      systemInit(SESSION, undefined, "acceptEdits"),
+      systemStatus("unknownMode"),
+      systemInit(SESSION, undefined, "unknownMode"),
+    ];
+    for (const report of reports) {
       const h = harness(tempDir(), {
         steps: [
           { say: systemInit(SESSION, undefined, "default") },
