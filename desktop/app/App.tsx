@@ -6,22 +6,23 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { mount, network, openUrl, signal, Text, View } from "nsh";
+import { linkedSignal, mount, network, openUrl, platform, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
+import { projectInitial, sidebarClosed, sidebarToggleLabel, toggleSidebar, type SidebarState } from "../src/logic/sidebar";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
-import { mayAsk, sessionPorts } from "./ports";
+import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
-import { Button, FormField, FRAME, GroupLabel, Problem, Sheet, SidebarItem } from "./ui";
+import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -38,6 +39,36 @@ const terminals = signal<Terminals | undefined>(undefined);
 const terminalsVersion = signal(0);
 const projects = signal<readonly Project[]>([]);
 const bots = signal<readonly Bot[]>([]);
+/** Remembered wide-window sidebar choice from `desktop.json`; temporary open override resets whenever narrow changes. */
+const savedSidebarClosed = signal(false);
+const narrowSidebarOpen = linkedSignal(() => {
+  isNarrow();
+  return false;
+});
+let sidebarTouched = false;
+
+function currentSidebarState(): SidebarState {
+  return { savedClosed: savedSidebarClosed(), narrowOpen: narrowSidebarOpen() };
+}
+
+function isSidebarClosed(): boolean {
+  return sidebarClosed(currentSidebarState(), isNarrow());
+}
+
+async function loadSidebar(): Promise<void> {
+  const closed = await readSidebarClosed();
+  if (!sidebarTouched) savedSidebarClosed.set(closed);
+}
+
+function onToggleSidebar(): void {
+  sidebarTouched = true;
+  const next = toggleSidebar(currentSidebarState(), isNarrow());
+  savedSidebarClosed.set(next.state.savedClosed);
+  narrowSidebarOpen.set(next.state.narrowOpen);
+  if (next.persist !== undefined) {
+    void writeSidebarClosed(next.persist);
+  }
+}
 const menuBar = startMenuBar({
   client: () => client(),
   open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
@@ -106,7 +137,7 @@ function ServerPage() {
     return state === undefined || state.state === "running" ? undefined : state.message;
   };
   return (
-    <View class={`flex-1 items-center justify-center ${FRAME.glass}`}>
+    <View testID="server-page" class="flex-1 items-center justify-center">
       <View testID="pair" class="w-[400px] gap-5 rounded-(--radius-14) border border-edge bg-sheet p-8">
         <Text role="header" class="text-[15px] font-semibold text-ink">
           operad
@@ -171,74 +202,106 @@ function Sidebar() {
     if (id === undefined) return true;
     return (now.page === "project" && now.project === id) || (now.page === "bot" && now.bot === id);
   };
-  const narrow = isNarrow();
   return (
     <View
       testID="sidebar"
-      macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}
-      class={`shrink-0 gap-px pr-1.5 pb-3 pl-3 ${FRAME.sidebarWidth(narrow)}`}
+      class={`shrink-0 pb-3 ${FRAME.sidebarWidth(isSidebarClosed())} ${isSidebarClosed() ? "items-center" : "pr-1.5 pl-3"}`}
     >
-      <View class="h-[52px]" />
-      <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon="inbox" narrow={narrow} on={at("inbox")} count={waiting()} onPress={() => openPage({ page: "inbox" })} />
-      <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon="tasks" narrow={narrow} on={at("tasks")} onPress={() => openPage({ page: "tasks" })} />
-      <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon="term" narrow={narrow} on={at("terminal")} onPress={() => openPage({ page: "terminal" })} />
-      {narrow ? <View class="h-4" /> : <GroupLabel text={WORDS.projects} />}
-      {projects().map((project) => (
-        <SidebarItem
-          label={project.name ?? project.id}
-          testID={`nav:project:${project.id}`}
-          icon="folder"
-          narrow={narrow}
-          on={at("project", project.id)}
-          onPress={() => openPage({ page: "project", project: project.id, name: project.name ?? project.id, chat: project.chat })}
-        />
-      ))}
-      {narrow ? <View class="h-4" /> : <GroupLabel text={WORDS.bots} />}
-      {bots().map((bot) => (
-        <SidebarItem
-          label={bot.name}
-          testID={`nav:bot:${bot.id}`}
-          icon="bot"
-          narrow={narrow}
-          on={at("bot", bot.id)}
-          onPress={() => openPage({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat })}
-        />
-      ))}
-      <View class="flex-1" />
       {() => {
-        const line = themeProblem();
-        return line === undefined || narrow ? null : (
-          <View testID="theme-problem" class="px-2.5 pb-2">
-            <Text class="text-xs text-err">{line}</Text>
+        const rail = isSidebarClosed();
+        const toggleButton = (
+          <BaseButton
+            testID="sidebar-toggle"
+            accessibilityLabel={sidebarToggleLabel(rail)}
+            onPress={onToggleSidebar}
+            class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+          >
+            <Icon name="side" color={token("weak")} />
+          </BaseButton>
+        );
+        return (
+          <View class={`w-full flex-1 ${rail ? "items-center gap-[3px]" : "gap-px"}`}>
+            {rail ? (
+              <View class="h-[52px]" />
+            ) : (
+              <View class="h-[52px] flex-row items-center pl-1.5">
+                <View class="flex-1" />
+                {toggleButton}
+              </View>
+            )}
+            {rail ? toggleButton : null}
+            {rail ? <View class="h-1.5" /> : null}
+            <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon="inbox" rail={rail} on={at("inbox")} count={waiting()} onPress={() => openPage({ page: "inbox" })} />
+            <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon="tasks" rail={rail} on={at("tasks")} onPress={() => openPage({ page: "tasks" })} />
+            <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon="term" rail={rail} on={at("terminal")} onPress={() => openPage({ page: "terminal" })} />
+            {rail ? <View class="h-4" /> : <GroupLabel text={WORDS.projects} />}
+            {projects().map((project) => {
+              const label = project.name ?? project.id;
+              return (
+                <SidebarItem
+                  label={label}
+                  testID={`nav:project:${project.id}`}
+                  icon="folder"
+                  rail={rail}
+                  initial={projectInitial(label)}
+                  on={at("project", project.id)}
+                  onPress={() => openPage({ page: "project", project: project.id, name: label, chat: project.chat })}
+                />
+              );
+            })}
+            {rail ? null : <GroupLabel text={WORDS.bots} />}
+            {bots().map((bot) => (
+              <SidebarItem
+                label={bot.name}
+                testID={`nav:bot:${bot.id}`}
+                icon="bot"
+                rail={rail}
+                on={at("bot", bot.id)}
+                onPress={() => openPage({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat })}
+              />
+            ))}
+            <View class="flex-1" />
+            {() => {
+              const line = themeProblem();
+              return line === undefined || rail ? null : (
+                <View testID="theme-problem" class="px-2.5 pb-2">
+                  <Text class="text-xs text-err">{line}</Text>
+                </View>
+              );
+            }}
+            <BaseButton
+              testID="nav:server"
+              accessibilityLabel={isConnected() ? WORDS.server : WORDS.reconnecting}
+              onPress={() => openPage({ page: "server" })}
+              class={
+                rail
+                  ? "h-[34px] w-10 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                  : "h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+              }
+            >
+              <View class="w-4 items-center">
+                <View
+                  testID="conn-dot"
+                  class={
+                    isConnected()
+                      ? "size-[7px] rounded-full bg-ok"
+                      : "size-[7px] rounded-full border-[1.5px] border-weak"
+                  }
+                />
+              </View>
+              {rail ? null : (
+                <Text testID="conn-label" class="flex-1 text-[13px] text-weak line-clamp-1">
+                  {(() => {
+                    if (!isConnected()) return WORDS.reconnecting;
+                    const state = server();
+                    return state?.state === "running" && state.kind === "remote" ? state.url : WORDS.thisComputer;
+                  })()}
+                </Text>
+              )}
+            </BaseButton>
           </View>
         );
       }}
-      <BaseButton
-        testID="nav:server"
-        accessibilityLabel={isConnected() ? WORDS.server : WORDS.reconnecting}
-        onPress={() => openPage({ page: "server" })}
-        class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 hover:bg-hov focus-visible:ring-2 focus-visible:ring-now ${narrow ? "justify-center" : ""}`}
-      >
-        <View class="w-4 items-center">
-          <View
-            testID="conn-dot"
-            class={
-              isConnected()
-                ? "size-[7px] rounded-full bg-ok"
-                : "size-[7px] rounded-full border-[1.5px] border-weak"
-            }
-          />
-        </View>
-        {narrow ? null : (
-          <Text testID="conn-label" class="flex-1 text-[13px] text-weak line-clamp-1">
-            {(() => {
-              if (!isConnected()) return WORDS.reconnecting;
-              const state = server();
-              return state?.state === "running" && state.kind === "remote" ? state.url : WORDS.thisComputer;
-            })()}
-          </Text>
-        )}
-      </BaseButton>
     </View>
   );
 }
@@ -252,7 +315,7 @@ function Page(props: { readonly client: OperadClient }) {
     <View class="flex-1 flex-row">
       {() => {
         const now = route();
-        const common = { client: props.client, go, ownerName, reset: pageReset };
+        const common = { client: props.client, go, ownerName, reset: pageReset, sidebarClosed: isSidebarClosed };
         if (now.page === "inbox") {
           return (
             <InboxPage
@@ -308,13 +371,18 @@ function Page(props: { readonly client: OperadClient }) {
 function Main() {
   void loadTheme();
   applyTheme();
+  void loadSidebar();
   void connect(async () => session.start(await mayAsk()));
   return (
-    <View testID="root" class={`flex-1 flex-row ${FRAME.glass} font-sans text-[13px] leading-[18px] text-ink`}>
+    <View
+      testID="root"
+      macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}
+      class={`flex-1 flex-row ${FRAME.windowGround(platform.os)} font-sans text-[13px] leading-[18px] text-ink`}
+    >
       {() => {
         const state = server();
         const now = client();
-        if (state === undefined) return <View class={`flex-1 ${FRAME.glass}`} />;
+        if (state === undefined) return <View class="flex-1" />;
         if (state.state !== "running" || now === undefined) return <ServerPage />;
         return (
           <View class="flex-1 flex-row">

@@ -1,0 +1,79 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
+import {
+  initialSidebarState,
+  projectInitial,
+  railItemLabel,
+  sidebarClosed,
+  sidebarToggleLabel,
+  toggleSidebar,
+} from "../../src/logic/sidebar";
+
+const DESKTOP = join(import.meta.dir, "..", "..");
+
+describe("sidebar state", () => {
+  test("follows the remembered choice on a wide window and persists toggles", () => {
+    const open = initialSidebarState(false);
+    expect(sidebarClosed(open, false)).toBe(false);
+    expect(sidebarToggleLabel(false)).toBe("Hide sidebar");
+
+    const closed = toggleSidebar(open, false);
+    expect(closed.persist).toBe(true);
+    expect(sidebarClosed(closed.state, false)).toBe(true);
+    expect(sidebarToggleLabel(true)).toBe("Show sidebar");
+
+    const reopened = toggleSidebar(closed.state, false);
+    expect(reopened.persist).toBe(false);
+    expect(sidebarClosed(reopened.state, false)).toBe(false);
+  });
+
+  test("starts closed on a narrow window and toggles temporarily without persisting", () => {
+    const savedOpen = initialSidebarState(false);
+    expect(sidebarClosed(savedOpen, true)).toBe(true);
+
+    const openedInNarrow = toggleSidebar(savedOpen, true);
+    expect(openedInNarrow.persist).toBeUndefined();
+    expect(openedInNarrow.state.savedClosed).toBe(false);
+    expect(sidebarClosed(openedInNarrow.state, true)).toBe(false);
+
+    const closedAgain = toggleSidebar(openedInNarrow.state, true);
+    expect(closedAgain.persist).toBeUndefined();
+    expect(sidebarClosed(closedAgain.state, true)).toBe(true);
+
+    // Leaving narrow keeps the saved wide-window choice intact.
+    expect(sidebarClosed(initialSidebarState(true), false)).toBe(true);
+    expect(sidebarClosed(initialSidebarState(false), false)).toBe(false);
+  });
+
+  test("extracts a single uppercase initial for projects on the rail", () => {
+    expect(projectInitial("operad-next")).toBe("O");
+    expect(projectInitial("Alpha")).toBe("A");
+    expect(projectInitial("  comonad")).toBe("C");
+    expect(projectInitial("项目")).toBe("项");
+    expect(projectInitial("   ")).toBe("");
+  });
+
+  test("includes a non-zero count in the rail item label", () => {
+    expect(railItemLabel("Inbox", 3)).toBe("Inbox, 3");
+    expect(railItemLabel("Inbox", 0)).toBe("Inbox");
+    expect(railItemLabel("Tasks")).toBe("Tasks");
+  });
+
+  test("one glass surface: root carries the macOS backdrop and 68% tint matching bundle.css, sidebar carries neither", () => {
+    const appSource = readFileSync(join(DESKTOP, "app", "App.tsx"), "utf8");
+    const uiSource = readFileSync(join(DESKTOP, "app", "ui.tsx"), "utf8");
+    const css = readFileSync(join(DESKTOP, "design", "system", "components", "bundle.css"), "utf8");
+
+    // Root view carries the macOS sidebar backdrop; Sidebar view does not.
+    const rootTag = /<View\s+testID="root"[\s\S]*?>/.exec(appSource)?.[0] ?? "";
+    const sidebarTag = /<View\s+testID="sidebar"[\s\S]*?>/.exec(appSource)?.[0] ?? "";
+    expect(rootTag).toContain('macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}');
+    expect(sidebarTag).not.toContain("backdrop");
+    expect(appSource).not.toContain("FRAME.glass");
+
+    // 68% glass tint stays in one place (FRAME.glass) and matches bundle.css (.op-glass).
+    expect(uiSource).toContain('glass: "bg-ground/68"');
+    expect(css).toContain(".op-glass{background:color-mix(in srgb,var(--ground) 68%,transparent)}");
+  });
+});

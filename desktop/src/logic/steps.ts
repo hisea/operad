@@ -22,6 +22,16 @@ export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
 }
 
 /**
+ * The check result shown as a task's present state: omits an earlier failed
+ * check while the task is working again (it is already reworking or re-checking).
+ */
+export function visibleCheck(task: Pick<TaskSummary, "state">, check?: CheckResult): CheckResult | undefined {
+  if (check === undefined) return undefined;
+  if (task.state === "working" && check.passed === false) return undefined;
+  return check;
+}
+
+/**
  * The four bars: a working task's steps before its step are done and its own
  * is now; a pending one has done all but the merge, its check broken when its
  * check result says `passed === false`; a done one all four; a queued or
@@ -65,6 +75,18 @@ export function ago(now: number, then: number): string {
 
 /** The Tasks table's order of groups. */
 export const GROUP_ORDER: readonly TaskState[] = ["pending", "working", "queued", "done", "closed"];
+
+/** The Tasks page's filter options, in order (ADR 0002 D2). */
+export type TasksFilter = "active" | TaskState;
+export const TASKS_FILTERS: readonly TasksFilter[] = ["active", "pending", "working", "queued", "done", "closed"];
+
+/** Tasks shown by a Tasks page filter: Active shows Pending, Working and Queued; others show their single state. */
+export function filterTasks(tasks: readonly TaskSummary[], filter: TasksFilter): readonly TaskSummary[] {
+  if (filter === "active") {
+    return tasks.filter((task) => task.state === "pending" || task.state === "working" || task.state === "queued");
+  }
+  return tasks.filter((task) => task.state === filter);
+}
 
 /** Tasks grouped by state in the table's order, newest first in each; empty groups left out. */
 export function groupByState(tasks: readonly TaskSummary[]): { readonly state: TaskState; readonly tasks: readonly TaskSummary[] }[] {
