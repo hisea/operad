@@ -98,6 +98,25 @@ export const WORDS = {
   pairHint: "on the computer with the server, then paste its link here.",
   cancel: "Cancel",
   back: "Back",
+
+  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18).
+  unpair: "Unpair",
+  settings: "Settings",
+  connected: "Connected",
+  tryAgain: "Try again",
+} as const;
+
+/** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */
+export const TAILNET_WORDS = {
+  title: "Tailnet node",
+  caption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
+  logIn: "Log in",
+  logOut: "Log out",
+  stopped: "stopped",
+  needsLogin: "needs login",
+  running: "running",
+  nodeOff: (host: string): string => `the tailnet node is off, so ${host} cannot be reached`,
+  notRunning: "the tailnet node is not running",
 } as const;
 
 /** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */
