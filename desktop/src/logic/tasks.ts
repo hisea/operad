@@ -4,13 +4,25 @@
  * The Native Shell app uses it.
  */
 import type { Answer, Done, Question, TaskSummary } from "../api/operad-api";
-import { STEP_WORDS, WORDS } from "./words";
+import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** The reason beside a queued or pending task, the step beside a working one (ADR 0002 D3). */
 export function taskNote(task: TaskSummary): string | undefined {
   if (task.state === "working") return task.step === undefined ? undefined : STEP_WORDS[task.step];
   if (task.state === "queued" || task.state === "pending") return task.reason;
   return undefined;
+}
+
+/**
+ * The state said once beside the steps: the step's word while working
+ * (never "Working, Working"), the state's word otherwise with the reason
+ * after a comma when present.
+ */
+export function taskStateLine(task: TaskSummary): string {
+  if (task.state === "working") return task.step === undefined ? STATE_WORDS.working : STEP_WORDS[task.step];
+  const note = taskNote(task);
+  if (note === undefined || note === "") return STATE_WORDS[task.state];
+  return `${STATE_WORDS[task.state]}, ${note}`;
 }
 
 /** The confirmation a refusal of Done asks for, from the server's line; undefined when none helps. */

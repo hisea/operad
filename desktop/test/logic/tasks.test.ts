@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, taskActions } from "../../src/logic/tasks";
+import { confirmationFor, taskActions, taskStateLine } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -45,5 +45,29 @@ describe("taskActions", () => {
     expect(taskActions("working")).toEqual(["close"]);
     expect(taskActions("done")).toEqual([]);
     expect(taskActions("closed")).toEqual([]);
+  });
+});
+
+describe("taskStateLine", () => {
+  const sample = (state: "queued" | "working" | "pending" | "done" | "closed", extra: { step?: "prepare" | "work" | "check" | "merge"; reason?: string } = {}) => ({
+    id: "t1",
+    owner: { type: "project" as const, id: "p1" },
+    state,
+    queue: "default",
+    chat: "c1",
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  });
+
+  test("says the state once: step word while working, state and reason otherwise", () => {
+    expect(taskStateLine(sample("working", { step: "work" }))).toBe("Working");
+    expect(taskStateLine(sample("working", { step: "check" }))).toBe("Running checks");
+    expect(taskStateLine(sample("working"))).toBe("Working");
+    expect(taskStateLine(sample("pending", { reason: "waiting for acceptance" }))).toBe("Pending, waiting for acceptance");
+    expect(taskStateLine(sample("pending"))).toBe("Pending");
+    expect(taskStateLine(sample("queued", { reason: "waiting for t0" }))).toBe("Queued, waiting for t0");
+    expect(taskStateLine(sample("done"))).toBe("Done");
+    expect(taskStateLine(sample("closed"))).toBe("Closed");
   });
 });
