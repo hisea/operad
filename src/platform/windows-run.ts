@@ -98,6 +98,8 @@ interface LauncherOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+  /** Replaces the launcher process spawn in a test. */
+  readonly spawn?: typeof spawn | undefined;
   /** Where a plain-mode launcher writes that it could not join its job. */
   readonly noticePath?: string | undefined;
 }
@@ -126,8 +128,9 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     ...options.payload,
   ];
   let child: ChildProcess;
+  const spawnLauncher = options.spawn ?? spawn;
   try {
-    child = spawn(process.execPath, args, {
+    child = spawnLauncher(process.execPath, args, {
       cwd: options.cwd,
       env: options.env,
       stdio: options.stdio,
@@ -211,6 +214,8 @@ export interface WindowsProgramOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+  /** Replaces the launcher process spawn in a test. */
+  readonly spawn?: typeof spawn | undefined;
 }
 
 /** Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's. */
@@ -231,6 +236,7 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
       launcherPath: options.launcherPath,
       warn,
       noticePath,
+      spawn: options.spawn,
     });
   } catch (error) {
     stopNotice();

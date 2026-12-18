@@ -1222,3 +1222,9 @@ merge.
 | 261218-fzt9-M2 | src/platform/windows-run.ts | dropped the seen guard, warning again when the event and the tick both saw the notice | a notice seen by both the event and the tick is reported once |
 | 261218-fzt9-M3 | src/platform/windows-run.ts | left the notice watch and its timer open when stopped | stopping closes the notice watch and its timer; a notice the watch missed is reported after one tick of the clock |
 | 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |
+| 261218-fzt9-M4 | src/platform/pty.ts | dropped stopNotice() from the launcher spawn-throw catch | a terminal on Windows > a launcher spawn that throws closes the notice watch and removes its directory |
+| 261218-fzt9-M5 | src/platform/pty.ts | dropped rmSync of the notice directory from the launcher spawn-throw catch | a terminal on Windows > a launcher spawn that throws closes the notice watch and removes its directory |
+| 261218-fzt9-M6 | src/platform/pty.ts | dropped stopNotice() from the spawn with no terminal path | a terminal on Windows > a launcher spawn with no terminal closes the notice watch and removes its directory |
+| 261218-fzt9-M7 | src/platform/pty.ts | dropped rmSync of the notice directory from the spawn with no terminal path | a terminal on Windows > a launcher spawn with no terminal closes the notice watch and removes its directory |
+| 261218-fzt9-M8 | src/platform/windows-run.ts | dropped stopNotice() from the launcher start-throw catch | a Windows launcher > a launcher spawn that throws closes the notice watch and removes its directory |
+| 261218-fzt9-M9 | src/platform/windows-run.ts | dropped rmSync of the temporary directory from the launcher start-throw catch | a Windows launcher > a launcher spawn that throws closes the notice watch and removes its directory |

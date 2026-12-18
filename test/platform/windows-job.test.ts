@@ -14,6 +14,7 @@ import {
   findGitShell,
   forgetJobTree,
   ignoreConsoleEvents,
+  openFileWatchCount,
   readJobMembers,
   rememberJobTree,
   restoreConsoleEvents,
@@ -393,6 +394,37 @@ describe("a Windows launcher", () => {
     await closed;
     killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
   }, 20_000);
+
+  test("a launcher spawn that throws closes the notice watch and removes its directory", async () => {
+    const root = await tempRoot();
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    const kernel = new FakeKernel();
+    const before = openFileWatchCount();
+    try {
+      const failedSpawn = (() => {
+        throw new Error("launcher spawn failed");
+      }) as unknown as typeof spawn;
+      expect(() =>
+        startWindowsProgram({
+          program: process.execPath,
+          args: ["-e", ""],
+          cwd: root,
+          env: { ...process.env },
+          kernel,
+          launcherPath: FAKE_LAUNCHER,
+          spawn: failedSpawn,
+          warn: () => undefined,
+        }),
+      ).toThrow("launcher spawn failed");
+      expect(openFileWatchCount()).toBe(before);
+      expect(readdirSync(root).filter((name) => name.startsWith("operad-launcher-"))).toEqual([]);
+      expect(kernel.calls).toContain("close");
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {
     const root = await tempRoot();

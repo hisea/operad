@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
+  openFileWatchCount,
   reapStep,
   shellCandidates,
   spawnPty,
@@ -330,6 +331,75 @@ describe("a terminal on Windows", () => {
     },
     30_000,
   );
+
+  test("a launcher spawn that throws closes the notice watch and removes its directory", () => {
+    const root = directory();
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    const spawn = spyOn(Bun, "spawn").mockImplementation((() => {
+      throw new Error("launcher spawn failed");
+    }) as never);
+    const before = openFileWatchCount();
+    try {
+      expect(() =>
+        spawnPty({
+          argv: ["/bin/sh", "-c", "printf x"],
+          cwd: root,
+          cols: 80,
+          rows: 24,
+          platform: "win32",
+          jobKernel: new PtyJobKernel(),
+          launcherPath: FAKE_LAUNCHER,
+          clock: instantClock(),
+          onData: () => undefined,
+        }),
+      ).toThrow("launcher spawn failed");
+      expect(openFileWatchCount()).toBe(before);
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      spawn.mockRestore();
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
+
+  test("a launcher spawn with no terminal closes the notice watch and removes its directory", () => {
+    const root = directory();
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    const killed: string[] = [];
+    const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({
+      pid: 4321,
+      exited: Promise.resolve(0),
+      signalCode: null,
+      kill: (signal: string) => killed.push(signal),
+    })) as never);
+    const kernel = new PtyJobKernel();
+    const before = openFileWatchCount();
+    try {
+      expect(() =>
+        spawnPty({
+          argv: ["/bin/sh", "-c", "printf x"],
+          cwd: root,
+          cols: 80,
+          rows: 24,
+          platform: "win32",
+          jobKernel: kernel,
+          launcherPath: FAKE_LAUNCHER,
+          clock: instantClock(),
+          onData: () => undefined,
+        }),
+      ).toThrow("no pseudo terminal");
+      expect(killed).toEqual(["SIGKILL"]);
+      expect([...kernel.jobs.values()].every((job) => job.closed)).toBe(true);
+      expect(openFileWatchCount()).toBe(before);
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      spawn.mockRestore();
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
 
   test("without a job the program still runs, and the fallback ends its tree", async () => {
     const notices: string[] = [];
