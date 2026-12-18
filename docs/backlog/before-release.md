@@ -11,8 +11,11 @@ that carries it is changed back to "operad":
   and `.operad/dev.json`;
 - the home folder `~/.operad-next/` and the port 8766, which exist only so the
   rewrite can run beside the old operad on one machine: the released server
-  uses `~/.operad/` and the old port, and a person's data in the old home is
-  read or moved, never overwritten (needs its own design);
+  uses `~/.operad/` and the old port. The old home is not read and not
+  migrated (owner, 2026-12-18): it is renamed to a backup beside it (for
+  example `~/.operad.backup-<date>`), and the released server writes a new
+  `~/.operad/` from nothing. Nothing in the backup is changed or deleted;
+  the old server must be stopped and its services removed first;
 - the service names the desktop app installs and looks for
   (`desktop/src/logic/service.ts`), the app's own name and identifiers, the
   iPhone app's;
