@@ -824,3 +824,130 @@ test("Done on a task with a waiting task shows 'Merging. When it is merged, <nex
   await app.waitFor("id:status:t9");
   expect(app.shows("id:status:t9 >> text:Merging. When it is merged, Next step starts.")).toBe(true);
 });
+
+const step = (name: string, summary: string, extra: Record<string, unknown> = {}) => ({ kind: "tool", name, summary, result: "ok", ...extra });
+
+test("a run of 140 steps is one folded line whose opened list is 13 lines tall and scrolls inside; click and Return open it", async () => {
+  const items = Array.from({ length: 140 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { items }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:run:1:0");
+  expect(app.shows("id:run:1:0 >> text:140 steps")).toBe(true);
+  expect(app.shows("id:run:1:0:list")).toBe(false);
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list");
+  const list = app.layout("id:run:1:0:list");
+  expect(list !== null && list.height > 0 && list.height <= 13 * 24).toBe(true);
+  expect(app.layout("id:call:1:0:0")?.clipped).toBe(false);
+  await app.scroll("id:run:1:0:list", 100_000);
+  await app.waitUntil(() => app.layout("id:call:1:0:139")?.clipped === false);
+  // Return opens a focused run line too.
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list", { state: "gone" });
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:run:1:0:list");
+});
+
+test("a refusal right before an agent message with no words shows the run and its reason without a click", async () => {
+  const reason = "Reading the keychain is not allowed for this task.";
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "", {
+          items: [
+            { kind: "thinking", text: "try" },
+            step("run_command", "ls"),
+            step("run_command", "security find-generic-password -s operad", { result: "refused", reason }),
+          ],
+        }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:run:1:0");
+  expect(app.shows("id:message:m2 >> text:3 steps")).toBe(true);
+  expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
+  expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);
+  expect(app.shows(`id:refused:1:0:2 >> text:${reason}`)).toBe(true);
+  expect(app.shows("id:run:1:0:list")).toBe(false);
+  expect(app.shows("text:Thinking")).toBe(false);
+});
+
+test("an opened run shows failed calls with their error line, folds calls of one tool into ×N, and clamps thinking until clicked", async () => {
+  const thought = ["Line one.", "Line two.", "Line three.", "Line four.", "Line five.", "Line six.", "Line seven."].join("\n");
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", {
+          items: [
+            { kind: "thinking", text: thought },
+            step("read_file", "a.ts"),
+            step("read_file", "b.ts"),
+            step("read_file", "c.ts"),
+            step("run_command", "nsh test", { result: "failed", error: "nsh: no display to draw on" }),
+          ],
+        }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:run:1:0");
+  expect(app.shows("id:run:1:0 >> text:5 steps")).toBe(true);
+  expect(app.shows("id:run:1:0 >> text:1 failed")).toBe(true);
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list");
+  // Thinking shows three lines until clicked.
+  const closed = app.layout("id:thought:1:0:0");
+  expect(closed !== null && closed.height > 0).toBe(true);
+  await app.press("id:thought:1:0:0");
+  await app.waitUntil(() => {
+    const open = app.layout("id:thought:1:0:0");
+    return open !== null && closed !== null && open.height > closed.height + 20;
+  });
+  expect(app.shows("id:thought:1:0:0 >> text:Thinking")).toBe(true);
+  // Calls of one tool in a row fold into one line with ×3; a click opens them.
+  expect(app.shows("id:calls:1:0:1 >> text:read_file")).toBe(true);
+  expect(app.shows("id:calls:1:0:1 >> text:a.ts")).toBe(true);
+  expect(app.shows("id:calls:1:0:1 >> text:×3")).toBe(true);
+  expect(app.shows("text:b.ts")).toBe(false);
+  await app.press("id:calls:1:0:1");
+  await app.waitFor("id:calls:1:0:1:open");
+  expect(app.shows("text:b.ts")).toBe(true);
+  expect(app.shows("text:c.ts")).toBe(true);
+  // A failed call shows its summary, "failed" and the error line under it.
+  expect(app.shows("id:call:1:0:4 >> text:nsh test")).toBe(true);
+  expect(app.shows("id:call:1:0:4 >> text:failed")).toBe(true);
+  expect(app.shows("id:call:1:0:4:why")).toBe(true);
+  expect(app.shows("text:nsh: no display to draw on")).toBe(true);
+});
+
+test("while the agent works the last run shows the latest finished step and its count grows as events arrive", async () => {
+  const w = world();
+  const { app, named, push } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "output", from: 0, text: "I will look." });
+  await app.waitFor("text:I will look.");
+  await push(1, { type: "item", item: step("read_file", "a.ts") }, "6");
+  await app.waitFor("id:run:1:0");
+  expect(app.shows("id:run:1:0 >> text:1 step")).toBe(true);
+  expect(app.shows("id:run:1:0:latest")).toBe(true);
+  expect(app.shows("text:read_file a.ts")).toBe(true);
+  await push(1, { type: "item", item: step("run_command", "bun test") }, "7");
+  await app.waitFor("id:run:1:0 >> text:2 steps");
+  expect(app.shows("id:run:1:0:latest")).toBe(true);
+  expect(app.shows("text:run_command bun test")).toBe(true);
+  await push(1, { type: "item", item: { kind: "thinking", text: "weighing it" } }, "8");
+  await app.waitFor("id:run:1:0 >> text:3 steps");
+  expect(app.shows("id:run:1:0:latest")).toBe(true);
+  expect(app.shows("text:Thinking")).toBe(true);
+});

@@ -39,6 +39,7 @@ import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type F
 import { messageOf } from "../src/logic/host";
 import { visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
+import { messagePieces, runWords, RUN_LINES, RUN_LINE_HEIGHT, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { WORDS } from "../src/logic/words";
 import {
   BackButton,
@@ -205,6 +206,201 @@ function AgentWho(props: { readonly id?: string; readonly name: string; readonly
   );
 }
 
+/** One call of a tool in an opened run: its tool, summary, and for a failure its word and error line. */
+function CallRow(props: { readonly call: CallLine; readonly testID: string }) {
+  const { call } = props;
+  return (
+    <View class="flex-col">
+      <View testID={props.testID} class="flex-row items-baseline gap-2.5 py-[3px]">
+        <Text class="w-[92px] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
+        <Text class={`min-w-0 flex-1 font-mono text-xs leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
+        {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
+      </View>
+      {call.failed && call.error !== "" ? (
+        <Text testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-xs leading-[17px] text-err">
+          {call.error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** Calls of one tool in a row: one line with its first summary and "×N"; a click opens each call. */
+function CallsRow(props: {
+  readonly rowIndex: number;
+  readonly ordinal: number;
+  readonly line: Extract<RunLine, { readonly kind: "calls" }>;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  const { line } = props;
+  const groupKey = `calls:${props.rowIndex}:${props.ordinal}:${line.key}`;
+  return (
+    <View class="flex-col">
+      <BaseButton
+        testID={groupKey}
+        expanded={props.open(groupKey)}
+        onPress={() => props.toggle(groupKey)}
+        class="w-full flex-row items-baseline gap-2.5 rounded-(--radius-6) py-[3px] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+      >
+        <Text class="w-[92px] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{line.name}</Text>
+        <Text class="min-w-0 flex-1 text-left font-mono text-xs leading-[18px] text-mid line-clamp-1">{line.summary}</Text>
+        <Text class="shrink-0 text-xs leading-[18px] tabular-nums text-weak">{`×${line.count}`}</Text>
+      </BaseButton>
+      {() =>
+        props.open(groupKey) ? (
+          <View testID={`${groupKey}:open`} class="flex-col">
+            {line.calls.map((call) => (
+              <CallRow call={call} testID={`call:${props.rowIndex}:${props.ordinal}:${line.key}:${call.key}`} />
+            ))}
+          </View>
+        ) : null
+      }
+    </View>
+  );
+}
+
+/** One thought in an opened run: Thinking, then its text three lines tall until clicked. */
+function ThinkingRow(props: {
+  readonly rowIndex: number;
+  readonly ordinal: number;
+  readonly line: Extract<RunLine, { readonly kind: "thinking" }>;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  const thoughtKey = `thought:${props.rowIndex}:${props.ordinal}:${props.line.key}`;
+  return (
+    <BaseButton
+      testID={thoughtKey}
+      expanded={props.open(thoughtKey)}
+      onPress={() => props.toggle(thoughtKey)}
+      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[5px] pb-[6px] focus-visible:ring-2 focus-visible:ring-now"
+    >
+      <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
+      {() => (
+        <Text class={`text-left font-(family-name:--font-read) text-[13px] leading-5 text-mid ${props.open(thoughtKey) ? "" : "line-clamp-3"}`}>{props.line.text}</Text>
+      )}
+    </BaseButton>
+  );
+}
+
+/** One line of an opened run. */
+function RunListRow(props: {
+  readonly rowIndex: number;
+  readonly ordinal: number;
+  readonly line: RunLine;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  const { line } = props;
+  if (line.kind === "thinking") return <ThinkingRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />;
+  if (line.kind === "calls") return <CallsRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />;
+  return <CallRow call={line} testID={`call:${props.rowIndex}:${props.ordinal}:${line.key}`} />;
+}
+
+/** A refused call, shown with its reason whether its run is folded or not. */
+function RefusedBlock(props: {
+  readonly rowIndex: number;
+  readonly ordinal: number;
+  readonly refusal: Run["refusals"][number];
+}) {
+  const { refusal } = props;
+  return (
+    <View
+      role="status"
+      testID={`refused:${props.rowIndex}:${props.ordinal}:${refusal.key}`}
+      class="flex-row gap-2.5 rounded-(--radius-14) border border-edge px-3.5 py-2.5"
+    >
+      <View class="mt-1.5 size-1.5 shrink-0 rounded-full bg-err" />
+      <View class="min-w-0 flex-1">
+        <View class="flex-row items-baseline gap-2.5">
+          <Text class="shrink-0 text-xs leading-[18px] font-semibold text-err">{WORDS.refused}</Text>
+          <Text class="shrink-0 text-xs leading-[18px] text-weak">{refusal.name}</Text>
+          <Text class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
+        </View>
+        <Text class="mt-0.5 text-[13px] leading-[19px] text-ink">{refusal.reason}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** A run of steps between two pieces of the agent's words: one folded line, opened into a bounded list. */
+function RunBlock(props: {
+  readonly rowIndex: number;
+  readonly ordinal: number;
+  readonly run: Run;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  const { run } = props;
+  const runKey = `run:${props.rowIndex}:${props.ordinal}`;
+  const words = runWords(run);
+  return (
+    <View class="w-full gap-2">
+      <BaseButton
+        testID={runKey}
+        expanded={props.open(runKey)}
+        onPress={() => props.toggle(runKey)}
+        class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+      >
+        <Icon name={props.open(runKey) ? "down" : "right"} color={token("weak")} size={14} />
+        <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words.count}</Text>
+        {words.problems.map((problem) => (
+          <View class="flex-row items-center gap-1.5">
+            <Text class="text-[13px] leading-[18px] text-weak">·</Text>
+            <Text class="text-[13px] leading-[18px] tabular-nums text-err">{problem}</Text>
+          </View>
+        ))}
+        {run.latest === undefined ? null : (
+          <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-mid line-clamp-1">
+            {run.latest}
+          </Text>
+        )}
+      </BaseButton>
+      {run.refusals.map((refusal) => (
+        <RefusedBlock rowIndex={props.rowIndex} ordinal={props.ordinal} refusal={refusal} />
+      ))}
+      {() =>
+        props.open(runKey) ? (
+          <Scroll
+            testID={`${runKey}:list`}
+            class="-ml-px border-l border-edge"
+            style={{ maxHeight: RUN_LINES * RUN_LINE_HEIGHT }}
+            contentClass="py-1 pr-2 pl-[13px]"
+          >
+            <View class="flex-col">
+              {run.lines.map((line) => (
+                <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />
+              ))}
+            </View>
+          </Scroll>
+        ) : null
+      }
+    </View>
+  );
+}
+
+/** A message's or reply's words and runs of steps, in order. */
+function Pieces(props: {
+  readonly rowIndex: number;
+  readonly pieces: readonly Piece[];
+  readonly streaming?: boolean;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  return (
+    <View class="w-full gap-2.5">
+      {props.pieces.map((piece) =>
+        piece.kind === "words" ? (
+          <Markdown text={piece.text} streaming={props.streaming === true} />
+        ) : (
+          <RunBlock rowIndex={props.rowIndex} ordinal={piece.ordinal} run={piece.run} open={props.open} toggle={props.toggle} />
+        ),
+      )}
+    </View>
+  );
+}
+
 // The line under an agent's reply: Copy on the left, its time and tokens at the right end when known.
 function ReplyLine(props: { readonly message: Message }) {
   const stats = replyStats(props.message);
@@ -233,10 +429,13 @@ function ReplyLine(props: { readonly message: Message }) {
 function MessageRow(props: {
   readonly message: Message;
   readonly view: ChatView;
+  readonly index: number;
   readonly continued: boolean;
   readonly first: boolean;
   readonly ownerName?: string;
   readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
@@ -304,10 +503,11 @@ function MessageRow(props: {
 
   // Agent message: no box; round mark, name and time shown once per run.
   const label = senderLabel(message, props.view, props.ownerName) ?? WORDS.agent;
+  const pieces = messagePieces(message);
   return (
     <View testID={`message:${message.id}`} class="w-full gap-2.5">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
-      <Markdown text={message.text} />
+      <Pieces rowIndex={props.index} pieces={pieces} open={props.open} toggle={props.toggle} />
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-weak">{attachment.name}</Text>
       ))}
@@ -520,6 +720,16 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   const columnClass = props.besideList === true ? "max-w-(--size-text-column)" : "max-w-(--size-chat-column)";
+  // Which runs, call groups and thoughts are open, by message index and run ordinal.
+  const openBlocks = signal<ReadonlySet<string>>(new Set());
+  const isOpen = (key: string): boolean => openBlocks().has(key);
+  const toggleBlock = (key: string): void =>
+    openBlocks.update((now) => {
+      const next = new Set(now);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const row = (item: ChatRow, now: ChatView) => {
     const owner = now.task === undefined ? undefined : ownerLabel(now.task.owner);
@@ -530,8 +740,11 @@ export function ChatPage(props: ChatPageProps) {
           <MessageRow
             message={item.message}
             view={now}
+            index={item.index}
             continued={item.continued}
             first={item.first}
+            open={isOpen}
+            toggle={toggleBlock}
             {...(owner === undefined ? {} : { ownerName: owner })}
             {...(taskDetail === undefined ? {} : { detail: taskDetail })}
           />
@@ -542,7 +755,7 @@ export function ChatPage(props: ChatPageProps) {
       return (
         <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
           <AgentWho name={now.agent ?? WORDS.agent} />
-          <Markdown text={item.text} streaming />
+          <Pieces rowIndex={item.index} pieces={item.pieces} streaming open={isOpen} toggle={toggleBlock} />
         </View>
       );
     }

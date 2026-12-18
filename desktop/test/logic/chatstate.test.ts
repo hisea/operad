@@ -20,10 +20,22 @@ describe("the chat's events", () => {
     expect(view.ended).toEqual([{ id: "q1", text: "Which database?", reason: "answered" }]);
   });
 
-  test("a step item leaves the chat as it is until the page shows steps", () => {
-    const before = chatView(chat());
-    const after = applyEvent(before, { data: { type: "item", item: { kind: "thinking", text: "weigh it" } } });
-    expect(after).toEqual(before);
+  test("a step item is kept with the words written before it; thinking that grows is one step", () => {
+    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "thinking", text: "weigh" } } });
+    view = applyEvent(view, { data: { type: "item", item: { kind: "thinking", text: "weigh it" } } });
+    expect(view.steps).toEqual([{ step: { kind: "thinking", text: "weigh it" }, at: 0 }]);
+    view = applyEvent(view, { data: { type: "output", from: 0, text: "Reading" } });
+    view = applyEvent(view, { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
+    expect(view.steps.map((step) => step.at)).toEqual([0, 7]);
+    expect(view.lastEventId).toBe("5");
+  });
+
+  test("the agent's message replaces the steps sent, and a person's message leaves them", () => {
+    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "tool", name: "read_file", result: "ok" } } });
+    view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m9", from: "person" }) } });
+    expect(view.steps).toHaveLength(1);
+    view = applyEvent(view, { id: "7", data: { type: "message", message: message({ id: "m10", text: "Done." }) } });
+    expect(view.steps).toEqual([]);
   });
 
   test("a person's message leaves the agent's reply so far", () => {

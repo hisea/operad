@@ -43,3 +43,18 @@ what sits 8px inside a `radius-14` block.
 Updated 2026-12-18 from design system version 1797569154-6458 and canvas
 version 1797569162-2c47: the Tasks filter is pill tabs in an outlined track
 (`op-filter`), and "Active" replaces "All" (owner, 2026-12-18).
+
+Updated 2026-12-18 from canvas version 1797632088-44ed: `TaskScroll` and
+`TaskScrollDark` show an opened task after the big title has scrolled out of
+view (owner, 2026-12-18). Only the top bar stays: it then shows the task's
+title, bar and state, and gets one `edge` line under it, the boundary between
+what stays and what scrolls. In design system version 1797632341-893b the
+opened steps list (`op-calls`) has no height of its own and does not scroll
+inside, and its `op-run` line sticks to the top of the scrolling area; that
+change is not copied into `system/` yet.
+
+Updated 2026-12-18 from canvas version 1797634356-9f6c: the column of an
+opened task (title, rows, chat, message field) is 760px wide, was 680px
+(owner, 2026-12-18). The big title wraps and shows at most two lines, then an
+ellipsis; it never runs past the column. Chat, TaskPending, TaskClose,
+TaskReview, TaskScroll and Language are copied again.
