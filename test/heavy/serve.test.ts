@@ -32,13 +32,6 @@ const noService: ServiceHost = {
   exists: () => false,
 };
 
-function freePort(): number {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-  const port = probe.port ?? 0;
-  void probe.stop(true);
-  return port;
-}
-
 const children: ReturnType<typeof Bun.spawn>[] = [];
 
 afterEach(async () => {
@@ -50,9 +43,11 @@ afterEach(async () => {
   }
 });
 
-function operad(home: string, args: readonly string[], port: number) {
+function operad(home: string, args: readonly string[], port?: number) {
+  const command = [process.execPath, BIN, ...args, "--home", home];
+  if (port !== undefined) command.push("--port", String(port));
   const child = Bun.spawn({
-    cmd: [process.execPath, BIN, ...args, "--home", home, "--port", String(port)],
+    cmd: command,
     env: { ...process.env },
     stdin: "ignore",
     stdout: "pipe",
@@ -71,19 +66,24 @@ async function output(child: ReturnType<typeof operad>): Promise<{ out: string; 
   return { out, err, code };
 }
 
-/** Starts a serve and resolves when it says it serves. */
-async function startServe(home: string, port: number) {
-  const child = operad(home, ["serve"], port);
+/** Starts a serve on port 0 and resolves with its child and the address it bound. */
+async function startServe(home: string): Promise<{
+  readonly child: ReturnType<typeof operad>;
+  readonly url: string;
+}> {
+  const child = operad(home, ["serve"], 0);
   const reader = child.stderr.getReader();
   const decoder = new TextDecoder();
   let seen = "";
   try {
-    while (!seen.includes("serving on")) {
+    for (;;) {
       const chunk = await reader.read();
       if (chunk.done) throw new Error(`serve ended: ${seen}`);
       seen += decoder.decode(chunk.value, { stream: true });
+      const match = /serving on (http:\/\/\S+)/.exec(seen);
+      const url = match?.[1];
+      if (url !== undefined) return { child, url };
     }
-    return child;
   } catch (error) {
     if (child.exitCode === null) {
       child.kill("SIGTERM");
@@ -102,13 +102,12 @@ describe("operad serve", () => {
     makeProject(join(root, "repo"), { openerMayAccept: true });
     await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: join(root, "repo") } } }));
-    const port = freePort();
-
-    const first = await startServe(home, port);
+    const first = await startServe(home);
+    const port = Number(new URL(first.url).port);
     expect(existsSync(join(home, "serve.json"))).toBe(true);
 
     // A second serve on the same home does not start.
-    const second = await output(operad(home, ["serve"], freePort()));
+    const second = await output(operad(home, ["serve"], 0));
     expect(second.code).toBe(1);
     expect(second.err).toContain("already runs");
 
@@ -116,7 +115,7 @@ describe("operad serve", () => {
     expect(made.code).toBe(0);
     const token = made.out.trim();
     expect(token).toMatch(/^operad_/);
-    const client = { server: { url: `http://127.0.0.1:${port}/mcp` }, token } as unknown as Fixture;
+    const client = { server: { url: first.url }, token } as unknown as Fixture;
 
     const events = await listen(client);
     const receipt = await ok(client, "open_task", { project: "p", title: "one", text: "do one" });
@@ -160,7 +159,7 @@ describe("operad serve", () => {
       platform: "linux",
     });
     await clock.when(() => clock.pending > 0);
-    expect(await first.exited).toBe(0);
+    expect(await first.child.exited).toBe(0);
     clock.advance(SERVE_STOP_POLL_MS);
     expect(await stopping).toBe(0);
     expect(stoppedOut).toContain("stopped");
@@ -168,10 +167,11 @@ describe("operad serve", () => {
     expect(clock.pending).toBe(0);
     expect(existsSync(join(home, "serve.json"))).toBe(false);
 
-    const again = await startServe(home, port);
-    expect(await ok(client, "read_task", { task })).toMatchObject({ state: "done" });
-    again.kill("SIGTERM");
-    expect(await again.exited).toBe(0);
+    const again = await startServe(home);
+    const againClient = { server: { url: again.url }, token } as unknown as Fixture;
+    expect(await ok(againClient, "read_task", { task })).toMatchObject({ state: "done" });
+    again.child.kill("SIGTERM");
+    expect(await again.child.exited).toBe(0);
   });
 
   test("serve stops a long prepare command and exits quickly", async () => {
@@ -292,7 +292,7 @@ describe("operad serve", () => {
   test("doctor lines on a home with a broken projects file", async () => {
     const root = await tempRoot();
     writeFileSync(join(root, "projects.json"), "{ nope");
-    const done = await output(operad(root, ["doctor"], freePort()));
+    const done = await output(operad(root, ["doctor"], 0));
     expect(done.code).toBe(1);
     expect(done.out).toContain("FAIL projects settings");
     expect(done.out).toContain("ok   port");

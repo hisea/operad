@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
@@ -8,7 +8,23 @@ import { PiAdapter } from "../../src/agents/pi/index.ts";
 import { createWorkerProcessSession, type WorkerProcessProgram } from "../../src/agents/worker/process-session.ts";
 import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
-afterAll(cleanupTempRoots);
+afterAll(async () => {
+  await cleanupTempRoots();
+  if (process.env.RUN_TESTS_TMPDIR_ROOT === undefined) return;
+  const directory = process.env.TMPDIR;
+  if (directory === undefined) return;
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.startsWith("operad-agent-")) {
+      rmSync(join(directory, entry), { recursive: true, force: true });
+    }
+  }
+});
 
 const FAKE = fileURLToPath(new URL("../fixtures/agent-worker-fake.ts", import.meta.url));
 const PARENT = fileURLToPath(new URL("../fixtures/worker-parent.ts", import.meta.url));
@@ -29,6 +45,8 @@ async function runSession(
     await onEvent?.(event);
     if (event.type === "end") end = event;
   }
+  const done = Reflect.get(session, "done");
+  if (done instanceof Promise) await done;
   if (end === undefined) throw new Error("the session ended without an end event");
   return { events, end };
 }
@@ -383,6 +401,7 @@ describe("the child process worker session", () => {
     const root = await tempRoot();
     const marker = join(root, "worker.pid");
     const parent = Bun.spawn([process.execPath, PARENT, FAKE, marker], {
+      env: { ...process.env },
       stdio: ["ignore", "ignore", "ignore"],
     });
     let workerPid: number | undefined;

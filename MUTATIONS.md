@@ -1397,3 +1397,10 @@ merge.
 | 261218-2435-M21 | docs/tla/Chains.tla | recorded a merge approval at a person link even when a change-capable link came after it | TLC ChainsMC3.cfg › Invariant FreshApproval is violated (1,176 states generated, 470 distinct) |
 | 261218-2435-M22 | docs/tla/Chains.tla | left active set when PersonClose closed a running link | TLC ChainsMC3.cfg › Invariant OneLinkRunning is violated (11 states generated, 10 distinct) |
 | 261218-2435-M23 | docs/tla/Chains.tla | set an exact override in PersonOverride without clearing checkFail | TLC ChainsMC3.cfg › Invariant CheckedOnMain is violated (567 states generated, 236 distinct) |
+| 261218-p3xk-M1 | scripts/check.ts | started the heavy step only after awaiting the light step | the test runner > starts light and heavy together with their worker counts and runs serial alone |
+| 261218-p3xk-M2 | scripts/check.ts | ignored OPERAD_TEST_PARALLEL and OPERAD_TEST_HEAVY_PARALLEL and used the defaults | the test runner > starts light and heavy together with their worker counts and runs serial alone |
+| 261218-p3xk-M3 | scripts/check.ts | put the serial test file in the heavy step instead of the serial step | the test runner > starts light and heavy together with their worker counts and runs serial alone; the test runner > a failed step fails the run and the other steps still run |
+| 261218-p3xk-M4 | scripts/check.ts | did not carry a failed step's exit code | the test runner > a failed step fails the run and the other steps still run |
+| 261218-p3xk-M5 | scripts/check.ts | printed only the light step's output | the test runner > starts light and heavy together with their worker counts and runs serial alone; the test runner > a failed step fails the run and the other steps still run |
+| 261218-p3xk-M6 | scripts/check.ts | never failed on leftover temporary entries | the test runner > what a test leaves in the run's temporary folder fails with the leftover status |
+| 261218-p3xk-M7 | scripts/test/per-file-tmpdir.ts | set TMPDIR to the shared run root | the test runner > the preload gives each test file its own temporary folder named after it |
