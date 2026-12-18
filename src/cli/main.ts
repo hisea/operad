@@ -24,6 +24,8 @@ import {
   pairLink,
   readListenSettings,
   replaceClientToken,
+  type Interfaces,
+  type McpListenerStarter,
 } from "../connection/index.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { DRAIN_GRACE_MS, systemClock, type Clock } from "../platform/process-group.ts";
@@ -33,7 +35,7 @@ import {
   watchServeStopRequest,
   writeServeStopRequest,
 } from "../platform/serve-presence.ts";
-import { AlreadyExistsError, openStore } from "../store/index.ts";
+import { AlreadyExistsError, openStore, type Store } from "../store/index.ts";
 import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
@@ -79,6 +81,10 @@ export interface MainOptions {
   readonly signal?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
   /** The system a test asks the stop path for. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** The interfaces listen addresses are checked against; tests replace the machine. */
+  readonly interfaces?: Interfaces | undefined;
+  /** Starts the server's listeners; tests replace Bun.serve. */
+  readonly listen?: McpListenerStarter | undefined;
 }
 
 class UsageError extends Error {
@@ -130,11 +136,22 @@ function note(line: string): void {
   process.stderr.write(`${line}\n`);
 }
 
-async function serveForeground(settings: Settings): Promise<void> {
-  const running = await startServe({ ...settings });
-  note(`serving on ${running.url}`);
-  for (const origin of running.origins.slice(1)) note(`also on ${origin}`);
+async function serveForeground(
+  settings: Settings,
+  options: Pick<MainOptions, "io" | "interfaces" | "listen"> = {},
+): Promise<void> {
+  const running = await startServe({
+    ...settings,
+    ...(options.interfaces === undefined ? {} : { interfaces: options.interfaces }),
+    ...(options.listen === undefined ? {} : { listen: options.listen }),
+  });
+  const writeNote = (line: string): void => {
+    if (options.io === undefined) note(line);
+    else options.io.error(`${line}\n`);
+  };
   clearServeStopRequest(settings.home);
+  writeNote(`serving on ${running.url}`);
+  for (const origin of running.origins.slice(1)) writeNote(`also on ${origin}/mcp`);
   const done = Promise.withResolvers<void>();
   const stop = (): void => {
     void running.stop().then(done.resolve, done.reject);
@@ -346,6 +363,29 @@ function givenBaseUrl(given: string): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
+/** Makes a pair's client token, picking the next numbered name when one is taken. */
+export function createPairClientToken(store: Store, wanted?: string): string {
+  for (;;) {
+    let client: string;
+    if (wanted !== undefined) {
+      client = wanted;
+    } else {
+      let number = 1;
+      for (;;) {
+        client = number === 1 ? PAIR_CLIENT : `${PAIR_CLIENT} ${number}`;
+        if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) break;
+        number += 1;
+      }
+    }
+    try {
+      return createClientToken(store, { client }).token;
+    } catch (error) {
+      if (!(error instanceof AlreadyExistsError)) throw error;
+      if (wanted !== undefined) throw new UsageError(`a token named "${wanted}" already exists`);
+    }
+  }
+}
+
 async function commandPair(
   settings: Settings,
   io: CliIo,
@@ -408,27 +448,7 @@ async function commandPair(
   const store = openStore({ path: storePath(settings.home) });
   let token = "";
   try {
-    const wanted = givenName?.trim();
-    for (;;) {
-      let client: string;
-      if (wanted !== undefined) {
-        client = wanted;
-      } else {
-        let number = 1;
-        for (;;) {
-          client = number === 1 ? PAIR_CLIENT : `${PAIR_CLIENT} ${number}`;
-          if (store.get(CLIENT_TOKEN_OBJECT_TYPE, client) === undefined) break;
-          number += 1;
-        }
-      }
-      try {
-        token = createClientToken(store, { client }).token;
-        break;
-      } catch (error) {
-        if (!(error instanceof AlreadyExistsError)) throw error;
-        if (wanted !== undefined) throw new UsageError(`a token named "${wanted}" already exists`);
-      }
-    }
+    token = createPairClientToken(store, givenName?.trim());
   } finally {
     store.close();
   }
@@ -517,7 +537,7 @@ export async function main(
     }
     switch (sub === undefined || sub.startsWith("--") ? "run" : sub) {
       case "run":
-        await serveForeground(settings);
+        await serveForeground(settings, options);
         return 0;
       case "stop":
         await serveStop(settings, spec, host, {

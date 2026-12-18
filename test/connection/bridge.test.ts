@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { getEventListeners } from "node:events";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bridgeTarget } from "../../src/cli/mcp.ts";
@@ -47,6 +48,27 @@ function toolNames(message: Record<string, unknown>): string[] {
 
 function portOf(url: string): number {
   return Number(new URL(url).port);
+}
+
+/** Runs the bridge while recording the stop signal it creates at its start. */
+function captureStop(run: () => Promise<void>): { readonly done: Promise<void>; readonly signal: AbortSignal } {
+  const Original = globalThis.AbortController;
+  let signal: AbortSignal | undefined;
+  class CapturingController extends Original {
+    constructor() {
+      super();
+      signal ??= this.signal;
+    }
+  }
+  globalThis.AbortController = CapturingController;
+  let done: Promise<void>;
+  try {
+    done = run();
+  } finally {
+    globalThis.AbortController = Original;
+  }
+  if (signal === undefined) throw new Error("the bridge created no stop signal");
+  return { done, signal };
 }
 
 async function endBridge(io: ReturnType<typeof pipes>, done: Promise<void>): Promise<void> {
@@ -456,7 +478,7 @@ describe("the stdio bridge", () => {
     const stalled = stallingServer();
     const io = pipes();
     const clock = manualClock();
-    const done = runBridge({ url: stalled.url, token: "test-token", ...io, clock });
+    const { done, signal } = captureStop(() => runBridge({ url: stalled.url, token: "test-token", ...io, clock }));
     try {
       await io.send({
         jsonrpc: "2.0",
@@ -472,6 +494,8 @@ describe("the stdio bridge", () => {
         id: 8,
         error: { code: -32603, message: "the server is not answering" },
       });
+      expect(clock.pending).toBe(0);
+      expect(getEventListeners(signal, "abort")).toHaveLength(0);
     } finally {
       await stalled.stop();
       await endBridge(io, done);
@@ -482,7 +506,7 @@ describe("the stdio bridge", () => {
     const fake = fakeServer(["one", "two"]);
     const io = pipes();
     const clock = manualClock();
-    const done = runBridge({ url: fake.url, token: "test-token", ...io, clock });
+    const { done, signal } = captureStop(() => runBridge({ url: fake.url, token: "test-token", ...io, clock }));
     try {
       await io.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
       expect(await io.next()).toMatchObject({ id: 1 });
@@ -494,6 +518,7 @@ describe("the stdio bridge", () => {
       await fake.waitStalledListRequest();
       await clock.when(() => clock.pending > 0);
       clock.fireTimeouts();
+      expect(clock.pending).toBe(0);
 
       fake.notifyToolsChanged();
       expect(await io.next()).toEqual({
@@ -503,6 +528,8 @@ describe("the stdio bridge", () => {
       expect(
         io.written.filter((line) => line.includes("notifications/tools/list_changed")),
       ).toHaveLength(1);
+      expect(clock.pending).toBe(0);
+      expect(getEventListeners(signal, "abort")).toHaveLength(0);
     } finally {
       await endBridge(io, done);
       await fake.stop();

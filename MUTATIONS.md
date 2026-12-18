@@ -1202,3 +1202,11 @@ merge.
 | 261217-89pa-M16 | src/chats/items.ts | did not merge consecutive thinking pieces into one item | chats.test.ts › a reply's steps > records text, thinking and tool calls in order, keeps the text, and stores no tool output |
 | 261217-89pa-M17 | ios/Operad/Pages/ChatModel.swift | changed the running reply on a live item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
 | 261217-89pa-M18 | ios/Operad/API/OperadAPI.swift | made ChatEvent throw on an item event | ChatTests.testAnItemEventDecodesAndLeavesTheChatAsItIs |
+| 261218-e5wq-M1 | src/cli/main.ts | stopped trying the next name when the picked client name was taken between lookup and insert | operad pair > a name taken between lookup and insert makes pair pick the next numbered name |
+| 261218-e5wq-M2 | src/connection/terminals.ts | did not close a terminal's stream on a renamed token fact | the terminals over HTTP > a terminal's stream closes on a renamed token fact |
+| 261218-e5wq-M3 | src/cli/service.ts | returned an empty PATH when no folder was absolute | service files > a PATH with no absolute folder keeps the default system PATH |
+| 261218-e5wq-M4 | src/cli/doctor.ts | reported a refused listen address as valid | doctor > listen settings: valid, a bad file and a refused address fail |
+| 261218-e5wq-M5 | src/cli/main.ts | printed a bare origin for each extra address, not its /mcp URL | operad pair and the addresses > serve in the foreground prints each address with its /mcp path and stops on request |
+| 261218-e5wq-M6 | src/connection/bridge.ts | skipped closing the bounded signal, leaving its timer and abort listener | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout; the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
+| 261218-e5wq-M7 | src/connection/tailnet/runtime.ts | left newlines, line separators and bidi controls in the log | only the owner, listed users and listed tags pass the proxy |
+| 261218-e5wq-M8 | src/connection/tailnet/status.ts | put the login URL back in the status section | the status section names the state, tailnet, node, URL and not the login link; a login publishes the link, an inbox item and the login line |
