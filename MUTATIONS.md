@@ -1209,6 +1209,14 @@ merge.
 | 261218-qdf3-M5 | src/agents/acp/session.ts | sent the follow-up prompt after a stop was requested during a silent turn | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
 | 261218-qdf3-M6 | src/agents/acp/acp.ts | replaced the accumulated usage with only the last follow-up turn's usage | the agy adapter > a silent turn gets one follow-up prompt in the same session and the second turn's text is the reply |
 | 261218-qdf3-M7 | src/cli/adapters.ts | named the adapter in the error for pi without a home | making an agent adapter > refuses pi without a home |
+| 261218-de9x-M1 | docs/tla/Chains.tla | dropped the passed/override guard from MergeDo | TLC ChainsMC.cfg › Invariant CheckedOnMain is violated (318 states generated) |
+| 261218-de9x-M2 | docs/tla/Chains.tla | did not clear the old link from active in OpenNext | TLC ChainsMC.cfg › Invariant OneLinkRunning is violated (27 states generated) |
+| 261218-de9x-M3 | docs/tla/Chains.tla | made Crash add a nextOpens count for a running link | TLC ChainsMC.cfg › Invariant OneOpenPerEnd is violated (35 states generated) |
+| 261218-de9x-M4 | docs/tla/Chains.tla | recorded base instead of head as the last review's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (1,094 states generated) |
+| 261218-de9x-M5 | docs/tla/Chains.tla | recorded base instead of head as the last person approval's authCommit | TLC ChainsMC.cfg › Invariant FreshApproval is violated (908 states generated) |
+| 261218-de9x-M6 | docs/tla/Chains.tla | left rounds unchanged in QueueAt so rework never runs out | TLC ChainsMC3.cfg › Temporal properties were violated (Liveness; 8,918 states generated, 2,722 distinct) |
+| 261218-de9x-M7 | docs/tla/Chains.tla | kept the old link's held place in OpenNext | TLC ChainsMC.cfg › Invariant NoPlaceBetweenLinks is violated (27 states generated) |
+| 261218-de9x-M8 | docs/tla/Chains.tla | dropped the queue capacity guard from StartInternal | TLC ChainsMC.cfg › Invariant QueueCap is violated (23 states generated) |
 | 261218-e5wq-M1 | src/cli/main.ts | stopped trying the next name when the picked client name was taken between lookup and insert | operad pair > a name taken between lookup and insert makes pair pick the next numbered name |
 | 261218-e5wq-M2 | src/connection/terminals.ts | did not close a terminal's stream on a renamed token fact | the terminals over HTTP > a terminal's stream closes on a renamed token fact |
 | 261218-e5wq-M3 | src/cli/service.ts | returned an empty PATH when no folder was absolute | service files > a PATH with no absolute folder keeps the default system PATH |
@@ -1217,3 +1225,4 @@ merge.
 | 261218-e5wq-M6 | src/connection/bridge.ts | skipped closing the bounded signal, leaving its timer and abort listener | the stdio bridge > a call whose server never answers says the server is not answering after the clock timeout; the stdio bridge > a stalled refresh times out and the next successful refresh announces the list |
 | 261218-e5wq-M7 | src/connection/tailnet/runtime.ts | left newlines, line separators and bidi controls in the log | only the owner, listed users and listed tags pass the proxy |
 | 261218-e5wq-M8 | src/connection/tailnet/status.ts | put the login URL back in the status section | the status section names the state, tailnet, node, URL and not the login link; a login publishes the link, an inbox item and the login line |
+| 261218-de9x-M9 | docs/tla/Chains.tla | kept the queue place when a failed exec link reworked to an earlier agent | TLC ChainsMC3.cfg › Invariant NoPlaceBetweenLinks is violated (213 states generated) |

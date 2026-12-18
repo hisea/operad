@@ -202,8 +202,8 @@ describe("serve stop", () => {
         home,
         port: 0,
         io: stopOutput.io,
-        host,
         clock,
+        host,
       }).then((code) => {
         stopSettled = true;
         return code;
@@ -234,11 +234,13 @@ describe("serve stop", () => {
       child.stdin.write("release\n");
       await child.stdin.end();
       expect(await child.exited).toBe(0);
+      expect(stopSettled).toBe(false);
       clock.advance(SERVE_STOP_POLL_MS);
       expect(await stop).toBe(0);
       expect(stopOutput.text()).toBe("stopped\n");
       expect(stopOutput.errors()).not.toContain("did not stop");
       expect(existsSync(serveStoppingPath(home))).toBe(false);
+      expect(clock.pending).toBe(0);
     } finally {
       if (child.exitCode === null) {
         child.kill("SIGKILL");
