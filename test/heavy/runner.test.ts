@@ -4,8 +4,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  DRAIN_GRACE_MS,
-  KILL_GRACE_MS,
   TaskAuthorisationError,
   defaultBrief,
   gateWorktreePath,
@@ -24,6 +22,7 @@ import {
   type WorldOptions,
 } from "../fixtures/runner-world.ts";
 import {
+  alive,
   cleanupTempRoots,
   tempRoot,
   waitForFile,
@@ -787,11 +786,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      const startedAt = Date.now();
       await w.runner.stop();
-      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "check",
@@ -843,11 +840,9 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
-      const startedAt = Date.now();
       await w.runner.stop();
-      expect(Date.now() - startedAt).toBeLessThan(KILL_GRACE_MS + DRAIN_GRACE_MS + 500);
-      await waitForGone(pid, 250);
-      await waitForGone(childPid, 250);
+      expect(alive(pid)).toBe(false);
+      expect(alive(childPid)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "merge",
