@@ -28,7 +28,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { watchDirectory } from "./watch.ts";
+import { watchDirectory, type DirectoryWatchOptions } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -254,11 +254,14 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
  * Warns once if a plain launcher could not join its job. The notice is a file
  * the launcher writes before it starts the program; reading it only when the
  * program's pipes close would delay the warning for the program's whole life
- * and lose it if the owner ends first. Returns what stops the watch.
+ * and lose it if the owner ends first. The directory watch is paired with a
+ * timer, so a missed event still finds the notice while the program runs.
+ * Returns what stops the watch.
  */
 export function watchLauncherNotice(
   noticePath: string,
   warn: (message: string) => void,
+  options: Pick<DirectoryWatchOptions, "watch" | "clock" | "pollMs"> = {},
 ): () => void {
   let seen = false;
   const look = (): void => {
@@ -272,9 +275,13 @@ export function watchLauncherNotice(
     seen = true;
     warn(WINDOWS_NO_JOB_NOTICE);
   };
-  const unwatch = watchDirectory(dirname(noticePath), (name) => {
-    if (name === null || name === basename(noticePath)) look();
-  });
+  const unwatch = watchDirectory(
+    dirname(noticePath),
+    (name) => {
+      if (name === null || name === basename(noticePath)) look();
+    },
+    { parent: true, ...options },
+  );
   look();
   return () => {
     // One last look, so a notice written just before the program ended is not
