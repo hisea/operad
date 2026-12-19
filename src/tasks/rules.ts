@@ -6,6 +6,16 @@ import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./
 
 export const DEFAULT_MAX_CHECK_FAILURES = 2;
 
+/** The one line a task waiting for a place in a full queue says. */
+export function fullQueueReason(queue: string): string {
+  return `queue "${queue}" is full`;
+}
+
+/** Whether a line is the reason a task waiting for a queue place shows. */
+export function isFullQueueReason(reason: string | undefined): boolean {
+  return reason !== undefined && /^queue ".*" is full$/.test(reason);
+}
+
 export function assertName(value: unknown, label: string): asserts value is string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new TaskRuleError(`${label} must be a non-empty string`);

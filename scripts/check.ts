@@ -3,9 +3,38 @@
  * the main branch, sorts them into the parts this repository has, prints what
  * it will run and skip, then runs those checks. Set OPERAD_CHECK_ALL=1 to run
  * everything.
+ *
+ * A server check runs the server suite as two steps started together: the
+ * light tests (`test/` without `test/heavy/`) in OPERAD_TEST_PARALLEL worker
+ * processes (default 2), and `test/heavy/` in OPERAD_TEST_HEAVY_PARALLEL
+ * worker processes (default 8). Tests that cannot run beside another run one
+ * after another in a serial `--parallel=1` step after them: the LaunchAgent
+ * test installs and unloads a real service, and the real-agent tests drive the
+ * machine's own authenticated agent CLIs and their provider network. Each test
+ * file gets its own TMPDIR through the preload; a leftover fails with status
+ * 70. Each step's whole output is written in one piece and any failed step
+ * fails the check.
+ *
+ * Measured on this 10-core Mac, with load average printed by uptime:
+ * - before (serial `bun test --timeout 30000` on main): 1307 s, load 5.10
+ *   rising to 17.26 while other task checks ran.
+ * - after (whole check, light 2 beside heavy 8): 339 s at load 5.76 to 4.14,
+ *   and 349 s at load 6.40 to 5.40. A heavy-4 pilot took 548 s at load 5.13.
+ * - after with two checks at once: 431 s wall at load 7.28 to 5.57; two tests
+ *   timed out while other task checks also ran.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -52,6 +81,28 @@ export const ALWAYS_COMMANDS: readonly string[] = [
 ];
 
 export const SERVER_COMMAND = "bun test --timeout 30000";
+/** The environment variables that set the light and heavy worker counts. */
+export const LIGHT_PARALLEL_ENV = "OPERAD_TEST_PARALLEL";
+export const HEAVY_PARALLEL_ENV = "OPERAD_TEST_HEAVY_PARALLEL";
+/** The defaults measured on a 10-core machine (see the header of this file). */
+export const LIGHT_PARALLEL_DEFAULT = 2;
+export const HEAVY_PARALLEL_DEFAULT = 8;
+/** The per-test timeout; a test timeout is never raised to hide a slow wait. */
+export const TEST_TIMEOUT_MS = 30000;
+/**
+ * Tests that must run one at a time, after the light and heavy steps: the
+ * LaunchAgent test installs and unloads a real service through launchd, and
+ * the real-agent tests drive the machine's own authenticated agent CLIs and
+ * their provider network (`real-agy`, `real-codex`, `real-radian` run only when
+ * opted in; `real-grok` runs when the machine's grok is signed in).
+ */
+export const SERIAL_TEST_FILES: readonly string[] = [
+  "test/heavy/serve-launchd.test.ts",
+  "test/agents/agy/real-agy.test.ts",
+  "test/agents/codex/real-codex.test.ts",
+  "test/agents/grok/real-grok.test.ts",
+  "test/agents/radian/real-radian.test.ts",
+];
 export const DESKTOP_COMMAND = "bash scripts/verify-desktop.sh";
 export const PHONE_COMMAND = "bash scripts/verify-ios.sh";
 export const PHONE_NSH_COMMAND = "bash scripts/verify-ios-nsh.sh";
@@ -484,46 +535,336 @@ export interface ServerSuiteOutcome {
   readonly tests: readonly TestTime[];
 }
 
+export type TestStepName = "light" | "heavy" | "serial";
+
+/** One `bun test` step: the files it runs, its worker count and its report. */
+export interface TestStep {
+  readonly name: TestStepName;
+  readonly files: readonly string[];
+  readonly parallel: number;
+  readonly args: readonly string[];
+  readonly reportPath: string;
+}
+
+export interface TestStepContext {
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+export interface TestStepOutcome {
+  readonly exitCode: number;
+  readonly output: string;
+  readonly junitXml?: string | undefined;
+}
+
+export type TestStepRunner = (
+  step: TestStep,
+  context: TestStepContext,
+) => Promise<TestStepOutcome>;
+
+function testFilesIn(cwd: string, directory: string): string[] {
+  const found: string[] = [];
+  const visit = (relative: string): void => {
+    const full = join(cwd, relative);
+    let entries;
+    try {
+      entries = readdirSync(full, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      const path = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) visit(path);
+      else if (entry.name.endsWith(".test.ts")) found.push(path);
+    }
+  };
+  visit(directory);
+  return found;
+}
+
+function parsePositiveCount(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+  fallback: number,
+  writeError: (text: string) => void,
+): number | undefined {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    writeError(`run-tests: ${name} must be a whole number of 1 or more, not '${raw}'\n`);
+    return undefined;
+  }
+  return Number(raw);
+}
+
+function buildTestStep(
+  name: TestStepName,
+  files: readonly string[],
+  parallel: number,
+  reportPath: string,
+  preload: string,
+): TestStep {
+  return {
+    name,
+    files,
+    parallel,
+    reportPath,
+    args: [
+      "test",
+      "--timeout",
+      String(TEST_TIMEOUT_MS),
+      "--preload",
+      preload,
+      `--parallel=${parallel}`,
+      "--reporter=junit",
+      `--reporter-outfile=${reportPath}`,
+      ...files,
+    ],
+  };
+}
+
+async function spawnTestStep(
+  step: TestStep,
+  context: TestStepContext,
+): Promise<TestStepOutcome> {
+  const outputPath = step.reportPath.replace(/\.xml$/, ".out");
+  const fd = openSync(outputPath, "w");
+  let exitCode = 1;
+  try {
+    const child = Bun.spawn(["bun", ...step.args], {
+      cwd: context.cwd,
+      env: stringEnv(context.env),
+      stdin: "ignore",
+      stdout: fd,
+      stderr: fd,
+    });
+    exitCode = await child.exited;
+  } finally {
+    closeSync(fd);
+  }
+  let output = "";
+  try {
+    output = readFileSync(outputPath, "utf8");
+  } catch {
+    // A step killed before it wrote anything still reports its exit code.
+  }
+  let junitXml: string | undefined;
+  try {
+    junitXml = readFileSync(step.reportPath, "utf8");
+  } catch {
+    // A run stopped before writing its report still reports its result.
+  }
+  return {
+    exitCode,
+    output,
+    ...(junitXml === undefined ? {} : { junitXml }),
+  };
+}
+
+function removeScratch(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    try {
+      chmodSync(path, 0o700);
+    } catch {
+      // The path may already be gone.
+    }
+    rmSync(path, { recursive: true, force: true });
+  }
+}
+
+function leftoverEntries(
+  scratch: string,
+  testsRoot: string,
+): {
+  readonly total: number;
+  readonly lines: readonly string[];
+} {
+  const lines: string[] = [];
+  let total = 0;
+  let directories: string[] = [];
+  try {
+    directories = readdirSync(testsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.endsWith(".test.ts"))
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    directories = [];
+  }
+  for (const directory of directories) {
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(join(testsRoot, directory)).sort();
+    } catch {
+      entries = [];
+    }
+    if (entries.length === 0) continue;
+    total += entries.length;
+    const file = directory.replaceAll("__", "/");
+    lines.push(
+      `run-tests: ${file} left ${entries.length} entries in its temporary directory; a test removes what it makes. By name, without the random end:`,
+    );
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      const normalized = entry.replace(/[-.][A-Za-z0-9]{6}$/, "").replace(/-[0-9]+$/, "");
+      counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+    }
+    const ordered = [...counts.entries()].sort(
+      (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+    );
+    for (const [entry, count] of ordered) {
+      lines.push(`${String(count).padStart(7)} ${entry}`);
+    }
+  }
+  let others: string[] = [];
+  try {
+    others = readdirSync(scratch).filter((name) => name !== "files").sort();
+  } catch {
+    others = [];
+  }
+  if (others.length > 0) {
+    total += others.length;
+    lines.push(
+      "run-tests: entries outside a test file's temporary directory; a test removes what it makes:",
+    );
+    const counts = new Map<string, number>();
+    for (const entry of others) {
+      const normalized = entry.replace(/[-.][A-Za-z0-9]{6}$/, "").replace(/-[0-9]+$/, "");
+      counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+    }
+    for (const [entry, count] of [...counts.entries()].sort()) {
+      lines.push(`${String(count).padStart(7)} ${entry}`);
+    }
+  }
+  if (total > 0) {
+    lines.push(
+      `run-tests: the tests left ${total} entries in the temporary directory; a test removes what it makes.`,
+    );
+  }
+  return { total, lines };
+}
+
+export interface RunTestsOptions {
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly runStep?: TestStepRunner | undefined;
+  readonly write?: ((text: string) => void) | undefined;
+  readonly writeError?: ((text: string) => void) | undefined;
+}
+
+export interface RunTestsOutcome {
+  readonly exitCode: number;
+  readonly tests: readonly TestTime[];
+}
+
+/**
+ * Runs the light tests and the heavy tests beside each other in worker
+ * processes, then any serial tests alone. Each step's whole output is written
+ * in one piece so two steps never interleave line by line. Any failed step
+ * fails the run; leftover temporary entries use the old leftover status.
+ */
+export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcome> {
+  const env = options.env;
+  const write = options.write ?? ((text: string) => void process.stdout.write(text));
+  const writeError =
+    options.writeError ?? ((text: string) => void process.stderr.write(text));
+  const lightParallel = parsePositiveCount(
+    env,
+    LIGHT_PARALLEL_ENV,
+    LIGHT_PARALLEL_DEFAULT,
+    writeError,
+  );
+  if (lightParallel === undefined) return { exitCode: 2, tests: [] };
+  const heavyParallel = parsePositiveCount(
+    env,
+    HEAVY_PARALLEL_ENV,
+    HEAVY_PARALLEL_DEFAULT,
+    writeError,
+  );
+  if (heavyParallel === undefined) return { exitCode: 2, tests: [] };
+  const reports = mkdtempSync(join(tmpdir(), "operad-check-"));
+  const scratch = mkdtempSync(join(tmpdir(), "operad-test-run-"));
+  const testsRoot = join(scratch, "files");
+  mkdirSync(testsRoot, { recursive: true });
+  try {
+    const serial = new Set(SERIAL_TEST_FILES);
+    const light: string[] = [];
+    const heavy: string[] = [];
+    const alone: string[] = [];
+    for (const file of testFilesIn(options.cwd, "test")) {
+      if (serial.has(file)) alone.push(file);
+      else if (file.startsWith("test/heavy/")) heavy.push(file);
+      else light.push(file);
+    }
+    const preload = join(import.meta.dir, "test", "per-file-tmpdir.ts");
+    const childEnv: Readonly<Record<string, string | undefined>> = {
+      ...env,
+      TMPDIR: scratch,
+      RUN_TESTS_TMPDIR_ROOT: testsRoot,
+    };
+    const context: TestStepContext = { cwd: options.cwd, env: childEnv };
+    const run = options.runStep ?? spawnTestStep;
+    const lightStep =
+      light.length === 0
+        ? undefined
+        : buildTestStep("light", light, lightParallel, join(reports, "light.xml"), preload);
+    const heavyStep =
+      heavy.length === 0
+        ? undefined
+        : buildTestStep("heavy", heavy, heavyParallel, join(reports, "heavy.xml"), preload);
+    const [lightOutcome, heavyOutcome] = await Promise.all([
+      lightStep === undefined ? Promise.resolve(undefined) : run(lightStep, context),
+      heavyStep === undefined ? Promise.resolve(undefined) : run(heavyStep, context),
+    ]);
+    const tests: TestTime[] = [];
+    let exitCode = 0;
+    const show = (outcome: TestStepOutcome | undefined): void => {
+      if (outcome === undefined) return;
+      if (outcome.exitCode !== 0 && exitCode === 0) exitCode = outcome.exitCode;
+      if (outcome.junitXml !== undefined) tests.push(...parseJunit(outcome.junitXml));
+      if (outcome.output.length > 0) {
+        write(outcome.output);
+        if (!outcome.output.endsWith("\n")) write("\n");
+      }
+    };
+    show(lightOutcome);
+    show(heavyOutcome);
+    if (alone.length > 0) {
+      const serialStep = buildTestStep(
+        "serial",
+        alone.sort(),
+        1,
+        join(reports, "serial.xml"),
+        preload,
+      );
+      const serialOutcome = await run(serialStep, context);
+      show(serialOutcome);
+    }
+    const leftovers = leftoverEntries(scratch, testsRoot);
+    if (leftovers.total > 0) {
+      for (const line of leftovers.lines) writeError(`${line}\n`);
+      exitCode = 70;
+    }
+    return { exitCode, tests };
+  } finally {
+    removeScratch(reports);
+    removeScratch(scratch);
+  }
+}
+
 /**
  * Runs the server test suite and returns its result and test times. This is
- * the one place where `bun test` is called, so the steps it runs can change
+ * the one place where the test steps are started, so the schedule can change
  * here without touching the rest of the check.
  */
 export async function runServerSuite(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<ServerSuiteOutcome> {
-  const directory = mkdtempSync(join(tmpdir(), "operad-check-"));
-  const report = join(directory, "server-tests.xml");
-  try {
-    const child = Bun.spawn(
-      [
-        "bun",
-        "test",
-        "--timeout",
-        "30000",
-        "--reporter=junit",
-        `--reporter-outfile=${report}`,
-      ],
-      {
-        cwd,
-        env: stringEnv(env),
-        stdin: "ignore",
-        stdout: "inherit",
-        stderr: "inherit",
-      },
-    );
-    const exitCode = await child.exited;
-    let tests: TestTime[] = [];
-    try {
-      tests = parseJunit(readFileSync(report, "utf8"));
-    } catch {
-      // A run stopped before writing its report still reports its result.
-    }
-    return { exitCode, tests };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  const outcome = await runTests({ cwd, env });
+  return { exitCode: outcome.exitCode, tests: outcome.tests };
 }
 
 export type ServerSuiteRunner = (

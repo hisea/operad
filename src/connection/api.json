@@ -436,7 +436,7 @@
           "title": { "type": "string" },
           "owner": { "$ref": "#/components/schemas/Owner" },
           "state": { "$ref": "#/components/schemas/TaskState" },
-          "reason": { "type": "string", "description": "Why a queued or pending task waits, in one line." },
+          "reason": { "type": "string", "description": "Why a task waits, in one line." },
           "step": { "$ref": "#/components/schemas/TaskStep" },
           "queue": { "type": "string" },
           "model": { "type": "string" },

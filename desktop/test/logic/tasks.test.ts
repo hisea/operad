@@ -61,6 +61,22 @@ describe("taskActions", () => {
     } as const;
     expect(taskNote(task)).toBe("in review");
   });
+
+  test("a working task shows its reason beside the step when present", () => {
+    const task = {
+      id: "t",
+      owner: { type: "project", id: "p" },
+      state: "working",
+      step: "check",
+      reason: 'queue "checks" is full',
+      queue: "default",
+      chat: "t",
+      createdAt: 1,
+      updatedAt: 1,
+    } as const;
+    expect(taskNote(task)).toBe('Running checks, queue "checks" is full');
+    expect(taskStateLine(task)).toBe('Running checks, queue "checks" is full');
+  });
 });
 
 describe("taskStateLine", () => {
@@ -78,6 +94,9 @@ describe("taskStateLine", () => {
   test("says the state once: step word while working, state and reason otherwise", () => {
     expect(taskStateLine(sample("working", { step: "work" }))).toBe("Working");
     expect(taskStateLine(sample("working", { step: "check" }))).toBe("Running checks");
+    expect(taskStateLine(sample("working", { step: "merge", reason: 'queue "checks" is full' }))).toBe(
+      'Merging, queue "checks" is full',
+    );
     expect(taskStateLine(sample("working"))).toBe("Working");
     expect(taskStateLine(sample("pending", { reason: "waiting for acceptance" }))).toBe("Pending, waiting for acceptance");
     expect(taskStateLine(sample("pending"))).toBe("Pending");

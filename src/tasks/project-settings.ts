@@ -135,6 +135,8 @@ export interface ProjectSettings {
   readonly prepare?: readonly string[] | undefined;
   /** The default checks a task gets when it names none. */
   readonly checks?: readonly CheckCommand[] | undefined;
+  /** The queue the project's check runs take a place in; absent means no bound. */
+  readonly checksQueue?: string | undefined;
   /** The check of the merged main branch and how many tasks it covers at once. */
   readonly mergedCheck?: MergedCheckSettings | undefined;
   /** Automatic reviews: the queue and how many rounds with majors to try. */
@@ -342,6 +344,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     mergedCheck: settings.mergedCheck ?? defaults.mergedCheck,
     queues,
     defaultQueue,
+    ...(settings.checksQueue === undefined ? {} : { checksQueue: settings.checksQueue }),
     ...(settings.review === undefined
       ? {}
       : {
@@ -604,21 +607,10 @@ function queuesOf(raw: Record<string, unknown>): {
       }
     }
     const rawAgents = queue["agents"];
-    const extended = Object.keys(raw).some(
-      (key) =>
-        key !== "$schema" &&
-        key !== "name" &&
-        key !== "queues" &&
-        key !== "defaultQueue" &&
-        key !== "review" &&
-        key !== "acceptByPerson",
-    );
     let agents: QueueAgentEntry[] = [];
-    if (rawAgents === undefined && extended) {
-      agents = [...DEFAULT_AGENT_NAMES];
-    } else {
-      if (!Array.isArray(rawAgents) || rawAgents.length === 0) {
-        fail(`${at}.agents`, "must be a non-empty list of agent names");
+    if (rawAgents !== undefined) {
+      if (!Array.isArray(rawAgents)) {
+        fail(`${at}.agents`, "must be a list of agent names");
       }
       const seen = new Set<string>();
       for (const [index, item] of rawAgents.entries()) {
@@ -704,6 +696,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     "integration",
     "queues",
     "defaultQueue",
+    "checksQueue",
     "review",
     "doneBy",
     "done",
@@ -834,6 +827,17 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
   }
 
   const { queues, defaultQueue } = queuesOf(raw);
+  const defaultQueueConfig = queues[defaultQueue];
+  if (defaultQueueConfig !== undefined && defaultQueueConfig.agents.length === 0) {
+    fail("defaultQueue", `"${defaultQueue}" is a queue with no agents`);
+  }
+  let checksQueue: string | undefined;
+  if (raw["checksQueue"] !== undefined) {
+    checksQueue = nonEmpty(raw["checksQueue"], "checksQueue");
+    if (queues[checksQueue] === undefined) {
+      fail("checksQueue", `"${checksQueue}" is not one of the project's queues`);
+    }
+  }
   let review: ReviewSettings | undefined;
   if (raw["review"] !== undefined) {
     if (!isRecord(raw["review"])) fail("review", "must be an object");
@@ -850,6 +854,9 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
         : positiveInteger(given["rounds"], "review.rounds");
     if (queues[queue] === undefined) {
       fail("review.queue", `"${queue}" is not one of the project's queues`);
+    }
+    if (queues[queue]?.agents.length === 0) {
+      fail("review.queue", `"${queue}" is a queue with no agents`);
     }
     let acceptWhenClean = false;
     if (given["acceptWhenClean"] !== undefined) {
@@ -871,6 +878,7 @@ export function validateProjectSettings(value: unknown): ResolvedProjectSettings
     mergedCheck: mergedCheckOf(raw),
     queues,
     defaultQueue,
+    ...(checksQueue === undefined ? {} : { checksQueue }),
     ...(review === undefined ? {} : { review }),
     doneBy,
     ...(openerMayAccept ? { openerMayAccept: true } : {}),

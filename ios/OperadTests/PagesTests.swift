@@ -71,6 +71,8 @@ final class PagesTests: XCTestCase {
     func testATaskShowsItsReasonWhenQueuedOrPendingAndItsStepWhenWorking() {
         XCTAssertEqual(TaskStateLine.detail(state: .working, reason: nil, step: .check), Words.step(.check))
         XCTAssertEqual(TaskStateLine.detail(state: .working, reason: nil, step: .review), "in review")
+        XCTAssertEqual(TaskStateLine.detail(state: .working, reason: "queue \"checks\" is full", step: .check), "check, queue \"checks\" is full")
+        XCTAssertEqual(TaskStateLine.detail(state: .working, reason: "queue \"checks\" is full", step: .merge), "merge, queue \"checks\" is full")
         XCTAssertEqual(Words.step(.review), "in review")
         XCTAssertEqual(TaskStateLine.detail(state: .pending, reason: "the review is clean", step: nil), "the review is clean")
         XCTAssertEqual(TaskStateLine.detail(state: .queued, reason: "waits for t1", step: nil), "waits for t1")

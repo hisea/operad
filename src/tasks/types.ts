@@ -294,9 +294,21 @@ export interface CheckRunResult {
   readonly reason?: string | undefined;
 }
 
+/** How a check run tells its task that it waits for a place and then starts. */
+export interface CheckWaitHooks {
+  /** The reason the task waits, in the same line a full queue already says. */
+  readonly onWait?: (reason: string) => void;
+  /** The place is taken and the command is about to start. */
+  readonly onStart?: () => void;
+}
+
 /** Runs a task's checks; the projects module supplies the real one later. */
 export interface TaskCheckRunner {
-  run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> | CheckRunResult;
+  run(
+    task: Task,
+    signal?: AbortSignal,
+    wait?: CheckWaitHooks,
+  ): Promise<CheckRunResult> | CheckRunResult;
 }
 
 export type MergeRunResult =
@@ -315,6 +327,7 @@ export interface TaskMerger {
     task: Task,
     signal: AbortSignal,
     commit: () => void,
+    wait?: CheckWaitHooks,
   ): Promise<MergeRunResult> | MergeRunResult;
 }
 

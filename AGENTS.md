@@ -84,9 +84,16 @@ main branch, sorts the changed files into documents, desktop, phone and server
 (an unknown path is server), and prints the counts and what it will run and
 skip. It always runs `bun install --frozen-lockfile`, `bunx tsc -b` and
 `bun run lint` (no-explicit-any, ban-ts-comment, no-non-null-assertion,
-no-floating-promises). A server change runs the whole `bun test` suite and, for
-shared or generated files, the desktop and phone checks too; a desktop change
-runs `bash scripts/verify-desktop.sh`; a phone change runs
+no-floating-promises). A server change runs the whole test suite and, for
+shared or generated files, the desktop and phone checks too; the suite runs
+as two steps started together: the light tests (`test/` without
+`test/heavy/`) in `OPERAD_TEST_PARALLEL` worker processes (default 2) and
+`test/heavy/` in `OPERAD_TEST_HEAVY_PARALLEL` worker processes (default 8).
+Tests that cannot run in parallel (`SERIAL_TEST_FILES`: `test/heavy/serve-launchd.test.ts` installs and unloads a real LaunchAgent; `test/agents/*/real-*.test.ts` drive the machine's real agent CLIs and provider network) run in a third, serial step after them. Every test file gets its
+own temporary folder through `scripts/test/per-file-tmpdir.ts`, and an entry
+left in one fails the check. Both steps' output is printed whole so every
+`(fail) …` line stays readable, and a failed step fails the check. A desktop
+change runs `bash scripts/verify-desktop.sh`; a phone change runs
 `bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
 a documents-only change runs no suite. When the base or difference cannot be
 found, or `OPERAD_CHECK_ALL=1` is set, it runs everything. A server test run
