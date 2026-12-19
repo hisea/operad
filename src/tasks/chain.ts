@@ -341,8 +341,8 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 }
 
 /**
- * The chain stored when a project task opens. Anything but the generated
- * default is refused: the runner does not follow it yet.
+ * The chain stored when a project task opens. Only the default and read-only
+ * agent links before one changing agent and the default tail are accepted.
  */
 export function openingChain(
   settings: ProjectSettings,
@@ -360,6 +360,19 @@ export function openingChain(
     if (error instanceof ProjectSettingsError) throw new TaskRuleError(error.message);
     throw error;
   }
-  if (!chainEqual(expanded, generated)) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+  if (chainEqual(expanded, generated)) return expanded;
+  const work = expanded.findIndex((link) => link.doer === "agent" && link.changes);
+  const prefix = expanded.slice(0, work);
+  const changing = expanded[work];
+  if (
+    work < 1 ||
+    changing === undefined ||
+    changing.reviews ||
+    changing.commit !== undefined ||
+    !prefix.every((link) =>
+      link.doer === "agent" && !link.changes && !link.reviews && link.commit === undefined
+    ) ||
+    !chainEqual(expanded.slice(work + 1), generated.slice(1))
+  ) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
   return expanded;
 }

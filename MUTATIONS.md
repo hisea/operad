@@ -1651,3 +1651,5 @@ merge.
 | 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
+| 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
+| 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
