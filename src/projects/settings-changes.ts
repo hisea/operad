@@ -12,10 +12,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isMissingFile } from "../platform/support.ts";
-import type { JsonObject, Store } from "../store/index.ts";
+import type { Fact, JsonObject, Store } from "../store/index.ts";
 import { textHash } from "../tasks/settings-change.ts";
 
 export const SETTINGS_CHANGE_OBJECT_TYPE = "settings-change";
+
+/** The fact kind that indexes settings changes, so startup reads no other facts. */
+const SETTINGS_CHANGE_FACT = "projects:settings-change";
 
 /** Where a change is: waiting for the person, answered, written, or not written and why. */
 export type SettingsChangeState =
@@ -83,6 +86,17 @@ function encode(record: SettingsChangeRecord): JsonObject {
   };
 }
 
+function appendIndexFact(store: Store, record: SettingsChangeRecord): void {
+  store.append([
+    {
+      kind: SETTINGS_CHANGE_FACT,
+      payload: { state: record.state },
+      cause: `projects:settings-change-${record.state}`,
+      object: { type: SETTINGS_CHANGE_OBJECT_TYPE, id: record.id },
+    },
+  ]);
+}
+
 /** Stores a change that waits for the person. */
 export function recordSettingsChange(
   store: Store,
@@ -91,6 +105,7 @@ export function recordSettingsChange(
 ): SettingsChangeRecord {
   const record: SettingsChangeRecord = { ...input, state: "pending", createdAt: clock() };
   store.insert(SETTINGS_CHANGE_OBJECT_TYPE, record.id, encode(record), "projects:settings-change-proposed");
+  appendIndexFact(store, record);
   return record;
 }
 
@@ -100,19 +115,47 @@ export function getSettingsChange(store: Store, id: string): SettingsChangeRecor
   return stored === undefined ? undefined : decode(id, stored.data);
 }
 
+function isState(value: unknown): value is SettingsChangeState {
+  return (
+    value === "pending" ||
+    value === "approved" ||
+    value === "applied" ||
+    value === "declined" ||
+    value === "out-of-date" ||
+    value === "expired"
+  );
+}
+
+function indexedState(fact: Fact): { readonly id: string; readonly state: SettingsChangeState } | undefined {
+  if (fact.object?.type !== SETTINGS_CHANGE_OBJECT_TYPE) return undefined;
+  const payload = fact.payload;
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return undefined;
+  const state = payload["state"];
+  return isState(state) ? { id: fact.object.id, state } : undefined;
+}
+
+function lastIndexedStates(store: Store): Map<string, SettingsChangeState> {
+  const states = new Map<string, SettingsChangeState>();
+  for (const fact of store.readSync({ kinds: [SETTINGS_CHANGE_FACT] })) {
+    const indexed = indexedState(fact);
+    if (indexed !== undefined) states.set(indexed.id, indexed.state);
+  }
+  return states;
+}
+
+function byId(left: SettingsChangeRecord, right: SettingsChangeRecord): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
 /** Every change in a state, oldest id first. */
 export function listSettingsChanges(store: Store, state: SettingsChangeState): readonly SettingsChangeRecord[] {
   const found: SettingsChangeRecord[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = store.list(SETTINGS_CHANGE_OBJECT_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 500 });
-    for (const object of page.objects) {
-      const record = decode(object.id, object.data);
-      if (record?.state === state) found.push(record);
-    }
-    if (page.next === undefined) return found;
-    cursor = page.next;
+  for (const [id, indexed] of lastIndexedStates(store)) {
+    if (indexed !== state && indexed !== "pending" && indexed !== "approved") continue;
+    const record = getSettingsChange(store, id);
+    if (record?.state === state) found.push(record);
   }
+  return found.sort(byId);
 }
 
 /** The change a question of a chat asks about, while it waits for the person. */
@@ -132,12 +175,16 @@ function move(
   to: SettingsChangeState,
   clock: () => number,
 ): boolean {
-  return store.update(
+  const changed = store.update(
     SETTINGS_CHANGE_OBJECT_TYPE,
     id,
     (data) => (data["state"] === from ? { ...data, state: to, decidedAt: clock() } : undefined),
     `projects:settings-change-${to}`,
   );
+  if (!changed) return false;
+  const record = getSettingsChange(store, id);
+  if (record !== undefined) appendIndexFact(store, record);
+  return true;
 }
 
 /** What deciding a change did. */
@@ -223,10 +270,18 @@ export interface RecoveredSettingsChange {
  */
 export function recoverSettingsChanges(deps: SettingsChangeDeps): readonly RecoveredSettingsChange[] {
   const clock = deps.clock ?? Date.now;
-  for (const record of listSettingsChanges(deps.store, "pending")) {
+  const pending: SettingsChangeRecord[] = [];
+  const approved: SettingsChangeRecord[] = [];
+  for (const [id, indexed] of lastIndexedStates(deps.store)) {
+    if (indexed !== "pending" && indexed !== "approved") continue;
+    const record = getSettingsChange(deps.store, id);
+    if (record?.state === "pending") pending.push(record);
+    else if (record?.state === "approved") approved.push(record);
+  }
+  for (const record of pending.sort(byId)) {
     move(deps.store, record.id, "pending", "expired", clock);
   }
-  return listSettingsChanges(deps.store, "approved").map((record) => ({
+  return approved.sort(byId).map((record) => ({
     record,
     outcome: finish(deps, record),
   }));

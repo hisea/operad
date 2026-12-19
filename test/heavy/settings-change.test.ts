@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
+  answerSettingsChange,
   FakeAdapter,
   getSettingsChange,
   openChats,
@@ -18,6 +19,8 @@ import {
   SETTINGS_TOOLS,
   textHash,
   type AgentsSettings,
+  type Fact,
+  type Store,
 } from "../../src/index.ts";
 import type { ToolContext } from "../../src/connection/tools.ts";
 import { hookTaskSaves, makeProject } from "../fixtures/runner-world.ts";
@@ -242,6 +245,152 @@ describe("a server killed between the answer and the write", () => {
       expect(recovered.map((item) => item.outcome)).toEqual(["applied"]);
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(getSettingsChange(store, "c")?.state).toBe("applied");
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("what starting reads", () => {
+  test("no settings change reads none of the chats, tasks or their facts", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      for (let index = 0; index < 300; index += 1) {
+        store.put(
+          "chat",
+          `chat-${index}`,
+          { agent: "fake", folder: "/work", access: {}, createdAt: 1, updatedAt: 1 },
+          "seed",
+        );
+        store.put("task", `task-${index}`, { state: "done" }, "seed");
+        store.append([
+          {
+            kind: "chat.message",
+            payload: { id: `m-${index}`, role: "person", text: "done", attachments: [] },
+            cause: "seed",
+            object: { type: "chat", id: `chat-${index}` },
+          },
+          {
+            kind: "task.finished",
+            payload: { state: "done" },
+            cause: "seed",
+            object: { type: "task", id: `task-${index}` },
+          },
+        ]);
+      }
+
+      let factsRead = 0;
+      let objectsRead = 0;
+      let listed = 0;
+      const counted: Store = {
+        append: (facts, options) => store.append(facts, options),
+        read: (options) => {
+          const inner = store.read(options);
+          return (async function* (): AsyncGenerator<Fact> {
+            for await (const fact of inner) {
+              factsRead += 1;
+              yield fact;
+            }
+          })();
+        },
+        readSync: (options) => {
+          const facts = store.readSync(options);
+          factsRead += facts.length;
+          return facts;
+        },
+        watch: (listener, options) => store.watch(listener, options),
+        lastSeq: () => store.lastSeq(),
+        put: (type, id, data, cause) => {
+          objectsRead += 1;
+          return store.put(type, id, data, cause);
+        },
+        insert: (type, id, data, cause) => {
+          objectsRead += 1;
+          return store.insert(type, id, data, cause);
+        },
+        update: (type, id, change, cause) => {
+          objectsRead += 1;
+          return store.update(type, id, change, cause);
+        },
+        get: (type, id) => {
+          objectsRead += 1;
+          return store.get(type, id);
+        },
+        list: (type, options) => {
+          const page = store.list(type, options);
+          listed += page.objects.length;
+          return page;
+        },
+        remove: (type, id, cause) => {
+          objectsRead += 1;
+          store.remove(type, id, cause);
+        },
+        close: () => store.close(),
+      };
+
+      const recovered = recoverSettingsChanges({
+        store: counted,
+        file: () => {
+          throw new Error("no file should be read when there is no settings change");
+        },
+      });
+      expect(recovered).toEqual([]);
+      expect(factsRead).toBe(0);
+      expect(objectsRead).toBe(0);
+      expect(listed).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a finished settings change is not read from its stored record", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const after = "x".repeat(10_000);
+      for (let index = 0; index < 100; index += 1) {
+        const id = `finished-${index}`;
+        const record = recordSettingsChange(store, {
+          id,
+          project: "p",
+          chat: "project-p",
+          beforeHash: textHash("before"),
+          after,
+        });
+        answerSettingsChange({ store, file: () => join(root, "none") }, record, false);
+      }
+
+      let objectsRead = 0;
+      const counted: Store = {
+        append: (facts, options) => store.append(facts, options),
+        read: (options) => store.read(options),
+        readSync: (options) => store.readSync(options),
+        watch: (listener, options) => store.watch(listener, options),
+        lastSeq: () => store.lastSeq(),
+        put: (type, id, data, cause) => store.put(type, id, data, cause),
+        insert: (type, id, data, cause) => store.insert(type, id, data, cause),
+        update: (type, id, change, cause) => store.update(type, id, change, cause),
+        get: (type, id) => {
+          objectsRead += 1;
+          return store.get(type, id);
+        },
+        list: (type, options) => {
+          const page = store.list(type, options);
+          objectsRead += page.objects.length;
+          return page;
+        },
+        remove: (type, id, cause) => store.remove(type, id, cause),
+        close: () => store.close(),
+      };
+      const recovered = recoverSettingsChanges({
+        store: counted,
+        file: () => {
+          throw new Error("no file should be read for a finished settings change");
+        },
+      });
+      expect(recovered).toEqual([]);
+      expect(objectsRead).toBe(0);
     } finally {
       store.close();
     }
