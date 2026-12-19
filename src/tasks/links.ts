@@ -3,9 +3,10 @@
  * it. Pure functions over a task record: no I/O and no service fields.
  */
 
-import type { ChainLink } from "./chain.ts";
+import { openingChain, type ChainLink } from "./chain.ts";
+import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
-import type { Task, TaskStep } from "./types.ts";
+import type { OpenTaskInput, Task, TaskRules, TaskStep } from "./types.ts";
 
 /** How a link ended. `open` is the one link that is running now. */
 export type TaskLinkState =
@@ -276,4 +277,172 @@ export function beginStepLink(
   if (step === "check") return beginCheckLink(task, at);
   if (step === "review") return beginReviewLink(task, at, reviewTaskId, reviewCommit);
   return task;
+}
+/** The newer of two tasks by creation order, used to pick the latest review. */
+export function newerTask(candidate: Task, latest: Task): boolean {
+  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
+    return candidate.createdOrder > latest.createdOrder;
+  }
+  if (candidate.createdAt !== latest.createdAt) {
+    return candidate.createdAt > latest.createdAt;
+  }
+  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
+}
+
+/** The latest automatic review task of a task. */
+export function latestAutomaticReviewOf(
+  tasks: Iterable<Task>,
+  taskId: string,
+): Task | undefined {
+  let latest: Task | undefined;
+  for (const candidate of tasks) {
+    if (candidate.review?.of !== taskId || candidate.reviewAutomatic !== true) continue;
+    if (latest === undefined || newerTask(candidate, latest)) latest = candidate;
+  }
+  return latest;
+}
+
+/** A task that waits for a person, with its review fields cleared. */
+export function waitingForReview(task: Task, now: number, reason: string): Task {
+  return {
+    ...task,
+    state: "pending",
+    step: undefined,
+    reason,
+    agent: undefined,
+    agentModel: undefined,
+    mergingRevision: undefined,
+    updatedAt: now,
+  };
+}
+
+/** The chain fixed at opening. A bot task and a review task have none. */
+export function chainForNewTask(
+  input: OpenTaskInput,
+  settings: ProjectSettings | undefined,
+  rules: TaskRules,
+): ReturnType<typeof openingChain> | undefined {
+  if (input.owner.type !== "project" || input.review !== undefined) return undefined;
+  const base =
+    settings ?? {
+      defaultQueue: rules.queue,
+      queues: {},
+      checks: [...rules.checks],
+    };
+  return openingChain(base, input.kind, rules.queue);
+}
+
+/** The working records whose open link a server restart stops and replaces. */
+export function restartedTaskLinks(
+  tasks: ReadonlyMap<string, Task>,
+  clock: () => number,
+): readonly Task[] {
+  const now = clock();
+  const changed: Task[] = [];
+  for (const task of tasks.values()) {
+    if (!hasTaskLinks(task) || task.state !== "working") continue;
+    if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
+    const review =
+      task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;
+    const next = restartLinks(task, now, review?.id, review?.review?.commit);
+    if (next !== task) changed.push(next);
+  }
+  return changed;
+}
+
+/** A pending task whose open review restores to working at the review step. */
+export function beginRestoredReviewLink(
+  task: Task,
+  now: number,
+  latest: Task | undefined,
+): Task {
+  const moved: Task = {
+    ...task,
+    state: "working",
+    step: "review",
+    reason: undefined,
+    agent: undefined,
+    agentModel: undefined,
+    mergingRevision: undefined,
+    updatedAt: now,
+  };
+  return beginReviewLink(moved, now, latest?.id, latest?.review?.commit);
+}
+
+function restoredReviewEnd(latest: Task | undefined): Exclude<TaskLinkState, "open"> {
+  if (latest === undefined) return "failed";
+  if (latest.state === "closed") return "stoppedByPerson";
+  if (latest.state === "pending") return "failed";
+  if (latest.state === "done" && latest.reviewCancelled === true) return "stoppedByPerson";
+  return "failed";
+}
+
+/** A review-step task restored to pending, ending its open review link for that reason. */
+export function reviewRestoredWait(
+  task: Task,
+  now: number,
+  reason: string,
+  latest: Task | undefined,
+): Task {
+  return endOpenLink(
+    waitingForReview(task, now, reason),
+    now,
+    restoredReviewEnd(latest),
+  );
+}
+
+/** The link changes of a reply to a working task: return, stop, or continue its open link. */
+export function replyLinks(
+  before: Task,
+  after: Task,
+  now: number,
+  fromPersonOrOpener: boolean,
+): Task {
+  if (before.state !== "working") return after;
+  if (before.step === "review") {
+    const cause: LinkReturnCause = fromPersonOrOpener ? "person" : "failure";
+    const target = returnTargetLinkNumber(before, cause);
+    return endOpenLink(after, now, "returned", {
+      returnedBy: cause,
+      ...(target === undefined ? {} : { returnedTo: target }),
+    });
+  }
+  if (before.step === "check") {
+    const target = returnTargetLinkNumber(before, "person");
+    const ended = endOpenLink(after, now, "returned", {
+      returnedBy: "person",
+      ...(target === undefined ? {} : { returnedTo: target }),
+    });
+    return after.step === "work" ? beginWorkLink(ended, now) : ended;
+  }
+  const preparing = before.step === "prepare" || before.prepareAgain === true;
+  if (before.step === "work" && preparing) {
+    return endOpenLink(after, now, "stoppedByPerson");
+  }
+  return after;
+}
+
+/** The link changes of running checks again outside a pending task. */
+export function recheckLinks(before: Task, next: Task, now: number): Task {
+  if (before.state === "pending") return next;
+  const ended = before.step === "check" ? endOpenLink(next, now, "stoppedByPerson") : next;
+  return beginCheckLink(ended, now);
+}
+
+/** The link changes of a failed check: return to the code link, or fail and wait. */
+export function linkFailedCheck(
+  before: Task,
+  next: Task,
+  now: number,
+  commit?: string,
+): Task {
+  const returning = next.state === "working";
+  const target = returning ? returnTargetLinkNumber(before, "failure") : undefined;
+  const ended = endOpenLink(next, now, returning ? "returned" : "failed", {
+    ...(commit === undefined ? {} : { commit }),
+    ...(returning ? { returnedBy: "failure" as const } : {}),
+    ...(target === undefined ? {} : { returnedTo: target }),
+  });
+  if (returning && next.step === "work") return beginWorkLink(ended, now);
+  return ended;
 }
