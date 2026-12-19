@@ -259,7 +259,9 @@ export type ChatRow =
       readonly first: boolean;
     }
   | { readonly kind: "output"; readonly key: string; readonly text: string; readonly index: number; readonly pieces: readonly Piece[] }
-  | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion };
+  | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
+  /** The working line of a running task: after the last message, a view of its own that reads the chat itself. */
+  | { readonly kind: "working"; readonly key: string };
 
 /** What sits at the chat's foot: the open question(s) while any wait for an answer, otherwise the message field. */
 export type ChatFootKind = "question" | "message";
@@ -306,6 +308,8 @@ export function chatRows(view: ChatView): readonly ChatRow[] {
     rows.push({ kind: "output", key: "output", text: view.output, index: view.messages.length, pieces: livePieces(view.steps, view.output) });
   }
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
+  // A running task whose words are not arriving ends with the working line (the caret stands for it otherwise).
+  if (view.task?.state === "working" && view.output === "") rows.push({ kind: "working", key: "working" });
   return rows.reverse();
 }
 
@@ -326,6 +330,7 @@ export function reuseRows(previous: readonly ChatRow[], next: readonly ChatRow[]
       return old.text === row.text && old.index === row.index && pieces === old.pieces ? old : { ...row, pieces };
     }
     if (old.kind === "ended" && row.kind === "ended") return old.ended === row.ended ? old : row;
+    if (old.kind === "working" && row.kind === "working") return old;
     return row;
   });
   return rows.length === previous.length && rows.every((row, index) => row === previous[index]) ? previous : rows;

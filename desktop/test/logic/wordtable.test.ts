@@ -87,3 +87,10 @@ describe("no module keeps a word it read when it loaded", () => {
     expect(kept).toEqual([]);
   });
 });
+
+test("the working line's words in Chinese are the ones the owner approved", () => {
+  const zh = WORD_TABLES["zh-Hans"];
+  expect([zh.thinking, zh.reading, zh.searching, zh.editing, zh.running, zh.states.working]).toEqual(["思考中", "读取", "搜索", "编辑", "运行", "工作中"]);
+  // `fontReading` (阅读) is another key from the working line's Reading.
+  expect(zh.fontReading).toBe("阅读");
+});

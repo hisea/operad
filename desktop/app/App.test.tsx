@@ -60,6 +60,8 @@ interface World {
   done: (body: string) => StubResponse;
   /** Optional custom StubResponse handler for `POST /v1/chats/<id>/messages`. */
   sendMessage?: (chatId: string, body: string) => StubResponse;
+  /** Whether the server refuses an answer to a question. */
+  refuseAnswer: boolean;
   readonly sentDone: string[];
   readonly sentClose: string[];
   /** What the person answers when asked about this computer's server, and how often they were asked. */
@@ -91,6 +93,7 @@ function world(): World {
     chatResponses: new Map(),
     streams: new Map(),
     chatStreams: new Map(),
+    refuseAnswer: false,
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
@@ -240,6 +243,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`POST ${origin}/v1/chats/*/questions/*/answer`]: guard((request) => {
       const parts = request.url.split("/");
       w.answers.push(request.body ?? "");
+      if (w.refuseAnswer) return { status: 409, body: { message: "The question is closed." } };
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
@@ -263,6 +267,7 @@ async function openApp(
     readonly platform?: "macos" | "linux" | "windows";
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
+    readonly reducedMotion?: boolean;
   } = {},
 ) {
   const app = await open("./App.tsx", {
@@ -271,6 +276,7 @@ async function openApp(
     width: options.width ?? 1280,
     height: 800,
     colorScheme: options.colorScheme ?? "light",
+    ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
@@ -3670,4 +3676,154 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   await app.press("id:nav:inbox");
   await app.waitFor("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(316);
+});
+
+const PAST_HEX = { light: "#7e7e88ff", dark: "#85858fff", paper: "#2b2722ff", "paper-dark": "#e8e0d4ff" } as const;
+const STEP_HEX = { light: "#35569eff", dark: "#8faef0ff", paper: "#aa7520ff", "paper-dark": "#e3b34fff" } as const;
+
+for (const theme of FOUR) {
+  test(`${theme.id}: finished bars are past, and a done task is four past bars`, async () => {
+    const w = themed(theme.choice);
+    w.tasks = [task("w1", "working", { title: "Working one", step: "work" }), task("d1", "done", { title: "Done one" })];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:group:working");
+    expect(app.count("id:bar:done")).toBe(1);
+    expect(app.viewStyle("id:bar:done")?.backgroundColor).toBe(PAST_HEX[theme.id]);
+    expect(app.viewStyle("id:bar:now")?.backgroundColor).toBe(STEP_HEX[theme.id]);
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:d1");
+    expect(app.count("id:task:d1 >> id:bar:done")).toBe(4);
+  });
+}
+
+test("ten pulsing rows run their pulse natively without view commits, and reduced motion draws them still", async () => {
+  const tasks = Array.from({ length: 10 }, (_, index) => task(`p${index + 1}`, "working", { title: `Working ${index + 1}`, step: "work" }));
+  const w = running();
+  w.tasks = tasks;
+  const app = await openApp(w, { time: 0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:p10");
+  expect(app.count("id:bar:now")).toBe(10);
+  const before = app.workCounts();
+  await app.clock?.runFor(1600);
+  const after = app.workCounts();
+  expect(after.commits).toBe(before.commits);
+  expect(after.ops).toBe(before.ops);
+  expect(app.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
+
+  const calmWorld = running();
+  calmWorld.tasks = tasks;
+  const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
+  await calm.press("id:nav:tasks");
+  await calm.waitFor("id:task:p10");
+  const calmBefore = calm.workCounts();
+  await calm.clock?.runFor(1600);
+  const calmAfter = calm.workCounts();
+  expect(calmAfter.commits).toBe(calmBefore.commits);
+  expect(calm.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
+});
+
+const ASKING_PAGES = [
+  { name: "Tasks", nav: "id:nav:tasks", row: "id:task:t2" },
+  { name: "the project list", nav: "id:nav:project:p1", row: "id:row:t2" },
+  { name: "the bot list", nav: "id:nav:bot:b1", row: "id:row:t2" },
+] as const;
+
+for (const page of ASKING_PAGES) {
+  test(`a working task with an open question stands still on ${page.name}, and moves again once it is answered`, async () => {
+    const w = running();
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+    w.tasks = [asked];
+    w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+    const app = await openApp(w);
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    // The steps' busy state is the pulse: false while the question waits, true once answered.
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(false);
+
+    await app.press("id:nav:inbox");
+    await app.waitFor("id:question-card:q1");
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(true);
+  });
+}
+
+for (const page of ASKING_PAGES) {
+  test(`a question answered in the task's chat leaves the held inbox at once: ${page.name} and the bar move without another read`, async () => {
+    const w = running();
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+    w.tasks = [asked];
+    w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+    w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+    let reads = 0;
+    w.inboxResponse = () => {
+      reads += 1;
+      return { body: { items: w.inbox } };
+    };
+    const app = await openApp(w);
+    await app.waitUntil(() => w.trays.at(-1) === "1");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t2");
+    await app.press("id:open:t2");
+    await app.waitFor("id:question-card:q1");
+    const readsBefore = reads;
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+    await app.waitUntil(() => w.trays.at(-1) === "");
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(true);
+    expect(reads).toBe(readsBefore);
+  });
+}
+
+function askedWorld() {
+  const w = running();
+  const asked = task("t2", "working", { title: "Keep going", step: "work" });
+  const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+  w.tasks = [asked];
+  w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+  w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+  return w;
+}
+
+test("a question that ends in an opened chat leaves the held inbox at once", async () => {
+  const w = askedWorld();
+  w.chatStreams.set("chat-t2", {
+    body: "",
+    open: true,
+    parts: [{ delay: 1000, body: `id: 2\ndata: ${JSON.stringify({ type: "question-end", question: "q1", reason: "closed" })}\n\n` }],
+  });
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+  await app.clock?.runFor(1000);
+  await app.waitFor("id:question-card:q1", { state: "gone" });
+  await app.waitUntil(() => w.trays.at(-1) === "");
+});
+
+test("a refused answer keeps the question in the held inbox", async () => {
+  const w = askedWorld();
+  w.refuseAnswer = true;
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitFor("id:question-card:q1");
+  expect(w.trays.at(-1)).toBe("1");
 });

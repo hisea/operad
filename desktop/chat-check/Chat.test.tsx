@@ -60,12 +60,17 @@ interface Drawing {
   readonly draw: (source: string) => string;
 }
 
-async function openChat(w: World, drawing?: Drawing, viewport?: { readonly width?: number; readonly height?: number }) {
+async function openChat(
+  w: World,
+  drawing?: Drawing,
+  viewport?: { readonly width?: number; readonly height?: number; readonly time?: number; readonly reducedMotion?: boolean },
+) {
   const app = await open("./App.tsx", {
     platform: "macos",
     ...(viewport?.width === undefined ? {} : { width: viewport.width }),
     ...(viewport?.height === undefined ? {} : { height: viewport.height }),
-    clock: {},
+    ...(viewport?.reducedMotion === undefined ? {} : { reducedMotion: viewport.reducedMotion }),
+    clock: viewport?.time === undefined ? {} : { time: viewport.time },
     ...(drawing === undefined
       ? {}
       : {
@@ -1379,4 +1384,128 @@ test("without numbers the field has no ring, and over the window the ring shows 
   const over = await openChat(world(chat({ model: "opus", context: { used: 130_000, window: 100_000 } })));
   await over.app.waitFor("id:context-ring");
   expect(over.app.accessibility("id:context-ring")?.label).toBe("Context used: 100%");
+});
+
+test("an opened running task ends with a working line: action, object and time, hidden while words arrive and when not running", async () => {
+  const running = task("working", { step: "work" });
+  const w = world(chat({ kind: "task", owner: "t9", task: running }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }],
+    },
+  });
+  const { app, push } = await openChat(w, undefined, { time: 1_000_000 });
+  await app.waitFor("id:working-line");
+  // Under the last message, above the message field, in the reading column; the dot is 6px in step.
+  const line = app.layout("id:working-line");
+  const last = app.layout("id:message:m1");
+  const field = app.layout("id:message-field");
+  const dot = app.layout("id:working-dot");
+  expect(line !== null && last !== null && field !== null && dot !== null).toBe(true);
+  if (line !== null && last !== null && field !== null && dot !== null) {
+    expect(line.y).toBeGreaterThan(last.y);
+    expect(line.y).toBeLessThan(field.y);
+    expect(line.height).toBe(20);
+    expect(dot.width).toBe(6);
+    expect(dot.height).toBe(6);
+  }
+  expect(app.viewStyle("id:working-dot")?.backgroundColor).toBe("#35569eff");
+  expect(app.spanStyle("id:working-word >> text:Thinking").color).toBe("#4d4d56ff");
+  expect(app.spanStyle("id:working-word >> text:Thinking").fontSize).toBe(13);
+  expect(app.spanStyle("id:working-time >> text:2m 10s").color).toBe("#5b5b65ff");
+  expect(app.spanStyle("id:working-time >> text:2m 10s").fontSize).toBe(13);
+  expect(app.accessibility("id:working-line")).toMatchObject({ role: "status", label: "Thinking", name: "Thinking" });
+
+  // The latest tool call names the action and its object, shortened from the work tree; time keeps moving.
+  await push(1, { type: "item", index: 0, at: 0, item: step("Read", "/w/project/.operad-worktrees/t9/desktop/app/App.tsx", { result: "running" }) });
+  await app.waitUntil(() => app.texts().includes("Reading"));
+  expect(app.shows("id:working-object")).toBe(true);
+  expect(app.texts()).toContain("desktop/app/App.tsx");
+  expect(app.spanStyle("id:working-line >> text:desktop/app/App.tsx >> nth=0").fontFamily?.includes("JetBrains Mono")).toBe(true);
+  expect(app.spanStyle("id:working-line >> text:desktop/app/App.tsx >> nth=0").fontSize).toBe(12);
+  expect(app.spanStyle("id:working-line >> text:desktop/app/App.tsx >> nth=0").color).toBe("#5b5b65ff");
+  // The screen reader hears the action word only, not the file or the time.
+  expect(app.accessibility("id:working-line")).toMatchObject({ role: "status", label: "Reading", name: "Reading" });
+  await app.wait(1000);
+  await app.waitUntil(() => app.texts().includes("2m 11s"));
+  expect(app.accessibility("id:working-line")?.label).toBe("Reading");
+
+  // Words arriving take the place of the line (the caret stands for it).
+  await push(1, { type: "output", from: 0, text: "I am reading it." });
+  await app.waitFor("text:I am reading it.");
+  await app.waitFor("id:working-line", { state: "gone" });
+  await push(1, { type: "message", message: message("m2", "I am reading it.") }, "6");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:working-line");
+
+  // The check and review use the app's existing words, with no action.
+  await push(1, { type: "task", task: { ...running, step: "check" } }, "7");
+  await app.waitFor("text:Running checks");
+  expect(app.shows("id:working-line >> id:working-object")).toBe(false);
+  await push(1, { type: "task", task: { ...running, step: "review" } }, "8");
+  await app.waitFor("id:working-line >> text:in review");
+
+  // A task that is not running has no line.
+  await push(1, { type: "task", task: { ...running, state: "pending" } }, "9");
+  await app.waitFor("id:working-line", { state: "gone" });
+});
+
+test("a running task with a question open keeps its working line still under the question", async () => {
+  const running = task("working", { step: "work" });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, questions: [{ id: "q1", text: "Which one?", askedAt: 1 }] }));
+  const { app } = await openChat(w, undefined, { reducedMotion: true });
+  await app.waitFor("id:working-line");
+  expect(app.viewStyle("id:working-dot")?.opacity).toBe(1);
+  expect(app.shows("id:question-dock")).toBe(true);
+  expect(app.accessibility("id:working-line")?.role).toBe("status");
+});
+
+test("the working line is inside the scrolling list after the last message, follows the end, and scrolls away with it", async () => {
+  const running = task("working", { step: "work" });
+  const messages = Array.from({ length: 20 }, (_, index) =>
+    message(`m${index + 1}`, `Message ${index + 1}`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }),
+  );
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }],
+    },
+  });
+  const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 100_000 });
+  await app.waitFor("id:working-line");
+  expect(app.shows("id:messages >> id:working-line")).toBe(true);
+  const line = app.layout("id:working-line");
+  const last = app.layout("id:message:m20");
+  expect(line !== null && last !== null && line.y > last.y).toBe(true);
+  expect(line?.clipped).toBe(false);
+
+  // At the end, a new message keeps the list at the end: the line stays visible under it.
+  await push(1, { type: "message", message: message("m21", "Newest") }, "6");
+  await app.waitFor("id:message:m21");
+  await app.waitFor("id:working-line");
+  expect(app.layout("id:working-line")?.clipped).toBe(false);
+
+  // Scrolled back, the line goes with the messages and comes back at the end.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => {
+    const now = app.layout("id:working-line");
+    return now === null || now.clipped;
+  });
+  await app.scroll("id:messages", 100_000);
+  await app.waitUntil(() => app.layout("id:working-line")?.clipped === false);
+  expect(app.accessibility("id:working-line")?.role).toBe("status");
 });

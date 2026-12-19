@@ -4,7 +4,7 @@ import { applyEvent, chatView } from "../../src/logic/chatstate";
 import { chatRows, reuseRows } from "../../src/logic/chatpage";
 import { perFrame, type Schedule } from "../../src/logic/frames";
 import { reusePieces, livePieces, type LiveStep, type Step } from "../../src/logic/transcript";
-import { chat, message } from "../fake";
+import { chat, message, task } from "../fake";
 
 /** A clock of frames: a request waits until `frame()` is called. */
 function frames() {
@@ -123,5 +123,27 @@ describe("pieces and rows that did not change", () => {
     const first = chatRows(view);
     const edited = chatView(chat({ messages: [message({ id: "m1", from: "person", text: "b" })] }));
     expect(reuseRows(first, chatRows(edited))[0]).not.toBe(first[0]);
+  });
+});
+
+describe("the working line's row", () => {
+  const working = task({ state: "working", step: "work" });
+  const messages = [message({ id: "m1", from: "person", text: "a" })];
+
+  test("stands at the bottom of a working task's rows while no words arrive, and nowhere else", () => {
+    const view = chatView(chat({ kind: "task", owner: "t1", task: working, messages }));
+    expect(chatRows(view).map((row) => row.kind)).toEqual(["working", "message"]);
+    const writing = applyEvent(view, { data: { type: "output", from: 0, text: "Hi" } });
+    expect(chatRows(writing).some((row) => row.kind === "working")).toBe(false);
+    expect(chatRows(chatView(chat({ messages }))).some((row) => row.kind === "working")).toBe(false);
+  });
+
+  test("is the same row after every event that does not change it, so its own view stays and the finished rows stay", () => {
+    const view = chatView(chat({ kind: "task", owner: "t1", task: working, messages }));
+    const first = chatRows(view);
+    const step = { data: { type: "item", index: 0, at: 0, item: { kind: "tool", name: "Read", summary: "a.ts", result: "running" } } } as StreamEvent<ChatEvent>;
+    const second = reuseRows(first, chatRows(applyEvent(view, step)));
+    expect(second.find((row) => row.kind === "working")).toBe(first.find((row) => row.kind === "working"));
+    expect(second.find((row) => row.kind === "message")).toBe(first.find((row) => row.kind === "message"));
   });
 });

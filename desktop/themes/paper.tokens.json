@@ -34,7 +34,7 @@
     },
     "ink": {
       "$value": "#2B2722",
-      "$description": "Titles, body text, finished steps. Reads on ground, sheet, fill, hov, tint and errbg."
+      "$description": "Titles and body text. Reads on ground, sheet, fill, hov, tint and errbg."
     },
     "mid": {
       "$value": "#54493E",
@@ -55,6 +55,10 @@
     "now": {
       "$value": "#9A4A2B",
       "$description": "What is selected or focused: the chosen option, the focus ring, links, code keywords. Reads on ground, sheet, fill and tint."
+    },
+    "past": {
+      "$value": "#2B2722",
+      "$description": "Finished steps. A bar color, 3:1 or better on the surfaces their bars stand on, not a text color. In both paper themes it is ink."
     },
     "step": {
       "$value": "#AA7520",
@@ -427,6 +431,10 @@
     "soft": {
       "$value": "0 0 0 1px rgba(60,40,20,.11),0 1px 2px rgba(60,40,20,.08),0 3px 8px rgba(60,40,20,.05),0 6px 20px rgba(20,20,30,.05)",
       "$description": "The larger soft shadow of the message field and the question card, and nowhere else: the lift shadow and a 6px 20px layer, as the boards draw them."
+    },
+    "pop": {
+      "$value": "0 0 0 1px rgba(60,40,20,.09),0 12px 32px rgba(60,40,20,.16)",
+      "$description": "Menus, popovers and dialogs only."
     }
   },
   "opacity": {

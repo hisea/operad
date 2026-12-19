@@ -182,6 +182,12 @@ const en = {
   refused: "refused",
   thinking: "Thinking",
 
+  // ADR 0002 D2: the working line's action words (owner, 2026-12-19).
+  reading: "Reading",
+  searching: "Searching",
+  editing: "Editing",
+  running: "Running",
+
   // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
   language: "Language",
@@ -343,6 +349,11 @@ const zhHans: Words = {
   refusedCount: (count) => `${count} 个被拒绝`,
   refused: "被拒绝",
   thinking: "思考中",
+
+  reading: "读取",
+  searching: "搜索",
+  editing: "编辑",
+  running: "运行",
 
   settings: "设置",
   language: "语言",
