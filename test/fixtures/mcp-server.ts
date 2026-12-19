@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import { FakeAdapter, openChats, openProjects, openStore, startMcpServer } from "../../src/index.ts";
 import { TOOLS, type ToolDefinition } from "../../src/connection/tools.ts";
+import { hookTaskSaves } from "./runner-world.ts";
 
 const [root, portText, variant] = process.argv.slice(2);
 if (root === undefined || portText === undefined) {
@@ -25,6 +26,7 @@ if (variant === "extra") {
 }
 
 const store = openStore({ path: join(root, "store.sqlite") });
+hookTaskSaves(store);
 const adapter = new FakeAdapter("fake");
 const chats = openChats({ store, adapters: [adapter] });
 const projects = openProjects({

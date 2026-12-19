@@ -22,7 +22,7 @@ import {
 } from "../../src/index.ts";
 import { runDoctor } from "../../src/cli/doctor.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
-import { AwaitedAdapter, commitFile, git, makeProject, until } from "../fixtures/runner-world.ts";
+import { AwaitedAdapter, commitFile, git, hookTaskSaves, makeProject, until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -83,6 +83,7 @@ function openSettingsWorld(options: {
   readonly watchOptions?: RunnerOptions["watchOptions"];
 }) {
   const store = openStore({ path: join(options.root, "store.sqlite") });
+  hookTaskSaves(store);
   const given = options.adapters?.[0];
   const adapter = given instanceof AwaitedAdapter ? given : new AwaitedAdapter("fake");
   const adapters = options.adapters ?? [adapter];

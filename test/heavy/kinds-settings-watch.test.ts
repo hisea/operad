@@ -10,7 +10,7 @@ import {
   projectSettingsPath,
   type AgentsSettings,
 } from "../../src/index.ts";
-import { makeProject } from "../fixtures/runner-world.ts";
+import { hookTaskSaves, makeProject } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -67,6 +67,7 @@ describe("a settings file with kinds", () => {
     const fires = new Map<string, (filename: string | null) => void>();
     const collected = collector();
     const store = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(store);
     const runner = openRunner({
       store,
       adapters: [new FakeAdapter("fake")],

@@ -13,6 +13,7 @@ import {
   type ChannelNotification,
 } from "../../src/index.ts";
 import { tempRoot, waitUntil } from "../support.ts";
+import { hookTaskSaves } from "../fixtures/runner-world.ts";
 
 export function writeSettings(folder: string, settings: Record<string, unknown>): void {
   mkdirSync(join(folder, ".operad"), { recursive: true });
@@ -38,6 +39,7 @@ export async function fixture(options: FixtureOptions = {}) {
   writeSettings(alphaPath, options.alpha ?? {});
   writeSettings(betaPath, {});
   const store = openStore({ path: join(root, "store.sqlite") });
+  hookTaskSaves(store);
   const adapter = new FakeAdapter("fake");
   const chats = openChats({ store, adapters: [adapter] });
   const alpha = openProjects({
