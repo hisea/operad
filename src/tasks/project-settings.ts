@@ -74,6 +74,8 @@ export type QueueAgentEntry = string | QueueAgent;
 export interface QueueSettings {
   readonly agents: readonly QueueAgentEntry[];
   readonly places: number;
+  /** The worker node this queue's checks run on; absent means the server's machine. */
+  readonly workerNode?: string | undefined;
 }
 
 /** A project's automatic review: its queue, rounds with majors and clean acceptance. */
@@ -602,7 +604,7 @@ function queuesOf(raw: Record<string, unknown>): {
     if (!isRecord(value)) fail(at, "must be an object");
     const queue = value;
     for (const key of Object.keys(queue)) {
-      if (key !== "agents" && key !== "places") {
+      if (key !== "agents" && key !== "places" && key !== "workerNode") {
         fail(`${at}.${key} is not a queue setting`, "not allowed");
       }
     }
@@ -658,7 +660,15 @@ function queuesOf(raw: Record<string, unknown>): {
       }
       places = rawPlaces;
     }
-    queues[name] = { agents, places };
+    let workerNode: string | undefined;
+    if (queue["workerNode"] !== undefined) {
+      workerNode = nonEmpty(queue["workerNode"], `${at}.workerNode`);
+    }
+    queues[name] = {
+      agents,
+      places,
+      ...(workerNode === undefined ? {} : { workerNode }),
+    };
   }
   if (queues[defaultQueue] === undefined) {
     fail(`defaultQueue "${defaultQueue}"`, "is not one of the project's queues");

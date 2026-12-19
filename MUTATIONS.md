@@ -1453,3 +1453,15 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261218-vrrg-M1 | src/projects/node-check.ts | took no place in the checks queue before a run on a worker node | a check on a worker node > places stay in order, and a later run of a place uses its own tree |
+| 261218-vrrg-M2 | src/projects/node-check.ts | treated every exit code from the worker node as a pass | a check on a worker node > a failing exit code comes back and nothing runs on this machine |
+| 261218-vrrg-M3 | src/projects/commands.ts | did not run the failed-test rerun | a check on a worker node > output and the exit code come back, and the failed-test rerun runs on the node |
+| 261218-vrrg-M4 | src/projects/node-check.ts | did not end the node command when the run was aborted | a check on a worker node > closing, replying, a command limit, a stall and a dropped connection end the run and give the place back |
+| 261218-vrrg-M5 | src/projects/node-check.ts | failed the check at once when the worker node did not answer, instead of waiting | a check on a worker node > an unreachable node waits, then starts when it answers, and never runs here |
+| 261218-vrrg-M6 | src/projects/worker-nodes.ts | never refused a queue naming a worker node the home does not know | worker node settings > a queue names a worker node, and an unknown name is refused |
+| 261218-vrrg-M7 | src/projects/node-check.ts | kept the first reading of the home's worker nodes for later runs | a check on a worker node > a changed home setting applies to the next run |
+| 261218-vrrg-M8 | src/projects/node-session.ts | ran the command without the watcher that ends it when the server dies | killing the server ends the watched command |
+| 261218-vrrg-M9 | src/projects/node-session.ts | left out the watcher that ends the command group when the connection drops | the connection dropping ends the command group on the node |
+| 261218-vrrg-M10 | src/projects/node-session.ts | did not kill a place's leftover process group before resetting its tree | a later run kills a leftover of that place before it resets the tree |
+| 261218-vrrg-M11 | src/projects/merge.ts | took a task place for a merge's check, so it did not go first | a check on a worker node > a merge's check runs on the node, before a task's check, and main is not written there |
+| 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
