@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# verify-ios-nsh.sh: verify the Native Shell iOS tailnet module and probe app
+# without signing or using any provisioning profile.
+#
+#   bash scripts/verify-ios-nsh.sh
+#
+# Runs:
+#   1. Rust unit tests for ios/native/nsh-tailnet (`cargo test --locked`).
+#   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`).
+#   3. Simulator test for ios/tailnet-probe (`nsh test probe.test.tsx --target ios`)
+#      when Xcode and libtailscale_ios_sim_arm64.a are present.
+#
+# Set OPERAD_IOS_NSH_PACKAGE=1 to also build the unsigned device .app
+# (`nsh package --target ios`), which needs libtailscale_ios.a.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "verify-ios-nsh: skipped: cargo is not installed on this machine"
+  exit 0
+fi
+
+echo "verify-ios-nsh: running nsh-tailnet Rust unit tests"
+(cd ios/native/nsh-tailnet && cargo test --locked)
+
+if ! command -v nsh >/dev/null 2>&1; then
+  echo "verify-ios-nsh: skipped: nsh is not installed on this machine"
+  exit 0
+fi
+
+echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
+(cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
+
+if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+  echo "verify-ios-nsh: skipped simulator test: Xcode iOS Simulator SDK is not installed"
+  exit 0
+fi
+
+if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios_sim_arm64.a ]; then
+  echo "verify-ios-nsh: skipped simulator test: run bash scripts/build-libtailscale-ios.sh first"
+  exit 0
+fi
+
+# Share the same simulator lock as scripts/verify-ios.sh so parallel runs never
+# collide on the simulator.
+cache="${OPERAD_IOS_CACHE:-$HOME/Library/Caches/operad-ios}"
+lock="$cache/locks/slot-1"
+mkdir -p "$cache/locks"
+alive() { [ -n "$1" ] && ps -p "$1" >/dev/null 2>&1; }
+until mkdir "$lock" 2>/dev/null; do
+  holder=$(cat "$lock/pid" 2>/dev/null || true)
+  if [ -n "$holder" ] && ! alive "$holder"; then
+    echo "verify-ios-nsh: removing stale simulator lock of pid $holder"
+    rm -rf "$lock"
+    continue
+  fi
+  echo "verify-ios-nsh: waiting for simulator lock held by pid ${holder:-?}"
+  while [ -d "$lock" ] && { [ -z "$holder" ] || alive "$holder"; }; do
+    sleep 2
+    [ -n "$holder" ] || holder=$(cat "$lock/pid" 2>/dev/null || true)
+  done
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+
+echo "verify-ios-nsh: running simulator test (nsh test probe.test.tsx --target ios)"
+if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
+  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
+else
+  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios)
+fi
+
+if [ "${OPERAD_IOS_NSH_PACKAGE:-0}" = "1" ]; then
+  if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios.a ]; then
+    echo "verify-ios-nsh: libtailscale_ios.a missing; run bash scripts/build-libtailscale-ios.sh first" >&2
+    exit 1
+  fi
+  echo "verify-ios-nsh: building unsigned device app (nsh package --target ios)"
+  (cd ios/tailnet-probe && nsh package --target ios)
+fi
+
+echo "verify-ios-nsh: passed"
