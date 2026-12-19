@@ -243,6 +243,7 @@ describe("token store writes", () => {
       const racing: Store = {
         append: (facts, options) => store.append(facts, options),
         read: (options) => store.read(options),
+        readSync: (options) => store.readSync(options),
         watch: (listener, options) => store.watch(listener, options),
         lastSeq: () => store.lastSeq(),
         put: (type, id, data, cause) => store.put(type, id, data, cause),

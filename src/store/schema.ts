@@ -7,10 +7,10 @@ import { SchemaVersionError } from "./errors.ts";
 
 /**
  * The store schema version. Version 1 held facts and objects; version 2 adds
- * idempotent appends and the by-object fact index. A newer store is refused
- * rather than guessed at.
+ * idempotent appends and the by-object fact index; version 3 adds the by-kind
+ * fact index. A newer store is refused rather than guessed at.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** The current base schema; every statement is `IF NOT EXISTS`. */
 export const SCHEMA = `
@@ -29,6 +29,8 @@ export const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS facts_by_object
     ON facts (object_type, object_id, seq);
+  CREATE INDEX IF NOT EXISTS facts_by_kind
+    ON facts (kind, seq);
   CREATE TABLE IF NOT EXISTS appends (
     idempotency_key TEXT PRIMARY KEY,
     first_seq       INTEGER NOT NULL,
@@ -51,7 +53,8 @@ export function schemaNeedsWork(database: Database): boolean {
     !hasTable(database, "facts") ||
     !hasTable(database, "objects") ||
     !hasTable(database, "appends") ||
-    !hasIndex(database, "facts_by_object")
+    !hasIndex(database, "facts_by_object") ||
+    !hasIndex(database, "facts_by_kind")
   );
 }
 
@@ -81,6 +84,17 @@ export function migrateSchema(
         database.run("UPDATE schema_version SET version = ? WHERE id = 1", [2]);
       });
       version = 2;
+      continue;
+    }
+    if (version === 2) {
+      writeImmediate(database, () => {
+        database.exec(`
+          CREATE INDEX IF NOT EXISTS facts_by_kind
+            ON facts (kind, seq);
+        `);
+        database.run("UPDATE schema_version SET version = ? WHERE id = 1", [3]);
+      });
+      version = 3;
       continue;
     }
     throw new SchemaVersionError(

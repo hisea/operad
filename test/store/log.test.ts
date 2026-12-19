@@ -97,6 +97,22 @@ describe("the append-only fact log", () => {
       expect(
         await collect(store.read({ object: { type: "chat", id: "other" }, after: 0 })),
       ).toEqual([]);
+
+      const messages = await collect(store.read({ kinds: ["chat.message"] }));
+      expect(messages.map((fact) => fact.seq)).toEqual([2, 3]);
+      expect(messages.every((fact) => fact.kind === "chat.message")).toBe(true);
+      expect(
+        (await collect(store.read({ kinds: ["chat.opened", "missing"] }))).map(
+          (fact) => fact.seq,
+        ),
+      ).toEqual([1]);
+      expect(
+        await collect(store.read({ object: { type: "chat", id: "c1" }, kinds: ["chat.opened"] })),
+      ).toEqual([]);
+      expect(await collect(store.read({ kinds: [] }))).toEqual([]);
+      expect(store.readSync({ kinds: ["chat.message"] }).map((fact) => fact.seq)).toEqual([2, 3]);
+      expect(store.readSync({ after: 1 }).map((fact) => fact.seq)).toEqual([2, 3]);
+      expect(store.readSync({ kinds: [] })).toEqual([]);
     } finally {
       store.close();
     }
@@ -134,6 +150,12 @@ describe("the append-only fact log", () => {
       expect(await collect(store.read())).toEqual([]);
       expect(store.lastSeq()).toBe(0);
 
+      expect(() => store.read({ kinds: [""] })).toThrow(InvalidPayloadError);
+      expect(() => store.readSync({ kinds: [""] })).toThrow(InvalidPayloadError);
+      expect(() =>
+        store.read({ kinds: "chat.message" as unknown as readonly string[] }),
+      ).toThrow(InvalidPayloadError);
+      expect(() => store.watch(() => undefined, { kinds: [""] })).toThrow(InvalidPayloadError);
       expect(() =>
         store.append([{ kind: "unicode", payload: { emoji: "🧪", nested: [1, true, null] }, cause: "a" }]),
       ).not.toThrow();
@@ -262,6 +284,7 @@ describe("the append-only fact log", () => {
       store.list("note"),
     ).toThrow(StoreClosedError);
     expect(await captureError(() => collect(store.read()))).toBeInstanceOf(StoreClosedError);
+    expect(() => store.readSync()).toThrow(StoreClosedError);
   });
 });
 
@@ -522,6 +545,9 @@ describe("the sqlite file, schema and migration", () => {
       ).toBe(SCHEMA_VERSION);
       expect(
         check.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'facts_by_object'").get(),
+      ).not.toBeNull();
+      expect(
+        check.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'facts_by_kind'").get(),
       ).not.toBeNull();
     } finally {
       check.close();
