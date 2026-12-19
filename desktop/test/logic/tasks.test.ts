@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
+import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -114,6 +114,33 @@ describe("taskStateLine", () => {
     expect(taskStateLine(sample("queued", { reason: "waiting for t0" }))).toBe("Queued, waiting for t0");
     expect(taskStateLine(sample("done"))).toBe("Done");
     expect(taskStateLine(sample("closed"))).toBe("Closed");
+  });
+});
+
+describe("taskIsAsking", () => {
+  const running = {
+    id: "t2",
+    owner: { type: "project" as const, id: "p1" },
+    state: "working" as const,
+    step: "work" as const,
+    queue: "default",
+    chat: "chat-t2",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+
+  test("is true when the inbox has an open question for the task (or its chat), and false otherwise", () => {
+    expect(taskIsAsking(running, { inbox: { items: [{ kind: "question", chat: "chat-t2", question, task: running }] } })).toBe(true);
+    expect(taskIsAsking(running, { inbox: { items: [{ kind: "question", chat: "chat-t2", question }] } })).toBe(true);
+    expect(taskIsAsking(running, { inbox: { items: [{ kind: "question", chat: "other", question, task: { ...running, id: "t9", chat: "chat-t9" } }] } })).toBe(false);
+    expect(taskIsAsking(running, { inbox: { items: [] } })).toBe(false);
+    expect(taskIsAsking(running)).toBe(false);
+  });
+
+  test("is true while the open chat has questions, and turns false once they are gone", () => {
+    expect(taskIsAsking(running, { chatQuestions: [question] })).toBe(true);
+    expect(taskIsAsking(running, { chatQuestions: [] })).toBe(false);
   });
 });
 

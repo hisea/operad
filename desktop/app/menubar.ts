@@ -6,7 +6,7 @@
 // in place of opening the menu, so the menu does not read again as it opens.
 import { host, openUrl } from "nsh";
 import { Application, Tray, windows } from "nsh/desktop";
-import type { OperadClient } from "../src/api/operad-api";
+import type { Inbox, OperadClient } from "../src/api/operad-api";
 import type { OpenTarget } from "../src/logic/host";
 import { MenuBar, nativeMenu, systemMenuClock } from "../src/logic/tray";
 
@@ -17,7 +17,11 @@ export function showWindow(): void {
     ?.focus();
 }
 
-export function startMenuBar(options: { readonly client: () => OperadClient | undefined; readonly open: (target: OpenTarget) => void }): MenuBar {
+export function startMenuBar(options: {
+  readonly client: () => OperadClient | undefined;
+  readonly open: (target: OpenTarget) => void;
+  readonly onInbox?: (inbox: Inbox) => void;
+}): MenuBar {
   let title = "";
   const bar: MenuBar = new MenuBar({
     port: {
@@ -29,7 +33,14 @@ export function startMenuBar(options: { readonly client: () => OperadClient | un
           menu: nativeMenu(entries, (action, data) => bar.choose(action, data)),
         }),
     },
-    readInbox: () => options.client()?.readInbox(),
+    readInbox: () => {
+      const reading = options.client()?.readInbox();
+      if (reading === undefined) return undefined;
+      return reading.then((inbox) => {
+        options.onInbox?.(inbox);
+        return inbox;
+      });
+    },
     readWorking: () => options.client()?.listTasks({ state: "working" }),
     readUsage: () => options.client()?.readAgentUsage(),
     open: (target) => {

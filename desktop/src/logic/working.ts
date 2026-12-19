@@ -124,21 +124,22 @@ export function actionWord(action: WorkAction): string {
 }
 
 /**
- * A path inside a task's work tree or the project is shown from that folder
- * down, as the board does. Work-tree folders are under `.operad-worktrees`;
- * when an absolute path names the task's or project's own folder, it is cut
- * after that folder. Any other summary is kept as it is.
+ * A summary that is as a whole one path under `.operad-worktrees/<id>/` is
+ * shown from that work tree down, as the board does. A summary under the
+ * project's folder (when the server sends one) is cut after it. A command, or
+ * any other summary, is kept as the agent reported it, even with a path in it;
+ * no path is matched by a task, project or agent name.
  */
-export function shownPath(summary: string, taskId?: string, project?: string): string {
+export function shownPath(summary: string, projectFolder?: string): string {
   const text = summary;
+  // A whole path has no spaces or shell syntax; a command stays whole.
+  if (text === "" || /[\s;&|<>"`']/.test(text)) return text;
   const worktree = /^(?:.*[\\/])?\.operad-worktrees[\\/][^\\/]+[\\/](.+)$/.exec(text);
   if (worktree?.[1] !== undefined) return worktree[1];
-  if (/^(?:[A-Za-z]:[\\/]|[\\/]|\\\\)/.test(text)) {
-    for (const name of [taskId, project]) {
-      if (name === undefined || name === "") continue;
-      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const inside = new RegExp(`^(?:.*[\\\\/])${escaped}[\\\\/](.+)$`).exec(text);
-      if (inside?.[1] !== undefined) return inside[1];
+  if (projectFolder !== undefined && projectFolder !== "") {
+    const root = projectFolder.replace(/[\\/]+$/, "");
+    if (text.startsWith(root) && (text.charAt(root.length) === "/" || text.charAt(root.length) === "\\")) {
+      return text.slice(root.length + 1);
     }
   }
   return text;
@@ -151,7 +152,14 @@ export function currentStepStartedAt(detail: Pick<TaskDetail, "links"> | undefin
   return link.reenteredAt?.at(-1) ?? link.startedAt;
 }
 
-/** How long the current step has run, in the short form ("2m 10s"), from the server's open link. */
+/**
+ * How long the current step has run, in the short form ("2m 10s"), from the
+ * server's open link. The server says when a step began only where a link is
+ * open; where there is none (prepare, merge, a bot task, a review task, an
+ * older task) this is undefined and the line stands without a time. It is
+ * never guessed from updatedAt. The server should later send the start of
+ * every step.
+ */
 export function stepElapsed(detail: Pick<TaskDetail, "links"> | undefined, now: number): string | undefined {
   const startedAt = currentStepStartedAt(detail);
   if (startedAt === undefined) return undefined;
@@ -176,12 +184,14 @@ export interface WorkingLineInput {
   /** The words arriving in the running reply; while any arrive the caret stands for the line. */
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
+  /** The project's folder when the server sends it; none does today, so project paths stay as they are. */
+  readonly projectFolder?: string;
   readonly now: number;
 }
 
 /** The line of an opened task that is running, or undefined when it is not shown. */
 export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
-  const { task, steps, output, detail, now } = input;
+  const { task, steps, output, detail, projectFolder, now } = input;
   if (task.state !== "working" || output !== "") return undefined;
   const time = stepElapsed(detail, now);
   const timed = time === undefined ? {} : { time };
@@ -193,6 +203,11 @@ export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
   const action: WorkAction = latest === undefined || latest.kind === "thinking" ? "thinking" : toolAction(latest.name);
   const word = actionWord(action);
   const summary = latest === undefined || latest.kind === "thinking" ? "" : (latest.summary ?? "").trim();
-  const object = action === "thinking" || summary === "" ? undefined : shownPath(summary, task.id, task.owner.id);
+  const object =
+    action === "thinking" || summary === ""
+      ? undefined
+      : action === "running"
+        ? summary
+        : shownPath(summary, projectFolder);
   return { word, ...(object === undefined ? {} : { object }), ...timed, announce: word };
 }

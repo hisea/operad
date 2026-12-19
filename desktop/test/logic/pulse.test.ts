@@ -27,7 +27,8 @@ test("pulse.ts stops the pulse when the system asks for reduced motion", () => {
 test("only the current bar and the working dot take the pulse; finished bars are past", () => {
   const ui = text("app/ui.tsx");
   expect(ui).toContain('const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };');
-  expect(ui).toContain("const pulse = pulseOpacity(() => barPulses(props.task, { asking: props.asking === true }));");
+  expect(ui).toContain("const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });");
+  expect(ui).toContain("const pulse = pulseOpacity(pulsing);");
   expect(ui).toContain('style={bar === "now" ? { opacity: pulse } : undefined}');
   const chat = text("app/chat.tsx");
   expect(chat).toContain("const pulse = pulseOpacity(");

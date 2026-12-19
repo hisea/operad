@@ -9,7 +9,7 @@
 import { linkedSignal, mount, network, openUrl, platform, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
-import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
+import type { Bot, Inbox, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
@@ -39,6 +39,8 @@ const pageReset = signal(0);
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
 const waiting = signal(0);
+/** The inbox the app holds, whose questions name the tasks waiting on the person. */
+const inboxView = signal<Inbox | undefined>(undefined);
 /** The Terminal page's state for the server in use, and a count that moves when it changes. */
 const terminals = signal<Terminals | undefined>(undefined);
 const terminalsVersion = signal(0);
@@ -82,6 +84,7 @@ function onToggleSidebar(): void {
 const menuBar = startMenuBar({
   client: () => client(),
   open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
+  onInbox: (inbox) => inboxView.set(withoutReviews(inbox)),
 });
 
 function ownerName(owner: Owner): string {
@@ -140,7 +143,11 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
     () => undefined,
   );
   void now.readInbox().then(
-    (inbox) => waiting.set(withoutReviews(inbox).items.length),
+    (inbox) => {
+      const visible = withoutReviews(inbox);
+      inboxView.set(visible);
+      waiting.set(visible.items.length);
+    },
     () => undefined,
   );
   await menuBar.refresh();
@@ -362,6 +369,7 @@ function Page(props: { readonly client: OperadClient }) {
           client: props.client,
           go,
           ownerName,
+          inbox: () => inboxView(),
           reset: pageReset,
           sidebarClosed: isSidebarClosed,
           saveListWidth: (width: number) => void writeListWidth(width),
@@ -372,6 +380,7 @@ function Page(props: { readonly client: OperadClient }) {
             <InboxPage
               {...common}
               onRead={(inbox) => {
+                inboxView.set(inbox);
                 waiting.set(inbox.items.length);
                 menuBar.inboxRead(inbox);
               }}

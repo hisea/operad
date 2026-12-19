@@ -109,14 +109,31 @@ describe("the action table", () => {
 });
 
 describe("paths from the task's folder down", () => {
-  test("cuts a work-tree path to its suffix, relative paths stay as they are, and project paths cut at their folder", () => {
-    expect(shownPath("/Users/p/project/.operad-worktrees/261219-aaaa/desktop/app/App.tsx", "261219-aaaa", "web")).toBe(
-      "desktop/app/App.tsx",
+  test("cuts a work-tree path to its suffix, relative paths stay as they are, and a project path cuts only at the server's folder", () => {
+    expect(shownPath("/Users/p/project/.operad-worktrees/261219-aaaa/desktop/app/App.tsx")).toBe("desktop/app/App.tsx");
+    expect(shownPath("C:\\work\\project\\.operad-worktrees\\t9\\src\\main.ts")).toBe("src\\main.ts");
+    expect(shownPath("desktop/app/App.tsx")).toBe("desktop/app/App.tsx");
+    expect(shownPath("ProjectPage")).toBe("ProjectPage");
+    expect(shownPath("/Users/p/web/desktop/app/App.tsx", "/Users/p/web")).toBe("desktop/app/App.tsx");
+    // No folder from the server: the path is left as it is, and no name matches it.
+    expect(shownPath("/Users/p/web/desktop/app/App.tsx")).toBe("/Users/p/web/desktop/app/App.tsx");
+    expect(shownPath("/Users/p/web/desktop/app/App.tsx", "/Users/p/other")).toBe("/Users/p/web/desktop/app/App.tsx");
+  });
+
+  test("keeps a command whole, even one with a work-tree path in it", () => {
+    const command = "cat /Users/p/project/.operad-worktrees/t9/desktop/app/App.tsx";
+    expect(shownPath(command)).toBe(command);
+    expect(shownPath("/bin/cat /Users/p/project/.operad-worktrees/t9/desktop/app/App.tsx")).toBe(
+      "/bin/cat /Users/p/project/.operad-worktrees/t9/desktop/app/App.tsx",
     );
-    expect(shownPath("C:\\work\\project\\.operad-worktrees\\t9\\src\\main.ts", "t9", "web")).toBe("src\\main.ts");
-    expect(shownPath("desktop/app/App.tsx", "261219-aaaa", "web")).toBe("desktop/app/App.tsx");
-    expect(shownPath("ProjectPage", "261219-aaaa", "web")).toBe("ProjectPage");
-    expect(shownPath("/Users/p/web/desktop/app/App.tsx", "261219-aaaa", "web")).toBe("desktop/app/App.tsx");
+    expect(
+      workingLine({
+        task: task("working", { step: "work" }),
+        steps: [live(tool("run_command", command))],
+        output: "",
+        now: 1_000,
+      }),
+    ).toMatchObject({ word: "Running", object: command, announce: "Running" });
   });
 });
 
@@ -163,6 +180,22 @@ describe("the working line", () => {
     expect(
       workingLine({ task: task("working", { step: "work" }), steps: [live(tool("run_command", "bun test test/a.test.ts"))], output: "", detail, now: 5_000 }),
     ).toMatchObject({ word: "Running", object: "bun test test/a.test.ts", announce: "Running" });
+  });
+
+  test("prepare, merge, a bot task and a review task stand without a time when no link is open", () => {
+    const oldLinks = { links: [{ number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000 }] };
+    for (const [step, word] of [["prepare", "Preparing"], ["merge", "Merging"]] as const) {
+      expect(
+        workingLine({ task: task("working", { step }), steps: [], output: "", detail: oldLinks, now: 99_000 }),
+      ).toEqual({ word, announce: word });
+    }
+    expect(
+      workingLine({ task: task("working", { step: "work", owner: { type: "bot", id: "mail" } }), steps: [], output: "", now: 99_000 }),
+    ).toEqual({ word: "Thinking", announce: "Thinking" });
+    // A review task's detail carries no links.
+    expect(
+      workingLine({ task: task("working", { step: "work", id: "review-1" }), steps: [], output: "", now: 99_000 }),
+    ).toEqual({ word: "Thinking", announce: "Thinking" });
   });
 
   test("shows Working for an unknown tool, and the check and review words with no action", () => {

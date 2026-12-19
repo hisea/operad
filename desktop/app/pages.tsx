@@ -14,7 +14,7 @@ import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
@@ -48,6 +48,8 @@ export interface PageProps {
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
+  /** The inbox the app holds, whose questions name the tasks waiting on the person. */
+  readonly inbox?: () => Inbox | undefined;
   readonly reset?: () => number;
   readonly sidebarClosed?: () => boolean;
   /** Keeps the list's width in `desktop.json` (once, when a drag ends). */
@@ -822,6 +824,7 @@ function TableRow(props: {
   readonly dependents?: () => readonly TaskSummary[];
   readonly waitingText?: string;
   readonly statusText?: string;
+  readonly asking?: () => boolean;
   readonly selected?: boolean;
   readonly onOpen?: () => void;
   readonly onStatus?: (line: string) => void;
@@ -889,7 +892,7 @@ function TableRow(props: {
           <View class="w-[104px] shrink-0">
             {() => {
               const check = props.check?.();
-              return <Steps task={task} {...(check === undefined ? {} : { check })} />;
+              return <Steps task={task} {...(check === undefined ? {} : { check })} asking={props.asking?.() === true} />;
             }}
           </View>
           {props.cols.showId ? (
@@ -992,7 +995,7 @@ function InboxTaskSheet(props: {
                 <View>
                   {() => {
                     const check = props.checkOf(task);
-                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={item.kind === "question"} />;
+                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: [item] } })} />;
                   }}
                 </View>
               )}
@@ -1175,7 +1178,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                                   const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
                                   return (
                                     <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                      <Steps task={task} {...(check === undefined ? {} : { check })} asking={item.kind === "question"} />
+                                      <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: all } })} />
                                       {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                                     </View>
                                   );
@@ -1280,6 +1283,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                             from={{ page: "inbox" }}
                             client={props.client}
                             go={props.go}
+                            asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
                             onChange={(changed) => working.set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })}
                           />
                         ))}
@@ -1417,6 +1421,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                             task={task}
                             check={() => checks.checkOf(task)}
                             dependents={() => waitingForTask(task.id, queuedTasks())}
+                            asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
                             onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
                             {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
                             {...(waitText === undefined ? {} : { waitingText: waitText })}
@@ -1511,7 +1516,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
                           const check = checks.checkOf(task);
                           return (
                             <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                              <Steps task={task} {...(check === undefined ? {} : { check })} />
+                              <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
                               {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                             </View>
                           );

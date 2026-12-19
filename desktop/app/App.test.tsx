@@ -3394,3 +3394,34 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   expect(calmAfter.commits).toBe(calmBefore.commits);
   expect(calm.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
 });
+
+const ASKING_PAGES = [
+  { name: "Tasks", nav: "id:nav:tasks", row: "id:task:t2" },
+  { name: "the project list", nav: "id:nav:project:p1", row: "id:row:t2" },
+  { name: "the bot list", nav: "id:nav:bot:b1", row: "id:row:t2" },
+] as const;
+
+for (const page of ASKING_PAGES) {
+  test(`a working task with an open question stands still on ${page.name}, and moves again once it is answered`, async () => {
+    const w = running();
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+    w.tasks = [asked];
+    w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+    const app = await openApp(w);
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    // The steps' busy state is the pulse: false while the question waits, true once answered.
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(false);
+
+    await app.press("id:nav:inbox");
+    await app.waitFor("id:question-card:q1");
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(true);
+  });
+}

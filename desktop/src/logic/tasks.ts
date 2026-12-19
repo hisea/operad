@@ -16,6 +16,28 @@ export function withoutReviews(inbox: Inbox): Inbox {
   return { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
 }
 
+/** Where a task's open questions are known: the app's inbox, or the open chat's own questions. */
+export interface AskingSources {
+  readonly inbox?: Inbox | undefined;
+  readonly chatQuestions?: readonly Question[] | undefined;
+}
+
+/**
+ * Whether a task is waiting on an open question for the person. One function
+ * answers it for every place that draws `Steps`: an open chat's questions, or
+ * the inbox the app holds (its questions name their task and its chat).
+ */
+export function taskIsAsking(task: Pick<TaskSummary, "id" | "chat">, sources: AskingSources = {}): boolean {
+  if ((sources.chatQuestions?.length ?? 0) > 0) return true;
+  const inbox = sources.inbox;
+  if (inbox === undefined) return false;
+  return inbox.items.some((item) => {
+    if (item.kind !== "question") return false;
+    if (item.task !== undefined) return item.task.id === task.id || item.task.chat === task.chat;
+    return item.chat === task.chat || item.chat === task.id;
+  });
+}
+
 /** Whether the review is still queued or working. */
 export function reviewIsOpen(review: Pick<Review, "state">): boolean {
   return review.state === "queued" || review.state === "working";

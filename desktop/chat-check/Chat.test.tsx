@@ -1283,3 +1283,46 @@ test("a running task with a question open keeps its working line still under the
   expect(app.shows("id:question-dock")).toBe(true);
   expect(app.accessibility("id:working-line")?.role).toBe("status");
 });
+
+test("the working line is inside the scrolling list after the last message, follows the end, and scrolls away with it", async () => {
+  const running = task("working", { step: "work" });
+  const messages = Array.from({ length: 20 }, (_, index) =>
+    message(`m${index + 1}`, `Message ${index + 1}`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }),
+  );
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }],
+    },
+  });
+  const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 100_000 });
+  await app.waitFor("id:working-line");
+  expect(app.shows("id:messages >> id:working-line")).toBe(true);
+  const line = app.layout("id:working-line");
+  const last = app.layout("id:message:m20");
+  expect(line !== null && last !== null && line.y > last.y).toBe(true);
+  expect(line?.clipped).toBe(false);
+
+  // At the end, a new message keeps the list at the end: the line stays visible under it.
+  await push(1, { type: "message", message: message("m21", "Newest") }, "6");
+  await app.waitFor("id:message:m21");
+  await app.waitFor("id:working-line");
+  expect(app.layout("id:working-line")?.clipped).toBe(false);
+
+  // Scrolled back, the line goes with the messages and comes back at the end.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => {
+    const now = app.layout("id:working-line");
+    return now === null || now.clipped;
+  });
+  await app.scroll("id:messages", 100_000);
+  await app.waitUntil(() => app.layout("id:working-line")?.clipped === false);
+  expect(app.accessibility("id:working-line")?.role).toBe("status");
+});

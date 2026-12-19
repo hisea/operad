@@ -107,9 +107,16 @@ const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", no
 
 /** The four step bars; a failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
 export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
-  const pulse = pulseOpacity(() => barPulses(props.task, { asking: props.asking === true }));
+  const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });
+  const pulse = pulseOpacity(pulsing);
   return (
-    <View role="image" accessibilityLabel={STATE_WORDS[props.task.state]} testID={`steps:${props.task.id}`} class="shrink-0 flex-row gap-[3px]">
+    <View
+      role="image"
+      accessibilityLabel={STATE_WORDS[props.task.state]}
+      accessibilityState={{ busy: pulsing() }}
+      testID={`steps:${props.task.id}`}
+      class="shrink-0 flex-row gap-[3px]"
+    >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
           <View testID="bar:bad" class="h-(--size-step-h) w-(--size-step-w) flex-row justify-between">
