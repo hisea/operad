@@ -87,6 +87,17 @@
         }
       }
     },
+    "/v1/tasks/{task}/links/{link}/output": {
+      "get": {
+        "operationId": "readLinkOutput",
+        "summary": "The end of what the commands of one link wrote, by the link's number. It grows while the link is open, so a reader asks again, and it stays after the link ended.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }, { "$ref": "#/components/parameters/link" }],
+        "responses": {
+          "200": { "description": "The link and the end of its output.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LinkOutput" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks/{task}/done": {
       "post": {
         "operationId": "doneTask",
@@ -351,6 +362,7 @@
       "bot": { "name": "bot", "in": "path", "required": true, "schema": { "type": "string" } },
       "project": { "name": "project", "in": "path", "required": true, "schema": { "type": "string" } },
       "task": { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } },
+      "link": { "name": "link", "in": "path", "required": true, "schema": { "type": "string" } },
       "chat": { "name": "chat", "in": "path", "required": true, "schema": { "type": "string" } },
       "client": { "name": "client", "in": "path", "required": true, "schema": { "type": "string" } },
       "session": { "name": "session", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -520,6 +532,18 @@
           "reenteredAt": { "type": "array", "items": { "type": "integer" } }
         },
         "required": ["number", "kind", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "LinkOutput": {
+        "type": "object",
+        "description": "A link with the end of what its commands wrote, at most as much as the end of a check log. No output means the link runs no commands.",
+        "properties": {
+          "number": { "type": "integer" },
+          "kind": { "type": "string" },
+          "state": { "type": "string" },
+          "output": { "type": "string" }
+        },
+        "required": ["number", "kind", "state"],
         "additionalProperties": false
       },
       "TaskDetail": {

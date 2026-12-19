@@ -3,6 +3,8 @@
  * HTTP task detail. Pure functions over a task record; no I/O.
  */
 
+import { linkWithOutput } from "./exec-link.ts";
+import type { TaskLink } from "./links.ts";
 import type { Task, TaskFinding } from "./types.ts";
 
 /** A task's chain as a reader sees it, or undefined when it has none. */
@@ -28,15 +30,19 @@ export function taskChainView(task: Task): readonly Record<string, unknown>[] | 
 
 /**
  * A task's links as a reader sees them, or undefined when it has no chain.
- * `findingsOf` gives a review task's findings, to show them on its link.
+ * `findingsOf` gives a review task's findings, to show them on its link, and
+ * `outputOf` the end of what an exec link wrote.
  */
 export function taskLinksView(
   task: Task,
   findingsOf?: (reviewTaskId: string) => readonly TaskFinding[] | undefined,
+  outputOf?: (link: TaskLink) => string | undefined,
 ): readonly Record<string, unknown>[] | undefined {
   if (task.owner.type !== "project" || task.review !== undefined) return undefined;
+  const shown = outputOf === undefined ? undefined : linkWithOutput(task);
   return (task.links ?? []).map((link) => {
     const findings = link.reviewTaskId === undefined ? undefined : findingsOf?.(link.reviewTaskId);
+    const logTail = link === shown ? outputOf?.(link) : undefined;
     return {
       number: link.number,
       kind: link.kind,
@@ -47,6 +53,7 @@ export function taskLinksView(
       ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
       ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
       ...(findings === undefined ? {} : { findings }),
+      ...(logTail === undefined ? {} : { log_tail: logTail }),
     };
   });
 }

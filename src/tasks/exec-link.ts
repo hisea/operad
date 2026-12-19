@@ -36,6 +36,18 @@ export function execFailureLine(kind: string, result: CheckRunResult): string {
 }
 
 /**
+ * The link whose output a reader of the whole task gets: the last exec link,
+ * running or ended. The project's check, once ended, is the task's check result.
+ */
+export function linkWithOutput(task: Task): TaskLink | undefined {
+  const chain = linkChainOf(task);
+  const execs = new Map(chain.filter((link) => link.doer === "exec").map((link) => [link.kind, link]));
+  const last = taskLinks(task).findLast((link) => execs.has(link.kind));
+  if (last === undefined || last.state === "open") return last;
+  return execs.get(last.kind)?.inWorkTree === true ? last : undefined;
+}
+
+/**
  * The exec link whose failure a chain's `lastFailure` is, or undefined when the
  * project's check failed. The next work that passes clears `lastFailure`, so it
  * is the last link that failed or returned.
