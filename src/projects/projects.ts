@@ -13,6 +13,7 @@ import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
 import { GENERATED_WORK_BRIEF, openingChain } from "../tasks/chain.ts";
+import { workTreeLink } from "../tasks/exec-link.ts";
 import { ownLinkPosition } from "../tasks/links.ts";
 import {
   clearCheckWait,
@@ -64,6 +65,7 @@ import {
   releaseCheckPlace,
   setCheckQueueForProject,
 } from "./check-queue.ts";
+import { runExecLink } from "./exec-link.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import {
@@ -579,12 +581,33 @@ export async function runProjectChecks(
   }
 }
 
+/** Runs the commands a task stands at: its exec link in the work tree, or its project's check. */
+async function runTaskCommands(options: ProjectCheckOptions): Promise<CheckRunResult> {
+  if (workTreeLink(options.task) !== undefined) {
+    const settings = resolveProjectSettings(
+      options.settings ?? loadProjectSettingsSync(options.projectPath),
+    );
+    return runExecLink({
+      ...options,
+      settings,
+      signal: options.signal ?? new AbortController().signal,
+    });
+  }
+  const outcome = await runProjectChecks(options);
+  return {
+    passed: outcome.passed,
+    ...(outcome.changed === false ? { changed: false } : {}),
+    ...(outcome.passed ? {} : { reason: outcome.reason }),
+    ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
+  };
+}
+
 /** Creates the real check runner for a project. */
 export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskCheckRunner {
   const context = resolveContext(options);
   return {
-    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
-      const outcome = await runProjectChecks({
+    run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
+      return runTaskCommands({
         projectPath: context.projectPath,
         settings: context.settings,
         ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
@@ -599,12 +622,6 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),
       });
-      return {
-        passed: outcome.passed,
-        ...(outcome.changed === false ? { changed: false } : {}),
-        ...(outcome.passed ? {} : { reason: outcome.reason }),
-        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
-      };
     },
   };
 }
@@ -859,8 +876,8 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   };
   const checkRunner: TaskCheckRunner = {
-    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
-      const outcome = await runProjectChecks({
+    run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
+      return runTaskCommands({
         projectPath,
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         settings,
@@ -875,12 +892,6 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),
       });
-      return {
-        passed: outcome.passed,
-        ...(outcome.changed === false ? { changed: false } : {}),
-        ...(outcome.passed ? {} : { reason: outcome.reason }),
-        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
-      };
     },
   };
   const merger = createProjectMerger(context);

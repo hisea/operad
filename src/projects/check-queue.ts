@@ -16,30 +16,45 @@ export interface CheckQueue {
   readonly places: number;
   /** The worker node these runs use; absent means the server's machine. */
   readonly workerNode?: string | undefined;
+  /** The queue's own line, when it is not the project's checks queue. */
+  readonly line?: string | undefined;
 }
 
-/** The checks queue of a project, or undefined when its settings name none. */
-export function checkQueueOf(settings: ProjectSettings): CheckQueue | undefined {
-  if (settings.checksQueue === undefined) return undefined;
-  const queue = settings.queues[settings.checksQueue];
+/**
+ * The queue a run of commands takes its place in: the project's checks queue,
+ * or the one an exec link names. Undefined when the settings have no such queue.
+ */
+export function checkQueueOf(
+  settings: ProjectSettings,
+  name: string | undefined = settings.checksQueue,
+): CheckQueue | undefined {
+  if (name === undefined) return undefined;
+  const queue = settings.queues[name];
   if (queue === undefined) return undefined;
   return {
-    queue: settings.checksQueue,
+    queue: name,
     places: queue.places,
+    ...(name === settings.checksQueue ? {} : { line: name }),
     ...(queue.workerNode === undefined ? {} : { workerNode: queue.workerNode }),
   };
 }
 
 /**
- * The checks queue when it names a worker node. Absent means check runs stay
- * on the server's machine, whether or not they take a place.
+ * That queue when it names a worker node. Absent means the runs stay on the
+ * server's machine, whether or not they take a place.
  */
 export function checksWorkerNode(
   settings: ProjectSettings,
-): { readonly queue: string; readonly places: number; readonly name: string } | undefined {
-  const checks = checkQueueOf(settings);
-  if (checks?.workerNode === undefined) return undefined;
-  return { queue: checks.queue, places: checks.places, name: checks.workerNode };
+  queue?: string,
+): (CheckQueue & { readonly name: string }) | undefined {
+  const checks = checkQueueOf(settings, queue);
+  return checks?.workerNode === undefined ? undefined : { ...checks, name: checks.workerNode };
+}
+
+/** One key for each line of a project: its checks queue, and every other queue exec links name. */
+function lineKey(projectPath: string, line: string | undefined): string {
+  const project = canonicalPath(projectPath);
+  return line === undefined ? project : `${project}\u0000${line}`;
 }
 
 interface SlotState {
@@ -54,8 +69,8 @@ const slots = new Map<string, SlotState>();
  * Call it only while holding a place. An index at or above `places` is not
  * handed out again after it is given back.
  */
-export function takeCheckPlaceSlot(projectPath: string, places: number): number {
-  const key = canonicalPath(projectPath);
+export function takeCheckPlaceSlot(projectPath: string, places: number, line?: string): number {
+  const key = lineKey(projectPath, line);
   let state = slots.get(key);
   if (state === undefined) {
     state = { free: [], next: 0 };
@@ -74,8 +89,13 @@ export function takeCheckPlaceSlot(projectPath: string, places: number): number 
 }
 
 /** Gives back a place index taken for a check run. */
-export function giveCheckPlaceSlot(projectPath: string, slot: number, places: number): void {
-  const state = slots.get(canonicalPath(projectPath));
+export function giveCheckPlaceSlot(
+  projectPath: string,
+  slot: number,
+  places: number,
+  line?: string,
+): void {
+  const state = slots.get(lineKey(projectPath, line));
   if (state === undefined) return;
   if (slot < places && !state.free.includes(slot)) state.free.push(slot);
 }
@@ -125,6 +145,8 @@ export interface AcquireCheckPlaceOptions extends CheckWaitHooks {
   readonly places: number;
   readonly kind: CheckRunKind;
   readonly signal?: AbortSignal | undefined;
+  /** The queue's own line, when it is not the project's checks queue. */
+  readonly line?: string | undefined;
 }
 
 /**
@@ -132,7 +154,7 @@ export interface AcquireCheckPlaceOptions extends CheckWaitHooks {
  * held. Resolves false when the signal aborts before a place is taken.
  */
 export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<boolean> {
-  const key = canonicalPath(options.projectPath);
+  const key = lineKey(options.projectPath, options.line);
   let state = states.get(key);
   if (state === undefined) {
     state = { active: 0, waiters: [], capacity: options.places, queue: options.queue };
@@ -178,9 +200,9 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
   });
 }
 
-/** Gives back one place taken in the project's checks queue. */
-export function releaseCheckPlace(projectPath: string): void {
-  const key = canonicalPath(projectPath);
+/** Gives back one place taken in the project's checks queue, or in another queue's line. */
+export function releaseCheckPlace(projectPath: string, line?: string): void {
+  const key = lineKey(projectPath, line);
   const state = states.get(key);
   if (state === undefined) return;
   if (state.active > 0) state.active -= 1;
@@ -188,9 +210,15 @@ export function releaseCheckPlace(projectPath: string): void {
   cleanupIfIdle(key, state);
 }
 
-/** Applies a project's changed settings to its checks queue while runs wait. */
+/** Applies a project's changed settings to the queues its command runs wait in. */
 export function setCheckQueueForProject(projectPath: string, settings: ProjectSettings): void {
   const key = canonicalPath(projectPath);
+  for (const [other, waiting] of [...states]) {
+    if (!other.startsWith(`${key}\u0000`)) continue;
+    waiting.capacity = settings.queues[other.slice(key.length + 1)]?.places;
+    pump(other, waiting);
+    cleanupIfIdle(other, waiting);
+  }
   const state = states.get(key);
   if (state === undefined) return;
   const checks = checkQueueOf(settings);

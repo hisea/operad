@@ -207,7 +207,8 @@ export function expectedLinkKind(task: Task, step: "work" | "check" | "review"):
     );
   }
   if (step === "check") {
-    return chain.find((link) => link.doer === "exec")?.kind ?? "check";
+    const at = task.chainRun === undefined ? undefined : chain[task.chainRun.position];
+    return (at?.doer === "exec" ? at : chain.find((link) => link.doer === "exec"))?.kind ?? "check";
   }
   return chain.find((link) => link.reviews)?.kind ?? "review";
 }

@@ -66,6 +66,7 @@ import {
   returnLimit,
   withoutCheck,
 } from "./chain-run.ts";
+import { execLinkEnded, workTreeLink } from "./exec-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -1854,6 +1855,9 @@ class TaskService implements Tasks {
       current.head !== revision
     ) {
       return current;
+    }
+    if (workTreeLink(current) !== undefined) {
+      return this.moveChain(id, "tasks:exec-ended", (at, time, limit) => execLinkEnded(at, result, time, limit));
     }
     if (result.passed) return this.applyCheckPassed(current, result.changed, result.commit);
     if (result.waitForPerson === true) {

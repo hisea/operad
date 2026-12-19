@@ -25,7 +25,8 @@ export interface ChainProjectOptions {
   /** The check in place of `CHECK`. */
   readonly check?: string | undefined;
   readonly rounds?: number | undefined;
-  readonly acceptWhenClean?: boolean | undefined;
+  /** The commands of the exec kinds a test adds; they take the one place of the queue `build`. */
+  readonly exec?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly settings?: Readonly<Record<string, unknown>> | undefined;
 }
 
@@ -33,7 +34,8 @@ export interface ChainProjectOptions {
 export function makeChainProject(root: string, options: ChainProjectOptions): void {
   const check = options.check ?? CHECK;
   const kinds: Record<string, unknown> = {};
-  for (const [name, kind] of Object.entries(KINDS)) {
+  const execs = Object.entries(options.exec ?? {}).map(([name, run]) => [name, { queue: "build", run }] as const);
+  for (const [name, kind] of [...Object.entries(KINDS), ...execs]) {
     const at = options.chain.indexOf(name);
     const then = at < 0 ? undefined : options.chain[at + 1];
     kinds[name] = { ...kind, ...(name === "check" ? { run: [check] } : {}), ...(then === undefined ? {} : { then }) };
@@ -46,12 +48,9 @@ export function makeChainProject(root: string, options: ChainProjectOptions): vo
     queues: {
       code: queue, plan: queue, image: queue, review: queue,
       checks: { agents: [], places: 1 },
+      build: { agents: [], places: 1 },
     },
-    review: {
-      queue: "review",
-      rounds: options.rounds ?? 3,
-      acceptWhenClean: options.acceptWhenClean ?? true,
-    },
+    review: { queue: "review", rounds: options.rounds ?? 3 },
     kinds,
     defaultKind: options.chain[0],
     ...options.settings,
