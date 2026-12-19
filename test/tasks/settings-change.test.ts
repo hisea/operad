@@ -135,6 +135,17 @@ describe("a change worked out before anyone is asked", () => {
     ]);
   });
 
+  test("another exec kind stands with its own name, and only the project's check as checks", async () => {
+    const path = await project();
+    const change = work(
+      FILE,
+      path,
+      '/kinds/package = {"run": ["pack"], "queue": "checks", "then": "check"}',
+      '/kinds/code/then = "package"',
+    );
+    expect(change.chains).toContain("Chain from code, after: code -> package -> check (checks)");
+  });
+
   test("adding a person link before the work is allowed, and shows the longer chain", async () => {
     const path = await project();
     const change = work(

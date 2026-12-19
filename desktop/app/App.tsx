@@ -22,7 +22,8 @@ import type { FollowState } from "../src/logic/chatstate";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
-import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
+import { loadedListWidth } from "./listedge";
+import { mayAsk, readListWidth, readSidebarClosed, sessionPorts, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
@@ -63,6 +64,10 @@ async function loadSidebar(): Promise<void> {
   const closed = await readSidebarClosed();
   const loaded = sidebarLoad.loaded(closed);
   if (loaded !== undefined) savedSidebarClosed.set(loaded);
+}
+
+async function loadListWidth(): Promise<void> {
+  loadedListWidth(await readListWidth());
 }
 
 function onToggleSidebar(): void {
@@ -359,6 +364,7 @@ function Page(props: { readonly client: OperadClient }) {
           ownerName,
           reset: pageReset,
           sidebarClosed: isSidebarClosed,
+          saveListWidth: (width: number) => void writeListWidth(width),
           onConnectionChange: (state: FollowState) => streamReconnecting.set(state === "reconnecting"),
         };
         if (now.page === "inbox") {
@@ -418,6 +424,7 @@ function Main() {
   void loadTheme();
   applyTheme();
   void loadSidebar();
+  void loadListWidth();
   void connect(async () => session.start(await mayAsk()));
   return (
     <View

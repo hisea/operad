@@ -30,6 +30,11 @@ function isAgent(link: ChainLink | undefined): boolean {
   return link?.doer === "agent" && !link.reviews;
 }
 
+/** Whether a link is the project's check: the exec link that does not run in the work tree. */
+export function isProjectCheck(link: ChainLink): boolean {
+  return link.doer === "exec" && link.inWorkTree !== true;
+}
+
 /** A new task's place in its chain, when its chain comes from `kinds` or `then`. */
 export function openingChainRun(
   input: OpenTaskInput,
@@ -127,9 +132,10 @@ export function reviewAgain(task: Task, now: number): Task | undefined {
 function goOn(task: Task, run: ChainRun, now: number): Task {
   const chain = linkChainOf(task);
   const next = run.position + 1;
-  // With nothing changed and no agent left to change it, nothing is left to
-  // check, review or merge.
-  const position = task.changed !== true && !chain.slice(next).some(isAgent) ? chain.length : next;
+  // With nothing changed, no agent left to change it and no exec link of the
+  // chain's own left to run, nothing is left to check, review or merge.
+  const works = (link: ChainLink): boolean => isAgent(link) || link.inWorkTree === true;
+  const position = task.changed !== true && !chain.slice(next).some(works) ? chain.length : next;
   const moved: Task = {
     ...task,
     ...NO_PLACE,
@@ -298,13 +304,13 @@ export function replyChanges(task: Task, fromPersonOrOpener: boolean): Partial<T
 }
 
 /**
- * A chain put back at its check, for running the checks again. Undefined when
+ * A chain put back at its project's check, for running the checks again. Undefined when
  * the chain has no check or has not come to it.
  */
 export function atCheckAgain(task: Task): Task | undefined {
   const run = task.chainRun;
   if (run === undefined) return task;
-  const position = linkChainOf(task).findIndex((link) => link.doer === "exec");
+  const position = linkChainOf(task).findIndex(isProjectCheck);
   if (position < 0 || run.position < position) return undefined;
   return { ...task, chainRun: { ...run, position } };
 }
