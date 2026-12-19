@@ -2099,6 +2099,17 @@ merge.
 | 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
+| 261219-6xbr-M1 | scripts/rerun-test.ts | passed when no test ran and passed | scripts/rerun-test.ts > a pattern that matches no test fails |
+| 261219-6xbr-M2 | scripts/rerun-test.ts | counted a skipped test as a pass | scripts/rerun-test.ts > a test that is only skipped, or only planned, fails |
+| 261219-6xbr-M3 | scripts/rerun-test.ts | ignored the failed tests of the report | scripts/rerun-test.ts > the verdict reads the report, not the text or the exit status |
+| 261219-6xbr-M4 | scripts/rerun-test.ts | did not fail on entries a test left in its temporary folder | scripts/rerun-test.ts > a test that leaves a file in its temporary folder fails with the leftover status |
+| 261219-6xbr-M5 | scripts/check.ts | stopped after a suite that failed by named tests | a check passes only when everything it planned ran and passed > an unsteady test alone passes, and the desktop and phone checks ran |
+| 261219-6xbr-M6 | scripts/check.ts | printed no line of its own when a command failed | a check passes only when everything it planned ran and passed > the suite is green and the desktop check fails: the check fails |
+| 261219-6xbr-M7 | scripts/check.ts | called every failed suite a failure by named tests | runTests says whether the suite failed by named tests only > a failed step that names no test is not |
+| 261219-6xbr-M8 | scripts/check.ts | did not count files left behind against a failure by named tests | runTests says whether the suite failed by named tests only > a step that left files behind is not, even when it names a test |
+| 261219-6xbr-M9 | scripts/check.ts | did not count a process left alive against a failure by named tests | runTests says whether the suite failed by named tests only > a step that left a process alive is not, even when it names a test |
+| 261219-6xbr-M10 | scripts/check.ts | printed no line of its own for a process left alive | the line a failure that is not a test prints > a process left alive by the run prints one |
+| 261219-6xbr-M11 | scripts/check.ts | printed the real suite runner's output instead of handing it to the caller | scripts/check.ts changed files > the real server-suite runner carries a failed light or heavy step's exit code |
 | 261219-53zg-M29 | desktop/src/logic/words.ts | wrote the Chinese ended-question line with an ASCII colon | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
 | 261219-53zg-M30 | desktop/src/logic/words.ts | wrote a Chinese time span with the English minute letter | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
 | 261219-53zg-M31 | desktop/src/logic/words.ts | wrote a Chinese length of time with the English second letter | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
@@ -2116,3 +2127,8 @@ merge.
 | 261219-c6j7-M28 | src/projects/conflict.ts | let a line like a mark stand as often as both sides have it together | the server's commit of a merge > counts a separator left behind apart from the same line both sides have |
 | 261219-c6j7-M29 | src/tasks/approval.ts | kept an approval that went stale as the base although its link was opened again | an approval no longer holds > after a new commit that came before the merge: the person is asked about that one |
 | 261219-c6j7-M30 | src/projects/server-commit.ts | committed a repository inside the work tree as a link to its commit | the server's commit of a merge > leaves out a repository inside the work tree |
+| 261219-6xbr-M12 | scripts/check.ts | printed the failure line without ending an open line first | the marker line is on a line of its own > after output that ends in the middle of a line, the marker still starts a line |
+| 261219-6xbr-M13 | scripts/check.ts | left no failure line when a command or the suite runner threw | a check passes only when everything it planned ran and passed > a named failure, then a desktop command that throws: the check fails and the error stays in the log |
+| 261219-6xbr-M14 | scripts/check.ts | left no failure line when the search for leftover processes threw | a check passes only when everything it planned ran and passed > a named failure, then a search for leftover processes that throws: the check fails |
+| 261219-6xbr-M15 | scripts/rerun-test.ts | did not fail on a process the rerun left alive | scripts/rerun-test.ts > a test that leaves a process alive fails with the leftover-process status |
+| 261219-6xbr-M16 | scripts/check.ts | printed the failure line for a suite that failed by named tests | the line a failure that is not a test prints > a suite that failed by named tests prints no line of its own |
