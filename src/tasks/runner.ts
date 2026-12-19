@@ -66,6 +66,7 @@ import {
   taskReviewRange,
 } from "../projects/review.ts";
 import { openReviewLink } from "../projects/review-link.ts";
+import { filesExecMade } from "../projects/exec-record.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
@@ -1107,7 +1108,7 @@ class TaskRunner implements Runner {
     if (child.state === "closed") this.tasks.agentLinkFinished(task.id, "stoppedByPerson", commit, `the ${open.kind} was closed`);
     else if (child.state === "pending") this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} failed: ${oneLine(child.reason ?? "the agent stopped")}`);
     else if (commit !== open.commit && !linkTaskMayChange(task, child.id)) this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} changed files`);
-    else this.tasks.agentLinkFinished(task.id, "passed", commit, undefined, { result: child.result, changed: taskChangedTree(site.projects.projectPath, site.projects.settings(), task.id) });
+    else this.tasks.agentLinkFinished(task.id, "passed", commit, undefined, { result: child.result, changed: this.changedTree(task.id, site.projects) });
     this.schedule();
   }
 
@@ -1125,6 +1126,11 @@ class TaskRunner implements Runner {
       delivered = await this.chats.deliver(id, message.text, { sender: message.sender });
     }
     this.tasks.reply(id, message.text, { delivered, sender: message.sender });
+  }
+
+  private changedTree(id: string, projects: Projects): boolean {
+    const made = filesExecMade(this.store, projects.projectPath, id);
+    return taskChangedTree(projects.projectPath, projects.settings(), id, made);
   }
 
   private openAgentLink(task: Task, projects: Projects): void {
@@ -1643,7 +1649,7 @@ class TaskRunner implements Runner {
           ...(task.review === undefined && task.treeOf === undefined ? {} : { changed: false }),
           ...(task.chainRun === undefined || site.kind !== "project"
             ? {}
-            : { changed: taskChangedTree(site.projects.projectPath, site.projects.settings(), id) }),
+            : { changed: this.changedTree(id, site.projects) }),
         });
         return;
       }

@@ -116,6 +116,17 @@ describe("an exec link whose queue names a worker node", () => {
       w.store.close();
     }
   });
+
+  test("fails when a tracked file of the node's tree differs after the run", async () => {
+    const w = await nodeWorld((line) => (line.startsWith("git ") ? "a.txt\n" : ""));
+    try {
+      const after = await w.projects.runChecks(w.id);
+      expect(after.lastFailure).toBe("package changed files: a.txt");
+      expect(after.links?.at(-1)?.state).toBe("returned");
+    } finally {
+      w.store.close();
+    }
+  });
 });
 
 describe("a queue of exec links", () => {

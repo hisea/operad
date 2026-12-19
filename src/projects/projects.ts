@@ -66,6 +66,7 @@ import {
   setCheckQueueForProject,
 } from "./check-queue.ts";
 import { runExecLink } from "./exec-link.ts";
+import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import {
@@ -549,11 +550,10 @@ export async function runProjectChecks(
           checkedTree !== mainTree;
       }
     }
-    const liveStatus = git(ensured.path, [
-      "status",
-      "--porcelain",
-      "--untracked-files=normal",
-    ]);
+    const liveStatus = uncommittedStatus(
+      ensured.path,
+      filesExecMade(store, options.projectPath, task.id),
+    );
     const worktreeDirty = !liveStatus.ok || liveStatus.out.length > 0;
     const changedNothing =
       outcome.passed && work.length === 0 && !changedTree && !worktreeDirty;

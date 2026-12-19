@@ -27,9 +27,12 @@ export function execStartCommit(task: Task): string | undefined {
 }
 
 /** The line an exec link failed with, naming its kind. */
-export function execFailureLine(kind: string, reason: string): string {
+export function execFailureLine(kind: string, result: CheckRunResult): string {
+  const changed = result.changedFiles ?? [];
+  if (changed.length > 0) return `${kind} changed files: ${changed.slice(0, 3).join(", ")}`;
   // A command that went silent is described as the check; here it is this link.
-  return `${kind} failed: ${reason.replace(/^check (?=wrote nothing)/, `${kind} `)}`;
+  const reason = (result.reason ?? "no reason").replace(/^check (?=wrote nothing)/, `${kind} `);
+  return `${kind} failed: ${reason}`;
 }
 
 /**
@@ -45,7 +48,7 @@ export function execLinkEnded(
   const at = workTreeLink(task);
   if (at === undefined) return task;
   if (result.passed) return linkPassed(task, now, result.commit);
-  const reason = execFailureLine(at.link.kind, result.reason ?? "no reason");
+  const reason = execFailureLine(at.link.kind, result);
   const told: Task = { ...task, lastFailure: reason, failures: (task.failures ?? 0) + 1 };
   return chainFailed(told, { reason, commit: result.commit }, now, limit);
 }

@@ -11,7 +11,8 @@ import {
   openChainWorld,
   says,
 } from "../fixtures/chain-world.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { commitFile, git } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -130,6 +131,112 @@ describe("an exec link", () => {
     } finally {
       writeFileSync(release, "go\n");
       await w.close();
+    }
+  });
+
+  test("that changed tracked files fails and names the first of them", async () => {
+    const w = await chainWorld({
+      chain: ["code", "package", "check"],
+      rounds: 1,
+      exec: { package: ["for f in a b c d; do echo changed > $f.txt; done; echo new > new.txt"] },
+    });
+    try {
+      const task = w.open("one");
+      const code = await w.adapter.session();
+      for (const file of ["a.txt", "b.txt", "c.txt"]) commitFile(code.request.cwd, file);
+      commits(code, "d.txt", "Written.");
+      const waiting = await w.waiting(task.id);
+      expect(waiting.reason).toBe("package changed files: a.txt, b.txt, c.txt");
+      expect(w.links(task.id)).toEqual(["1 code passed", "2 package failed"]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("may leave untracked files, which do not stop the merge and are not merged", async () => {
+    const w = await chainWorld({
+      chain: ["code", "package", "check"],
+      exec: { package: ["mkdir -p out && echo built > out/built.txt"] },
+      settings: BY_CHECKS,
+    });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      await w.done(task.id);
+      expect(git(w.path, ["ls-tree", "-r", "--name-only", "main"])).toBe(".gitignore\na.txt");
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("does not hide a file the agent did not commit", async () => {
+    const w = await chainWorld({
+      chain: ["code", "package", "check"],
+      exec: { package: ["echo built > built.txt"] },
+      settings: BY_CHECKS,
+    });
+    try {
+      w.open("one");
+      const code = await w.adapter.session();
+      writeFileSync(join(code.request.cwd, "forgotten.txt"), "mine\n");
+      commits(code, "a.txt", "Written.");
+      const again = await w.adapter.session();
+      expect(again.request.prompt).toContain("uncommitted changes");
+      commits(again, "forgotten.txt", "Committed it.", "mine\n");
+      const task = w.runner.tasks.list()[0];
+      await w.done(task?.id ?? "");
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toContain("forgotten.txt");
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("runs again from its first command after a killed server, with its number, once the old run is gone", async () => {
+    const root = await tempRoot();
+    const log = join(root, "log");
+    const pidFile = join(root, "package.pid");
+    const started = join(root, "started");
+    const restarted = join(root, "restarted");
+    makeChainProject(root, {
+      chain: ["image", "code", "package"],
+      exec: {
+        package: [
+          `if [ -f '${pidFile}' ] && kill -0 $(cat '${pidFile}') 2>/dev/null; then echo overlap >> '${log}'; fi; echo first >> '${log}'`,
+          `[ -f '${restarted}' ] && exit 0; echo half > half.txt; echo $$ > '${pidFile}'; touch '${started}'; while :; do sleep 0.01; done`,
+        ],
+      },
+      settings: BY_CHECKS,
+    });
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/chain-child.ts"), root, "check"],
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    try {
+      await waitForFile(started);
+      const command = await waitForPid(pidFile);
+      const id = readFileSync(join(root, "task"), "utf8");
+      child.kill("SIGKILL");
+      await child.exited;
+      writeFileSync(restarted, "");
+      const w = openChainWorld(root);
+      try {
+        expect(w.links(id)).toEqual(["1 image passed", "2 code passed", "3 package open"]);
+        await w.done(id);
+        await waitForGone(command);
+        expect(readFileSync(log, "utf8")).toBe("first\nfirst\n");
+        expect(w.links(id)).toEqual(["1 image passed", "2 code passed", "3 package passed"]);
+        expect(w.adapter.sessions).toHaveLength(0);
+        // What the killed run left is not taken for uncommitted work.
+        expect(w.task(id).merged).toBe(w.task(id).head);
+      } finally {
+        await w.close();
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
     }
   });
 

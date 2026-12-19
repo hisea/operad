@@ -33,6 +33,7 @@ import {
   checksWorkerNode,
   releaseCheckPlace,
 } from "./check-queue.ts";
+import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import { MergeError } from "./errors.ts";
@@ -350,10 +351,11 @@ function uncommittedWorktree(
   projectPath: string,
   settings: ProjectSettings,
   taskId: string,
+  store: Store | undefined,
 ): { readonly dirty: false } | { readonly dirty: true; readonly message: string } | { readonly error: string } {
   const path = worktreePath(projectPath, settings, taskId);
   if (!existsSync(path)) return { dirty: false };
-  const status = git(path, ["status", "--porcelain", "--untracked-files=normal"]);
+  const status = uncommittedStatus(path, filesExecMade(store, projectPath, taskId));
   if (!status.ok) {
     return {
       error: `cannot read the task worktree status at ${path}: ${status.err || status.out || "git status failed"}`,
@@ -444,7 +446,7 @@ async function attemptLand(
       for (let index = 0; index < entries.length; index += 1) {
         const entry = entries[index];
         if (entry === undefined) continue;
-        const changes = uncommittedWorktree(projectPath, resolved, entry.task.id);
+        const changes = uncommittedWorktree(projectPath, resolved, entry.task.id, context.store);
         if ("error" in changes) return { kind: "error", message: changes.error };
         if (changes.dirty) {
           return { kind: "conflict", index, files: [], message: changes.message };
