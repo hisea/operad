@@ -205,20 +205,21 @@ export class MenuBar {
 
   constructor(private readonly options: MenuBarOptions) {
     this.clock = options.clock ?? systemMenuClock;
-    this.changedRead = new CoalescedRead(() => this.readWaiting(), this.clock);
+    this.changedRead = new CoalescedRead(() => this.readWorking(), this.clock);
     this.show();
   }
 
   /**
-   * Whether the change stream is live. While it is, the inbox and the working
-   * tasks are read when it says they changed (`changed`) and not every
-   * `INBOX_READ_MS`; while it is away the timer reads them as before.
+   * Whether the change stream is live. While it is, the working tasks are read
+   * when it says tasks changed (`changed`) and the inbox is handed in by the app
+   * that reads it (`inboxRead`); the timer does not read them every
+   * `INBOX_READ_MS`. While the stream is away the timer reads both as before.
    */
   setLive(live: boolean): void {
     this.live = live;
   }
 
-  /** The change stream said the inbox or a task changed: read both again, events together as one read. */
+  /** The change stream said a task changed: read the working tasks again, events together as one read. */
   changed(): void {
     if (this.started) this.changedRead.request();
   }

@@ -3,7 +3,7 @@
 // working tasks), Tasks (a full-width table grouped by state, up to 1120px),
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
-import { cleanup, effect, Scroll, signal, Text, token, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, Scroll, signal, type Signal, Text, token, View, windowSize } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef } from "nsh/types";
 import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
@@ -82,6 +82,7 @@ type Loaded<T> =
 function load<T>(
   read: () => Promise<T>,
   follow?: { readonly relevant: (change: Change) => boolean; readonly same?: (before: T, next: T) => T },
+  onShown?: (value: T) => void,
 ) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
   const answers = new Answers();
@@ -95,6 +96,7 @@ function load<T>(
         // Only a quiet read keeps the rows that did not change; a read a person asked for shows its answer as it comes.
         const next = quiet && now.state === "loaded" && follow?.same !== undefined ? follow.same(now.value, value) : value;
         if (quiet && now.state === "loaded" && next === now.value) return;
+        onShown?.(next);
         loaded.set({ state: "loaded", value: next });
       },
       (error: unknown) => {
@@ -121,9 +123,20 @@ function load<T>(
     set: (value: T) => {
       // What a person's own action showed is newer than any read that began before it.
       answers.accept(answers.ticket());
+      onShown?.(value);
       loaded.set({ state: "loaded", value });
     },
   };
+}
+
+/** The groups of the Tasks list: their state and the ids of their rows in order. */
+type TasksLayout = readonly { readonly state: TaskState; readonly ids: readonly string[] }[];
+
+/** Two views of a load that show the same: the same state, or the same groups in the same order. */
+function sameLayout(before: Loaded<TasksLayout>, next: Loaded<TasksLayout>): boolean {
+  if (before.state === "loaded" && next.state === "loaded") return JSON.stringify(before.value) === JSON.stringify(next.value);
+  if (before.state === "failed" && next.state === "failed") return before.message === next.message;
+  return before.state === next.state;
 }
 
 /** The tasks of the next read, each row that did not change being the object it was. */
@@ -358,6 +371,17 @@ export function MoreMenu(props: {
  * - Done on failed checks opens a `risk` Notice and only "Done anyway" accepts.
  * - While a risk Notice is shown, Done is hidden.
  */
+/** What a task's controls hold that must outlive the row that shows them. */
+export type TaskMemory = Map<
+  string,
+  {
+    readonly refusal: Signal<string | undefined>;
+    readonly status: Signal<string | undefined>;
+    readonly confirmDone: Signal<{ readonly text: string; readonly body: Done } | undefined>;
+    readonly confirmClose: Signal<boolean>;
+  }
+>;
+
 export function useTaskControls(options: {
   readonly task: () => TaskSummary;
   readonly check?: () => CheckResult | undefined;
@@ -367,11 +391,15 @@ export function useTaskControls(options: {
   readonly onStatus?: (line: string) => void;
   readonly initialRisk?: RiskKind;
   readonly onOpenRisk?: (risk: RiskKind) => void;
+  /** Keeps a task's refusal, status and opened confirmation while its row is made again. */
+  readonly memory?: TaskMemory;
 }) {
-  const refusal = signal<string | undefined>(undefined);
-  const status = signal<string | undefined>(undefined);
-  const confirmDone = signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
-  const confirmClose = signal(false);
+  const kept = options.memory?.get(options.task().id);
+  const refusal = kept?.refusal ?? signal<string | undefined>(undefined);
+  const status = kept?.status ?? signal<string | undefined>(undefined);
+  const confirmDone = kept?.confirmDone ?? signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
+  const confirmClose = kept?.confirmClose ?? signal(false);
+  if (kept === undefined) options.memory?.set(options.task().id, { refusal, status, confirmDone, confirmClose });
 
   if (options.initialRisk === "close") {
     confirmClose.set(true);
@@ -898,6 +926,8 @@ function TableRow(props: {
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
   readonly onChange: (task: TaskSummary) => void;
+  /** Keeps the row's own state while it is made again. */
+  readonly memory?: TaskMemory;
 }) {
   const { task } = props;
   const open = (risk?: RiskKind): void => {
@@ -912,6 +942,7 @@ function TableRow(props: {
     client: props.client,
     onChange: props.onChange,
     onOpenRisk: (risk) => open(risk),
+    ...(props.memory === undefined ? {} : { memory: props.memory }),
   });
   const subline = (): string | undefined => {
     if (task.state === "done" || task.state === "closed") return WORDS.agoLine(ago(Date.now(), task.updatedAt));
@@ -1386,11 +1417,31 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       ...(state === "active" ? {} : { state }),
     };
   };
+  const rowTasks = new Map<string, Signal<TaskSummary>>();
+  const taskMemory: TaskMemory = new Map();
   const { loaded, reload, set } = load(async () => {
     const list = await props.client.listTasks(query());
     checks.ensure(list.tasks);
     return list;
-  }, followTasks({ project: props.project, bot: props.bot }));
+  }, followTasks({ project: props.project, bot: props.bot }), (list) =>
+    // Each row reads its own task: a row whose task did not change is not made again.
+    batch(() => {
+      for (const task of list.tasks) {
+        const have = rowTasks.get(task.id);
+        if (have === undefined) rowTasks.set(task.id, signal(task));
+        else if (have() !== task) have.set(task);
+      }
+    }),
+  );
+  // What the list is made of: the groups and the order of their rows. A change inside a row leaves it as it is.
+  const layout = computed(
+    (): Loaded<TasksLayout> => {
+      const now = loaded();
+      if (now.state !== "loaded") return now;
+      return { state: "loaded", value: groupByState(filterTasks(now.value.tasks, filter())).map((group) => ({ state: group.state, ids: group.tasks.map((task) => task.id) })) };
+    },
+    { equals: sameLayout },
+  );
   const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
     const state = queued.loaded();
@@ -1463,54 +1514,58 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
             />
           </View>
           <Rows
-            loaded={loaded}
+            loaded={layout}
             onRetry={() => {
               reload();
               queued.reload();
             }}
-            rows={(list) => filterTasks(list.tasks, filter())}
+            rows={(groups) => groups}
           >
-            {({ tasks }) => {
-              const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
-              const waitingPool = queuedTasks();
-              const activeNotice = statusNotice();
-              const visible = filterTasks(tasks, filter());
-              return (
-                <View>
-                  {groupByState(visible).map((group) => (
-                    <Group testID={`group:${group.state}`} title={STATE_WORDS[group.state]} count={group.tasks.length}>
-                      {group.tasks.map((task) => {
-                        const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, waitingPool).length) : undefined;
-                        return (
-                          <TableRow
-                            task={task}
-                            check={() => checks.checkOf(task)}
-                            dependents={() => waitingForTask(task.id, queuedTasks())}
-                            asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
-                            onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
-                            {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
-                            {...(waitText === undefined ? {} : { waitingText: waitText })}
-                            selected={selectedId === task.id}
-                            onOpen={() => {
-                              const prev = tasksMemory.get(scopeKey);
-                              tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
-                            }}
-                            cols={cols}
-                            from={from}
-                            client={props.client}
-                            go={props.go}
-                            onChange={(changed) => {
-                              checks.ensure([changed]);
-                              set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) });
-                            }}
-                          />
-                        );
-                      })}
-                    </Group>
-                  ))}
-                </View>
-              );
-            }}
+            {(groups) => (
+              <View>
+                {groups.map((group) => (
+                  <Group testID={`group:${group.state}`} title={STATE_WORDS[group.state]} count={group.ids.length}>
+                    {group.ids.map((id) => (
+                      <>
+                        {() => {
+                          const task = rowTasks.get(id)?.();
+                          if (task === undefined) return null;
+                          const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
+                          const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, queuedTasks()).length) : undefined;
+                          const activeNotice = statusNotice();
+                          return (
+                            <TableRow
+                              task={task}
+                              check={() => checks.checkOf(task)}
+                              dependents={() => waitingForTask(task.id, queuedTasks())}
+                              asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
+                              onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
+                              {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
+                              {...(waitText === undefined ? {} : { waitingText: waitText })}
+                              selected={selectedId === task.id}
+                              onOpen={() => {
+                                const prev = tasksMemory.get(scopeKey);
+                                tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
+                              }}
+                              cols={cols}
+                              from={from}
+                              client={props.client}
+                              go={props.go}
+                              memory={taskMemory}
+                              onChange={(changed) => {
+                                checks.ensure([changed]);
+                                const now = loaded();
+                                if (now.state === "loaded") set({ ...now.value, tasks: now.value.tasks.map((entry) => (entry.id === changed.id ? changed : entry)) });
+                              }}
+                            />
+                          );
+                        }}
+                      </>
+                    ))}
+                  </Group>
+                ))}
+              </View>
+            )}
           </Rows>
         </View>
       </Scroll>

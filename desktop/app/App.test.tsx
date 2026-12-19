@@ -3839,3 +3839,257 @@ test("a refused answer keeps the question in the held inbox", async () => {
   await app.waitFor("id:question-card:q1");
   expect(w.trays.at(-1)).toBe("1");
 });
+
+// --- The lists follow the server's change stream (261219-zvsx) --------------
+
+/** One event of the change stream, as the server sends it. */
+const changeFrame = (id: number, event: unknown): string => `id: ${id}\ndata: ${JSON.stringify(event)}\n\n`;
+const taskChange = (id: string, owner: { type: string; id: string } = { type: "project", id: "p1" }) => ({ type: "task", task: id, owner });
+
+/** A change stream that says each of `events` once its delay has passed on the app's clock. */
+function changesAt(...events: { readonly after: number; readonly event: unknown }[]): StubResponse {
+  return {
+    body: "",
+    open: true,
+    parts: events.map((item, index) => ({ delay: item.after, body: changeFrame(index + 1, item.event) })),
+  };
+}
+
+const tasksReads = (app: { requests(): StubRequest[] }, query = ""): number =>
+  app.requests().filter((request) => new RegExp(`/v1/tasks\\?${query}`).test(request.url)).length;
+const inboxReads = (app: { requests(): StubRequest[] }): number => app.requests().filter((request) => request.url.endsWith("/v1/inbox")).length;
+
+test("the Tasks list shows a changed task without a press", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "old title" })];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:old title");
+  w.tasks = [task("t1", "pending", { title: "new title" })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:new title");
+  expect(app.shows("text:old title")).toBe(false);
+});
+
+test("the Inbox list, the sidebar's count and the menu bar change without a press", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "first one" }) }];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") }, { after: 10_000, event: { type: "question", chat: "chat-t3" } })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  w.inbox = [...w.inbox, { kind: "task", task: task("t2", "pending", { title: "second one" }) }];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:task:t2");
+  await app.waitUntil(() => w.trays.at(-1) === "2");
+  expect(app.shows("id:nav:inbox >> text:2")).toBe(true);
+});
+
+test("the sidebar's count and the held inbox change while another page is shown", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "question", chat: "chat-t3" } })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(true);
+  w.inbox = [...w.inbox, { kind: "task", task: task("t2", "pending") }, { kind: "task", task: task("t3", "pending") }];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:nav:inbox >> text:3");
+});
+
+test("a project's list and a bot's list show a changed task without a press", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "project work" })];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 1_000, event: taskChange("t1", { type: "bot", id: "b1" }) })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("text:project work");
+  w.tasks = [task("t1", "pending", { title: "project renamed" })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:project renamed");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("text:project renamed");
+  w.tasks = [task("t1", "pending", { title: "bot renamed" })];
+  await app.clock?.runFor(1_000);
+  await app.waitFor("text:bot renamed");
+});
+
+test("a change of another owner makes a list read nothing, and a page that is not shown reads nothing", async () => {
+  const w = running();
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t9", { type: "project", id: "p2" }) }, { after: 1_000, event: taskChange("t1") }, { after: 20_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1");
+  const before = tasksReads(app, "project=p1");
+  await app.clock?.runFor(10_000);
+  expect(tasksReads(app, "project=p1")).toBe(before);
+  // The next change is this project's: now it reads.
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => tasksReads(app, "project=p1") > before);
+  // On Settings no list is shown, so a task change reads no task list.
+  await app.press("id:nav:settings");
+  await app.waitFor("id:nav:settings");
+  const away = tasksReads(app, "project=p1");
+  // The third change comes while Settings is shown: the project's list is gone and reads nothing.
+  await app.clock?.runFor(20_000);
+  expect(tasksReads(app, "project=p1")).toBe(away);
+});
+
+test("many events together make a few reads of a list", async () => {
+  const w = running();
+  const burst = Array.from({ length: 40 }, () => ({ after: 0, event: taskChange("t1") }));
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, ...burst)];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  const before = tasksReads(app);
+  const inboxBefore = inboxReads(app);
+  await app.clock?.runFor(10_000);
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => tasksReads(app) > before);
+  // The Tasks list and its queue read at most once under way and once after: four reads in all for the 41 events.
+  expect(tasksReads(app) - before).toBeLessThanOrEqual(4);
+  expect(inboxReads(app) - inboxBefore).toBeLessThanOrEqual(2);
+});
+
+test("a read in the background keeps the filter, the scroll position, and an opened confirmation", async () => {
+  const w = running();
+  const line = 'task "t1" has not passed its checks on the latest work; a person can confirm to merge it without them';
+  w.done = () => ({ status: 409, body: { message: line } });
+  const many = [task("t1", "pending", { title: "first" }), ...Array.from({ length: 30 }, (_, index) => task(`p${index + 1}`, "pending", { title: `pending item ${index + 1}` }))];
+  w.tasks = many;
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("p30") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:pending");
+  await app.press("id:filter:pending");
+  await app.waitFor("id:task:p30");
+  await app.press("id:done:t1");
+  await app.waitFor(`text:${line}`);
+  await app.scroll("id:tasks-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:task:p30")?.clipped === false);
+  const at = app.layout("id:task:p30")?.y;
+  w.tasks = many.map((entry) => (entry.id === "p30" ? task("p30", "pending", { title: "pending item 30 changed" }) : entry));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:pending item 30 changed");
+  expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+  expect(app.layout("id:task:p30")?.y).toBe(at);
+  expect(app.layout("id:task:p30")?.clipped).toBe(false);
+  expect(app.shows(`text:${line}`)).toBe(true);
+  expect(app.shows("id:cancel:t1")).toBe(true);
+});
+
+test("a read in the background keeps a typed answer and the chosen row of the Inbox", async () => {
+  const w = running();
+  const asked = task("t2", "working", { title: "asks" });
+  w.inbox = [
+    { kind: "task", task: task("t1", "pending", { title: "plain" }) },
+    { kind: "question", chat: "chat-t2", question: { id: "q1", text: "Which one?", askedAt: 1, freeText: true }, task: asked },
+  ];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:question:chat-t2:q1");
+  await app.press("id:row:question:chat-t2:q1");
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "plain, changed" }) }, ...w.inbox.slice(1)];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:plain, changed");
+  expect(app.shows("id:answer:q1")).toBe(true);
+  expect(app.shows("text:half-written")).toBe(true);
+});
+
+test("a read that fails keeps what is shown, and the list does not go to loading", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "kept" })];
+  let fail = false;
+  w.tasksResponse = (request) => {
+    if (fail) return { status: 500, body: { message: "the server is busy" } };
+    const state = new URL(request.url).searchParams.get("state");
+    const all = (w.tasks ?? []) as { state?: string }[];
+    return { body: { tasks: state === null ? all : all.filter((entry) => entry.state === state) } };
+  };
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:kept");
+  fail = true;
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => tasksReads(app) >= 3);
+  expect(app.shows("text:kept")).toBe(true);
+  expect(app.shows("id:load-error")).toBe(false);
+});
+
+test("an older answer that comes after a newer one is dropped", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "first" })];
+  let activeReads = 0;
+  w.tasksResponse = (request) => {
+    const url = new URL(request.url);
+    const state = url.searchParams.get("state");
+    if (state === "queued") return { body: { tasks: [] } };
+    activeReads += 1;
+    // The second read of the list (the one a change asked for) answers late with what was true then.
+    if (activeReads === 2) return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ tasks: [task("t1", "pending", { title: "stale" })] }) }] };
+    return { body: { tasks: [task("t1", "pending", { title: state === "pending" ? "newest" : "first" })] } };
+  };
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:first");
+  await app.clock?.runFor(10_000);
+  // A person's own read (a filter) answers while the background read is still on its way.
+  await app.press("id:filter:pending");
+  await app.waitFor("text:newest");
+  await app.clock?.runFor(6_000);
+  expect(app.shows("text:newest")).toBe(true);
+  expect(app.shows("text:stale")).toBe(false);
+});
+
+test("after a reconnect everything shown reads once, from the last id", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "before" })];
+  // The first stream says one change and then ends; the second is quiet and never ends.
+  w.changeStreams = [
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, taskChange("t1")) }] },
+    { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:before");
+  w.tasks = [task("t1", "pending", { title: "after" })];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.changeIds.length >= 2);
+  expect(w.changeIds.slice(0, 2)).toEqual(["", "7"]);
+  await app.waitFor("text:after");
+  const reads = tasksReads(app);
+  await app.clock?.runFor(5_000);
+  expect(tasksReads(app)).toBe(reads);
+});
+
+test("the menu bar reads when the stream says so, and every 30 seconds only while the stream is away", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") })];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  // The stream is live: the 30 second read does not happen.
+  w.inbox = [...w.inbox, { kind: "task", task: task("t2", "pending") }];
+  await app.clock?.runFor(9_000);
+  expect(w.trays.at(-1)).toBe("1");
+  // The event is what reads it.
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => w.trays.at(-1) === "2");
+});
