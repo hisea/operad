@@ -1,0 +1,246 @@
+/** A settings change with the real settings watcher, and a server killed between the answer and the write. */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  APPLY_CHOICE,
+  FakeAdapter,
+  getSettingsChange,
+  openChats,
+  openProjects,
+  openRunner,
+  openSettingsQuestions,
+  openStore,
+  projectSettingsPath,
+  recordSettingsChange,
+  recoverSettingsChanges,
+  SETTINGS_TOOLS,
+  textHash,
+  type AgentsSettings,
+} from "../../src/index.ts";
+import type { ToolContext } from "../../src/connection/tools.ts";
+import { hookTaskSaves, makeProject } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+const CHILD = join(import.meta.dir, "..", "fixtures", "settings-kill-child.ts");
+
+const FAKE_AGENTS: AgentsSettings = {
+  agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
+};
+
+const SETTINGS = {
+  defaultQueue: "pi",
+  defaultKind: "code",
+  queues: { pi: { agents: ["fake"], places: 1 }, checks: { places: 1 } },
+  kinds: {
+    code: { queue: "pi", brief: "work.md", then: "check" },
+    check: { run: ["true"], queue: "checks" },
+  },
+};
+
+function collector() {
+  const lines: string[] = [];
+  const waiters: { predicate: (line: string) => boolean; resolve: (line: string) => void }[] = [];
+  const log = (line: string): void => {
+    lines.push(line);
+    for (let index = waiters.length - 1; index >= 0; index -= 1) {
+      const waiter = waiters[index];
+      if (waiter === undefined || !waiter.predicate(line)) continue;
+      waiters.splice(index, 1);
+      waiter.resolve(line);
+    }
+  };
+  const next = (predicate: (line: string) => boolean): Promise<string> => {
+    const found = lines.find(predicate);
+    if (found !== undefined) return Promise.resolve(found);
+    return new Promise((resolve) => {
+      waiters.push({ predicate, resolve });
+    });
+  };
+  return { lines, log, next };
+}
+
+function projectWithBriefs(root: string): string {
+  const folder = join(root, "p");
+  makeProject(folder, SETTINGS);
+  mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
+  writeFileSync(join(folder, ".operad", "brief", "work.md"), "work\n");
+  return folder;
+}
+
+describe("a change the person applies", () => {
+  test("the real settings watcher takes it into force without a restart", async () => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const path = projectSettingsPath(folder);
+    const directory = join(folder, ".operad");
+    const fires = new Map<string, (filename: string | null) => void>();
+    const collected = collector();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(store);
+    const runner = openRunner({
+      store,
+      adapters: [new FakeAdapter("fake")],
+      agents: FAKE_AGENTS,
+      projects: [{ id: "p", path: folder }],
+      home,
+      watchOptions: {
+        watch: (watched, onChange) => {
+          fires.set(watched, onChange);
+          return () => fires.delete(watched);
+        },
+        pollMs: 25,
+      },
+      log: collected.log,
+    });
+    try {
+      const project = runner.served.find((item) => item.id === "p")?.projects;
+      if (project === undefined) throw new Error("project p was not served");
+      expect(project.settings().queues["pi"]?.places).toBe(1);
+      expect(project.settings().kinds?.["approve"]).toBeUndefined();
+      const chat = "project-p";
+      runner.chats.open({ id: chat, agent: "fake", folder });
+      openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log: collected.log });
+      const context: ToolContext = {
+        store,
+        chats: runner.chats,
+        served: runner.served,
+        grant: { session: chat, projects: ["p"], createdAt: 0 },
+        log: collected.log,
+      };
+      const propose = SETTINGS_TOOLS.find((tool) => tool.name === "propose_settings_change");
+      if (propose === undefined) throw new Error("no propose tool");
+      const before = readFileSync(path, "utf8");
+      const receipt = (await propose.run(
+        {
+          changes: [
+            "/queues/pi/places = 2",
+            '/kinds/approve = {"person": true}',
+            '/kinds/check/then = "approve"',
+          ],
+        },
+        context,
+      )) as { question: string };
+      expect(readFileSync(path, "utf8")).toBe(before);
+      expect(project.settings().queues["pi"]?.places).toBe(1);
+
+      expect(await runner.chats.answerQuestion(chat, receipt.question, { choices: [APPLY_CHOICE] })).toBe(true);
+      expect(JSON.parse(readFileSync(path, "utf8")).queues.pi.places).toBe(2);
+      fires.get(directory)?.("project.json");
+      await collected.next((line) => line.includes(path) && line.includes("settings changed"));
+      expect(project.settings().queues["pi"]?.places).toBe(2);
+      expect(project.settings().kinds?.["approve"]?.doer).toBe("person");
+      expect(project.settings().kinds?.["check"]?.then).toBe("approve");
+    } finally {
+      await runner.stop();
+      store.close();
+    }
+  });
+});
+
+describe("a server killed between the answer and the write", () => {
+  test("starting again finishes the change the person approved, once", async () => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const file = projectSettingsPath(folder);
+    const storePath = join(root, "store.sqlite");
+    const before = readFileSync(file, "utf8");
+    const after = before.replace('"places":1}', '"places":2}');
+    expect(after).not.toBe(before);
+    const first = openStore({ path: storePath });
+    recordSettingsChange(first, {
+      id: "change-1",
+      project: "p",
+      chat: "project-p",
+      beforeHash: textHash(before),
+      after,
+    });
+    first.close();
+
+    const child = Bun.spawn({ cmd: ["bun", CHILD, storePath, file, "change-1"], stdout: "pipe", stderr: "pipe" });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const store = openStore({ path: storePath });
+    try {
+      expect(getSettingsChange(store, "change-1")?.state).toBe("approved");
+      const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      chats.open({ id: "project-p", agent: "fake", folder });
+      const lines: string[] = [];
+      const projects = openProjects({ store, projectPath: folder, projectId: "p", home: join(root, "home") });
+      openSettingsQuestions({
+        store,
+        chats,
+        served: () => [{ id: "p", projects }],
+        log: (line) => lines.push(line),
+      }).recover();
+      expect(readFileSync(file, "utf8")).toBe(after);
+      expect(getSettingsChange(store, "change-1")?.state).toBe("applied");
+      const messages = (await chats.get("project-p"))?.messages.map((message) => message.text) ?? [];
+      expect(messages).toEqual(["Changed .operad/project.json. The server had started again."]);
+
+      const again = recoverSettingsChanges({ store, file: () => file });
+      expect(again).toEqual([]);
+      expect(readFileSync(file, "utf8")).toBe(after);
+      expect(lines).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a file edited in the meantime is not overwritten, and a question nobody answered is dropped", async () => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const file = projectSettingsPath(folder);
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const before = readFileSync(file, "utf8");
+      const record = (id: string) =>
+        recordSettingsChange(store, {
+          id,
+          project: "p",
+          chat: "project-p",
+          beforeHash: textHash(before),
+          after: before.replace('"places":1}', '"places":2}'),
+        });
+      record("answered");
+      record("asked");
+      store.update("settings-change", "answered", (data) => ({ ...data, state: "approved" }), "test:approved");
+      const edited = before.replace('"remote":null', '"remote":null,"name":"edited"');
+      writeFileSync(file, edited);
+      const recovered = recoverSettingsChanges({ store, file: () => file });
+      expect(recovered.map((item) => item.outcome)).toEqual(["out-of-date"]);
+      expect(readFileSync(file, "utf8")).toBe(edited);
+      expect(getSettingsChange(store, "answered")?.state).toBe("out-of-date");
+      expect(getSettingsChange(store, "asked")?.state).toBe("expired");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("killed after the write but before it was marked, the file is not written twice", async () => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const file = projectSettingsPath(folder);
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const before = readFileSync(file, "utf8");
+      const after = before.replace('"places":1}', '"places":2}');
+      recordSettingsChange(store, { id: "c", project: "p", chat: "project-p", beforeHash: textHash(before), after });
+      store.update("settings-change", "c", (data) => ({ ...data, state: "approved" }), "test:approved");
+      writeFileSync(file, after);
+      const recovered = recoverSettingsChanges({ store, file: () => file });
+      expect(recovered.map((item) => item.outcome)).toEqual(["applied"]);
+      expect(readFileSync(file, "utf8")).toBe(after);
+      expect(getSettingsChange(store, "c")?.state).toBe("applied");
+    } finally {
+      store.close();
+    }
+  });
+});
