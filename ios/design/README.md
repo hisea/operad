@@ -21,8 +21,8 @@ Where the phone differs from the desktop:
 - **Lists.** Inbox, Tasks, Projects and Bots are plain lists: no ground under
   a group, a hairline (`ink` at 9%) between rows that runs from the left edge
   of the row's content to its right edge, the same margin on both sides. A
-  group has a 16px/600 heading with its count; on Tasks it should stay
-  at the top while its rows scroll (not drawn; a board cannot show it). Settings keeps blocks: a group is a `well` of radius 20 with a
+  group has a 16px/600 heading with its count; on Tasks it stays at
+  the top while its rows scroll (owner, 2026-12-19; a board cannot show it). Settings keeps blocks: a group is a `well` of radius 20 with a
   hairline between rows that starts at the row's text.
 - **State icons.** An Inbox row and a Tasks row start with the desktop's 16px
   state icon. A Tasks row has no step bar: the icon and the second line say
