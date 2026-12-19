@@ -2803,3 +2803,26 @@ test("Escape, a click outside and Cancel close the popover without starting; foc
   await app.waitFor("id:new-terminal-popover");
   expect(w.sent.get("start")).toBeUndefined();
 });
+
+// 261219-drtm part 3: the larger soft shadow, on the message field and the question card only.
+for (const theme of FOUR) {
+  test(`${theme.id}: the message field and the question card have the larger soft shadow; a card of facts and a button keep the lift shadow`, async () => {
+    const w = themed(theme.choice);
+    const asked = task("t1", "pending", { title: "Asked", reason: "Waiting for acceptance" });
+    w.inbox = [{ kind: "question", chat: "chat-t1", question: { id: "q1", text: "Deploy now?", askedAt: 1 }, task: asked }];
+    w.tasks = [asked];
+    w.taskDetails.set("t1", detailOf(asked));
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:question-card:q1");
+    const card = app.viewStyle("id:question-card:q1")?.boxShadow ?? [];
+    const lifted = app.viewStyle("id:task-card")?.boxShadow ?? [];
+    // The soft shadow is the lift shadow's layers and the boards' 6px 20px layer.
+    expect(card.length).toBe(lifted.length + 1);
+    expect(card.at(-1)).toMatchObject({ x: 0, y: 6, blur: 20, spread: 0, inset: false });
+    expect(card.slice(0, lifted.length)).toEqual(lifted);
+    // The message field of a project's chat has it too.
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:message-field");
+    expect(app.viewStyle("id:message-field")?.boxShadow).toEqual(card);
+  });
+}

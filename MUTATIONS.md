@@ -1854,3 +1854,4 @@ merge.
 | 261219-drtm-M2 | desktop/app/terminal.tsx | sent the typed command although Login shell was chosen | a command typed and then left by choosing Login shell is not sent; Return in the command field starts |
 | 261219-drtm-M3 | desktop/app/terminal.tsx | did not give the focus back to the New terminal button when the popover closed | Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button |
 | 261219-drtm-M4 | desktop/app/terminal.tsx | did not move the focus into the popover when it opened | Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button |
+| 261219-drtm-M5 | desktop/app/pages.tsx | drew the question card with the lift shadow instead of the larger soft one | the message field and the question card have the larger soft shadow; a card of facts and a button keep the lift shadow |

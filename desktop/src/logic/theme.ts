@@ -73,8 +73,8 @@ export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] a
 export const OPACITY_TOKENS = ["disabled"] as const;
 /** The two surfaces of the raised look: a raised thing and the well it sits in. */
 export const SURFACE_TOKENS = ["lift", "well"] as const;
-/** The shadows of the raised look: a raised surface's, and the primary button's highlight. */
-export const SHADOW_TOKENS = ["lift", "pri"] as const;
+/** The shadows of the raised look: a raised surface's, the primary button's highlight, and the larger soft shadow of the message field and the question card. */
+export const SHADOW_TOKENS = ["lift", "pri", "soft"] as const;
 
 /** The groups of a theme file, each with its DTCG type and its token names. */
 export const GROUPS = {

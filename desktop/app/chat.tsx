@@ -535,7 +535,7 @@ function ChatFoot(props: {
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
-          style={{ boxShadow: shadow("lift") }}
+          style={{ boxShadow: shadow("soft") }}
           class="rounded-(--radius-20) bg-lift pt-3.5 pr-2.5 pb-2.5 pl-[18px] focus-within:ring-2 focus-within:ring-now"
         >
           <Input

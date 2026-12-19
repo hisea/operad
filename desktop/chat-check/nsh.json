@@ -134,6 +134,7 @@
         "well": "#f4f4f6ff",
         "shadow-lift": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)",
         "shadow-pri": "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
+        "shadow-soft": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04),0 6px 20px rgba(20,20,30,.05)",
         "radius": "8px"
       },
       "dark": {
@@ -239,6 +240,7 @@
         "well": "#111114ff",
         "shadow-lift": "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5)",
         "shadow-pri": "inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.4)",
+        "shadow-soft": "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5),0 6px 20px rgba(20,20,30,.05)",
         "radius": "8px"
       }
     }

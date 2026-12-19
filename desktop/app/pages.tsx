@@ -657,7 +657,7 @@ export function QuestionCard(props: {
   return (
     <View
       testID={`question-card:${question.id}`}
-      style={{ boxShadow: shadow("lift") }}
+      style={{ boxShadow: shadow("soft") }}
       class="gap-2 rounded-(--radius-20) bg-lift px-2.5 pt-[18px] pb-2.5"
     >
       <View class="px-2.5 pb-0.5">
