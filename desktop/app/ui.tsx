@@ -105,29 +105,31 @@ export function IconButton(props: {
 
 const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };
 
-/** The four step bars; a failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
+/** A chain's bar is 100px wide whatever the number of its links; a task with no chain has the four step bars. A failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
 export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
   const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });
   const pulse = pulseOpacity(pulsing);
+  const chain = props.task.progress !== undefined;
+  const segment = chain ? "min-w-0 flex-1" : "w-(--size-step-w)";
   return (
     <View
       role="image"
       accessibilityLabel={STATE_WORDS[props.task.state]}
       accessibilityState={{ busy: pulsing() }}
       testID={`steps:${props.task.id}`}
-      class="shrink-0 flex-row gap-[3px]"
+      class={`shrink-0 flex-row gap-[3px] ${chain ? "w-[100px]" : ""}`}
     >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
-          <View testID="bar:bad" class="h-(--size-step-h) w-(--size-step-w) flex-row justify-between">
-            <View class="h-full w-[9px] rounded-[1px] bg-err" />
-            <View class="h-full w-[9px] rounded-[1px] bg-err" />
+          <View testID="bar:bad" class={`h-(--size-step-h) ${segment} flex-row justify-between gap-1`}>
+            <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
+            <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
           </View>
         ) : (
           <View
             testID={`bar:${bar}`}
             style={bar === "now" ? { opacity: pulse } : undefined}
-            class={`h-(--size-step-h) w-(--size-step-w) rounded-(--radius-2) ${BAR[bar]}`}
+            class={`h-(--size-step-h) ${segment} rounded-(--radius-2) ${BAR[bar]}`}
           />
         ),
       )}
@@ -142,7 +144,7 @@ export function Mark() {
 
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
-  const dim = props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
+  const dim = props.size === 12 ? "size-3" : props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;
 }
 
