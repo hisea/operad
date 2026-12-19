@@ -275,7 +275,6 @@ export function judgeCheck(input: {
   readonly changedFiles: readonly string[];
   readonly root: string;
   readonly load: MachineLoad;
-  readonly loadLimit?: number | undefined;
   readonly flakyLoadLimit?: number | undefined;
 }): CheckVerdict {
   if (input.outcome.passed) return { action: "pass" };
