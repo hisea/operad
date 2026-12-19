@@ -4,6 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DRAIN_GRACE_MS,
+  KILL_GRACE_MS,
   TaskAuthorisationError,
   defaultBrief,
   gateWorktreePath,
@@ -12,6 +14,7 @@ import {
   openProjects,
   openStore,
   readCheckRecord,
+  type Clock,
   type Task,
 } from "../../src/index.ts";
 import {
@@ -22,8 +25,8 @@ import {
   type WorldOptions,
 } from "../fixtures/runner-world.ts";
 import {
-  alive,
   cleanupTempRoots,
+  manualClock,
   tempRoot,
   waitForContent,
   waitForFile,
@@ -48,6 +51,23 @@ const pending = (task: Task): boolean => task.state === "pending";
 
 function onMain(folder: string, file: string): string {
   return git(folder, ["show", `main:${file}`]);
+}
+
+/** A clock that records the waits a stop takes; timeouts stay under test control. */
+function stopClock(): Clock & { readonly elapsed: number; now(): number } {
+  const timers = manualClock();
+  let elapsed = 0;
+  return {
+    now: () => timers.now(),
+    setTimeout: (handler, ms) => timers.setTimeout(handler, ms),
+    clearTimeout: (handle) => timers.clearTimeout(handle),
+    sleep: async (ms) => {
+      elapsed += ms;
+    },
+    get elapsed() {
+      return elapsed;
+    },
+  };
 }
 
 function expectCleanMain(folder: string, gate: string): void {
@@ -809,7 +829,8 @@ describe("after the server is stopped", () => {
       "wait",
     ].join("\n");
     makeProject(folder, { checks: [script], doneBy: "accept" });
-    const w = openWorld({ root });
+    const clock = stopClock();
+    const w = openWorld({ root, clock });
     const task = w.open("one");
     let pid: number | undefined;
     let childPid: number | undefined;
@@ -820,9 +841,11 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
+      const startedAt = clock.elapsed;
       await w.runner.stop();
-      expect(alive(pid)).toBe(false);
-      expect(alive(childPid)).toBe(false);
+      expect(clock.elapsed - startedAt).toBeLessThanOrEqual(KILL_GRACE_MS + DRAIN_GRACE_MS);
+      await waitForGone(pid);
+      await waitForGone(childPid);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "check",
@@ -862,7 +885,8 @@ describe("after the server is stopped", () => {
       mergedCheck: { commands: [script], batch: 1 },
       doneBy: "checks",
     });
-    const w = openWorld({ root });
+    const clock = stopClock();
+    const w = openWorld({ root, clock });
     const task = w.open("one");
     const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
     let pid: number | undefined;
@@ -874,9 +898,11 @@ describe("after the server is stopped", () => {
       await waitForFile(started);
       pid = await waitForPid(pidFile);
       childPid = await waitForPid(childFile);
+      const startedAt = clock.elapsed;
       await w.runner.stop();
-      expect(alive(pid)).toBe(false);
-      expect(alive(childPid)).toBe(false);
+      expect(clock.elapsed - startedAt).toBeLessThanOrEqual(KILL_GRACE_MS + DRAIN_GRACE_MS);
+      await waitForGone(pid);
+      await waitForGone(childPid);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
         step: "merge",

@@ -243,7 +243,7 @@
     },
     "chat-column": {
       "$value": {
-        "value": 680,
+        "value": 760,
         "unit": "px"
       },
       "$description": "Text width when the sheet has no list beside it."

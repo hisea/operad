@@ -4,7 +4,7 @@ import { LOGIN_ITEM, openInboxLink } from "./links";
 import { isReviewStep, taskNote } from "./tasks";
 import { STATE_WORDS, WORDS } from "./words";
 
-/** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu, `menuConfig` into plain data. */
+/** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu. */
 export type TrayEntry =
   | { readonly type: "divider" }
   | {
@@ -68,23 +68,6 @@ function cut(text: string): string {
   return flat.length <= LABEL_MAX ? flat : `${flat.slice(0, LABEL_MAX - 1)}…`;
 }
 
-/** A menu entry as plain mutable data. */
-export type MenuConfig =
-  | { type: "divider" }
-  | { type: "normal"; label: string; action?: string; data?: { chat: string }; enabled?: boolean; submenu?: MenuConfig[] };
-
-export function menuConfig(entries: readonly TrayEntry[]): MenuConfig[] {
-  return entries.map((entry): MenuConfig => {
-    if (entry.type === "divider") return { type: "divider" };
-    const { submenu, data, ...rest } = entry;
-    return {
-      ...rest,
-      ...(data === undefined ? {} : { data: { chat: data.chat } }),
-      ...(submenu === undefined ? {} : { submenu: menuConfig(submenu) }),
-    };
-  });
-}
-
 /** A menu item in the shape Native Shell's tray takes (`MenuItem` of `nsh/desktop`). */
 export type NativeMenuItem =
   | { readonly type: "separator" }
@@ -115,14 +98,6 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
       ...(action === undefined ? {} : { onSelect: () => choose(action, data) }),
     };
   });
-}
-
-/** The action and data of a click on a menu entry; undefined for a click on the icon itself. */
-export function trayClick(event: unknown): { readonly action: string; readonly data: unknown } | undefined {
-  const data: unknown = typeof event === "object" && event !== null ? Reflect.get(event, "data") : undefined;
-  if (typeof data !== "object" || data === null) return undefined;
-  const action: unknown = Reflect.get(data, "action");
-  return typeof action === "string" && action !== "" ? { action, data: Reflect.get(data, "data") } : undefined;
 }
 
 /** The menu line of one inbox item and the chat it opens. */
