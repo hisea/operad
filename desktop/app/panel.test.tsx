@@ -64,6 +64,8 @@ for (const [name, languages] of [
     expect(app.shows("id:waiting:task:t3 >> id:bar:bad")).toBe(false);
     // A question shows its text and its task's steps.
     expect(app.shows("id:waiting:question:chat-t2:q1 >> id:steps:t2")).toBe(true);
+    expect(app.shows("id:waiting:question:chat-t2:q1 >> text:Desktop on nsh")).toBe(true);
+    expect(app.shows("id:waiting:question:chat-t2:q1 >> text:When a phone's token is revoked, what should the app do with the chats it already shows?")).toBe(true);
     // A login has a title and no steps.
     expect(app.shows("id:waiting:login:https://login.tailscale.com/a/abc >> text:Log in to Tailscale")).toBe(true);
     // One heading over the column of times, one row per agent.
@@ -194,6 +196,29 @@ for (const scheme of ["light", "dark"] as const) {
     expect(app.layout("id:panel")?.width).toBe(392);
   });
 }
+
+test("the usage rows follow the board's grid: 52px name, bar, 60px share, 92px time, 12px gaps, 10px inset", async () => {
+  const app = await openPanel("full");
+  await app.waitFor("id:agent:claude");
+  await app.press("id:agent:claude");
+  await app.waitFor("id:bar:claude:7d");
+  const card = app.layout("id:panel");
+  const usage = app.layout("id:usage");
+  const row = app.layout("id:agent:claude");
+  expect(card).not.toBeNull();
+  // The section sits 6px (the card's padding) in, its rows 10px further in.
+  expect((usage?.x ?? 0) - (card?.x ?? 0)).toBe(6);
+  expect((row?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
+  expect(row?.width).toBe(392 - 12 - 20);
+  expect(row?.height).toBe(28);
+  // Bar, share and time: the share column is 60 wide, the time column 92, the bar takes the rest.
+  const bar = app.layout("id:bar:claude");
+  const rowWidth = row?.width ?? 0;
+  expect(Math.round(rowWidth - 52 - 60 - 92 - 3 * 12)).toBe(Math.round(bar?.width ?? 0));
+  // The bar starts 52px and a gap in, inside the 10px inset; the line under a stale row is inset 10px too, and indented 64px (class pl-16) to that bar.
+  expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 52 + 12);
+  expect((app.layout("id:note:codex")?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
+});
 
 test("the share is a width of the track: 12% of it for 12% left", async () => {
   const app = await openPanel("full");

@@ -258,9 +258,10 @@ export function panelItem(item: InboxItem, now: number, taskOfChat?: (chat: stri
   const task = item.task ?? taskOfChat?.(item.chat);
   return {
     key: `question:${item.chat}:${item.question.id}`,
-    title: item.question.text,
+    // With its task known the row is the task's, as a task's row is: its title, and the question as the second line.
+    title: task === undefined ? item.question.text : (task.title ?? task.id),
     age: ago(now, item.question.askedAt),
-    ...(task === undefined ? {} : { task }),
+    ...(task === undefined ? {} : { line: item.question.text, task }),
     asking: true,
     action: "open-chat",
     chat: item.chat,
@@ -334,6 +335,24 @@ export interface ScreenArea {
   readonly bounds: Rect;
   readonly visibleBounds: Rect;
 }
+
+/**
+ * What the panel's window is: a popup without a frame or a taskbar button, on a
+ * transparent ground (the card draws its own shadow), that closes on Escape and
+ * on losing the focus.
+ */
+export const PANEL_WINDOW = {
+  id: "menubar-panel",
+  kind: "popup",
+  frame: "none",
+  transparent: true,
+  shadow: false,
+  backdrop: "none",
+  resizable: false,
+  taskbar: false,
+  closeOnBlur: true,
+  closeOnEscape: true,
+} as const;
 
 /** The panel's width and the gap it keeps to the edges of the screen. */
 export const PANEL_WIDTH = 392;

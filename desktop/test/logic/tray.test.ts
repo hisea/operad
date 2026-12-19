@@ -6,6 +6,7 @@ import {
   LOW_LEFT_PERCENT,
   MenuBar,
   PANEL_WIDTH,
+  PANEL_WINDOW,
   PanelToggle,
   TRAY_ITEMS,
   USAGE_READ_MS,
@@ -256,7 +257,7 @@ describe("the panel's waiting section", () => {
     expect(task).toMatchObject({ title: "Review the parser", age: "9m", line: "the review is clean", action: "open-chat", chat: "chat-t1" });
     expect(task?.task?.id).toBe("t1");
     // A question shows its text and its task's steps, and its bar does not pulse.
-    expect(question).toMatchObject({ title: "Send the summary now?", age: "31m", action: "open-chat", chat: "chat-mail", asking: true });
+    expect(question).toMatchObject({ title: "Phone: pair again", line: "Send the summary now?", age: "31m", action: "open-chat", chat: "chat-mail", asking: true });
     expect(question?.task?.id).toBe("t2");
     expect(login).toMatchObject({ title: "Log in to Tailscale", action: "open-login" });
     expect(login?.task).toBeUndefined();
@@ -276,6 +277,8 @@ describe("the panel's waiting section", () => {
       log: () => undefined,
     });
     none.inboxRead(bare);
+    expect(none.model().waiting[0]).toMatchObject({ title: "Send it?" });
+    expect(none.model().waiting[0]?.line).toBeUndefined();
     expect(none.model().waiting[0]?.task).toBeUndefined();
     const given = new MenuBar({
       port: { setTitle: () => undefined, setMenu: () => undefined, setPanel: () => undefined },
@@ -289,6 +292,7 @@ describe("the panel's waiting section", () => {
       log: () => undefined,
     });
     given.inboxRead(bare);
+    expect(given.model().waiting[0]).toMatchObject({ title: "Phone: pair again", line: "Send it?" });
     expect(given.model().waiting[0]?.task?.id).toBe("t2");
   });
 
@@ -520,6 +524,12 @@ describe("where the panel goes", () => {
 
   test("an icon on no display is put on the nearest one", () => {
     expect(placePanel(icon(5000), size, [PRIMARY, RIGHT]).x).toBe(3360 - 8 - PANEL_WIDTH);
+  });
+});
+
+describe("the panel's window", () => {
+  test("is a popup that closes on Escape and on losing the focus, with no frame, no shadow of its own and no taskbar button", () => {
+    expect(PANEL_WINDOW).toMatchObject({ kind: "popup", closeOnEscape: true, closeOnBlur: true, frame: "none", transparent: true, shadow: false, taskbar: false });
   });
 });
 

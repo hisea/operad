@@ -596,6 +596,32 @@ test("a click on the tray icon opens the panel under it, a second one closes it,
   expect(app.windowIds()).not.toContain("menubar-panel");
 });
 
+test("Escape closes the panel; opening it does not bring the main window forward and closing it leaves the main window as it was", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  const icon = { bounds: { origin: { x: 600, y: 0 }, size: { width: 80, height: 24 } } };
+  const main = () => app.window("main").state();
+  const panel = () => app.window("menubar-panel").state();
+  const before = main();
+  expect(before?.focused).toBe(true);
+  // Opening: the panel has the focus, the main window gives it up and does not move or change its mode.
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => app.windowIds().includes("menubar-panel"));
+  expect(panel()?.focused).toBe(true);
+  expect(main()?.focused).toBe(false);
+  expect(main()?.mode).toBe(before?.mode);
+  expect(main()?.bounds).toEqual(before?.bounds);
+  // Escape closes it, and the main window is as it was before.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.windowIds().includes("menubar-panel"));
+  expect(main()?.focused).toBe(before?.focused);
+  expect(main()?.mode).toBe(before?.mode);
+  expect(main()?.bounds).toEqual(before?.bounds);
+  expect(main()?.visible).toBe(before?.visible);
+});
+
 test("a system that does not say where its icon is gets the native menu from a click", async () => {
   const w = running();
   const app = await openApp(w);

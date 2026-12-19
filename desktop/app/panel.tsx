@@ -8,6 +8,7 @@ import { Button as BaseButton } from "nsh/base";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import {
   PANEL_WIDTH,
+  PANEL_WINDOW,
   placePanel,
   PanelToggle,
   SHORTCUTS,
@@ -69,10 +70,10 @@ function ShareBar(props: { readonly id: string; readonly share: number | undefin
 function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
   return (
     <View class="h-6 w-full flex-row items-center gap-3">
-      <Text class="w-[76px] pl-2.5 text-[12.5px] text-weak line-clamp-1">{props.row.name}</Text>
+      <Text class="w-[52px] pl-2.5 text-[12.5px] text-weak line-clamp-1">{props.row.name}</Text>
       <ShareBar id={`${props.id}:${props.row.name}`} share={props.row.share} text={props.row.shareText} fill="bg-weak" />
       <Text class="w-[60px] text-right text-[12.5px] tabular-nums text-mid">{props.row.shareText}</Text>
-      <Text class="w-[80px] text-xs tabular-nums text-weak">{props.row.reset ?? ""}</Text>
+      <Text class="w-[92px] text-xs tabular-nums text-weak">{props.row.reset ?? ""}</Text>
     </View>
   );
 }
@@ -95,13 +96,13 @@ function AgentRow(props: {
         onPress={props.toggle}
         class={`${ROW} h-7 flex-row items-center gap-3`}
       >
-        <Text class="w-[76px] pl-0 text-[13px] font-medium text-ink line-clamp-1">{agent.name}</Text>
+        <Text class="w-[52px] text-[13px] font-medium text-ink line-clamp-1">{agent.name}</Text>
         <ShareBar id={agent.id} share={agent.share} text={agent.shareText} fill={agent.low ? "bg-warn" : "bg-ink"} />
         <Text testID={`share:${agent.id}`} class={`w-[60px] text-right text-[13px] tabular-nums ${agent.low ? "text-warn" : "text-mid"}`}>{agent.shareText}</Text>
-        <Text class="w-[80px] text-xs tabular-nums text-weak">{agent.reset ?? ""}</Text>
+        <Text class="w-[92px] text-xs tabular-nums text-weak">{agent.reset ?? ""}</Text>
       </BaseButton>
       {props.open ? agent.windows.map((row) => <WindowLine id={agent.id} row={row} />) : null}
-      {agent.note === undefined ? null : <Text testID={`note:${agent.id}`} class="pl-[88px] text-xs leading-4 text-weak">{agent.note}</Text>}
+      {agent.note === undefined ? null : <Text testID={`note:${agent.id}`} class="pl-16 text-xs leading-4 text-weak">{agent.note}</Text>}
     </View>
   );
 }
@@ -195,23 +196,23 @@ export function Panel(props: {
         {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
           <View testID="usage" class="px-2.5 py-0.5">
             <View class="w-full flex-row gap-3">
-              <View class="w-[76px]" />
+              <View class="w-[52px]" />
               <View class="min-w-0 flex-1" />
               <View class="w-[60px]" />
-              <Text class="w-[80px] text-xs leading-4 text-weak">{WORDS.resetsIn}</Text>
+              <Text class="w-[92px] text-xs leading-4 text-weak">{WORDS.resetsIn}</Text>
             </View>
+            {props.model().agents.map((agent) => (
+              <AgentRow
+                agent={agent}
+                open={open() === agent.id}
+                toggle={() => open.set(toggleOpen(open(), agent.id))}
+                reg={reg}
+                seen={seen}
+              />
+            ))}
+            {props.model().failure === undefined ? null : <Text testID="usage-failure" class="text-xs leading-4 text-weak">{props.model().failure ?? ""}</Text>}
           </View>
         )}
-        {props.model().agents.map((agent) => (
-          <AgentRow
-            agent={agent}
-            open={open() === agent.id}
-            toggle={() => open.set(toggleOpen(open(), agent.id))}
-            reg={reg}
-            seen={seen}
-          />
-        ))}
-        {props.model().failure === undefined ? null : <Text testID="usage-failure" class="px-2.5 text-xs leading-4 text-weak">{props.model().failure ?? ""}</Text>}
         {props.model().agents.length > 0 || props.model().failure !== undefined || props.model().waiting.length > 0 ? <Divider /> : null}
         <ActionRow id="open" label={WORDS.openApp} keys={SHORTCUTS.open} onPress={() => pick("open-inbox")} reg={reg} seen={seen} />
         <ActionRow id="settings" label={WORDS.settings} keys={SHORTCUTS.settings} onPress={() => pick("open-settings")} reg={reg} seen={seen} />
@@ -275,17 +276,8 @@ export class PanelWindows {
         />
       ),
       {
-        id: "menubar-panel",
-        kind: "popup",
+        ...PANEL_WINDOW,
         title: "operad",
-        frame: "none",
-        transparent: true,
-        shadow: false,
-        backdrop: "none",
-        resizable: false,
-        taskbar: false,
-        closeOnBlur: true,
-        closeOnEscape: true,
         defaultSize: { width: PANEL_WIDTH + 2 * MARGIN.side, height: this.height },
         defaultPosition: { x: place.x - MARGIN.side, y: place.y - MARGIN.top },
       },
