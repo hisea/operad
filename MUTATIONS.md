@@ -2034,3 +2034,13 @@ merge.
 | 261219-xaff-M26 | scripts/check.ts | let envValue's value pattern run past NUL into the following environment entries | the run's leftover processes > reads a NUL-separated environment and finds a real token-carrying child |
 | 261219-xaff-M27 | scripts/check.ts | removed the leftover-process guard report and exit 71 path from runCheck | the run's leftover processes > runCheck reports and fails on a leftover process from its command |
 | 261219-xaff-M28 | scripts/check.ts | printed the missing-folder line again after the server suite had already reported it | a real check whose folder is deleted during the server suite ends with one line and exit 2 |
+| 261219-bqpa-M1 | src/platform/process-group.ts | dropped the newline when flushing complete lines | a command's output log > a cut at 16 KB keeps the newline between two lines |
+| 261219-bqpa-M2 | src/platform/process-group.ts | made the one-second flush write nothing instead of the waiting complete lines | a command's output log > a waiting line is written after one second and no timer runs before output |
+| 261219-bqpa-M3 | src/platform/process-group.ts | left the flush timer armed when the command ended | a command's output log > a command that ends before the second clears its flush timer |
+| 261219-bqpa-M4 | src/platform/process-group.ts | armed another timer for a trailing partial line after flushing | a command's output log > a partial line waits without a timer until more is written |
+| 261219-bqpa-M5 | src/platform/process-group.ts | wrote each complete line as its own write | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M6 | src/platform/process-group.ts | stopped flushing complete lines at 16 KB while the command ran | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M7 | src/platform/process-group.ts | dropped output without a last newline at the end | a command's output log > the log is exactly what the command wrote with or without a last newline |
+| 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
+| 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
+| 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
