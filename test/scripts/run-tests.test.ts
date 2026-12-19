@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import {
   type TestStepRunner,
 } from "../../scripts/check.ts";
 import { isRealAgentTestFile } from "../../scripts/test-real.ts";
-import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
+import { alive, checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -375,6 +376,7 @@ describe("the run's leftover processes", () => {
     );
     const errors: string[] = [];
     const written: string[] = [];
+    let pid: number | undefined;
     try {
       const result = await runTests({
         cwd: root,
@@ -387,25 +389,23 @@ describe("the run's leftover processes", () => {
         },
       });
       await waitForFile(pidFile);
-      const pid = checkedPid(readFileSync(pidFile, "utf8").trim(), "the leftover pid");
+      pid = checkedPid(readFileSync(pidFile, "utf8").trim(), "the leftover pid");
       expect(result.exitCode).toBe(LEFTOVER_PROCESS_EXIT);
       const text = errors.join("");
       expect(text).toContain(`${pid} `);
       expect(text).toContain("setInterval");
       expect(text).toContain("test/leaves.test.ts");
-      await waitForGone(pid);
+      expect(alive(pid)).toBe(true);
       expect(written.join("")).toContain("(pass) leaves a child");
     } finally {
-      if (existsSync(pidFile)) {
-        const pid = Number(readFileSync(pidFile, "utf8").trim());
-        if (Number.isInteger(pid) && pid > 1) {
-          try {
-            process.kill(pid, "SIGKILL");
-          } catch {
-            // Already gone.
-          }
+      if (pid !== undefined && alive(pid)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
         }
       }
+      if (pid !== undefined) await waitForGone(pid);
     }
   });
 });
@@ -430,4 +430,31 @@ test("a missing working folder fails the test runner with one line and starts no
   expect(result.exitCode).toBe(2);
   expect(ran).toBe(false);
   expect(errors).toEqual([`check: the working folder does not exist: ${missing}\n`]);
+});
+
+test("a folder deleted during the last test step ends with one line and exit 2", async () => {
+  const serialFile = SERIAL_TEST_FILES[0];
+  if (serialFile === undefined) throw new Error("no serial test file is named");
+  const root = await tempRoot();
+  const path = join(root, serialFile);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, "");
+  const errors: string[] = [];
+  const steps: string[] = [];
+  const result = await runTests({
+    cwd: root,
+    env: {},
+    runStep: async (step) => {
+      steps.push(step.name);
+      rmSync(root, { recursive: true, force: true });
+      return { exitCode: 7, output: "" };
+    },
+    write: () => undefined,
+    writeError: (text) => {
+      errors.push(text);
+    },
+  });
+  expect(steps).toEqual(["serial"]);
+  expect(result.exitCode).toBe(2);
+  expect(errors).toEqual([`check: the working folder does not exist: ${root}\n`]);
 });

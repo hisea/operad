@@ -739,7 +739,7 @@ describe("scripts/check.ts working folder", () => {
     expect(log).toEqual([`check: the working folder does not exist: ${missing}`]);
   });
 
-  test("a real check whose folder is deleted during a command ends with one line", async () => {
+  test("a real check whose folder is deleted during the last command ends with one line and exit 2", async () => {
     const repo = makeRepo();
     branchWith(repo, { "docs/guide.md": "guide\n" });
     const scratch = tempRootSync();
@@ -747,12 +747,22 @@ describe("scripts/check.ts working folder", () => {
     mkdirSync(bin, { recursive: true });
     const started = join(scratch, "started");
     const release = join(scratch, "release");
-    const fakeBun = join(bin, "bun");
+    writeFileSync(join(bin, "bunx"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, "bunx"), 0o755);
     writeFileSync(
-      fakeBun,
-      `#!/bin/sh\nprintf started > '${started}'\nwhile [ ! -f '${release}' ]; do sleep 0.01; done\nexit 0\n`,
+      join(bin, "bun"),
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "run" ] && [ "$2" = "lint" ]; then',
+        `  printf started > '${started}'`,
+        `  while [ ! -f '${release}' ]; do sleep 0.01; done`,
+        "  exit 7",
+        "fi",
+        "exit 0",
+        "",
+      ].join("\n"),
     );
-    chmodSync(fakeBun, 0o755);
+    chmodSync(join(bin, "bun"), 0o755);
     const script = join(import.meta.dir, "..", "..", "scripts", "check.ts");
     const child = Bun.spawn([process.execPath, script], {
       cwd: repo,
@@ -777,6 +787,7 @@ describe("scripts/check.ts working folder", () => {
         .filter((line) => line.length > 0);
       expect(code).toBe(2);
       expect(lines.at(-1)).toBe(`check: the working folder does not exist: ${repo}`);
+      expect(lines.join("\n")).not.toContain("check: failed: bun run lint (exit 7)");
       expect(lines.join("\n")).not.toContain("ENOENT");
       expect(lines.join("\n")).not.toContain("    at ");
       await waitForGone(pid);
@@ -806,7 +817,7 @@ describe("the run's leftover processes", () => {
     );
   }
 
-  test("ends only processes it can prove came from this run", async () => {
+  test("reports only processes that carry this run's token and leaves them alive", async () => {
     const root = tempRootSync();
     const guard = new RunProcessGuard();
     const ownMarker = join(root, "own");
@@ -827,15 +838,14 @@ describe("the run's leftover processes", () => {
         waitForFile(otherMarker),
         waitForFile(plainMarker),
       ]);
-      const found = await guard.reapLeftovers();
+      const found = await guard.findLeftovers();
       expect(found.map((one) => one.pid)).toEqual([ownPid]);
       expect(found[0]?.command).toContain("setInterval");
       expect(found[0]?.testFile).toBe("test/scripts/check.test.ts");
-      await waitForGone(ownPid);
+      expect(alive(ownPid)).toBe(true);
       expect(alive(otherPid)).toBe(true);
       expect(alive(plainPid)).toBe(true);
     } finally {
-      guard.finish();
       for (const child of [own, other, plain]) {
         if (child.exitCode === null) {
           child.kill("SIGKILL");
@@ -844,69 +854,4 @@ describe("the run's leftover processes", () => {
       }
     }
   });
-
-  test("ignores a row whose pid was reused with another start time", async () => {
-    const root = tempRootSync();
-    const marker = join(root, "child");
-    const child = waiter(marker, {});
-    const pid = checkedPid(child.pid, "the child pid");
-    const reusedStart = Math.floor(Date.now() / 1000) + 100;
-    const guard = new RunProcessGuard(undefined, {
-      table: async () => [
-        {
-          pid,
-          ppid: 1,
-          pgid: pid,
-          startSec: reusedStart,
-          command: "reused process",
-        },
-      ],
-    });
-    try {
-      await waitForFile(marker);
-      guard.track(pid);
-      const found = await guard.findLeftovers();
-      expect(found).toEqual([]);
-    } finally {
-      guard.finish();
-      if (alive(pid)) {
-        child.kill("SIGKILL");
-        await child.exited;
-      }
-    }
-  });
-
-  test("follows a shell whose environment macOS withholds", async () => {
-    const root = tempRootSync();
-    const guard = new RunProcessGuard();
-    const marker = join(root, "shell.pid");
-    const child = Bun.spawn(
-      ["/bin/sh", "-c", `echo $$ > '${marker}'; exec sleep 30`],
-      {
-        env: { ...process.env, [CHECK_RUN_ENV]: "not-this-run" },
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      },
-    );
-    const pid = checkedPid(child.pid, "the shell child pid");
-    try {
-      guard.track(pid);
-      await waitForFile(marker);
-      const found = await guard.reapLeftovers();
-      expect(found.map((one) => one.pid)).toContain(pid);
-      expect(found.find((one) => one.pid === pid)?.command).toContain("sleep 30");
-      await waitForGone(pid);
-    } finally {
-      guard.finish();
-      if (alive(pid)) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-    }
-  });
 });
-

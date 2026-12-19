@@ -316,6 +316,52 @@ describe("the fake launcher's owner", () => {
   });
 });
 
+describe("the fake launcher's folder", () => {
+  test("it ends with its program when its folder is gone", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "line.pid");
+    const line = `echo $$ > '${marker}'; exec sleep 30`;
+    const launcher = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "--config=/dev/null",
+        FAKE_LAUNCHER,
+        "",
+        "line",
+        String(process.pid),
+        "",
+        "/bin/sh",
+        line,
+      ],
+      {
+        cwd: root,
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    const launcherPid = checkedPid(launcher.pid, "the launcher pid");
+    let linePid: number | undefined;
+    try {
+      linePid = await waitForPid(marker);
+      rmSync(root, { recursive: true, force: true });
+      await waitForGone(launcherPid, 5_000);
+      await waitForGone(linePid, 5_000);
+      expect(await launcher.exited).toBe(0);
+    } finally {
+      for (const pid of [launcherPid, linePid]) {
+        if (pid === undefined) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  });
+});
+
 describe("a Windows launcher", () => {
   test("does not read the folder's .env or bunfig.toml", async () => {
     const root = await tempRoot();

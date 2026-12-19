@@ -43,27 +43,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseStart, readProcessTable, type ProcessRow } from "../src/platform/index.ts";
-import {
-  createProcessWatch,
-  type ProcessWatch,
-} from "../src/platform/process-watch.ts";
-import {
-  CHECK_RUN_ENV,
-  CHECK_TEST_FILE_ENV,
-  LEFTOVER_PROCESS_EXIT,
-} from "./check-env.ts";
+import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
+import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import {
   REAL_TEST_COMMAND,
   REAL_TEST_SKIP_REASON,
   isRealAgentTestFile,
 } from "./test-real.ts";
 
-export {
-  CHECK_RUN_ENV,
-  CHECK_TEST_FILE_ENV,
-  LEFTOVER_PROCESS_EXIT,
-} from "./check-env.ts";
+export { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 
 export type Part = "documents" | "desktop" | "phone" | "server";
 
@@ -500,408 +488,76 @@ function stringEnv(
 export function workingFolderProblem(cwd: string): string | undefined {
   if (cwd.length === 0) return "the working folder cannot be read";
   try {
-    return statSync(cwd).isDirectory()
-      ? undefined
-      : `the working folder is not a folder: ${cwd}`;
+    return statSync(cwd).isDirectory() ? undefined : `the working folder is not a folder: ${cwd}`;
   } catch {
     return `the working folder does not exist: ${cwd}`;
   }
 }
 
-interface EnvCarry {
-  readonly testFile: string | undefined;
-}
-
-function parseEnvEntry(environ: string, name: string): string | undefined {
-  for (const entry of environ.split("\0")) {
-    if (entry.startsWith(`${name}=`)) return entry.slice(name.length + 1);
-  }
-  return undefined;
-}
-
-function lastEnvValue(text: string, name: string): string | undefined {
+function envValue(text: string, name: string): string | undefined {
   let found: string | undefined;
-  const pattern = new RegExp(`(?:^|\\s)${name}=(\\S+)`, "g");
-  for (const match of text.matchAll(pattern)) found = match[1];
+  for (const match of text.matchAll(new RegExp(`(?:^|[\\0\\s])${name}=(\\S+)`, "g"))) found = match[1];
   return found;
 }
 
-async function envCarriers(runId: string): Promise<Map<number, EnvCarry>> {
-  const found = new Map<number, EnvCarry>();
+async function envOfPid(pid: number): Promise<string | undefined> {
   if (existsSync("/proc/self/environ")) {
-    let names: string[];
-    try {
-      names = readdirSync("/proc");
-    } catch {
-      return found;
-    }
-    for (const name of names) {
-      if (!/^\d+$/.test(name)) continue;
-      const pid = Number(name);
-      if (pid === process.pid) continue;
-      let environ: string;
-      try {
-        environ = await Bun.file(`/proc/${name}/environ`).text();
-      } catch {
-        continue;
-      }
-      if (parseEnvEntry(environ, CHECK_RUN_ENV) !== runId) continue;
-      found.set(pid, { testFile: parseEnvEntry(environ, CHECK_TEST_FILE_ENV) });
-    }
-    return found;
+    return Bun.file(`/proc/${pid}/environ`).text().catch(() => undefined);
   }
-  const uid = String(process.getuid?.() ?? "");
-  const who = uid === "" ? ["-x"] : ["-U", uid];
-  const listing = Bun.spawnSync(["ps", ...who, "-ww", "-E", "-o", "pid=,command="], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "ignore",
-    env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
+  const listing = Bun.spawnSync(["ps", "-p", String(pid), "-ww", "-E", "-o", "command="], {
+    stdin: "ignore", stdout: "pipe", stderr: "ignore",
   });
-  const helperPid = listing.pid;
-  for (const line of listing.stdout.toString().split("\n")) {
-    const match = /^\s*(\d+)\s(.*)$/.exec(line);
-    if (match === null || match[1] === undefined || match[2] === undefined) continue;
-    const pid = Number(match[1]);
-    if (pid === process.pid || pid === helperPid) continue;
-    const command = match[2];
-    if (lastEnvValue(command, CHECK_RUN_ENV) !== runId) continue;
-    found.set(pid, { testFile: lastEnvValue(command, CHECK_TEST_FILE_ENV) });
-  }
-  return found;
+  return listing.exitCode === 0 ? listing.stdout.toString() : undefined;
 }
 
-/** One live process a run started that is still alive. */
+/** One live process a run started that still carries its token. */
 export interface LeftoverProcess {
-  readonly pid: number;
-  readonly startSec: number;
-  readonly command: string;
-  readonly testFile?: string | undefined;
-}
-
-function protectedPids(rows: readonly ProcessRow[]): Set<number> {
-  const byPid = new Map(rows.map((row) => [row.pid, row]));
-  const kept = new Set<number>([process.pid, process.ppid]);
-  let at = byPid.get(process.pid)?.ppid;
-  while (at !== undefined && at > 1 && !kept.has(at)) {
-    kept.add(at);
-    at = byPid.get(at)?.ppid;
-  }
-  return kept;
-}
-
-/** A root's full identity: its pid and the second it started. */
-interface RootRecord {
-  readonly startSec: number;
-  goneSec: number | undefined;
-}
-
-interface LeaderRecord {
-  readonly startSec: number;
-  goneSec: number | undefined;
-}
-
-const TRACK_MS = 200;
-const WATCH_MS = 2;
-
-function unrefTimer(timer: unknown): void {
-  if (typeof timer === "object" && timer !== null && "unref" in timer) {
-    (timer as { unref(): void }).unref();
-  }
-}
-
-function processStartSec(pid: number): number | undefined {
-  try {
-    const result = Bun.spawnSync(["ps", "-ww", "-o", "lstart=", "-p", String(pid)], {
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "ignore",
-      env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
-    });
-    if (result.exitCode !== 0) return undefined;
-    const text = result.stdout.toString().trim();
-    if (text.length === 0) return undefined;
-    const value = parseStart(text);
-    return Number.isFinite(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
+  readonly pid: number; readonly command: string; readonly testFile?: string | undefined;
 }
 
 /**
- * Follows the descendants of roots this run started. A root is kept by its
- * full identity (pid and start time), never by a bare pid: a row with the same
- * pid but another start time is someone else after a pid reuse, and is ignored.
+ * Reports the live processes that still carry this run's environment token.
+ * A process that clears its environment is not found, and on macOS the system
+ * withholds the environment of Apple's own binaries, so those are left out.
+ * It only reports, never signals: each candidate's pid, start time and token
+ * are read again just before it is reported, and dropped if any changed.
  */
-class IdentityTracker {
-  private readonly roots = new Map<number, RootRecord>();
-  private readonly seen = new Map<string, ProcessRow>();
-  private readonly leaders = new Map<number, LeaderRecord>();
-  private readonly watcher: ProcessWatch | undefined;
-  private readonly now = (): number => Math.floor(Date.now() / 1000);
-  private readonly uid: number | undefined = process.getuid?.();
-  private timer: unknown;
-  private quick: unknown;
-  private stopped = false;
-  private polling: Promise<void> = Promise.resolve();
-
-  constructor() {
-    this.watcher = createProcessWatch();
-  }
-
-  addRoot(pid: number): void {
-    const info = this.watcher?.info(pid);
-    const startSec =
-      info !== undefined && info.uid === this.uid ? info.startSec : processStartSec(pid);
-    if (startSec === undefined) {
-      // The child was gone before its identity could be read: never accept a
-      // later process that gets its pid.
-      this.roots.set(pid, { startSec: Number.NaN, goneSec: this.now() });
-      return;
-    }
-    this.roots.set(pid, { startSec, goneSec: undefined });
-    if (info !== undefined) this.remember(info);
-    this.follow(pid);
-  }
-
-  has(row: ProcessRow): boolean {
-    if (this.seen.has(identityOf(row))) return true;
-    const leader = this.leaders.get(row.pgid);
-    if (leader === undefined || row.pgid <= 1) return false;
-    return (
-      row.startSec >= leader.startSec &&
-      (leader.goneSec === undefined || row.startSec <= leader.goneSec)
-    );
-  }
-
-  private rootMatches(row: ProcessRow): boolean {
-    const root = this.roots.get(row.pid);
-    if (root === undefined || !Number.isFinite(root.startSec)) return false;
-    if (root.goneSec !== undefined) return false;
-    return row.startSec === root.startSec;
-  }
-
-  private remember(row: {
-    readonly pid: number;
-    readonly ppid: number;
-    readonly pgid: number;
-    readonly startSec: number;
-    readonly command?: string | undefined;
-  }): boolean {
-    const id = identityOf(row);
-    if (this.seen.has(id)) return false;
-    this.seen.set(id, {
-      pid: row.pid,
-      ppid: row.ppid,
-      pgid: row.pgid,
-      startSec: row.startSec,
-      command: row.command ?? "",
-    });
-    if (row.pid === row.pgid && !this.leaders.has(row.pgid)) {
-      this.leaders.set(row.pgid, { startSec: row.startSec, goneSec: undefined });
-    }
-    return true;
-  }
-
-  private follow(pid: number): void {
-    const watcher = this.watcher;
-    if (watcher === undefined) return;
-    if (!watcher.watch(pid)) return;
-    const own = watcher.info(pid);
-    if (own !== undefined && own.uid === this.uid) this.remember(own);
-    for (const kid of watcher.children(pid)) {
-      const info = watcher.info(kid);
-      if (info === undefined || info.uid !== this.uid) continue;
-      if (this.remember(info)) this.follow(kid);
-    }
-  }
-
-  tick(): void {
-    const watcher = this.watcher;
-    if (watcher === undefined) return;
-    const { forked, exited } = watcher.drain();
-    for (const pid of forked) this.follow(pid);
-    for (const pid of exited) {
-      const leader = this.leaders.get(pid);
-      if (leader !== undefined && leader.goneSec === undefined) leader.goneSec = this.now();
-      const root = this.roots.get(pid);
-      if (root !== undefined && root.goneSec === undefined) root.goneSec = this.now();
-    }
-  }
-
-  observe(rows: readonly ProcessRow[]): void {
-    const present = new Set(rows.map(identityOf));
-    for (const [pgid, leader] of this.leaders) {
-      const alive = present.has(`${pgid}@${leader.startSec}`);
-      if (!alive && leader.goneSec === undefined) leader.goneSec = this.now();
-    }
-    for (const [pid, root] of this.roots) {
-      if (!Number.isFinite(root.startSec)) continue;
-      const alive = present.has(`${pid}@${root.startSec}`);
-      if (!alive && root.goneSec === undefined) root.goneSec = this.now();
-    }
-    const byPid = new Map(rows.map((row) => [row.pid, row]));
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const row of rows) {
-        if (this.seen.has(identityOf(row)) || row.pid === process.pid) continue;
-        const parent = byPid.get(row.ppid);
-        const below =
-          this.rootMatches(row) ||
-          (parent !== undefined && this.seen.has(identityOf(parent)));
-        if (below && this.remember(row)) grew = true;
-      }
-    }
-  }
-
-  poll(table: () => Promise<readonly ProcessRow[]>): Promise<void> {
-    this.polling = this.polling.then(async () => {
-      this.observe(await table());
-    });
-    return this.polling;
-  }
-
-  start(table: () => Promise<readonly ProcessRow[]>): void {
-    const again = (): void => {
-      if (this.stopped) return;
-      this.timer = globalThis.setTimeout(() => {
-        void this.poll(table).then(again, again);
-      }, TRACK_MS);
-      unrefTimer(this.timer);
-    };
-    if (this.watcher !== undefined) {
-      const quick = (): void => {
-        if (this.stopped) return;
-        this.tick();
-        this.quick = globalThis.setTimeout(quick, WATCH_MS);
-        unrefTimer(this.quick);
-      };
-      quick();
-    }
-    void this.poll(table);
-    again();
-  }
-
-  stop(): void {
-    this.stopped = true;
-    if (this.timer !== undefined) globalThis.clearTimeout(this.timer as ReturnType<typeof setTimeout>);
-    if (this.quick !== undefined) globalThis.clearTimeout(this.quick as ReturnType<typeof setTimeout>);
-  }
-
-  finish(): void {
-    this.tick();
-    this.watcher?.close();
-  }
-}
-
-function identityOf(row: { readonly pid: number; readonly startSec: number }): string {
-  return `${row.pid}@${row.startSec}`;
-}
-
-/**
- * Follows the processes one run of the check started and proves which are its
- * own: its unique environment token, and the process trees and groups of the
- * children it started, which also covers Apple shells whose environment macOS
- * withholds. It never matches a process by name.
- */
-export interface RunProcessGuardOptions {
-  /** Replaces the process table, for a test. */
-  readonly table?: (() => Promise<readonly ProcessRow[]>) | undefined;
-}
-
 export class RunProcessGuard {
   readonly runId: string;
-  private readonly tracker: IdentityTracker;
-  private readonly table: () => Promise<readonly ProcessRow[]>;
-  private finished = false;
 
-  constructor(runId: string = randomUUID(), options: RunProcessGuardOptions = {}) {
-    this.runId = runId;
-    this.table = options.table ?? readProcessTable;
-    this.tracker = new IdentityTracker();
-    this.tracker.start(this.table);
-  }
+  constructor(runId: string = randomUUID()) { this.runId = runId; }
 
-  /** Follows one child this run started, by its pid and start time. */
-  track(pid: number | undefined): void {
-    if (pid === undefined || !Number.isInteger(pid) || pid <= 1) return;
-    this.tracker.addRoot(pid);
-    void this.tracker.poll(this.table);
-  }
-
-  /** The live processes this run can prove it started. */
   async findLeftovers(): Promise<readonly LeftoverProcess[]> {
-    this.tracker.tick();
-    await this.tracker.poll(this.table);
-    const rows = await this.table();
-    const carriers = await envCarriers(this.runId);
-    const protectedSet = protectedPids(rows);
-    const byPid = new Map(rows.map((row) => [row.pid, row]));
-    const testFileOf = (pid: number): string | undefined => {
-      let at = byPid.get(pid);
-      const seen = new Set<number>();
-      while (at !== undefined && at.pid > 1 && !seen.has(at.pid)) {
-        seen.add(at.pid);
-        const carried = carriers.get(at.pid)?.testFile;
-        if (carried !== undefined) return carried;
-        at = byPid.get(at.ppid);
-      }
-      return carriers.get(pid)?.testFile;
-    };
+    const carriers = new Set(await listEnvCarriers(CHECK_RUN_ENV, this.runId));
+    const rows = await readProcessTable();
     const found: LeftoverProcess[] = [];
     for (const row of rows) {
-      if (row.pid <= 1 || protectedSet.has(row.pid)) continue;
-      const carried = carriers.has(row.pid);
-      const tracked = this.tracker.has(row);
-      if (!carried && !tracked) continue;
-      const testFile = testFileOf(row.pid);
-      found.push({
-        pid: row.pid,
-        startSec: row.startSec,
-        command: row.command,
-        ...(testFile === undefined ? {} : { testFile }),
-      });
+      if (!carriers.has(row.pid)) continue;
+      const fresh = (await readProcessTable()).find((one) => one.pid === row.pid);
+      if (fresh === undefined || fresh.startSec !== row.startSec) continue;
+      const env = await envOfPid(row.pid);
+      if (env === undefined || envValue(env, CHECK_RUN_ENV) !== this.runId) continue;
+      const testFile = envValue(env, CHECK_TEST_FILE_ENV);
+      found.push({ pid: fresh.pid, command: fresh.command, ...(testFile === undefined ? {} : { testFile }) });
     }
     return found.sort((left, right) => left.pid - right.pid);
   }
-
-  /** Ends every process this run can prove it started, and returns them. */
-  async reapLeftovers(): Promise<readonly LeftoverProcess[]> {
-    const all = new Map<string, LeftoverProcess>();
-    for (let round = 0; round < 3; round += 1) {
-      const found = await this.findLeftovers();
-      if (found.length === 0) break;
-      for (const one of found) all.set(`${one.pid}@${one.startSec}`, one);
-      for (const one of found) {
-        try {
-          process.kill(one.pid, "SIGKILL");
-        } catch {
-          // It ended after the listing.
-        }
-      }
-      const deadline = performance.now() + 2000;
-      for (;;) {
-        const left = await this.findLeftovers();
-        if (left.length === 0) break;
-        if (performance.now() >= deadline) break;
-        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 10));
-      }
-    }
-    return [...all.values()].sort((left, right) => left.pid - right.pid);
-  }
-
-  finish(): void {
-    if (this.finished) return;
-    this.finished = true;
-    this.tracker.stop();
-    this.tracker.finish();
-  }
 }
 
-function leftoverLine(one: LeftoverProcess): string {
-  const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
-  return `check: process still running after the run: ${one.pid} ${one.command}${where}`;
+function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
+  if (found.length === 0) return false;
+  for (const one of found) {
+    const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
+    write(`check: process still running after the run: ${one.pid} ${one.command}${where}`);
+  }
+  write(`check: this run left ${found.length} ${found.length === 1 ? "process" : "processes"} alive`);
+  return true;
+}
+
+function folderGone(cwd: string, report: (problem: string) => void): boolean {
+  const problem = workingFolderProblem(cwd);
+  if (problem !== undefined) report(problem);
+  return problem !== undefined;
 }
 
 export interface TestTime {
@@ -960,7 +616,6 @@ export async function runShell(
   command: string,
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-  guard?: RunProcessGuard | undefined,
 ): Promise<number> {
   const child = Bun.spawn(["bash", "-c", command], {
     cwd,
@@ -969,7 +624,6 @@ export async function runShell(
     stdout: "inherit",
     stderr: "inherit",
   });
-  guard?.track(child.pid);
   return await child.exited;
 }
 
@@ -992,8 +646,6 @@ export interface TestStep {
 export interface TestStepContext {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
-  /** Follows the worker process this step starts, so the run's guard owns it. */
-  readonly guard?: RunProcessGuard | undefined;
 }
 
 export interface TestStepOutcome {
@@ -1084,7 +736,6 @@ async function spawnTestStep(
       stdout: fd,
       stderr: fd,
     });
-    context.guard?.track(child.pid);
     exitCode = await child.exited;
   } finally {
     closeSync(fd);
@@ -1216,11 +867,8 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const write = options.write ?? ((text: string) => void process.stdout.write(text));
   const writeError =
     options.writeError ?? ((text: string) => void process.stderr.write(text));
-  const folderProblem = workingFolderProblem(options.cwd);
-  if (folderProblem !== undefined) {
-    writeError(`check: ${folderProblem}\n`);
-    return { exitCode: 2, tests: [] };
-  }
+  const reportFolder = (problem: string): void => writeError(`check: ${problem}\n`);
+  if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests: [] };
   const lightParallel = parsePositiveCount(
     env,
     LIGHT_PARALLEL_ENV,
@@ -1259,7 +907,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       RUN_TESTS_TMPDIR_ROOT: testsRoot,
       [CHECK_RUN_ENV]: runId,
     };
-    const context: TestStepContext = { cwd: options.cwd, env: childEnv, guard };
+    const context: TestStepContext = { cwd: options.cwd, env: childEnv };
     const run = options.runStep ?? spawnTestStep;
     const lightStep =
       light.length === 0
@@ -1286,6 +934,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     };
     show(lightOutcome);
     show(heavyOutcome);
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests };
     if (alone.length > 0) {
       const serialStep = buildTestStep(
         "serial",
@@ -1297,23 +946,17 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       const serialOutcome = await run(serialStep, context);
       show(serialOutcome);
     }
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests };
     const leftovers = leftoverEntries(scratch, testsRoot);
     if (leftovers.total > 0) {
       for (const line of leftovers.lines) writeError(`${line}\n`);
       exitCode = 70;
     }
-    const stillRunning = await guard.reapLeftovers();
-    if (stillRunning.length > 0) {
-      for (const one of stillRunning) writeError(`${leftoverLine(one)}\n`);
-      writeError(
-        `check: this run left ${stillRunning.length} ${stillRunning.length === 1 ? "process" : "processes"} alive; stopped them\n`,
-      );
+    if (reportLeftovers(await guard.findLeftovers(), (line) => writeError(`${line}\n`))) {
       exitCode = LEFTOVER_PROCESS_EXIT;
     }
     return { exitCode, tests };
   } finally {
-    await guard.reapLeftovers();
-    guard.finish();
     removeScratch(reports);
     removeScratch(scratch);
   }
@@ -1362,30 +1005,12 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   const log = options.log ?? ((line: string) => {
     console.log(line);
   });
-  const folderProblem = workingFolderProblem(options.cwd);
-  if (folderProblem !== undefined) {
-    log(`check: ${folderProblem}`);
-    return {
-      plan: {
-        counts: emptyCounts(),
-        parts: [],
-        shared: false,
-        sharedFiles: [],
-        changedFiles: [],
-        all: false,
-        commands: [],
-        skipped: [],
-      },
-      commandsRun: [],
-      exitCode: 2,
-      totalMs: performance.now() - started,
-    };
+  if (folderGone(options.cwd, (problem) => log(`check: ${problem}`))) {
+    const plan: CheckPlan = { counts: emptyCounts(), parts: [], shared: false, sharedFiles: [], changedFiles: [], all: false, commands: [], skipped: [] };
+    return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
   const runId = randomUUID();
-  const runEnv: Readonly<Record<string, string | undefined>> = {
-    ...env,
-    [CHECK_RUN_ENV]: runId,
-  };
+  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId };
   const plan = decideCheck(options);
   for (const line of formatPlan(plan)) log(line);
   const run = options.run;
@@ -1394,53 +1019,38 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
   let exitCode = 0;
-  try {
-    for (const planned of plan.commands) {
-      const missing = workingFolderProblem(options.cwd);
-      if (missing !== undefined) {
-        log(`check: ${missing}`);
-        exitCode = 2;
-        failedCommand = planned.command;
-        break;
+  const reportFolder = (problem: string): void => log(`check: ${problem}`);
+  for (const planned of plan.commands) {
+    const stop = (): void => { exitCode = 2; failedCommand = planned.command; };
+    if (folderGone(options.cwd, reportFolder)) { stop(); break; }
+    log(`check: $ ${planned.command}`);
+    commandsRun.push(planned.command);
+    let code: number;
+    try {
+      if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
+        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
+        serverTests = suite.tests;
+        code = suite.exitCode;
+      } else {
+        code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
-      log(`check: $ ${planned.command}`);
-      commandsRun.push(planned.command);
-      let code: number;
-      try {
-        if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
-          const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
-          serverTests = suite.tests;
-          code = suite.exitCode;
-        } else {
-          code = await (run ?? runShell)(planned.command, options.cwd, runEnv, guard);
-        }
-      } catch (error) {
-        const after = workingFolderProblem(options.cwd);
-        if (after === undefined) throw error;
-        log(`check: ${after}`);
-        exitCode = 2;
-        failedCommand = planned.command;
-        break;
-      }
-      if (code !== 0) {
-        exitCode = code;
-        failedCommand = planned.command;
-        log(`check: failed: ${planned.command} (exit ${code})`);
-        break;
-      }
+    } catch (error) {
+      if (!folderGone(options.cwd, reportFolder)) throw error;
+      stop();
+      break;
     }
-    const stillRunning = await guard.reapLeftovers();
-    if (stillRunning.length > 0) {
-      for (const one of stillRunning) log(leftoverLine(one));
-      log(
-        `check: this run left ${stillRunning.length} ${stillRunning.length === 1 ? "process" : "processes"} alive; stopped them`,
-      );
-      exitCode = LEFTOVER_PROCESS_EXIT;
-      failedCommand = failedCommand ?? "processes started by this run";
+    if (folderGone(options.cwd, reportFolder)) { stop(); break; }
+    if (code !== 0) {
+      exitCode = code;
+      failedCommand = planned.command;
+      log(`check: failed: ${planned.command} (exit ${code})`);
+      break;
     }
-  } finally {
-    await guard.reapLeftovers();
-    guard.finish();
+  }
+  if (folderGone(options.cwd, reportFolder)) exitCode = 2;
+  else if (reportLeftovers(await guard.findLeftovers(), log)) {
+    exitCode = LEFTOVER_PROCESS_EXIT;
+    failedCommand = failedCommand ?? "processes started by this run";
   }
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {
@@ -1459,13 +1069,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
 }
 
 async function main(): Promise<void> {
-  let cwd = "";
-  try {
-    cwd = process.cwd();
-  } catch {
-    cwd = "";
-  }
-  const result = await runCheck({ cwd, env: process.env });
+  const result = await runCheck({ cwd: process.cwd(), env: process.env });
   process.exitCode = result.exitCode;
 }
 

@@ -27,16 +27,20 @@ afterAll(() => {
 });
 
 async function stopPty(pty: Pty): Promise<void> {
+  const at = started.indexOf(pty);
+  if (at >= 0) started.splice(at, 1);
   const pid = pty.pid;
-  try {
-    killProcessGroup(pid, "SIGKILL");
-  } catch {
-    // The group already ended.
-  }
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch {
-    // The launcher already ended.
+  if (alive(pid)) {
+    try {
+      killProcessGroup(pid, "SIGKILL");
+    } catch {
+      // The group already ended.
+    }
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // The launcher already ended.
+    }
   }
   try {
     await pty.hangUp();
@@ -44,12 +48,12 @@ async function stopPty(pty: Pty): Promise<void> {
     // The terminal's table may be gone; the group was still stopped.
   }
   await pty.exited;
-  await waitForGone(pid);
+  if (alive(pid)) await waitForGone(pid);
   if (!alive(pid)) forgetJobTree(pid);
 }
 
 afterEach(async () => {
-  for (const pty of started.splice(0)) await stopPty(pty);
+  for (const pty of [...started]) await stopPty(pty);
 });
 
 const FAKE_LAUNCHER = fileURLToPath(
