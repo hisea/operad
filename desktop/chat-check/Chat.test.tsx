@@ -744,7 +744,7 @@ test("a refused readChat shows Try again beside the error, and Try again reloads
   expect(attempts).toBe(2);
 });
 
-test("a 200-line failed check log in a small window keeps the message field visible, the list scrollable, the reason shown, and the log's end reachable", async () => {
+test("a 200-line failed check log keeps its own bounded box while the header scrolls with the page and the message field stays", async () => {
   const logLines = Array.from({ length: 200 }, (_, index) =>
     index === 199 ? "FAIL test/final-line.test.ts: expected true, got false" : `log line ${index + 1}`,
   );
@@ -780,25 +780,37 @@ test("a 200-line failed check log in a small window keeps the message field visi
     },
   });
   const { app } = await openChat(w, undefined, { width: 700, height: 500 });
-  await app.waitFor("id:check-log-scroll");
-  // Reason line is shown whole.
+  await app.waitFor("id:message:m20");
+  // The page opens at the newest message: the big title has scrolled out above,
+  // and the message field stays at the foot.
+  expect(app.layout("id:title")?.clipped).toBe(true);
+  const fieldBefore = app.layout("id:message-field");
+  expect(fieldBefore !== null && fieldBefore.clipped === false && fieldBefore.y + fieldBefore.height <= 500).toBe(true);
+  const list = app.layout("id:messages");
+  expect(list !== null && list.height > 80).toBe(true);
+  expect(app.layout("id:message:m20")?.clipped).toBe(false);
+  // Scrolling up reaches the header in the same scroll view as the messages.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => app.layout("id:title")?.clipped === false);
+  expect(app.layout("id:check-reason")?.clipped).toBe(false);
   expect(app.shows("id:check-reason >> text:2 tests failed in verify.sh")).toBe(true);
   // Check log scroll box is bounded (~12 lines = 240px max).
   const logBox = app.layout("id:check-log-scroll");
   expect(logBox !== null && logBox.height > 0 && logBox.height <= 240).toBe(true);
-  // Header is bounded so both the messages list and message field remain on screen.
-  const field = app.layout("id:message-field");
-  const list = app.layout("id:messages");
-  expect(field !== null && field.clipped === false && field.y + field.height <= 500).toBe(true);
-  expect(list !== null && list.height > 80).toBe(true);
-  // The list rests at the bottom (m20) and scrolls up to older messages (m1).
-  expect(app.layout("id:message:m20")?.clipped).toBe(false);
-  await app.scroll("id:messages", -2000);
-  await app.waitUntil(() => app.layout("id:message:m1")?.clipped === false);
+  // Scroll the page to the failed-check box; the header goes away with the content.
+  const logBefore = app.layout("id:check-log-scroll");
+  const viewport = app.layout("id:messages");
+  if (logBefore !== null && viewport !== null) {
+    const delta = Math.max(0, Math.ceil(logBefore.y + logBefore.height - (viewport.y + viewport.height)));
+    if (delta > 0) await app.scroll("id:messages", delta);
+  }
+  await app.waitUntil(() => app.layout("id:check-log-scroll")?.clipped === false);
+  expect(app.layout("id:title")?.clipped).toBe(true);
+  const fieldAfter = app.layout("id:message-field");
+  expect(fieldAfter !== null && fieldBefore !== null && fieldAfter.clipped === false && fieldAfter.y === fieldBefore.y).toBe(true);
   // The last line of the 200-line log is reachable because the log box opened at its end.
-  expect(app.texts().some((line) => line.includes("FAIL test/final-line.test.ts"))).toBe(true);
-  await app.scroll("id:chat-header", 400);
   await app.waitUntil(() => app.layout("id:check-log-end")?.clipped === false);
+  expect(app.texts().some((line) => line.includes("FAIL test/final-line.test.ts"))).toBe(true);
   // And the log box itself scrolls up to read earlier lines.
   await app.scroll("id:check-log-scroll", -600);
   await app.waitUntil(() => app.layout("id:check-log-end")?.clipped === true);
@@ -853,30 +865,69 @@ test("Done on a task with a waiting task shows 'Merging. When it is merged, <nex
 
 const step = (name: string, summary: string, extra: Record<string, unknown> = {}) => ({ kind: "tool", name, summary, result: "ok", ...extra });
 
-test("a run of 140 steps is one folded line whose opened list is 13 lines tall and scrolls inside; click and Return open it", async () => {
+test("a run of 140 steps is one folded line whose opened list has no inner scroll and is reachable by scrolling the page; folding keeps its line in view", async () => {
   const items = Array.from({ length: 140 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
+  const later = Array.from({ length: 40 }, (_, index) => `Later paragraph ${index + 1}.`).join("\n\n");
   const w = world(
     chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
       messages: [
         message("m1", "Fix the login page", { from: "person" }),
         message("m2", "Done.", { items }),
+        message("m3", later, { from: "agent", time: 2_000_000 }),
       ],
     }),
   );
-  const { app } = await openChat(w);
+  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  await app.waitFor("id:messages");
+  await app.scroll("id:messages", -100_000);
   await app.waitFor("id:run:1:0");
+  await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
   expect(app.shows("id:run:1:0 >> text:140 steps")).toBe(true);
   expect(app.shows("id:run:1:0:list")).toBe(false);
   await app.press("id:run:1:0");
   await app.waitFor("id:run:1:0:list");
   const list = app.layout("id:run:1:0:list");
-  expect(list !== null && list.height > 0 && list.height <= 13 * 24).toBe(true);
-  expect(app.layout("id:call:1:0:0")?.clipped).toBe(false);
-  await app.scroll("id:run:1:0:list", 100_000);
+  // All 140 call lines are laid out in the page, far past the old 13-line cap.
+  expect(list !== null && list.height > 140 * 20).toBe(true);
+  // The run's line sticks to the top of the scrolling area on the sheet's background.
+  expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe("#ffffffff");
+  // Both ends of the run are reachable by scrolling the page.
+  await app.waitFor("id:call:1:0:139");
   await app.waitUntil(() => app.layout("id:call:1:0:139")?.clipped === false);
-  // Return opens a focused run line too.
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:call:1:0:0");
+  await app.waitUntil(() => app.layout("id:call:1:0:0")?.clipped === false);
+  // Folding from the middle of the run keeps the reader at its line, not far away.
+  await app.waitFor("id:call:1:0:70");
+  const middle = app.layout("id:call:1:0:70");
+  const viewport = app.layout("id:messages");
+  if (middle !== null && viewport !== null) {
+    const delta = Math.max(0, Math.ceil(middle.y - viewport.y - 100));
+    if (delta > 0) await app.scroll("id:messages", delta);
+  }
+  await app.waitUntil(() => app.layout("id:call:1:0:70")?.clipped === false);
+  expect(Math.round(app.layout("id:run:1:0")?.y ?? -1)).toBe(56);
   await app.press("id:run:1:0");
-  await app.waitFor("id:run:1:0:list", { state: "gone" });
+  await app.waitFor("id:call:1:0:70", { state: "gone" });
+  await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
+  expect(Math.round(app.layout("id:run:1:0")?.y ?? -1)).toBeLessThan(200);
+});
+
+
+test("Return opens a focused run line too", async () => {
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { items: [step("read_file", "a.ts")] }),
+      ],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:run:1:0");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("id:run:1:0:list");
@@ -955,6 +1006,126 @@ test("an opened run shows failed calls with their error line, folds calls of one
   expect(app.shows("id:call:1:0:4 >> text:failed")).toBe(true);
   expect(app.shows("id:call:1:0:4:why")).toBe(true);
   expect(app.shows("text:nsh: no display to draw on")).toBe(true);
+});
+
+test("the header scrolls with the page under the fixed top bar; once the title leaves view the top bar shows it with steps, state and an edge line, and restores on return", async () => {
+  const messages = Array.from({ length: 20 }, (_, index) =>
+    message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }),
+  );
+  const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { title: "Fix the login page", reason: "waiting for acceptance" }), messages }));
+  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  await app.waitFor("id:message:m20");
+  // Opening at the newest message leaves the big title above the viewport: second form.
+  expect(app.layout("id:title")?.clipped).toBe(true);
+  expect(app.shows("id:toolbar-task >> text:Fix the login page")).toBe(true);
+  expect(app.shows("id:toolbar-task >> text:Pending")).toBe(true);
+  expect(app.shows("id:toolbar >> id:steps:t9")).toBe(true);
+  expect(app.shows("id:id:t9")).toBe(false);
+  expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
+  expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e6e6eaff");
+  const field = app.layout("id:message-field");
+  // Scrolling back until the big title is in view restores the first form and removes the line.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => app.layout("id:title")?.clipped === false);
+  await app.waitUntil(() => !app.shows("id:toolbar-title"));
+  expect(app.shows("id:id:t9")).toBe(true);
+  expect(app.shows("id:toolbar-task")).toBe(false);
+  expect(app.viewStyle("id:toolbar")?.borderWidths).toBeUndefined();
+  const fieldAgain = app.layout("id:message-field");
+  expect(field !== null && fieldAgain !== null && fieldAgain.y === field.y && fieldAgain.clipped === false).toBe(true);
+  // Scrolling down again brings the second form and line back while the field stays.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:toolbar-title");
+  expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
+  expect(app.layout("id:message-field")?.clipped).toBe(false);
+});
+
+test("a queued task with no chat shows its instructions as person messages in order, and a started task shows each once", async () => {
+  const queuedTask = task("queued", { title: "Not started yet" });
+  const queued = world(chat({ kind: "task", owner: "t9", task: queuedTask, messages: [] }));
+  queued.answers["readTask"] = () => ({
+    value: {
+      ...queuedTask,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["First instruction", "Second instruction"],
+      reports: [],
+    },
+  });
+  const { app: queuedApp, named: queuedNamed, push: queuedPush } = await openChat(queued);
+  await queuedApp.waitFor("id:message:instruction:0");
+  await queuedApp.waitFor("id:message:instruction:1");
+  expect(queuedApp.shows("id:message:instruction:0 >> text:First instruction")).toBe(true);
+  expect(queuedApp.shows("id:message:instruction:1 >> text:Second instruction")).toBe(true);
+  const first = queuedApp.layout("id:message:instruction:0");
+  const second = queuedApp.layout("id:message:instruction:1");
+  expect(first !== null && second !== null && first.y < second.y).toBe(true);
+  // When the chat begins, the real messages replace the instructions without showing them twice.
+  await queuedApp.waitUntil(() => queuedNamed("chatEvents").length === 1);
+  await queuedPush(1, { type: "message", message: message("m1", "First instruction", { from: "person" }) }, "6");
+  await queuedPush(1, { type: "message", message: message("m2", "Second instruction", { from: "person" }) }, "7");
+  await queuedApp.waitFor("id:message:m2");
+  expect(queuedApp.shows("id:message:instruction:0")).toBe(false);
+  expect(queuedApp.shows("id:message:instruction:1")).toBe(false);
+  expect(queuedApp.count("text:First instruction")).toBe(1);
+  expect(queuedApp.count("text:Second instruction")).toBe(1);
+
+  const startedTask = task("working", { title: "Already started", step: "work" });
+  const started = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: startedTask,
+      messages: [
+        message("m1", "First instruction", { from: "person", time: 10 }),
+        message("m2", "Second instruction", { from: "person", time: 20 }),
+      ],
+    }),
+  );
+  started.answers["readTask"] = () => ({
+    value: {
+      ...startedTask,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: ["First instruction", "Second instruction"],
+      reports: [],
+    },
+  });
+  const { app: startedApp } = await openChat(started);
+  await startedApp.waitFor("id:message:m2");
+  expect(startedApp.shows("id:message:instruction:0")).toBe(false);
+  expect(startedApp.shows("id:message:instruction:1")).toBe(false);
+  expect(startedApp.count("text:First instruction")).toBe(1);
+  expect(startedApp.count("text:Second instruction")).toBe(1);
+});
+
+test("a long task title wraps to two lines inside the 760px column; a short title stays on one line", async () => {
+  const longTitle = "Stop tests wait for the process to be gone and get their bound back; the real serve stop is tested again and again and once more";
+  expect(longTitle.length).toBeGreaterThanOrEqual(120);
+  const longTask = task("pending", { title: longTitle });
+  const w = world(chat({ kind: "task", owner: "t9", task: longTask }));
+  const { app } = await openChat(w, undefined, { width: 700, height: 600 });
+  await app.waitFor("id:title");
+  const wrap = app.layout("id:title-wrap");
+  const title = app.layout("id:title");
+  expect(wrap !== null && wrap.width <= 760).toBe(true);
+  expect(title !== null && title.width <= 760).toBe(true);
+  expect(wrap !== null && title !== null && title.x >= wrap.x && title.x + title.width <= wrap.x + wrap.width + 1).toBe(true);
+  // Two lines, not one unbroken line: one line is about 31px at 24px/1.3.
+  expect(title !== null && title.height > 40).toBe(true);
+  expect(title !== null && title.height <= 64).toBe(true);
+
+  const shortTask = task("pending", { title: "Short title" });
+  const shortWorld = world(chat({ kind: "task", owner: "t9", task: shortTask }));
+  const { app: shortApp } = await openChat(shortWorld, undefined, { width: 700, height: 600 });
+  await shortApp.waitFor("id:title");
+  const shortTitle = shortApp.layout("id:title");
+  expect(shortTitle !== null && shortTitle.height <= 32).toBe(true);
+  expect(shortTitle !== null && shortTitle.width <= 760).toBe(true);
 });
 
 test("while the agent works the last run shows the latest finished step and its count grows as events arrive", async () => {

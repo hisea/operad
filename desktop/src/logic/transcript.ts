@@ -212,7 +212,3 @@ export function runWords(run: Run): { readonly count: string; readonly problems:
   };
 }
 
-/** How tall an opened run may be, in lines: past it the list scrolls inside. */
-export const RUN_LINES = 13;
-/** The height of one line of an opened run, in points (3 + 18 + 3). */
-export const RUN_LINE_HEIGHT = 24;

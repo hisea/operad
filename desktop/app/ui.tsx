@@ -321,10 +321,15 @@ export function Weak(props: { readonly text: string }) {
   return <Text class="text-[13px] text-weak">{props.text}</Text>;
 }
 
-/** The title of the open thing: one per view, in the theme's reading face. */
+/** The title of the open thing: one per view, in the theme's reading face, at most two lines with an ellipsis. */
 export function Title(props: { readonly text: string }) {
   return (
-    <Text testID="title" role="header" class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink">
+    <Text
+      testID="title"
+      role="header"
+      style={{ numberOfLines: 2, textOverflow: "ellipsis" }}
+      class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink"
+    >
       {props.text}
     </Text>
   );
@@ -344,10 +349,13 @@ export function Sheet(props: { readonly children?: JSX.Element; readonly testID?
   );
 }
 
-/** The sheet's header: what it belongs to on the left, the actions on the right. */
-export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element }) {
+/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. */
+export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string }) {
   return (
-    <View class="h-(--size-toolbar) shrink-0 flex-row items-center gap-1 pr-[13px] pl-[26px]">
+    <View
+      testID={props.testID}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-1 pr-[13px] pl-[26px] ${props.line === true ? "border-b border-edge" : ""}`}
+    >
       <View class="min-w-0 flex-1 flex-row items-center gap-1">{props.children}</View>
       {props.actions}
     </View>

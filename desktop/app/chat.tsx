@@ -8,10 +8,10 @@
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
 // While a question is open, it docks at the chat's foot in place of the message field.
-import { cleanup, Clipboard, Image, keymap, List, Scroll, signal, Text, token, View } from "nsh";
+import { cleanup, Clipboard, effect, Image, keymap, List, signal, Text, token, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
-import type { InputRef } from "nsh/types";
+import type { InputRef, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
@@ -38,8 +38,8 @@ import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type F
 import { messageOf } from "../src/logic/host";
 import { visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
-import { messagePieces, runWords, RUN_LINES, RUN_LINE_HEIGHT, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
-import { WORDS } from "../src/logic/words";
+import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
+import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
   Muted,
@@ -55,7 +55,7 @@ import {
   type Route,
 } from "./pages";
 import { FindingsList } from "./findings";
-import { Icon, IconButton, LoadFailed, Notice, Toolbar, Weak } from "./ui";
+import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -295,13 +295,14 @@ function RefusedBlock(props: {
   );
 }
 
-/** A run of steps between two pieces of the agent's words: one folded line, opened into a bounded list. */
+/** A run of steps between two pieces of the agent's words: one folded line that sticks while its opened list is on screen, and the list in the page's scroll. */
 function RunBlock(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
   readonly run: Run;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
+  readonly onFold?: () => void;
 }) {
   const { run } = props;
   const runKey = `run:${props.rowIndex}:${props.ordinal}`;
@@ -311,8 +312,13 @@ function RunBlock(props: {
       <BaseButton
         testID={runKey}
         expanded={props.open(runKey)}
-        onPress={() => props.toggle(runKey)}
-        class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+        style={{ position: "sticky", top: 0, zIndex: 1 }}
+        onPress={() => {
+          const wasOpen = props.open(runKey);
+          props.toggle(runKey);
+          if (wasOpen) props.onFold?.();
+        }}
+        class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) bg-sheet pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name={props.open(runKey) ? "down" : "right"} color={token("weak")} size={14} />
         <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words.count}</Text>
@@ -333,18 +339,11 @@ function RunBlock(props: {
       ))}
       {() =>
         props.open(runKey) ? (
-          <Scroll
-            testID={`${runKey}:list`}
-            class="-ml-px border-l border-edge"
-            style={{ maxHeight: RUN_LINES * RUN_LINE_HEIGHT }}
-            contentClass="py-1 pr-2 pl-[13px]"
-          >
-            <View class="flex-col">
-              {run.lines.map((line) => (
-                <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />
-              ))}
-            </View>
-          </Scroll>
+          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-1 pr-2 pl-[13px]">
+            {run.lines.map((line) => (
+              <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />
+            ))}
+          </View>
         ) : null
       }
     </View>
@@ -358,6 +357,7 @@ function Pieces(props: {
   readonly streaming?: boolean;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
+  readonly onFold?: () => void;
 }) {
   return (
     <View class="w-full gap-2.5">
@@ -365,7 +365,14 @@ function Pieces(props: {
         piece.kind === "words" ? (
           <Markdown text={piece.text} streaming={props.streaming === true} />
         ) : (
-          <RunBlock rowIndex={props.rowIndex} ordinal={piece.ordinal} run={piece.run} open={props.open} toggle={props.toggle} />
+          <RunBlock
+            rowIndex={props.rowIndex}
+            ordinal={piece.ordinal}
+            run={piece.run}
+            open={props.open}
+            toggle={props.toggle}
+            {...(props.onFold === undefined ? {} : { onFold: props.onFold })}
+          />
         ),
       )}
     </View>
@@ -407,6 +414,7 @@ function MessageRow(props: {
   readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
+  readonly onFold?: () => void;
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
@@ -478,7 +486,7 @@ function MessageRow(props: {
   return (
     <View testID={`message:${message.id}`} class="w-full gap-2.5">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
-      <Pieces rowIndex={props.index} pieces={pieces} open={props.open} toggle={props.toggle} />
+      <Pieces rowIndex={props.index} pieces={pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-weak">{attachment.name}</Text>
       ))}
@@ -553,6 +561,21 @@ type DetailLoad =
   | { readonly state: "loaded"; readonly value: TaskDetail }
   | { readonly state: "failed"; readonly message: string };
 
+/** The top padding of the scrolling page's content, above the big title, in points. */
+const CHAT_HEADER_TOP = 18;
+
+/** The chat's own messages once it has any; before it begins, the task's instructions as the opener's person messages. */
+function visibleMessages(now: ChatView, loaded: DetailLoad): readonly Message[] {
+  if (now.messages.length > 0 || loaded.state !== "loaded") return now.messages;
+  return loaded.value.instructions.map((text, index) => ({
+    id: `instruction:${index}`,
+    from: "person",
+    text,
+    attachments: [],
+    time: loaded.value.createdAt,
+  }));
+}
+
 /**
  * The chat page. It reads the chat, then follows its stream from the read's
  * last event id; the stream reconnects with the last id it saw.
@@ -573,6 +596,11 @@ export function ChatPage(props: ChatPageProps) {
   const sending = signal(false);
   const refusal = signal<string | undefined>(undefined);
   const status = signal<string | undefined>(undefined);
+  const scrollOffset = signal(0);
+  const titleHeight = signal(0);
+  const foldTick = signal(0);
+  const foldIndex = signal(0);
+  let listRef: ListRef | undefined;
   const stop = new AbortController();
   cleanup(() => stop.abort());
 
@@ -721,7 +749,17 @@ export function ChatPage(props: ChatPageProps) {
       return next;
     });
 
-  const row = (item: ChatRow, now: ChatView) => {
+  const returnToRun = (listIndex: number): void => {
+    foldIndex.set(listIndex);
+    foldTick.update((count) => count + 1);
+  };
+
+  effect(() => {
+    if (foldTick() === 0) return;
+    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 1, animated: false });
+  });
+
+  const row = (item: ChatRow, now: ChatView, listIndex: number) => {
     const owner = now.task === undefined ? undefined : ownerLabel(now.task.owner);
     const taskDetail = detail();
     if (item.kind === "message") {
@@ -735,6 +773,7 @@ export function ChatPage(props: ChatPageProps) {
             first={item.first}
             open={isOpen}
             toggle={toggleBlock}
+            onFold={() => returnToRun(listIndex)}
             {...(owner === undefined ? {} : { ownerName: owner })}
             {...(taskDetail === undefined ? {} : { detail: taskDetail })}
           />
@@ -745,7 +784,7 @@ export function ChatPage(props: ChatPageProps) {
       return (
         <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
           <AgentWho name={now.agent ?? WORDS.agent} />
-          <Pieces rowIndex={item.index} pieces={item.pieces} streaming open={isOpen} toggle={toggleBlock} />
+          <Pieces rowIndex={item.index} pieces={item.pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(listIndex)} />
         </View>
       );
     }
@@ -765,11 +804,35 @@ export function ChatPage(props: ChatPageProps) {
         const now = view();
         const task = now?.task;
         if (props.onBack === undefined && task === undefined) return null;
+        const scrolled = now !== undefined && scrollOffset() >= CHAT_HEADER_TOP + titleHeight();
+        const title = now === undefined ? "" : chatTitle(now);
+        const loadedDetail = detailLoad();
+        const check = task === undefined || loadedDetail.state !== "loaded" ? undefined : visibleCheck(task, loadedDetail.value.check);
         return (
-          <Toolbar actions={task === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
+          <Toolbar
+            testID="toolbar"
+            line={scrolled}
+            actions={task === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}
+          >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
-            {props.onBack !== undefined && task !== undefined ? <View class="w-2.5" /> : null}
-            {task === undefined ? null : <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />}
+            {scrolled ? (
+              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
+                  {title}
+                </Text>
+                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} />}
+                {task === undefined ? null : (
+                  <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
+                    {STATE_WORDS[task.state]}
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <>
+                {props.onBack !== undefined && task !== undefined ? <View class="w-2.5" /> : null}
+                {task === undefined ? null : <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />}
+              </>
+            )}
           </Toolbar>
         );
       }}
@@ -797,57 +860,62 @@ export function ChatPage(props: ChatPageProps) {
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
           const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
           const deps = dependents();
+          const reconnecting = live() === "reconnecting";
+          const rows = chatRows({ ...now, messages: visibleMessages(now, loadedDetail) });
           return (
-            <Scroll testID="chat-header" class="shrink-0 max-h-[50%]" contentClass="px-8 pt-[18px] pb-3">
-              <View class={`w-full self-center gap-4 ${columnClass}`}>
-                <View class="gap-[11px]">
-                  <View class="flex-row items-center gap-2">
-                    <Title text={chatTitle(now)} />
-                    {live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null}
-                  </View>
-                  {task === undefined ? null : (
-                    <View testID="task" class="gap-3">
-                      <StateLine task={task} {...(check === undefined ? {} : { check })} />
-                      {controls.notice()}
-                      {() => {
-                        const line = status();
-                        return line === undefined ? null : <Notice text={line} testID="status-notice" />;
-                      }}
-                      {loadedDetail.state === "failed" ? (
-                        <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
-                      ) : null}
-                      <TaskMetadata
-                        {...(shownCheck === undefined ? {} : { check: shownCheck })}
-                        {...(review === undefined ? {} : { review, onOpenReview: openReview })}
-                        dependents={deps}
-                      />
+            <List
+              ref={(el) => {
+                listRef = el;
+              }}
+              testID="messages"
+              class="flex-1 min-h-0"
+              contentClass="gap-6 px-8 pt-[18px] pb-3"
+              inverted
+              onScroll={({ offset }) => scrollOffset.set(offset.y)}
+              each={rows}
+              keyExtractor={(item) => item.key}
+              footer={
+                <View testID="chat-header" class={`w-full self-center gap-4 ${columnClass}`}>
+                  <View class="gap-[11px]">
+                    <View class="min-w-0 flex-row items-center gap-2">
+                      <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
+                        <Title text={chatTitle(now)} />
+                      </View>
+                      {reconnecting ? <Muted text={WORDS.reconnecting} /> : null}
                     </View>
-                  )}
+                    {task === undefined ? null : (
+                      <View testID="task" class="gap-3">
+                        <StateLine task={task} {...(check === undefined ? {} : { check })} />
+                        {controls.notice()}
+                        {() => {
+                          const line = status();
+                          return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+                        }}
+                        {loadedDetail.state === "failed" ? (
+                          <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                        ) : null}
+                        <TaskMetadata
+                          {...(shownCheck === undefined ? {} : { check: shownCheck })}
+                          {...(review === undefined ? {} : { review, onOpenReview: openReview })}
+                          dependents={deps}
+                        />
+                      </View>
+                    )}
+                  </View>
                 </View>
-              </View>
-            </Scroll>
+              }
+            >
+              {(item, index) => (
+                <View class="w-full">
+                  {() => {
+                    const current = view();
+                    return current === undefined ? null : row(item(), current, index());
+                  }}
+                </View>
+              )}
+            </List>
           );
         }}
-        <List
-          testID="messages"
-          class="flex-1 min-h-0"
-          contentClass="gap-6 px-8 py-3"
-          inverted
-          each={(() => {
-            const now = view();
-            return now === undefined ? [] : chatRows(now);
-          })()}
-          keyExtractor={(item) => item.key}
-        >
-          {(item) => (
-            <View class="w-full">
-              {() => {
-                const now = view();
-                return now === undefined ? null : row(item(), now);
-              }}
-            </View>
-          )}
-        </List>
       </View>
       {() => {
         const now = view();

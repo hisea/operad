@@ -661,10 +661,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -736,7 +736,7 @@ for (const theme of FOUR) {
   });
 }
 
-for (const theme of [FOUR[2], FOUR[1]] as const) {
+for (const theme of FOUR) {
   test(`${theme.id}: a run of steps draws its folded line, opened rail, failed call and refusal in the theme's colors`, async () => {
     const w = themed(theme.choice);
     const stepsTask = task("t-steps", "done", { title: "Show steps" });
@@ -775,6 +775,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     await app.waitFor("id:open:t-steps");
     await app.press("id:open:t-steps");
     await app.waitFor("id:run:1:0");
+    expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe(theme.sheet);
     expect(app.spanStyle("id:run:1:0 >> text:3 steps").color).toBe(theme.mid);
     expect(app.spanStyle("id:run:1:0 >> text:1 failed").color).toBe(theme.err);
     expect(app.spanStyle("id:run:1:0 >> text:1 refused").color).toBe(theme.err);
@@ -786,6 +787,78 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.spanStyle("id:thought:1:0:0 >> text:Line one.").color).toBe(theme.mid);
     expect(app.spanStyle("id:call:1:0:1 >> text:bun test").color).toBe(theme.ink);
     expect(app.spanStyle("text:boom").color).toBe(theme.err);
+  });
+}
+
+for (const theme of FOUR) {
+  test(`${theme.id}: an opened task uses the 760px centred column, a two-line title, and a scrolling header under a top bar that gains the edge line`, async () => {
+    const w = themed(theme.choice);
+    const longTitle = "Stop tests wait for the process to be gone and get their bound back; the real serve stop is tested again and again and once more";
+    expect(longTitle.length).toBeGreaterThanOrEqual(120);
+    const opened = task("t-scroll", "pending", { title: longTitle, reason: "waiting for acceptance" });
+    const messages = Array.from({ length: 20 }, (_, index) => ({
+      id: `m${index + 1}`,
+      from: index % 2 === 0 ? "person" : "agent",
+      text: `Message ${index + 1}: a long task chat.`,
+      attachments: [],
+      time: 1_000_000 + index * 60_000,
+    }));
+    w.tasks = [opened];
+    w.chats.set("chat-t-scroll", {
+      id: "chat-t-scroll",
+      kind: "task",
+      owner: "t-scroll",
+      agent: "claude",
+      task: opened,
+      messages,
+      questions: [],
+      answered: [],
+      lastEventId: "1",
+    });
+    w.taskDetails.set("t-scroll", {
+      ...opened,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t-scroll");
+    await app.press("id:open:t-scroll");
+    await app.waitFor("id:title");
+    // Title wraps to at most two lines inside the 760px column, centred in the sheet.
+    const wrap = app.layout("id:title-wrap");
+    const title = app.layout("id:title");
+    const list = app.layout("id:messages");
+    expect(wrap !== null && wrap.width === 760).toBe(true);
+    expect(title !== null && title.height > 40 && title.height <= 75).toBe(true);
+    expect(wrap !== null && list !== null && Math.abs(wrap.x + wrap.width / 2 - (list.x + list.width / 2)) <= 1).toBe(true);
+    // The long chat opens at its newest message: the title is out of view, so the
+    // top bar shows the title, step bar and state word, with the theme's edge line.
+    await app.waitFor("id:toolbar-title");
+    expect(app.shows("id:toolbar-task")).toBe(true);
+    expect(app.shows("id:toolbar-task >> text:" + longTitle)).toBe(true);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).fontSize).toBe(14);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).fontWeight).toBe(600);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).color).toBe(theme.ink);
+    expect(app.shows("id:toolbar-task >> text:Pending")).toBe(true);
+    expect(app.shows("id:toolbar >> id:steps:t-scroll")).toBe(true);
+    expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
+    expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe(theme.edge);
+    const field = app.layout("id:message-field");
+    expect(field !== null && field.clipped === false).toBe(true);
+    // Scrolling back to the title returns the first form, with no line under the top bar.
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => app.layout("id:title")?.clipped === false);
+    await app.waitUntil(() => !app.shows("id:toolbar-title"));
+    expect(app.shows("id:id:t-scroll")).toBe(true);
+    expect(app.viewStyle("id:toolbar")?.borderWidths).toBeUndefined();
+    const fieldAgain = app.layout("id:message-field");
+    expect(fieldAgain !== null && field !== null && fieldAgain.y === field.y && fieldAgain.clipped === false).toBe(true);
   });
 }
 
