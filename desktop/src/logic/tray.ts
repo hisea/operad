@@ -148,7 +148,7 @@ export function windowLine(window: UsageWindow, now: number): string {
 /** Why a row's numbers are not current, or undefined when they are. */
 export function staleLine(row: Usage): string | undefined {
   if (!row.stale && row.error === undefined) return undefined;
-  return cut(`${WORDS.notCurrent}: ${row.error ?? WORDS.noNumbers}`);
+  return cut(WORDS.notCurrentLine(row.error ?? WORDS.noNumbers));
 }
 
 /** The menu entries of one agent's row: its tightest window, and the reason when it is stale. */
@@ -319,7 +319,7 @@ export class MenuBar {
     this.options.port.setTitle(barTitle(items.length, this.usage));
     const usage = this.usage.flatMap((row) => usageEntries(row, now));
     if (this.usage.length === 0 && this.usageFailure !== undefined) {
-      usage.push({ type: "normal", label: cut(`${WORDS.notCurrent}: ${this.usageFailure}`), enabled: false });
+      usage.push({ type: "normal", label: cut(WORDS.notCurrentLine(this.usageFailure)), enabled: false });
     }
     const usageSection: TrayEntry[] =
       usage.length === 0
@@ -347,7 +347,7 @@ export class MenuBar {
             }),
           ];
     const entries: TrayEntry[] = [
-      { type: "normal", label: items.length === 0 ? WORDS.inbox : `${WORDS.inbox} (${items.length})`, action: "open-inbox" },
+      { type: "normal", label: items.length === 0 ? WORDS.inbox : WORDS.inboxCount(items.length), action: "open-inbox" },
       ...items.slice(0, TRAY_ITEMS).map(itemEntry),
       ...workingSection,
       ...usageSection,

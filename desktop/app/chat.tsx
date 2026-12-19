@@ -484,7 +484,7 @@ function MessageRow(props: {
               <BaseButton
                 testID={foldKey}
                 expanded={props.open(foldKey)}
-                accessibilityLabel={`${label}, ${formatMessageTime(message.time)}`}
+                accessibilityLabel={WORDS.joined([label, formatMessageTime(message.time)])}
                 onPress={() => props.toggle(foldKey)}
                 class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               >

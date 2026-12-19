@@ -1966,3 +1966,7 @@ merge.
 | 261219-m5wf-M11 | src/connection/api.json | made ItemEvent's index optional in the description | the description > a body is checked against its schema |
 | 261219-m5wf-M12 | src/connection/stream.ts | replayed the running reply's items before the missed stored events | the stream > a late joiner gets missed replies before the running reply's words and steps |
 | 261219-m5wf-M13 | src/chats/items.ts | did not publish a tool call when it started, so an open call stayed missing from the live stream until it ended | a reply's steps > two overlapping tool calls keep their indexes when they end in the other order |
+| 261219-53zg-M20 | desktop/src/logic/words.ts | wrote the Chinese not-used line with an ASCII colon, as joined pieces | language: the line under a theme that is not used is one sentence in Chinese |
+| 261219-53zg-M21 | desktop/src/logic/words.ts | wrote "Checks failed" in Chinese with the English word `Checks` | language: the main pages in Chinese show no English word outside the allowed list |
+| 261219-53zg-M22 | desktop/src/logic/words.ts | named a back button in English in Chinese | language: a back button is named in one sentence in Chinese |
+| 261219-53zg-M23 | desktop/src/logic/words.ts | joined a state and its reason with the English comma in Chinese | language: the pages, the task actions and the menu bar follow the language |

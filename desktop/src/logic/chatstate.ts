@@ -11,6 +11,7 @@ import {
   type TaskSummary,
 } from "../api/operad-api";
 import { withStep, type LiveStep } from "./transcript";
+import { WORDS } from "./words";
 
 /** A question that is no longer open, shown in place and read only. */
 export interface EndedQuestion {
@@ -44,7 +45,7 @@ function answerText(answered: AnsweredQuestion): string | undefined {
   const { answer } = answered;
   if (answer.skipped === true) return undefined;
   const parts = [...(answer.choices ?? []), ...(answer.text === undefined ? [] : [answer.text])];
-  return parts.length === 0 ? undefined : parts.join(", ");
+  return parts.length === 0 ? undefined : WORDS.joined(parts);
 }
 
 export function chatView(chat: Chat): ChatView {

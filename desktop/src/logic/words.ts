@@ -93,8 +93,11 @@ const en = {
   underSecond: "<1s",
   /** What a reply used: `86k tokens` (`amount` is `86k`, `count` the number). */
   tokenCount: (amount: string, count: number): string => `${amount} ${count === 1 ? "token" : "tokens"}`,
-  notCurrent: "Not current",
+  /** `Not current: grok is not logged in`: why a row's numbers are not current. */
+  notCurrentLine: (reason: string): string => `Not current: ${reason}`,
   noNumbers: "no numbers yet",
+  /** The menu's first row: `Inbox`, or `Inbox (3)`. */
+  inboxCount: (count: number): string => `Inbox (${count})`,
 
   // ADR 0002 D2: the Terminal page.
   terminal: "Terminal",
@@ -103,8 +106,10 @@ const en = {
   shell: "Login shell",
   home: "Home folder",
   closeTerminal: "Close terminal",
-  ended: "ended",
-  exitCode: "exit code",
+  /** `ended`, or `ended (exit code 1)`. */
+  endedLine: (exitCode: number | undefined): string => (exitCode === undefined ? "ended" : `ended (exit code ${exitCode})`),
+  /** The name of a terminal's close button: `Close terminal main`. */
+  closeTerminalNamed: (name: string): string => `Close terminal ${name}`,
 
   // ADR 0002 D2: the desktop design's words (owner, 2026-12-17).
   themeLight: "Light",
@@ -118,6 +123,12 @@ const en = {
   pairLine: "Run `operad pair` on the computer with the server, then paste its link here.",
   cancel: "Cancel",
   back: "Back",
+  /** The name of a back button: `Back: Inbox`. */
+  backTo: (label: string): string => `Back: ${label}`,
+  /** Parts of one line, `Working, in review`. */
+  joined: (parts: readonly string[]): string => parts.join(", "),
+  /** The reason a Done goes past failed checks, when the server gives none. */
+  checksFailed: "Checks failed",
 
   // ADR 0002 D2: the desktop task view's words (owner, 2026-12-17, 2026-12-18).
   closeNotice: "A closed task cannot be opened again.",
@@ -247,8 +258,9 @@ const zhHans: Words = {
   durationUnit: (count, unit) => `${count} ${unit === "s" ? "秒" : unit === "m" ? "分" : "小时"}`,
   underSecond: "不到 1 秒",
   tokenCount: (amount) => `${amount} Token`,
-  notCurrent: "不是最新",
+  notCurrentLine: (reason) => `不是最新：${reason}`,
   noNumbers: "还没有数据",
+  inboxCount: (count) => `收件箱（${count}）`,
 
   terminal: "终端",
   newTerminal: "新建终端",
@@ -256,8 +268,8 @@ const zhHans: Words = {
   shell: "登录 shell",
   home: "主目录",
   closeTerminal: "关闭终端",
-  ended: "已结束",
-  exitCode: "退出码",
+  endedLine: (exitCode) => (exitCode === undefined ? "已结束" : `已结束（退出码 ${exitCode}）`),
+  closeTerminalNamed: (name) => `关闭终端 ${name}`,
 
   themeLight: "浅色",
   themeDark: "深色",
@@ -268,6 +280,9 @@ const zhHans: Words = {
   pairLine: "在运行服务器的电脑上执行 `operad pair`，然后把链接粘贴到这里。",
   cancel: "取消",
   back: "返回",
+  backTo: (label) => `返回：${label}`,
+  joined: (parts) => parts.join("，"),
+  checksFailed: "检查失败",
 
   closeNotice: "关闭的任务不能再打开。",
   severityCritical: "严重",

@@ -44,6 +44,13 @@ export const NEW_KEYS: ReadonlySet<string> = new Set([
   "durationUnit",
   "underSecond",
   "agoLine",
+  "notCurrentLine",
+  "inboxCount",
+  "endedLine",
+  "closeTerminalNamed",
+  "backTo",
+  "joined",
+  "checksFailed",
 ]);
 
 type Table = Readonly<Record<string, unknown>>;
@@ -83,6 +90,15 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     ],
     failedCount: [["2", words.failedCount(2)]],
     refusedCount: [["1", words.refusedCount(1)]],
+    notCurrentLine: [["a reason", words.notCurrentLine("grok is not logged in")]],
+    inboxCount: [["3", words.inboxCount(3)]],
+    endedLine: [
+      ["no exit code", words.endedLine(undefined)],
+      ["exit code 1", words.endedLine(1)],
+    ],
+    closeTerminalNamed: [["main", words.closeTerminalNamed("main")]],
+    backTo: [["Inbox", words.backTo(words.inbox)]],
+    joined: [["two parts", words.joined([words.states.working, words.stepNames.review])]],
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
   };
 }

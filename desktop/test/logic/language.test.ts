@@ -130,7 +130,7 @@ describe("times in the menu and the lists", () => {
     expect(WORDS.readAgo(span(5 * minute))).toBe("5 分钟前读取");
     expect(WORDS.agoLine(ago(10 * minute, 0))).toBe("10 分钟前");
     const labels = usageEntries({ agent: "x", title: "Grok", windows: [], stale: true, error: "e" } as never, 0).map((entry) => ("label" in entry ? entry.label : ""));
-    expect(labels).toEqual(["Grok · 还没有数据", "  不是最新: e"]);
+    expect(labels).toEqual(["Grok · 还没有数据", "  不是最新：e"]);
   });
 });
 

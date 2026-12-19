@@ -114,7 +114,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
   return (
     <BaseButton
       testID="back"
-      accessibilityLabel={`${WORDS.back}: ${props.label}`}
+      accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
       class="-ml-[13px] h-(--size-control) flex-row items-center gap-1 rounded-(--radius-8) pr-2.5 pl-1.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
     >
@@ -301,7 +301,7 @@ export function useTaskControls(options: {
   } else if (options.initialRisk === "failedChecks") {
     const check = options.check?.();
     confirmDone.set({
-      text: check?.reason ?? `${WORDS.checks} ${WORDS.failed}`,
+      text: check?.reason ?? WORDS.checksFailed,
       body: { pastFailedChecks: true },
     });
   }
@@ -348,7 +348,7 @@ export function useTaskControls(options: {
       refusal.set(undefined);
       confirmClose.set(false);
       confirmDone.set({
-        text: check?.reason ?? `${WORDS.checks} ${WORDS.failed}`,
+        text: check?.reason ?? WORDS.checksFailed,
         body: { pastFailedChecks: true },
       });
       return;
@@ -440,7 +440,7 @@ export function useTaskControls(options: {
         }
         const pendingDone = confirmDone();
         if (pendingDone !== undefined) {
-          const reason = pendingDone.text === `${WORDS.checks} ${WORDS.failed}` ? (options.check?.()?.reason ?? pendingDone.text) : pendingDone.text;
+          const reason = pendingDone.text === WORDS.checksFailed ? (options.check?.()?.reason ?? pendingDone.text) : pendingDone.text;
           return (
             <Notice text={reason} risk testID={`risk-done:${task.id}`}>
               <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
@@ -578,7 +578,7 @@ export function TaskMetadata(props: {
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
             <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
-              {dependents.map((task) => task.title ?? task.id).join(", ")}
+              {WORDS.joined(dependents.map((task) => task.title ?? task.id))}
             </Text>
           </View>
         ) : null}
@@ -836,7 +836,7 @@ function TableRow(props: {
     if (task.state === "done" || task.state === "closed") return WORDS.agoLine(ago(Date.now(), task.updatedAt));
     const note = taskNote(task);
     if (props.waitingText !== undefined) {
-      return note === undefined || note === "" ? props.waitingText : `${note}, ${props.waitingText}`;
+      return note === undefined || note === "" ? props.waitingText : WORDS.joined([note, props.waitingText]);
     }
     return note;
   };
