@@ -52,6 +52,7 @@ import {
   isRegistered,
   mergeCommit,
   mergeInProgress,
+  treeOf,
 } from "./git.ts";
 import {
   loadProjectSettingsSync,
@@ -244,6 +245,20 @@ async function removeGate(
 
 function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
+}
+
+/**
+ * Whether the check link of a task's chain passed on just what the gate holds,
+ * so the merge need not run it again. The fixed steps always run it again.
+ */
+function passedOnThis(task: Task, context: MergeContext, gate: string): boolean {
+  if (task.chainRun === undefined || task.checked !== task.head || context.store === undefined) {
+    return false;
+  }
+  const record = readCheckRecord(context.store, context.projectPath, task.id);
+  if (record?.passed !== true || record.revision !== task.head) return false;
+  const tree = treeOf(context.projectPath, record.commit);
+  return tree !== undefined && tree === treeOf(gate, "HEAD");
 }
 
 function mergeCommands(
@@ -496,8 +511,11 @@ async function attemptLand(
 
       // A task accepted past its checks is always alone and runs none.
       const unchecked = entries.some((entry) => skipsChecks(entry.task));
-      const prepareCommands = unchecked ? [] : resolved.prepare;
-      const checkCommands = unchecked ? [] : mergeCommands(entries, resolved);
+      const unproven = entries.filter((entry) => !passedOnThis(entry.task, context, gate));
+      const checkCommands = unchecked ? [] : mergeCommands(unproven, resolved);
+      // With every check already passed on this content, nothing is left to prepare for.
+      const proven = unproven.length === 0 && checkCommands.length === 0;
+      const prepareCommands = unchecked || proven ? [] : resolved.prepare;
       const runsCommands =
         prepareCommands.length > 0 || checkCommands.length > 0;
       const checks = checkQueueOf(resolved);

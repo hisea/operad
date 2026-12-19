@@ -23,7 +23,7 @@ export interface ChainProjectOptions {
   /** The chain of the default kind, in order. */
   readonly chain: readonly string[];
   /** The check in place of `CHECK`. */
-  readonly check?: string | undefined;
+  readonly check?: string | Readonly<Record<string, unknown>> | undefined;
   readonly rounds?: number | undefined;
   /** The commands of the exec kinds a test adds; they take the one place of the queue `build`. */
   readonly exec?: Readonly<Record<string, readonly string[]>> | undefined;
