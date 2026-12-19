@@ -166,6 +166,38 @@ describe("scripts/stress.ts report", () => {
     expect(lines).toContain("stress:   other case: failed 1 times");
   });
 
+  test("reads a timeout failure's line after the failed line", () => {
+    const file = "test/timeout.test.ts";
+    const output = [
+      "bun test v1.4.3 (c6da4a4d3)",
+      "",
+      `${file}: (run #1)`,
+      "(fail) slow one [10.00ms]",
+      "  ^ this test timed out after 10ms.",
+      "",
+      `${file}: (run #2)`,
+      "(fail) slow one [10.00ms]",
+      "  ^ this test timed out after 10ms.",
+      "",
+      " 0 pass",
+      " 2 fail",
+      "Ran 2 tests across 1 file. [67.00ms]",
+    ].join("\n");
+    const report = parseStressReport(file, output, 1);
+    expect(report.runs).toBe(2);
+    expect(report.failures).toBe(2);
+    expect(report.failedTests).toEqual([
+      {
+        name: "slow one",
+        failures: 2,
+        firstError: ["  ^ this test timed out after 10ms."],
+      },
+    ]);
+    expect(formatStressReport(report).join("\n")).toContain(
+      "stress:         ^ this test timed out after 10ms.",
+    );
+  });
+
   test("a file that exits non-zero without a failed test line is reported as a failure", () => {
     const report = parseStressReport("test/b.test.ts", "error: cannot find module\n", 1);
     expect(report.runs).toBe(0);

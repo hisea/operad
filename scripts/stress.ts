@@ -210,6 +210,18 @@ function errorLinesBefore(lines: readonly string[], index: number): string[] {
   return block;
 }
 
+function errorLinesAfter(lines: readonly string[], index: number): string[] {
+  const block: string[] = [];
+  for (let at = index + 1; at < lines.length; at += 1) {
+    const line = lines[at] ?? "";
+    if (line.trim() === "" || outputBoundary(line)) break;
+    if (!/^\s/.test(line)) break;
+    block.push(line);
+  }
+  while (block.length > 0 && (block[block.length - 1] ?? "").trim() === "") block.pop();
+  return block;
+}
+
 /** Reads one file's bun output: runs, failures and each failed test's first error. */
 export function parseStressReport(
   file: string,
@@ -240,7 +252,10 @@ export function parseStressReport(
     if (existing === undefined) {
       failed.set(name, {
         failures: 1,
-        firstError: errorLinesBefore(lines, index),
+        firstError: [
+          ...errorLinesBefore(lines, index),
+          ...errorLinesAfter(lines, index),
+        ],
       });
     } else {
       existing.failures += 1;

@@ -1698,3 +1698,4 @@ merge.
 | 261219-8qrs-M1 | src/agents/limits.ts | reported no waiting session for a named agent | a task's chat > a message for a round that waits for a free agent is not waited with |
 | 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
 | 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |
+| 261219-nfre-M13 | scripts/stress.ts | left out the indented error line after a `(fail)` line | scripts/stress.ts report > reads a timeout failure's line after the failed line |
