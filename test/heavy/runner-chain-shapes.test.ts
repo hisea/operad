@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { KINDS_BEYOND_DEFAULT } from "../../src/tasks/chain.ts";
 import {
   chainWorld,
   commits,
@@ -194,6 +195,66 @@ describe("a chain without the review or the check", () => {
       expect(done.result).toBe("I agree: nothing to do.");
       expect(done.changed).toBe(false);
       expect(w.links(task.id)).toEqual(["1 code passed", "2 read passed"]);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+describe("the kinds given for one task", () => {
+  test("replace the settings' order for that task only", async () => {
+    const w = await chainWorld({ chain: ["code", "check", "review"], settings: { doneBy: "checks" } });
+    try {
+      const open = (title: string, then?: readonly string[], kind?: string) =>
+        w.project().openTask({
+          owner: { type: "project", id: "p" },
+          opener: { type: "session", id: "lead" },
+          title,
+          message: `do ${title}`,
+          ...(then === undefined ? {} : { then }),
+          ...(kind === undefined ? {} : { kind }),
+        });
+      const kindsOf = (id: string) => w.task(id).chain?.map((link) => link.kind);
+      const short = open("short", ["check"]);
+      expect(kindsOf(short.id)).toEqual(["code", "check"]);
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      await w.done(short.id);
+      expect(w.links(short.id)).toEqual(["1 code passed", "2 check passed"]);
+
+      expect(kindsOf(open("usual").id)).toEqual(["code", "check", "review"]);
+      expect(kindsOf(open("long", ["code", "check"], "plan").id)).toEqual(["plan", "code", "check"]);
+      expect(kindsOf(open("alone", []).id)).toEqual(["code"]);
+
+      const before = w.runner.tasks.list().length;
+      expect(() => open("twice", ["check", "check"])).toThrow();
+      expect(() => open("unknown", ["missing"])).toThrow("missing");
+      expect(() => open("no agent first", ["code"], "check")).toThrow(KINDS_BEYOND_DEFAULT);
+      expect(w.runner.tasks.list()).toHaveLength(before);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("work in a project that has no kinds of its own", async () => {
+    const w = await chainWorld({
+      chain: ["code"],
+      settings: { kinds: undefined, defaultKind: undefined, doneBy: "checks" },
+    });
+    try {
+      const task = w.project().openTask({
+        owner: { type: "project", id: "p" },
+        opener: { type: "session", id: "lead" },
+        title: "no review",
+        message: "do it",
+        then: ["check"],
+      });
+      const work = await w.adapter.session();
+      commits(work, "a.txt", "Written.");
+      await w.done(task.id);
+      expect(w.links(task.id)).toEqual(["1 code passed", "2 check passed"]);
+      const usual = w.open("usual");
+      expect(usual.chainRun).toBeUndefined();
+      expect(usual.chain?.map((link) => link.kind)).toEqual(["code", "check", "review"]);
     } finally {
       await w.close();
     }

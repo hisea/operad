@@ -343,20 +343,22 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 /**
  * The chain stored when a project task opens: agent links in any order, the
  * project's check and its automatic review. It starts with an agent link, so a
- * reply always has a link to go to.
+ * reply always has a link to go to. `then` replaces the kinds' own order for
+ * this task.
  */
 export function openingChain(
   settings: ProjectSettings,
   kind: string | undefined,
   taskQueue: string,
+  then?: readonly string[],
 ): readonly ChainLink[] {
   const generated = generatedDefaultChain(settings, taskQueue).links;
-  if (settings.kinds === undefined) {
+  if (settings.kinds === undefined && then === undefined) {
     if (kind === undefined || kind === GENERATED_DEFAULT_FIRST_KIND) return generated;
   }
   let expanded: readonly ChainLink[];
   try {
-    expanded = expandChain(settings, kind, undefined, taskQueue);
+    expanded = expandChain(settings, kind, then, taskQueue);
   } catch (error) {
     if (error instanceof ProjectSettingsError) throw new TaskRuleError(error.message);
     throw error;

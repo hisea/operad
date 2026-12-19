@@ -679,7 +679,7 @@ class TaskService implements Tasks {
     assertAfterExists(rules.after, (dep) => map.has(dep));
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
     const chain = chainForNewTask(input, settings, rules);
-    const chainRun = chain === undefined ? undefined : openingChainRun(settings);
+    const chainRun = chain === undefined ? undefined : openingChainRun(input, settings);
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),

@@ -1683,4 +1683,6 @@ merge.
 | 261219-wwxa-M2 | src/tasks/runner.ts | took the last link's lack of changes for the whole chain's | keeps the changes of the first link when the second changes nothing |
 | 261219-wwxa-M4 | src/tasks/chain-run.ts | never let the merge's check decide for a chain with no check | a chain with no check still merges only when the checks pass on the merged content |
 | 261219-wwxa-M5 | src/tasks/chain-run.ts | ran the check and review of a chain that changed nothing | a chain that changed nothing ends with its last link's message and no check |
+| 261219-wwxa-M6 | src/tasks/links.ts | ignored the kinds given for one task | replace the settings' order for that task only |
+| 261219-wwxa-M7 | src/connection/resources.ts | dropped `then` from the HTTP request | the HTTP request takes then as open_task does |
 | 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |

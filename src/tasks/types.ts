@@ -276,6 +276,8 @@ export interface OpenTaskInput {
   readonly model?: string | undefined;
   /** The first kind. Omit for the project's default. */
   readonly kind?: string | undefined;
+  /** The kinds after the first one, for this task alone. Omit for the kinds' own `then`. */
+  readonly then?: readonly string[] | undefined;
   readonly rules: TaskRuleInput;
 }
 

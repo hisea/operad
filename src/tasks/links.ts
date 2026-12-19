@@ -436,7 +436,7 @@ export function chainForNewTask(
       queues: {},
       checks: [...rules.checks],
     };
-  return openingChain(base, input.kind, rules.queue);
+  return openingChain(base, input.kind, rules.queue, input.then);
 }
 
 /** The working records whose open link a server restart stops and replaces. */

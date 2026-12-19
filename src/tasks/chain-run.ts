@@ -29,11 +29,12 @@ function isAgent(link: ChainLink | undefined): boolean {
   return link?.doer === "agent" && !link.reviews;
 }
 
-/** A new task's place in its chain, when its chain comes from `kinds`. */
+/** A new task's place in its chain, when its chain comes from `kinds` or `then`. */
 export function openingChainRun(
+  input: OpenTaskInput,
   settings: ProjectSettings | undefined,
 ): ChainRun | undefined {
-  if (settings?.kinds === undefined) return undefined;
+  if (settings?.kinds === undefined && input.then === undefined) return undefined;
   return { position: 0, rounds: 0, news: 1 };
 }
 
@@ -308,9 +309,10 @@ export function linkTaskText(
 }
 
 /** The kinds a repeating task's runs open with: the template's own chain. */
-export function chainInput(template: Task): Pick<OpenTaskInput, "kind"> {
+export function chainInput(template: Task): Pick<OpenTaskInput, "kind" | "then"> {
   if (template.chainRun === undefined) return {};
-  return { kind: linkChainOf(template)[0]?.kind };
+  const [kind, ...then] = linkChainOf(template).map((link) => link.kind);
+  return { kind, then };
 }
 
 /** An ended link task in its queue again with one more message, so its chat goes on. */

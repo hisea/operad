@@ -775,6 +775,7 @@ export function openProjectTask(
       ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.kind === undefined ? {} : { kind: input.kind }),
+      ...(input.then === undefined ? {} : { then: input.then }),
       owner: input.owner,
       opener: input.opener,
       message: input.message,
@@ -946,7 +947,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     openTask(input, openOptions) {
       const kind = input.review === undefined ? "work" : "review";
       const chain = input.review === undefined && input.treeOf === undefined
-        ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue) : undefined;
+        ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue, input.then) : undefined;
       // The task is in the queue of its own link and starts from its brief.
       const work = settings.kinds === undefined || chain === undefined
         ? undefined : (chain[ownLinkPosition(chain)] ?? chain[0]);
