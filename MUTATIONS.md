@@ -1546,3 +1546,4 @@ merge.
 | 261218-zmyy-M1 | desktop/src/logic/sidebar.ts | set `controlsOffset.y` from the sheet toolbar centre (37) instead of the sidebar title row | desktop/test/logic/sidebar.test.ts › sidebar state > the buttons' centre equals the toggle row's centre and the group is centred in the rail |
 | 261218-vrrg-M13 | src/projects/node-session.ts | left the place's process file after a clean exit | a finished command removes the place's process file |
 | 261218-vrrg-M14 | src/projects/node-session.ts | always waited a second on reset even when the leftover pid was already gone | a reset does not wait when the leftover pid is already gone |
+| 261218-6jyg-M1 | desktop/app/chat.tsx | kept BriefFold open state in a local `signal(false)` instead of the chat's `open`/`toggle` | App.test.tsx › an opened Brief stays open across live events and stays closed after it is folded |

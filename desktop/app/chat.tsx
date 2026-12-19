@@ -133,22 +133,28 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
 }
 
 /** The folded Brief line (brief embedded in the first task message and/or `message.added`), opened on click to show Markdown in `mid` 13px. */
-function BriefFold(props: { readonly id: string; readonly added: string; readonly file?: string }) {
-  const open = signal(false);
+function BriefFold(props: {
+  readonly id: string;
+  readonly added: string;
+  readonly file?: string;
+  readonly open: (key: string) => boolean;
+  readonly toggle: (key: string) => void;
+}) {
+  const key = `brief:${props.id}`;
   return (
     <View class="gap-2">
       <BaseButton
-        testID={`brief:${props.id}`}
-        expanded={open()}
-        onPress={() => open.update((now) => !now)}
+        testID={key}
+        expanded={props.open(key)}
+        onPress={() => props.toggle(key)}
         class="-mx-2.5 h-(--size-control) flex-row items-center gap-2 rounded-(--radius-8) px-2.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
       >
-        <Icon name={open() ? "down" : "right"} color={token("weak")} size={14} />
+        <Icon name={props.open(key) ? "down" : "right"} color={token("weak")} size={14} />
         <Text class="text-[13px] font-medium text-mid">{WORDS.brief}</Text>
         {props.file === undefined || props.file === "" ? null : <Text class="font-mono text-xs text-weak">{props.file}</Text>}
       </BaseButton>
       {() =>
-        open() ? (
+        props.open(key) ? (
           <View testID={`brief-body:${props.id}`} class="pl-5">
             <Markdown text={props.added} quiet />
           </View>
@@ -427,7 +433,13 @@ function MessageRow(props: {
   });
   const brief =
     split.brief === undefined ? null : (
-      <BriefFold id={message.id} added={split.brief} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />
+      <BriefFold
+        id={message.id}
+        added={split.brief}
+        open={props.open}
+        toggle={props.toggle}
+        {...(split.briefFile === undefined ? {} : { file: split.briefFile })}
+      />
     );
 
   if (kind === "person") {
@@ -447,7 +459,7 @@ function MessageRow(props: {
   if (kind === "session" || kind === "server") {
     const label = senderLabel(message, props.view, props.ownerName) ?? "";
     const fold = foldLongText(split.text);
-    const expanded = signal(false);
+    const foldKey = `fold:${message.id}`;
     return (
       <View class="w-full gap-3">
         {brief}
@@ -458,20 +470,20 @@ function MessageRow(props: {
           </View>
           <View class="w-full flex-row items-end gap-2 rounded-(--radius-14) bg-fill pt-3 pr-2 pb-2 pl-4">
             <View class="min-w-0 flex-1 gap-1.5">
-              {() => <Markdown text={fold.foldable && !expanded() ? fold.preview : split.text} />}
+              {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} />}
               {message.attachments.map((attachment) => (
                 <Text class="text-xs text-weak">{attachment.name}</Text>
               ))}
             </View>
             {fold.foldable ? (
               <BaseButton
-                testID={`fold:${message.id}`}
-                expanded={expanded()}
+                testID={foldKey}
+                expanded={props.open(foldKey)}
                 accessibilityLabel={`${label}, ${formatMessageTime(message.time)}`}
-                onPress={() => expanded.update((now) => !now)}
+                onPress={() => props.toggle(foldKey)}
                 class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               >
-                <Icon name={expanded() ? "right" : "down"} color={token("weak")} />
+                <Icon name={props.open(foldKey) ? "right" : "down"} color={token("weak")} />
               </BaseButton>
             ) : null}
           </View>
@@ -738,7 +750,7 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   const columnClass = props.besideList === true ? "max-w-(--size-text-column)" : "max-w-(--size-chat-column)";
-  // Which runs, call groups and thoughts are open, by message index and run ordinal.
+  // Which briefs, long messages, runs, call groups and thoughts are open.
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const isOpen = (key: string): boolean => openBlocks().has(key);
   const toggleBlock = (key: string): void =>
