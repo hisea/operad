@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MAX_TASK_FILE_BYTES, resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
+import { HANDLERS, type HandlerInput } from "../../src/connection/resources.ts";
 import { httpFixture, raw } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -200,6 +201,45 @@ describe("the files of a chain", () => {
       });
       expect(await refusal(own.id, head(), "big.bin")).toEqual({ status: 404, message: `task "${own.id}" has no chain` });
       expect((await f.api.listTasks({ bot: bot.id })).tasks[0]?.progress).toBeUndefined();
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test("a link's record says which task ran it, why it returned, and what its review found", async () => {
+    const { f, id } = await chainTask();
+    try {
+      const tasks = f.alpha.tasks;
+      const real = tasks.get(id);
+      if (real === undefined) throw new Error("no task");
+      const ended = { startedAt: 1, endedAt: 2, commit: "c1" };
+      const finding = { severity: "major", file: "a.ts", line: 1, summary: "It fails.", fix: "Fix it." } as const;
+      const chain = {
+        ...real,
+        links: [
+          { id: `${id}-1`, number: 1, kind: "page", state: "passed", taskId: `${id}-1`, ...ended },
+          { id: `${id}-2`, number: 2, kind: "build", state: "returned", returnedTo: 1, returnedBy: "failure", ...ended },
+          { id: `${id}-3`, number: 3, kind: "review", state: "passed", reviewTaskId: `${id}-3`, ...ended },
+        ],
+      } as const;
+      const review = { ...real, id: `${id}-3`, findings: [finding] };
+      const get = (task: string) => (task === id ? chain : task === review.id ? review : undefined);
+      const projects = [{ id: "alpha", projects: { ...f.alpha, tasks: { ...tasks, get, list: () => [], modelOf: () => undefined } } }];
+      const input: HandlerInput = {
+        params: { task: id },
+        query: new URLSearchParams(),
+        body: undefined,
+        request: new Request("http://localhost/"),
+        local: true,
+        viaTailnet: false,
+        starter: { client: "desktop", authorised: () => true },
+      };
+      const read = (await HANDLERS["readTask"]?.(input, { ...f.resources, projects })) as { links: unknown };
+      expect(read.links).toEqual([
+        { number: 1, kind: "page", state: "passed", taskId: `${id}-1`, ...ended },
+        { number: 2, kind: "build", state: "returned", returnedBy: "failure", ...ended },
+        { number: 3, kind: "review", state: "passed", reviewTaskId: `${id}-3`, findings: [finding], ...ended },
+      ]);
     } finally {
       await f.stop();
     }
