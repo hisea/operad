@@ -23,19 +23,29 @@ export const TRAFFIC_LIGHTS_WIDTH = 60;
 /** The sheet's 8px top inset and 1px edge, then half of the 56px toolbar. */
 export const TOOLBAR_ROW_CENTRE = 8 + 1 + 56 / 2;
 
+export interface WindowTitleBarOptions {
+  readonly style: "hidden";
+  readonly height: number;
+  readonly controlsOffset?: { readonly x: number; readonly y: number };
+}
+
 /**
- * The hidden title bar's button position, passed to the window as
- * `titleBar.controlsOffset`: the traffic lights centred across the closed
- * rail (6px on each side) and vertically on the sheet toolbar's first row.
+ * The window's hidden title bar: 52px tall everywhere, with the centered
+ * `controlsOffset` only on macOS. On Windows nsh reads an offset as an inset
+ * from the top-right with as much room below the caption buttons, so Windows
+ * keeps its own placement until an inset of its own is chosen.
  */
-export const WINDOW_TITLE_BAR = {
-  style: "hidden",
-  height: TITLE_BAR_HEIGHT,
-  controlsOffset: {
-    x: (SIDEBAR_RAIL_WIDTH - TRAFFIC_LIGHTS_WIDTH) / 2,
-    y: TOOLBAR_ROW_CENTRE - TRAFFIC_LIGHT_HEIGHT / 2,
-  },
-} as const;
+export function windowTitleBar(os: string): WindowTitleBarOptions {
+  const titleBar = { style: "hidden", height: TITLE_BAR_HEIGHT } as const;
+  if (os !== "macos") return titleBar;
+  return {
+    ...titleBar,
+    controlsOffset: {
+      x: (SIDEBAR_RAIL_WIDTH - TRAFFIC_LIGHTS_WIDTH) / 2,
+      y: TOOLBAR_ROW_CENTRE - TRAFFIC_LIGHT_HEIGHT / 2,
+    },
+  };
+}
 
 export interface SidebarState {
   /** The person's remembered wide-window choice (`desktop.json`). */
