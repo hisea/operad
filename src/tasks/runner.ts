@@ -66,6 +66,7 @@ import {
   taskReviewRange,
 } from "../projects/review.ts";
 import { openReviewLink } from "../projects/review-link.ts";
+import { failedExecLink } from "./exec-link.ts";
 import { filesExecMade } from "../projects/exec-record.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
@@ -1876,15 +1877,19 @@ class TaskRunner implements Runner {
   }
 
   private failureText(task: Task, site: Site): string {
+    const exec = failedExecLink(task);
     const tail =
-      site.kind === "project"
-        ? latestCheck(this.store, site.projects.projectPath, task.id)?.logTail
-        : undefined;
+      site.kind !== "project"
+        ? undefined
+        : exec === undefined
+          ? latestCheck(this.store, site.projects.projectPath, task.id)?.logTail
+          : site.projects.linkOutput(task, exec);
     const log =
       tail === undefined || tail.length === 0
         ? ""
         : `\n\nThe end of the log:\n${tail.slice(-FAILURE_LOG_CHARS)}`;
-    return `The checks failed: ${task.lastFailure ?? "no reason"}. Fix it and commit.${log}`;
+    const failure = task.lastFailure ?? "no reason";
+    return `${exec === undefined ? `The checks failed: ${failure}` : failure}. Fix it and commit.${log}`;
   }
 
   private async merge(task: Task, project: Projects): Promise<void> {

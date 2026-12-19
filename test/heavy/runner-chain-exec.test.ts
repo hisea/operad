@@ -191,6 +191,39 @@ describe("an exec link", () => {
     }
   });
 
+  test("that failed goes back to the changing link with the end of its output, and counts a round", async () => {
+    const w = await chainWorld({
+      chain: ["image", "code", "read", "package", "check"],
+      rounds: 2,
+      exec: { package: ["echo looking for bad.txt; test ! -f bad.txt || { echo found bad.txt; exit 4; }"] },
+      settings: BY_CHECKS,
+    });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "image.txt", "Drawn.");
+      const code = await w.adapter.session();
+      commits(code, "bad.txt", "Written.");
+      says(await w.adapter.session(), "Read.");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(code.id);
+      expect(again.request.prompt).toContain(
+        "package failed: the command exited 4. Fix it and commit.\n\nThe end of the log:\nlooking for bad.txt\nfound bad.txt",
+      );
+      expect(again.request.prompt).not.toContain("The checks failed");
+      expect(w.links(task.id)).toEqual(["1 image passed", "2 code open", "3 read passed", "4 package returned"]);
+      expect(w.task(task.id).links?.[3]).toMatchObject({ returnedTo: 2, returnedBy: "failure" });
+      expect(w.task(task.id).chainRun).toMatchObject({ position: 1, rounds: 1 });
+      commits(again, "still.txt", "Not fixed.");
+      says(await w.adapter.session(), "Read again.");
+      const waiting = await w.waiting(task.id);
+      expect(waiting.reason).toBe("package failed: the command exited 4");
+      expect(waiting.chainRun?.rounds).toBe(2);
+      expect(w.links(task.id).at(-1)).toBe("6 package failed");
+    } finally {
+      await w.close();
+    }
+  });
+
   test("runs again from its first command after a killed server, with its number, once the old run is gone", async () => {
     const root = await tempRoot();
     const log = join(root, "log");

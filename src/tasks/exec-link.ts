@@ -36,6 +36,19 @@ export function execFailureLine(kind: string, result: CheckRunResult): string {
 }
 
 /**
+ * The exec link whose failure a chain's `lastFailure` is, or undefined when the
+ * project's check failed. The next work that passes clears `lastFailure`, so it
+ * is the last link that failed or returned.
+ */
+export function failedExecLink(task: Task): TaskLink | undefined {
+  const last = taskLinks(task).findLast(
+    (link) => link.state === "failed" || (link.state === "returned" && link.returnedBy === "failure"),
+  );
+  const chainLink = linkChainOf(task).find((link) => link.kind === last?.kind);
+  return chainLink?.inWorkTree === true ? last : undefined;
+}
+
+/**
  * How an exec link ended. It says nothing about the project's checks: a pass
  * does not let the work merge, and a failure returns as a failed check does.
  */

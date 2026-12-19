@@ -14,7 +14,7 @@ import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
 import { GENERATED_WORK_BRIEF, openingChain } from "../tasks/chain.ts";
 import { workTreeLink } from "../tasks/exec-link.ts";
-import { ownLinkPosition } from "../tasks/links.ts";
+import { ownLinkPosition, taskLinks, type TaskLink } from "../tasks/links.ts";
 import {
   clearCheckWait,
   readCheckWait,
@@ -65,7 +65,8 @@ import {
   releaseCheckPlace,
   setCheckQueueForProject,
 } from "./check-queue.ts";
-import { runExecLink } from "./exec-link.ts";
+import { execLogName, runExecLink } from "./exec-link.ts";
+import { linkOutput } from "./work.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
@@ -322,6 +323,10 @@ export async function runProjectChecks(
     const checkCommands = taskCheckDefinitions(task, settings);
     const checks = checkQueueOf(settings);
     const store = context.store;
+    const open = taskLinks(task).find((link) => link.state === "open");
+    const logName =
+      (open === undefined ? undefined : execLogName(task, open)) ??
+      `task-${task.id}-r${task.head}-check`;
     const aborted = (): boolean => signal.aborted;
     const checkRoot = gate ?? ensured.path;
     const runAttempt = async (): Promise<{
@@ -388,7 +393,7 @@ export async function runProjectChecks(
           cwd,
           commands: settings.prepare,
           logDirectory,
-          logName: `task-${task.id}-r${task.head}-check-prepare`,
+          logName: `${logName}-prepare`,
           timeoutSecs: settings.commandTimeoutSecs,
           ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
           ...(context.env === undefined ? {} : { env: context.env }),
@@ -407,7 +412,7 @@ export async function runProjectChecks(
           cwd,
           commands: checkCommands,
           logDirectory,
-          logName: `task-${task.id}-r${task.head}-check`,
+          logName,
           timeoutSecs: settings.commandTimeoutSecs,
           ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
           rerun: settings.check.rerun,
@@ -847,6 +852,8 @@ export interface Projects {
   prepareTask(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
   runChecks(taskId: string): Promise<Task>;
   runMerge(taskId: string): Promise<Task>;
+  /** The end of what an exec link's commands wrote, while they run and after. */
+  linkOutput(task: Task, link: TaskLink): string | undefined;
   flakyTests(): readonly FlakyRecord[];
   rerunCounts(): readonly RerunCount[];
 }
@@ -1015,6 +1022,9 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
     async runMerge(taskId) {
       return tasks.runMerge(taskId);
+    },
+    linkOutput(task, link) {
+      return linkOutput({ projectPath, projectId: options.projectId, logDirectory, home: options.home }, task, link);
     },
     flakyTests() {
       return listFlakyTests(options.store, projectPath);

@@ -6,6 +6,7 @@
 import { systemClock, type Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { execStartCommit, workTreeLink } from "../tasks/exec-link.ts";
+import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import type { CheckRunResult, CheckWaitHooks, Task } from "../tasks/types.ts";
 import { acquireCheckPlace, checkQueueOf, releaseCheckPlace } from "./check-queue.ts";
 import {
@@ -55,9 +56,15 @@ type RunEnd =
 
 const CANCELLED: CheckRunResult = { passed: false, reason: "cancelled" };
 
-/** The name of an exec link's log: its task and its number. */
-export function execLogName(taskId: string, linkNumber: number): string {
-  return `task-${taskId}-l${linkNumber}-check`;
+/**
+ * The name of an exec link's log. A chain from `kinds` or `then` keeps one for
+ * each link; the fixed steps keep one for each revision, so only the latest
+ * check of a revision still has its own.
+ */
+export function execLogName(task: Task, link: TaskLink): string | undefined {
+  if (task.chainRun !== undefined) return `task-${task.id}-l${link.number}-check`;
+  const last = taskLinks(task).findLast((item) => item.kind === link.kind);
+  return last?.number === link.number ? `task-${task.id}-r${task.head}-check` : undefined;
 }
 
 /** Takes the place an exec link runs in: none when the settings no longer have its queue. */
@@ -125,7 +132,7 @@ export async function runExecLink(options: ExecLinkOptions): Promise<CheckRunRes
   if (left?.running === true) await endLeftRun(left.run, options.timerClock ?? systemClock);
   const place = await takePlace(options, at.link.queue, worktree.path, commit);
   if ("passed" in place) return place;
-  const logName = execLogName(task.id, at.record.number);
+  const logName = execLogName(task, at.record) ?? at.record.id;
   const runLine = async (onLine: RunLine): Promise<RunEnd> => {
     const run = {
       cwd: place.tree,
