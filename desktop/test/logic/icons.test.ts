@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
-import { ICONS, iconSource, iconSvg, type IconName } from "../../src/logic/icons";
+import { ICONS, iconSource, iconSvg } from "../../src/logic/icons";
 
 const FOLDER = join(import.meta.dir, "..", "..", "design", "system", "assets", "icons");
 
@@ -11,7 +11,7 @@ test("the icons are the design's files with the raised look's thinner line: 1.9 
     .sort();
   expect(Object.keys(ICONS).sort()).toEqual(files.map((name) => name.slice(0, -4)));
   for (const name of files) {
-    const text: string = ICONS[name.slice(0, -4) as IconName];
+    const text: string = ICONS[name.slice(0, -4) as keyof typeof ICONS];
     const old = readFileSync(join(FOLDER, name), "utf8").trim();
     expect(text).toBe(old.replaceAll('stroke-width="3.5"', 'stroke-width="2.9"').replaceAll('stroke-width="2.5"', 'stroke-width="1.9"'));
     expect(text).toContain('stroke-width="1.9"');
