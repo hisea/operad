@@ -1651,3 +1651,6 @@ merge.
 | 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
+| 261219-8qrs-M1 | src/agents/limits.ts | reported no waiting session for a named agent | a task's chat > a message for a round that waits for a free agent is not waited with |
+| 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
+| 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |
