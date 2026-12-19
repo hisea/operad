@@ -399,8 +399,8 @@ export interface AgentSetting {
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
   readonly model?: string;
-  /** The id of the usage row of this agent's subscription. */
-  readonly usage: string;
+  /** The ids of the usage rows of this agent's subscriptions. */
+  readonly usage: readonly string[];
 }
 
 export interface AgentSettingsList {

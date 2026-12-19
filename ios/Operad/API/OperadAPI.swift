@@ -794,10 +794,10 @@ public struct AgentSetting: Codable, Sendable, Equatable {
     public var wallTimeSecs: Int
     public var stallSecs: Int
     public var model: String?
-    /// The id of the usage row of this agent's subscription.
-    public var usage: String
+    /// The ids of the usage rows of this agent's subscriptions.
+    public var usage: [String]
 
-    public init(name: String, sessions: Int, wallTimeSecs: Int, stallSecs: Int, model: String? = nil, usage: String) {
+    public init(name: String, sessions: Int, wallTimeSecs: Int, stallSecs: Int, model: String? = nil, usage: [String]) {
         self.name = name
         self.sessions = sessions
         self.wallTimeSecs = wallTimeSecs
