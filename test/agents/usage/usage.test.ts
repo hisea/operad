@@ -24,6 +24,8 @@ import {
   type Snapshot,
   type Source,
   type SourceEnv,
+  type UsageProject,
+  type UsageQueue,
 } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../../support.ts";
 import { fakeRunner, testEnv } from "./support.ts";
@@ -50,6 +52,14 @@ function fakeSource(
     available: () => Promise.resolve(true),
     read,
   };
+}
+
+function providerSource(id: string, title: string): Source {
+  return fakeSource(id, title, () => Promise.resolve({ windows: [{ label: "7d", usedPercent: 10 }] }));
+}
+
+function projectWithQueues(queues: Readonly<Record<string, UsageQueue>>): UsageProject {
+  return { settings: () => ({ queues }) };
 }
 
 const ANSWER_SETTINGS: AgentsSettings = {
@@ -379,6 +389,139 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
       settings: ANSWER_SETTINGS,
     });
     expect(rows.map((row) => row.id)).toEqual(["opencode-go"]);
+  });
+});
+
+describe("project queues add the models their agents may run", () => {
+  const PI_OPENCODE: AgentsSettings = {
+    agents: {
+      pi: {
+        sessions: 1,
+        wallTimeSecs: 3600,
+        stallSecs: 600,
+        model: "opencode-go/deepseek-v4.1-flash",
+      },
+    },
+  };
+
+  test("a home whose pi has the OpenCode Go model and a project whose queue allows an xai/ model gives both rows, once each", async () => {
+    const reader = createUsageReader({
+      sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
+      env: testEnv(),
+      now: () => 0,
+    });
+    const rows = await reader.read({
+      settings: PI_OPENCODE,
+      projects: [
+        projectWithQueues({
+          work: {
+            agents: [
+              {
+                agent: "pi",
+                models: [
+                  "xai/grok-4.7",
+                  "xai/grok-4.6",
+                  "opencode-go/deepseek-v4.1-flash",
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.id)).toEqual(["opencode-go", "grok"]);
+    expect(rows.map((row) => row.title)).toEqual(["OpenCode Go", "Grok"]);
+  });
+
+  test("a queue model of an agent the home does not have adds none", async () => {
+    const reader = createUsageReader({
+      sources: [
+        providerSource("opencode-go", "OpenCode Go"),
+        providerSource("grok", "Grok"),
+        providerSource("claude", "Claude"),
+      ],
+      env: testEnv(),
+      now: () => 0,
+    });
+    const rows = await reader.read({
+      settings: PI_OPENCODE,
+      projects: [
+        projectWithQueues({
+          work: {
+            agents: [
+              { agent: "claude", models: ["xai/grok-4.7"] },
+              { agent: "grok", models: ["xai/grok-4.7"] },
+              "pi",
+            ],
+          },
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.id)).toEqual(["opencode-go"]);
+  });
+
+  test("two queues naming the same provider give one row, after today's rows in today's order", async () => {
+    const settings: AgentsSettings = {
+      agents: {
+        pi: {
+          sessions: 1,
+          wallTimeSecs: 3600,
+          stallSecs: 600,
+          model: "opencode-go/deepseek-v4.1-flash",
+        },
+        codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "openai-codex/gpt-5" },
+      },
+    };
+    const reader = createUsageReader({
+      sources: [
+        providerSource("opencode-go", "OpenCode Go"),
+        providerSource("codex", "Codex"),
+        providerSource("grok", "Grok"),
+      ],
+      env: testEnv(),
+      now: () => 0,
+    });
+    const rows = await reader.read({
+      settings,
+      queues: {
+        first: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
+        second: { agents: [{ agent: "pi", models: ["grok/grok-4.6"] }] },
+      },
+    });
+    expect(rows.map((row) => row.id)).toEqual(["opencode-go", "codex", "grok"]);
+  });
+
+  test("removing the model from the queue removes the row at the next reading", async () => {
+    let queues: Record<string, UsageQueue> = {
+      work: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
+    };
+    const project: UsageProject = { settings: () => ({ queues }) };
+    const reader = createUsageReader({
+      sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
+      env: testEnv(),
+      now: () => 0,
+    });
+    const request = { settings: PI_OPENCODE, projects: [project] };
+    expect((await reader.read(request)).map((row) => row.id)).toEqual(["opencode-go", "grok"]);
+    queues = { work: { agents: [{ agent: "pi", models: ["opencode-go/deepseek-v4.1-flash"] }] } };
+    expect((await reader.read(request)).map((row) => row.id)).toEqual(["opencode-go"]);
+  });
+
+  test("a project added or removed changes the rows at the next reading", async () => {
+    const projects: UsageProject[] = [];
+    const reader = createUsageReader({
+      sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
+      env: testEnv(),
+      now: () => 0,
+    });
+    const request = { settings: PI_OPENCODE, projects };
+    expect((await reader.read(request)).map((row) => row.id)).toEqual(["opencode-go"]);
+    projects.push(projectWithQueues({
+      work: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
+    }));
+    expect((await reader.read(request)).map((row) => row.id)).toEqual(["opencode-go", "grok"]);
+    projects.length = 0;
+    expect((await reader.read(request)).map((row) => row.id)).toEqual(["opencode-go"]);
   });
 });
 

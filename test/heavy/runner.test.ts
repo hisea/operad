@@ -1,7 +1,7 @@
 /** Tasks run end to end over a real git repository, with the fake agent. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   TaskAuthorisationError,
@@ -25,6 +25,7 @@ import {
   alive,
   cleanupTempRoots,
   tempRoot,
+  waitForContent,
   waitForFile,
   waitForGone,
   waitForPid,
@@ -267,6 +268,39 @@ describe("a started task", () => {
     await w.reach(task.id, pending);
     expect(() => w.runner.done(task.id, { by: "person" })).toThrow("reply");
     await w.runner.stop();
+  });
+
+  test("a merge whose record fails after main moved is logged as merged, record failed", async () => {
+    const w = await world({ checks: ["true"], doneBy: "checks" });
+    const task = w.open("one");
+    try {
+      const session = await w.adapter.session();
+      commitFile(session.request.cwd, "feature.txt");
+      const originalPut = w.store.put.bind(w.store);
+      w.store.put = (type, id, data, cause) => {
+        if (type === "task" && cause === "tasks:merged") throw new Error("disk full");
+        return originalPut(type, id, data, cause);
+      };
+      session.end("done");
+      const failed = await w.reach(
+        task.id,
+        (current) =>
+          current.state === "queued" &&
+          current.messages.some((message) => message.text.includes("merge failed")),
+      );
+      const newHead = git(w.folder, ["rev-parse", "main"]);
+      const line = w.logged.find(
+        (entry) => entry.includes(`task ${task.id}`) && entry.includes("merged, record failed"),
+      );
+      expect(line).toBeDefined();
+      expect(line).toContain(newHead);
+      expect(line).toContain("disk full");
+      expect(line?.toLowerCase()).not.toContain("conflict");
+      expect(failed.messages.at(-1)?.text.toLowerCase()).not.toContain("conflict");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
   });
 
   test("starts a waiting task when the agent place frees after the last task change", async () => {
@@ -887,6 +921,65 @@ describe("after the server is stopped", () => {
     }
   });
 
+  test("stopping a runner waits only for that runner's merge attempts", async () => {
+    const rootA = await tempRoot();
+    const rootB = await tempRoot();
+    const started = join(rootB, "merge-started");
+    const release = join(rootB, "merge-release");
+    makeProject(join(rootA, "p"), { checks: ["true"], doneBy: "checks" });
+    makeProject(join(rootB, "p"), {
+      checks: ["true"],
+      mergedCheck: {
+        commands: [`touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.05; done`],
+        batch: 1,
+      },
+      doneBy: "checks",
+    });
+    const a = openWorld({ root: rootA, follow: false });
+    const b = openWorld({ root: rootB, follow: false });
+    try {
+      const task = b.open("b");
+      const session = await b.adapter.session();
+      commitFile(session.request.cwd, "b.txt");
+      session.end("done");
+      await waitForFile(started);
+      let stopped = false;
+      const stopping = a.runner.stop().then(() => {
+        stopped = true;
+      });
+      for (let index = 0; index < 50; index += 1) await Promise.resolve();
+      expect(stopped).toBe(true);
+      await stopping;
+      writeFileSync(release, "go\n");
+      await b.reach(task.id, done);
+    } finally {
+      writeFileSync(release, "go\n");
+      await Promise.allSettled([a.runner.stop(), b.runner.stop()]);
+      a.store.close();
+      b.store.close();
+    }
+  });
+
+  test("a stop marker is cleared when a task reaches a terminal state", async () => {
+    const root = await tempRoot();
+    makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
+    const first = openWorld({ root, follow: false });
+    const task = first.open("one");
+    await first.adapter.session();
+    await first.runner.stop();
+    expect(first.store.get("task-run-stop", task.id)).toBeDefined();
+    first.runner.tasks.close(task.id);
+    first.store.close();
+    const again = openWorld({ root, follow: false });
+    try {
+      expect(again.runner.tasks.get(task.id)?.state).toBe("closed");
+      expect(again.store.get("task-run-stop", task.id)).toBeUndefined();
+    } finally {
+      await again.runner.stop();
+      again.store.close();
+    }
+  });
+
   test("the closed guard in drive does not record a failure after a stop", async () => {
     const root = await tempRoot();
     const folder = join(root, "p");
@@ -963,10 +1056,9 @@ describe("after the server is killed", () => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    await waitForFile(join(root, "working"));
+    const cwd = await waitForContent(join(root, "working"));
     child.kill("SIGKILL");
     await child.exited;
-    const cwd = readFileSync(join(root, "working"), "utf8");
     const w = openWorld({ root });
     const task = w.runner.tasks.list()[0];
     if (task === undefined) throw new Error("no task");

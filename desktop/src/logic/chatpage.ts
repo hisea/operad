@@ -42,6 +42,14 @@ function isFinding(value: unknown): value is TaskFinding {
   );
 }
 
+/** Findings ordered critical, major, minor, nit; the rest of each finding is kept. */
+export function orderFindings(findings: readonly TaskFinding[]): readonly TaskFinding[] {
+  return findings
+    .map((finding, index) => ({ index, finding }))
+    .sort((a, b) => SEVERITY_ORDER.indexOf(a.finding.severity) - SEVERITY_ORDER.indexOf(b.finding.severity) || a.index - b.index)
+    .map((entry) => entry.finding);
+}
+
 /** Parses a fenced findings block's JSON and orders findings critical, major, minor, nit; undefined when invalid. */
 export function parseFindings(code: string): readonly TaskFinding[] | undefined {
   let parsed: unknown;
@@ -51,19 +59,15 @@ export function parseFindings(code: string): readonly TaskFinding[] | undefined 
     return undefined;
   }
   if (!Array.isArray(parsed) || !parsed.every(isFinding)) return undefined;
-  return parsed
-    .map((item, index) => ({
-      index,
-      finding: {
-        severity: item.severity,
-        file: item.file,
-        line: item.line,
-        summary: item.summary,
-        fix: item.fix,
-      },
-    }))
-    .sort((a, b) => SEVERITY_ORDER.indexOf(a.finding.severity) - SEVERITY_ORDER.indexOf(b.finding.severity) || a.index - b.index)
-    .map((entry) => entry.finding);
+  return orderFindings(
+    parsed.map((item) => ({
+      severity: item.severity,
+      file: item.file,
+      line: item.line,
+      summary: item.summary,
+      fix: item.fix,
+    })),
+  );
 }
 
 /** Whether a finding is critical or major (`bad` in the design system). */

@@ -22,7 +22,6 @@ import {
   draftToSend,
   foldLongText,
   formatMessageTime,
-  isBadFinding,
   isDiagram,
   isFindings,
   parseFindings,
@@ -33,8 +32,8 @@ import {
   svgSource,
   withSent,
   type ChatRow,
-  type TaskFinding,
 } from "../src/logic/chatpage";
+import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
 import { visibleCheck } from "../src/logic/steps";
@@ -55,6 +54,7 @@ import {
   type RiskKind,
   type Route,
 } from "./pages";
+import { FindingsList } from "./findings";
 import { Icon, IconButton, LoadFailed, Notice, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -67,6 +67,7 @@ export interface ChatPageProps {
   readonly onBack?: () => void;
   readonly initialRisk?: RiskKind;
   readonly onConnectionChange?: (state: FollowState) => void;
+  readonly onRefusal?: (message: string) => void;
   readonly besideList?: boolean;
 }
 
@@ -97,36 +98,6 @@ function Diagram(props: { readonly block: TextViewCodeBlock }) {
         const src = picture();
         return src === undefined ? <Code block={props.block} /> : <Image testID="diagram" src={src} class="w-full" style={{ aspectRatio: 1.6 }} />;
       }}
-    </View>
-  );
-}
-
-/** A review's findings rendered as a list (severity, summary, fix, file:line in mono), never raw JSON. */
-function FindingsList(props: { readonly findings: readonly TaskFinding[] }) {
-  if (props.findings.length === 0) {
-    return (
-      <View testID="findings-empty" class="py-1">
-        <Weak text={WORDS.noFindings} />
-      </View>
-    );
-  }
-  return (
-    <View testID="findings-list" class="w-full">
-      {props.findings.map((finding, index) => (
-        <View
-          testID={`finding:${index}`}
-          class={`flex-row gap-3 py-3 ${index > 0 ? "border-t border-edge" : "pt-1"}`}
-        >
-          <Text class={`w-[52px] shrink-0 text-[13px] leading-5 font-medium ${isBadFinding(finding) ? "text-err" : "text-weak"}`}>
-            {finding.severity}
-          </Text>
-          <View class="min-w-0 flex-1">
-            <Text class="text-sm leading-5 font-medium text-ink">{finding.summary}</Text>
-            {finding.fix === "" ? null : <Text class="mt-0.5 text-[13px] leading-[19px] text-mid">{finding.fix}</Text>}
-            <Text class="mt-1 font-mono text-xs leading-[17px] text-weak">{`${finding.file}:${finding.line}`}</Text>
-          </View>
-        </View>
-      ))}
     </View>
   );
 }
@@ -713,10 +684,29 @@ export function ChatPage(props: ChatPageProps) {
       if (sent !== undefined) change((now) => withSent(now, sent));
       if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
     } catch (error) {
-      if (!stop.signal.aborted) refusal.set(messageOf(error));
+      if (!stop.signal.aborted) {
+        const line = messageOf(error);
+        refusal.set(line);
+        props.onRefusal?.(line);
+      }
     } finally {
       sending.set(false);
     }
+  };
+
+  const openReview = (review: Review): void => {
+    const task = view()?.task;
+    const title = task?.title ?? task?.id ?? chat;
+    props.go({
+      page: "chat",
+      chat: review.id,
+      from: {
+        page: "task",
+        chat,
+        title,
+        ...(props.origin === undefined ? {} : { from: props.origin }),
+      },
+    });
   };
 
   const columnClass = props.besideList === true ? "max-w-(--size-text-column)" : "max-w-(--size-chat-column)";
@@ -804,6 +794,7 @@ export function ChatPage(props: ChatPageProps) {
           const task = now.task;
           const loadedDetail = detailLoad();
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
+          const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
           const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
           const deps = dependents();
           return (
@@ -825,7 +816,11 @@ export function ChatPage(props: ChatPageProps) {
                       {loadedDetail.state === "failed" ? (
                         <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
                       ) : null}
-                      <TaskMetadata {...(shownCheck === undefined ? {} : { check: shownCheck })} dependents={deps} />
+                      <TaskMetadata
+                        {...(shownCheck === undefined ? {} : { check: shownCheck })}
+                        {...(review === undefined ? {} : { review, onOpenReview: openReview })}
+                        dependents={deps}
+                      />
                     </View>
                   )}
                 </View>

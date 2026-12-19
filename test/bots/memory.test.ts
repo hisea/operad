@@ -248,6 +248,22 @@ describe("topic loading on demand", () => {
     expect(JSON.stringify(listTopics(r.bot))).not.toContain("OUTSIDE_SECRET");
   });
 
+  test("a symlinked topics folder is skipped", () => {
+    const r = rig();
+    const outside = join(r.root, "outside-topics");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "secret.md"), "OUTSIDE_FOLDER_SECRET\n");
+    const topics = join(r.bot.folder, "memory", TOPICS_DIR);
+    rmSync(topics, { recursive: true, force: true });
+    symlinkSync(outside, topics);
+    expect(listTopics(r.bot)).toEqual([]);
+    expect(topicsNamedInMessage(r.bot, "secret")).toEqual([]);
+    expect(() => readTopic(r.bot, "secret")).toThrow("no topic");
+    const snapshot = loadMemorySnapshot(r.bot);
+    expect(snapshot.topics).toEqual([]);
+    expect(snapshot.prompt).not.toContain("OUTSIDE_FOLDER_SECRET");
+  });
+
   test("a Latin topic name matches as a word, not inside another word", () => {
     const r = rig();
     writeMemory(r.bot, `${TOPICS_DIR}/tea.md`, "# Tea\n\nnotes\n");

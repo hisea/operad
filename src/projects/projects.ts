@@ -50,10 +50,12 @@ import {
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import {
+  createMergeAttempts,
   createProjectMerger,
   mergeContextOf,
   recreateGateWorktree,
   removeGate,
+  type MergeAttempts,
   type MergeContext,
 } from "./merge.ts";
 import {
@@ -89,6 +91,8 @@ export interface ProjectRunnerOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly timerClock?: Clock | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly mergeAttempts?: MergeAttempts | undefined;
   /** Replaces ssh, so a test can use a fake worker node. */
   readonly nodes?: WorkerNodeHost | undefined;
 }
@@ -110,6 +114,8 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+    ...(options.mergeAttempts === undefined ? {} : { attempts: options.mergeAttempts }),
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   });
 }
@@ -645,6 +651,8 @@ export interface ProjectsOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly timerClock?: Clock | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly mergeAttempts?: MergeAttempts | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   readonly agents?: TasksOptions["agents"] | undefined;
@@ -699,6 +707,8 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+    attempts: options.mergeAttempts ?? createMergeAttempts(),
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   };
   const checkRunner: TaskCheckRunner = {

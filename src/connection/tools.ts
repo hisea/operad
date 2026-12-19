@@ -734,7 +734,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "open_review",
     description:
-      "Open a task that reviews another task's work and changes nothing. It records the commit reviewed; that task cannot be accepted once its commit changes.",
+      "Open a task that reviews another task's work and changes nothing. It records the commit reviewed; that task cannot be accepted once its own change against main differs from the one reviewed.",
     inputSchema: schema(
       {
         task: string("The id of the task to review."),

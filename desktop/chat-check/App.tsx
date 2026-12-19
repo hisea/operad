@@ -3,7 +3,7 @@
 // plays (`host.call("call", { name, args })`), which answers with the value or
 // the server's refusal; each chat stream is fed by the test's `event`s, and
 // its `leave` takes the page away.
-import { host, mount, signal } from "nsh";
+import { cleanup, host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { ChatPage } from "../app/chat";
@@ -73,8 +73,22 @@ const client = new Proxy(
 const shown = signal(true);
 host.on("leave", () => shown.set(false));
 
+function Shown() {
+  cleanup(() => {
+    void Promise.resolve().then(() => host.post("left", null));
+  });
+  return (
+    <ChatPage
+      client={client}
+      chat="chat-task-aaaa"
+      go={(route) => host.post("go", route)}
+      onRefusal={(message) => host.post("refusal", message)}
+    />
+  );
+}
+
 mount(() => (
   <Window id="main">
-    {() => (shown() ? <ChatPage client={client} chat="chat-task-aaaa" go={(route) => host.post("go", route)} /> : null)}
+    {() => (shown() ? <Shown /> : null)}
   </Window>
 ));

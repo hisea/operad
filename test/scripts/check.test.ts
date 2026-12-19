@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   ALWAYS_COMMANDS,
@@ -11,13 +11,17 @@ import {
   SERVER_COMMAND,
   classifyChanges,
   decideCheck,
+  formatPlan,
   formatSlowestTests,
   isSharedPath,
   partOfPath,
   parseJunit,
   readChangedFiles,
   runCheck,
+  runServerSuite,
+  runShell,
   slowestTests,
+  type GitRunner,
   type Part,
   type ServerSuiteOutcome,
   type TestTime,
@@ -39,10 +43,13 @@ function git(cwd: string, args: readonly string[]): string {
   return result.stdout.toString().trim();
 }
 
-function makeRepo(initialFiles: Record<string, string> = { "src/base.ts": "base\n" }): string {
+function makeRepo(
+  initialFiles: Record<string, string> = { "src/base.ts": "base\n" },
+  branch = "main",
+): string {
   const repo = join(tempRootSync(), "repo");
   mkdirSync(repo, { recursive: true });
-  git(repo, ["init", "-q", "-b", "main"]);
+  git(repo, ["init", "-q", "-b", branch]);
   git(repo, ["config", "user.name", "test"]);
   git(repo, ["config", "user.email", "test@example.com"]);
   for (const [file, text] of Object.entries(initialFiles)) {
@@ -195,6 +202,251 @@ describe("scripts/check.ts changed files", () => {
     expect(result.plan.parts).toEqual(["documents"]);
     expect(result.plan.counts.documents).toBe(1);
     expect(log.join("\n")).toContain("check: skip: bun test --timeout 30000");
+  });
+
+  test("uses the project's mainBranch setting", () => {
+    const repo = makeRepo(
+      {
+        "src/base.ts": "base\n",
+        ".operad/project.json": `${JSON.stringify({ mainBranch: "trunk" })}\n`,
+      },
+      "trunk",
+    );
+    branchWith(repo, { "docs/guide.md": "guide\n" });
+    const changed = readChangedFiles(repo);
+    expect(changed.kind).toBe("changed");
+    if (changed.kind !== "changed") return;
+    const trunk = git(repo, ["rev-parse", "trunk"]);
+    expect(changed.base).toBe(trunk);
+    expect(changed.files).toEqual(["docs/guide.md"]);
+    const plan = decideCheck({ cwd: repo, env: {}, phoneNshExists: false });
+    expect(plan.all).toBe(false);
+    expect(plan.base).toBe(trunk);
+    expect(plan.changedFiles).toEqual(["docs/guide.md"]);
+    expect(plan.parts).toEqual(["documents"]);
+    expect(plan.commands.map((entry) => entry.command)).toEqual([...ALWAYS_COMMANDS]);
+    expect(formatPlan(plan)[0]).toBe(`check: changed files against ${trunk}: 1`);
+  });
+
+  test("the nsh phone check script is planned only when the file is in the repository", () => {
+    const withScript = makeRepo({
+      "src/base.ts": "base\n",
+      "scripts/verify-ios-nsh.sh": "#!/bin/sh\n",
+    });
+    branchWith(withScript, { "ios/Operad/App.swift": "// app\n" });
+    const withScriptPlan = decideCheck({ cwd: withScript, env: {} });
+    expect(withScriptPlan.commands.map((entry) => entry.command)).toEqual([
+      ...ALWAYS_COMMANDS,
+      PHONE_COMMAND,
+      PHONE_NSH_COMMAND,
+    ]);
+
+    const withoutScript = makeRepo();
+    branchWith(withoutScript, { "ios/Operad/App.swift": "// app\n" });
+    const withoutScriptPlan = decideCheck({ cwd: withoutScript, env: {} });
+    expect(withoutScriptPlan.commands.map((entry) => entry.command)).toEqual([
+      ...ALWAYS_COMMANDS,
+      PHONE_COMMAND,
+    ]);
+    expect(
+      withoutScriptPlan.skipped.find((entry) => entry.command === PHONE_NSH_COMMAND)?.reason,
+    ).toBe("scripts/verify-ios-nsh.sh is not present");
+  });
+
+  test("a failed git diff or git ls-files runs everything with its reason", () => {
+    const cwd = tempRootSync();
+    const cases: readonly {
+      readonly fail: string;
+      readonly error: string;
+      readonly reason: string;
+    }[] = [
+      {
+        fail: "diff",
+        error: "diff failed on purpose",
+        reason: "git diff failed: diff failed on purpose",
+      },
+      {
+        fail: "ls-files",
+        error: "ls-files failed on purpose",
+        reason: "git ls-files failed: ls-files failed on purpose",
+      },
+    ];
+    for (const entry of cases) {
+      const gitRunner: GitRunner = (_givenCwd, args) => {
+        if (args[0] === "merge-base") return { ok: true, out: "abc123\n", err: "" };
+        if (args[0] === entry.fail) {
+          return { ok: false, out: "", err: `${entry.error}\n` };
+        }
+        return { ok: true, out: "", err: "" };
+      };
+      const plan = decideCheck({ cwd, env: {}, git: gitRunner, phoneNshExists: false });
+      expect(plan.all).toBe(true);
+      expect(plan.allReason).toBe(entry.reason);
+      expect(plan.commands.map((item) => item.command)).toEqual([
+        ...ALWAYS_COMMANDS,
+        SERVER_COMMAND,
+        DESKTOP_COMMAND,
+        PHONE_COMMAND,
+      ]);
+    }
+  });
+
+  test("the printed plan says why every part command runs when everything is forced", () => {
+    const repo = makeRepo();
+    branchWith(repo, { "docs/guide.md": "guide\n" });
+    const noBase = makeRepo();
+    git(noBase, ["checkout", "-q", "--orphan", "orphan"]);
+    git(noBase, ["rm", "-rf", "-q", "--ignore-unmatch", "."]);
+    commitFile(noBase, "docs/new.md", "new\n");
+    const clean = makeRepo();
+    const failedGit: GitRunner = (_cwd, args) => {
+      if (args[0] === "merge-base") return { ok: true, out: "abc123\n", err: "" };
+      if (args[0] === "diff") return { ok: false, out: "", err: "diff broke\n" };
+      return { ok: true, out: "", err: "" };
+    };
+    const cases = [
+      {
+        plan: decideCheck({
+          cwd: repo,
+          env: { [CHECK_ALL_ENV]: "1" },
+          phoneNshExists: true,
+        }),
+        reason: `${CHECK_ALL_ENV} is set`,
+      },
+      {
+        plan: decideCheck({ cwd: noBase, env: {}, phoneNshExists: true }),
+        reason: "no merge base with main",
+      },
+      {
+        plan: decideCheck({ cwd: clean, env: {}, phoneNshExists: true }),
+        reason: "no changed files against main",
+      },
+      {
+        plan: decideCheck({
+          cwd: repo,
+          env: {},
+          git: failedGit,
+          phoneNshExists: true,
+        }),
+        reason: "git diff failed: diff broke",
+      },
+    ];
+    for (const entry of cases) {
+      const plan = entry.plan;
+      expect(plan.all).toBe(true);
+      const allReason = plan.allReason ?? "";
+      expect(allReason).toContain(entry.reason);
+      const lines = formatPlan(plan);
+      const text = lines.join("\n");
+      expect(text).toContain(`check: running all checks: ${allReason}`);
+      expect(text).not.toContain("server files changed");
+      expect(text).not.toContain("desktop files changed");
+      expect(text).not.toContain("phone files changed");
+      for (const command of [
+        SERVER_COMMAND,
+        DESKTOP_COMMAND,
+        PHONE_COMMAND,
+        PHONE_NSH_COMMAND,
+      ]) {
+        const line = lines.find((item) => item.startsWith(`check: run: ${command} (`));
+        if (line === undefined) throw new Error(`no run line for ${command}`);
+        expect(line).toContain(allReason);
+      }
+    }
+  });
+
+  test("the real shell runner forwards a failed command's exit code and the run stops there", async () => {
+    const cwd = tempRootSync();
+    expect(await runShell("exit 7", cwd, { PATH: process.env.PATH ?? "" })).toBe(7);
+    const repo = makeRepo();
+    branchWith(repo, { "docs/guide.md": "guide\n" });
+    const bin = join(tempRootSync(), "bin");
+    mkdirSync(bin, { recursive: true });
+    const fakeBun = join(bin, "bun");
+    writeFileSync(fakeBun, "#!/bin/sh\nexit 7\n");
+    chmodSync(fakeBun, 0o755);
+    const log: string[] = [];
+    const result = await runCheck({
+      cwd: repo,
+      env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+      phoneNshExists: false,
+      log: (line) => log.push(line),
+    });
+    const firstCommand = ALWAYS_COMMANDS[0] ?? "";
+    expect(result.exitCode).toBe(7);
+    expect(result.failedCommand).toBe(firstCommand);
+    expect(result.commandsRun).toEqual([firstCommand]);
+    expect(log).toContain(`check: failed: ${firstCommand} (exit 7)`);
+    expect(log).not.toContain("check: passed");
+  });
+
+  test("the real server-suite runner prints its slowest test and removes its temporary report", async () => {
+    const repo = makeRepo();
+    branchWith(repo, {
+      "src/connection/http.ts": "export const ok = true;\n",
+      "test/tiny.test.ts": [
+        'import { expect, test } from "bun:test";',
+        'test("tiny case", () => {',
+        "  expect(1).toBe(1);",
+        "});",
+        "",
+      ].join("\n"),
+    });
+    const watched = tempRootSync();
+    const previousTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = watched;
+    try {
+      const log: string[] = [];
+      const result = await runCheck({
+        cwd: repo,
+        env: { PATH: process.env.PATH ?? "" },
+        phoneNshExists: false,
+        run: () => 0,
+        serverSuite: runServerSuite,
+        log: (line) => log.push(line),
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.serverTests?.map((entry) => entry.name)).toEqual(["tiny case"]);
+      const slowest = log.filter((line) => line.startsWith("check: slowest test: "));
+      expect(slowest).toHaveLength(1);
+      const slowestLine = slowest[0] ?? "";
+      expect(slowestLine).toContain("test/tiny.test.ts");
+      expect(slowestLine).toContain("tiny case");
+      expect(log.some((line) => line.startsWith("check: total time: "))).toBe(true);
+      expect(log.at(-1)).toBe("check: passed");
+      expect(readdirSync(watched)).toEqual([]);
+    } finally {
+      if (previousTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmpdir;
+    }
+  });
+
+  test("the real server-suite runner carries a failed light or heavy step's exit code", async () => {
+    for (const failing of ["light", "heavy"] as const) {
+      const repo = tempRootSync();
+      const writeCase = (file: string, name: string, passes: boolean): void => {
+        const path = join(repo, file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(
+          path,
+          [
+            'import { expect, test } from "bun:test";',
+            `test(${JSON.stringify(name)}, () => {`,
+            `  expect(${passes ? "1" : "2"}).toBe(1);`,
+            "});",
+            "",
+          ].join("\n"),
+        );
+      };
+      writeCase("test/light.test.ts", "light case", failing !== "light");
+      writeCase("test/heavy/heavy.test.ts", "heavy case", failing !== "heavy");
+      const outcome = await runServerSuite(repo, { PATH: process.env.PATH ?? "" });
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.tests.map((entry) => entry.name).sort()).toEqual([
+        "heavy case",
+        "light case",
+      ]);
+    }
   });
 
   test("a desktop-only change runs the desktop check and not the server suite", () => {

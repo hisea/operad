@@ -69,7 +69,7 @@ function stringList(value: unknown, field: string): string[] {
   return value.map((item, index) => nonEmpty(item, `${field}[${index}]`));
 }
 
-const BOT_FIELDS: ReadonlySet<string> = new Set([
+export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "folder",
   "path",
   "cwd",

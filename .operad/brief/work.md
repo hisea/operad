@@ -23,6 +23,7 @@
 - Do not put personal paths such as `/Users/<name>` in repository text.
 - Write repository text in English.
 - A change to the HTTP interface changes the server and both clients in the same task.
+- A task that builds or changes a desktop page reads that page's board in `desktop/design/boards/` first (and `desktop/design/README.md` on how to read one) and follows it: structure, sizes, classes and words. Where the task's text and the board differ, the board wins and the result says where they differed. A board is not permission for a new word a person sees.
 - Internal names (module, fact, adapter, worktree pipeline) never appear in output, errors meant for a person, or user docs.
 - Never write under `.git`.
 - Code from the old repository is read there and copied in with its tests, never imported.

@@ -64,10 +64,14 @@ longer says what the task does, call `rename_task` with the new title.
   change, in concrete terms that name the trigger or the missing requirement.
   The task goes back to work; after the new work, open a new review when the
   server does not.
-- Accept with `accept_task` only when the latest review read the commit to be
-  merged and has no open major or critical finding, and the task's checks
-  passed. If accepting is refused because the opener is not authorised or the
-  review is stale, do not work around it: open a new review or ask the person.
+- Accept with `accept_task` only when the latest review covers the task's
+  change against main and has no open major or critical finding, and the task's
+  checks passed. A review stays good when main is merged into the task's
+  branch, the branch is rebased onto main, or a conflict is resolved without
+  changing the task's own lines; any other change, such as a new commit or a
+  conflict that changes those lines, makes it stale. If accepting is refused
+  because the opener is not authorised or the review is stale, do not work
+  around it: open a new review or ask the person.
 - A task that changed a file matching `acceptByPerson` is accepted only by the
   person. When the person said in their own words to accept that task, relay
   their decision with `accept_task` and `relayed: true`; never pass `relayed`
