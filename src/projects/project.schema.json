@@ -315,6 +315,11 @@
             "minimum": 1,
             "default": 1,
             "description": "How many tasks of this queue run at once."
+          },
+          "workerNode": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The worker node this queue's checks run on, named in the home's worker nodes. Absent means the server's machine."
           }
         }
       },

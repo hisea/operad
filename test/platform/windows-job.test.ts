@@ -47,8 +47,8 @@ import {
   cleanupTempRoots,
   manualClock,
   tempRoot,
+  waitForGone,
   waitForPid,
-  waitUntil,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -873,7 +873,7 @@ windowsOnly("on Windows", () => {
     });
     expect(outcome.exitCode).toBe(0);
     const pid = await waitForPid(pidFile);
-    await waitUntil(() => !alive(pid), 5_000);
+    await waitForGone(pid, 5_000);
   }, 20_000);
 
   test("a step ends a job that is still open when the step ends", async () => {
@@ -895,6 +895,6 @@ windowsOnly("on Windows", () => {
     expect(alive(pid)).toBe(true);
     const found = await reapStep(step, undefined, { treeWaitMs: 5_000 });
     expect(found.some((one) => one.pid === pid)).toBe(true);
-    await waitUntil(() => !alive(pid), 5_000);
+    await waitForGone(pid, 5_000);
   }, 20_000);
 });

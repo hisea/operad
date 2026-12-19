@@ -20,7 +20,6 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
-  waitUntil,
   type ManualClock,
 } from "../support.ts";
 
@@ -187,7 +186,7 @@ describe("process groups", () => {
 
     expect(outcome.exitCode).toBe(0);
     const child = await waitForPid(childFile);
-    await waitUntil(() => !alive(child), 5000);
+    await waitForGone(child, 5000);
   }, 20_000);
 
   test("a cancelled line still takes SIGTERM, the grace and SIGKILL", async () => {
@@ -237,7 +236,7 @@ describe("process groups", () => {
 
     expect(outcome.exitCode).toBe(0);
     const pid = await waitForPid(pidFile);
-    expect(alive(pid)).toBe(false);
+    await waitForGone(pid);
   });
 
   test("the sentinel survives the stop's SIGTERM", async () => {
@@ -297,7 +296,7 @@ describe("process groups", () => {
 
       releaseGrace?.();
       await running;
-      expect(alive(sentinelPid)).toBe(false);
+      await waitForGone(checkedPid(sentinelPid, "the sentinel pid"));
     } finally {
       releaseGrace?.();
       await running.catch(() => undefined);
@@ -368,7 +367,7 @@ describe("process groups", () => {
     // sentinel that ignores it.
     expect(signals.every((entry) => entry.ready)).toBe(true);
     const sentinelPid = await waitForPid(sentinelFile);
-    expect(alive(sentinelPid)).toBe(false);
+    await waitForGone(sentinelPid);
   });
 
   test("a straggler that missed the SIGKILL is killed again while the group exists", async () => {
@@ -636,9 +635,10 @@ describe("the sentinel's host", () => {
       // We started this host, so its death is ours to cause.
       process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
       await child.exited;
-      await waitUntil(() => !alive(sentinelPid) && !alive(linePid), 10_000);
-      expect(alive(sentinelPid)).toBe(false);
-      expect(alive(linePid)).toBe(false);
+      await Promise.all([
+        waitForGone(sentinelPid, 10_000),
+        waitForGone(linePid, 10_000),
+      ]);
     } finally {
       try {
         process.kill(checkedPid(child.pid, "the host pid"), "SIGKILL");
@@ -676,8 +676,7 @@ describe("the sentinel's host", () => {
       await child.exited;
       // The line can now finish; the sentinel must not outlive its host.
       writeFileSync(release, "go");
-      await waitUntil(() => sentinelPid === undefined || !alive(sentinelPid), 10_000);
-      expect(alive(sentinelPid)).toBe(false);
+      if (sentinelPid !== undefined) await waitForGone(sentinelPid, 10_000);
     } finally {
       try {
         writeFileSync(release, "go");

@@ -1,7 +1,7 @@
 /** `operad serve` as a real process on a temporary home: a task over MCP, a stop, a start again. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { operadClient } from "../../desktop/src/api/operad-api.ts";
 import { main, SERVE_STOP_POLL_MS } from "../../src/cli/main.ts";
@@ -10,11 +10,11 @@ import type { ServiceHost } from "../../src/cli/service.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
 import {
-  alive,
   cleanupTempRoots,
   manualClock,
   tempRoot,
   waitForFile,
+  waitForGone,
   waitForPid,
 } from "../support.ts";
 
@@ -212,8 +212,8 @@ describe("operad serve", () => {
 
       await serve.stop();
       expect(clock.now()).toBe(0);
-      expect(alive(commandPid)).toBe(false);
-      expect(alive(childPid)).toBe(false);
+      await waitForGone(commandPid);
+      await waitForGone(childPid);
       expect(existsSync(join(home, "serve.json"))).toBe(false);
       expect(clock.pending).toBe(0);
     } finally {
@@ -271,8 +271,8 @@ describe("operad serve", () => {
 
       await serve.stop();
       expect(clock.now()).toBe(0);
-      expect(alive(commandPid)).toBe(false);
-      expect(alive(childPid)).toBe(false);
+      await waitForGone(commandPid);
+      await waitForGone(childPid);
       expect(existsSync(join(repo, ".operad-worktrees", ".gates", "merge-queue"))).toBe(false);
       expect(existsSync(join(home, "serve.json"))).toBe(false);
       expect(clock.pending).toBe(0);
@@ -286,6 +286,64 @@ describe("operad serve", () => {
         }
       }
       await serve.stop();
+    }
+  });
+
+  test("a real serve process stops on SIGTERM, ends its prepare command and leaves no run file", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const repo = join(root, "repo");
+    const pidFile = join(root, "command.pid");
+    const childPidFile = join(root, "command-child.pid");
+    const marker = join(root, "command.started");
+    const script = [
+      "trap '' TERM",
+      "echo prepare-log-line",
+      `echo $$ > '${pidFile}'`,
+      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `echo $! > '${childPidFile}'`,
+      `touch '${marker}'`,
+      "wait",
+    ].join("\n");
+    makeProject(repo, { prepare: [script], checks: ["true"], doneBy: "checks" });
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
+    const first = await startServe(home);
+    let commandPid: number | undefined;
+    let childPid: number | undefined;
+    try {
+      const port = Number(new URL(first.url).port);
+      const made = await output(operad(home, ["serve", "token", "--project", "p"], port));
+      expect(made.code).toBe(0);
+      const token = made.out.trim();
+      const client = { server: { url: first.url }, token } as unknown as Fixture;
+      const receipt = await ok(client, "open_task", { project: "p", title: "one", text: "do one" });
+      const task = String(receipt.task);
+      await waitForFile(marker);
+      commandPid = await waitForPid(pidFile);
+      childPid = await waitForPid(childPidFile);
+
+      first.child.kill("SIGTERM");
+      expect(await first.child.exited).toBe(0);
+      await waitForGone(commandPid);
+      await waitForGone(childPid);
+      expect(existsSync(join(home, "serve.json"))).toBe(false);
+      expect(
+        readFileSync(join(home, "logs", "p", `task-${task}-prepare-r1.log`), "utf8"),
+      ).toContain("prepare-log-line");
+    } finally {
+      for (const pid of [commandPid, childPid]) {
+        if (pid === undefined) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      if (first.child.exitCode === null) {
+        first.child.kill("SIGKILL");
+        await first.child.exited;
+      }
     }
   });
 

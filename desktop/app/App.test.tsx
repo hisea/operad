@@ -3,6 +3,7 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -50,6 +51,8 @@ interface World {
   /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
   readonly chatResponses: Map<string, () => StubResponse>;
   readonly streams: Map<string, StubResponse>;
+  /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
+  readonly chatStreams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
   readonly takes: Map<string, string>;
@@ -66,6 +69,8 @@ interface World {
   askedWith?: string;
   /** The Last-Event-ID of each chat stream opened. */
   readonly lastEventIds: string[];
+  /** Bodies posted to answer a question. */
+  readonly answers: string[];
 }
 
 function world(): World {
@@ -85,6 +90,7 @@ function world(): World {
     chats: new Map(),
     chatResponses: new Map(),
     streams: new Map(),
+    chatStreams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
@@ -93,6 +99,7 @@ function world(): World {
     answer: "yes",
     asked: 0,
     lastEventIds: [],
+    answers: [],
   };
 }
 
@@ -168,6 +175,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       w.lastEventIds.push(request.headers["last-event-id"] ?? "");
+      const streamed = w.chatStreams.get(id);
+      if (streamed !== undefined) return streamed;
       if (id === "chat-p1") {
         const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
         return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
@@ -230,6 +239,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     }),
     [`POST ${origin}/v1/chats/*/questions/*/answer`]: guard((request) => {
       const parts = request.url.split("/");
+      w.answers.push(request.body ?? "");
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
@@ -661,10 +671,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -736,7 +746,7 @@ for (const theme of FOUR) {
   });
 }
 
-for (const theme of [FOUR[2], FOUR[1]] as const) {
+for (const theme of FOUR) {
   test(`${theme.id}: a run of steps draws its folded line, opened rail, failed call and refusal in the theme's colors`, async () => {
     const w = themed(theme.choice);
     const stepsTask = task("t-steps", "done", { title: "Show steps" });
@@ -775,6 +785,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     await app.waitFor("id:open:t-steps");
     await app.press("id:open:t-steps");
     await app.waitFor("id:run:1:0");
+    expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe(theme.sheet);
     expect(app.spanStyle("id:run:1:0 >> text:3 steps").color).toBe(theme.mid);
     expect(app.spanStyle("id:run:1:0 >> text:1 failed").color).toBe(theme.err);
     expect(app.spanStyle("id:run:1:0 >> text:1 refused").color).toBe(theme.err);
@@ -786,6 +797,78 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.spanStyle("id:thought:1:0:0 >> text:Line one.").color).toBe(theme.mid);
     expect(app.spanStyle("id:call:1:0:1 >> text:bun test").color).toBe(theme.ink);
     expect(app.spanStyle("text:boom").color).toBe(theme.err);
+  });
+}
+
+for (const theme of FOUR) {
+  test(`${theme.id}: an opened task uses the 760px centred column, a two-line title, and a scrolling header under a top bar that gains the edge line`, async () => {
+    const w = themed(theme.choice);
+    const longTitle = "Stop tests wait for the process to be gone and get their bound back; the real serve stop is tested again and again and once more";
+    expect(longTitle.length).toBeGreaterThanOrEqual(120);
+    const opened = task("t-scroll", "pending", { title: longTitle, reason: "waiting for acceptance" });
+    const messages = Array.from({ length: 20 }, (_, index) => ({
+      id: `m${index + 1}`,
+      from: index % 2 === 0 ? "person" : "agent",
+      text: `Message ${index + 1}: a long task chat.`,
+      attachments: [],
+      time: 1_000_000 + index * 60_000,
+    }));
+    w.tasks = [opened];
+    w.chats.set("chat-t-scroll", {
+      id: "chat-t-scroll",
+      kind: "task",
+      owner: "t-scroll",
+      agent: "claude",
+      task: opened,
+      messages,
+      questions: [],
+      answered: [],
+      lastEventId: "1",
+    });
+    w.taskDetails.set("t-scroll", {
+      ...opened,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t-scroll");
+    await app.press("id:open:t-scroll");
+    await app.waitFor("id:title");
+    // Title wraps to at most two lines inside the 760px column, centred in the sheet.
+    const wrap = app.layout("id:title-wrap");
+    const title = app.layout("id:title");
+    const list = app.layout("id:messages");
+    expect(wrap !== null && wrap.width === 760).toBe(true);
+    expect(title !== null && title.height > 40 && title.height <= 75).toBe(true);
+    expect(wrap !== null && list !== null && Math.abs(wrap.x + wrap.width / 2 - (list.x + list.width / 2)) <= 1).toBe(true);
+    // The long chat opens at its newest message: the title is out of view, so the
+    // top bar shows the title, step bar and state word, with the theme's edge line.
+    await app.waitFor("id:toolbar-title");
+    expect(app.shows("id:toolbar-task")).toBe(true);
+    expect(app.shows("id:toolbar-task >> text:" + longTitle)).toBe(true);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).fontSize).toBe(14);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).fontWeight).toBe(600);
+    expect(app.spanStyle("id:toolbar-title >> text:" + longTitle).color).toBe(theme.ink);
+    expect(app.shows("id:toolbar-task >> text:Pending")).toBe(true);
+    expect(app.shows("id:toolbar >> id:steps:t-scroll")).toBe(true);
+    expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
+    expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe(theme.edge);
+    const field = app.layout("id:message-field");
+    expect(field !== null && field.clipped === false).toBe(true);
+    // Scrolling back to the title returns the first form, with no line under the top bar.
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => app.layout("id:title")?.clipped === false);
+    await app.waitUntil(() => !app.shows("id:toolbar-title"));
+    expect(app.shows("id:id:t-scroll")).toBe(true);
+    expect(app.viewStyle("id:toolbar")?.borderWidths).toBeUndefined();
+    const fieldAgain = app.layout("id:message-field");
+    expect(fieldAgain !== null && field !== null && fieldAgain.y === field.y && fieldAgain.clipped === false).toBe(true);
   });
 }
 
@@ -1509,6 +1592,160 @@ test("a failed readTask shows the error while keeping the brief folded, and read
   expect(attempts).toBe(2);
 });
 
+test("an opened Brief stays open across live events and stays closed after it is folded", async () => {
+  const w = running();
+  const workingTask = task("t-live", "working", { title: "Fix the bug", step: "work" });
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-live", {
+    id: "chat-t-live",
+    kind: "task",
+    owner: "t-live",
+    agent: "claude",
+    task: workingTask,
+    messages: [
+      {
+        id: "m1",
+        from: "person",
+        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
+        added: "Commit your changes before finishing.",
+        attachments: [],
+        time: 1_000_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-live", {
+    ...workingTask,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: ["Fix the bug"],
+    brief: ".operad/brief/work.md",
+    reports: [],
+  });
+  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  const laterCall = { type: "item", item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
+  w.chatStreams.set("chat-t-live", {
+    body: "",
+    open: true,
+    parts: [
+      {
+        delay: 1000,
+        body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: liveMessage })}\n\nid: 7\ndata: ${JSON.stringify(liveCall)}\n\n`,
+      },
+      {
+        delay: 1000,
+        body: `id: 8\ndata: ${JSON.stringify(laterCall)}\n\n`,
+      },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-live");
+  await app.press("id:open:t-live");
+  await app.waitFor("id:brief:m1");
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.shows("id:brief-body:m1")).toBe(true);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1", { state: "gone" });
+  await app.waitFor("id:run:2:0 >> text:2 steps");
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+});
+
+test("a docked question keeps its typed answer and pick across live events, then sends what was typed", async () => {
+  const w = running();
+  const workingTask = task("t-ask", "working", { title: "Fix the bug", step: "work" });
+  const question = {
+    id: "q1",
+    text: "Keep old chats?",
+    askedAt: 1,
+    freeText: true,
+    multiple: true,
+    choices: [{ label: "Keep them" }, { label: "Clear them" }],
+  };
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-ask", {
+    id: "chat-t-ask",
+    kind: "task",
+    owner: "t-ask",
+    agent: "claude",
+    task: workingTask,
+    messages: [{ id: "m1", from: "person", text: "Fix the bug", attachments: [], time: 1_000_000 }],
+    questions: [question],
+    answered: [],
+    lastEventId: "1",
+  });
+  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  w.chatStreams.set("chat-t-ask", {
+    body: "",
+    open: true,
+    parts: [
+      {
+        delay: 1000,
+        body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: liveMessage })}\n\nid: 7\ndata: ${JSON.stringify(liveCall)}\n\n`,
+      },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-ask");
+  await app.press("id:open:t-ask");
+  await app.waitFor("id:question-dock");
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:choice:q1:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choices: ["Keep them"], text: "half-written" });
+});
+
+test("an inbox question keeps its typed answer and pick after another item is opened", async () => {
+  const w = running();
+  const asked = task("t2", "working", { title: "Keep going", step: "work" });
+  const other = task("t1", "pending", { title: "Other item" });
+  const question = {
+    id: "q1",
+    text: "Keep old chats?",
+    askedAt: 1,
+    freeText: true,
+    multiple: true,
+    choices: [{ label: "Keep them" }, { label: "Clear them" }],
+  };
+  w.inbox = [
+    { kind: "question", chat: "chat-t2", question, task: asked },
+    { kind: "task", task: other },
+  ];
+  w.tasks = [asked, other];
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:choice:q1:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:question-card:q1", { state: "gone" });
+  await app.press("id:row:question:chat-t2:q1");
+  await app.waitFor("id:question-card:q1");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choices: ["Keep them"], text: "half-written" });
+});
+
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Review parser" }) }];
@@ -1778,29 +2015,26 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   expect(restartedOpen.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
 });
 
-test("window controls are centred in the rail and level with the toolbar's first row", async () => {
+test("the sidebar toggle's frame centre equals the window controls offset centre when open, and the title row when closed", async () => {
   const w = running();
-  w.tasks = [task("t1", "pending", { title: "Pending task" })];
   const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
-  await app.waitFor("id:open:t1");
-  await app.press("id:open:t1");
-  await app.waitFor("id:back");
+  await app.waitFor("id:sidebar-toggle");
+  const lightsCentreY = (closed: boolean): number => {
+    const y = windowTitleBar("macos", closed).controlsOffset?.y ?? -1;
+    return y + TRAFFIC_LIGHT_HEIGHT / 2;
+  };
+  const toggleCentreY = (): number => {
+    const box = app.layout("id:sidebar-toggle");
+    return box !== null ? box.y + box.height / 2 : -1;
+  };
 
-  // Open sidebar keeps its toggle 6px from its right edge, and the toolbar row centres at 37px.
   const openSidebar = app.layout("id:sidebar");
   const openToggle = app.layout("id:sidebar-toggle");
   expect(openSidebar?.width).toBe(196);
   expect(openToggle !== null && openSidebar !== null && openSidebar.x + openSidebar.width - (openToggle.x + openToggle.width)).toBe(6);
-  const back = app.layout("id:back");
-  const breadcrumbId = app.layout("id:id:t1");
-  expect(back).not.toBeNull();
-  expect(breadcrumbId).not.toBeNull();
-  expect(back !== null ? back.y + back.height / 2 : -1).toBe(37);
-  expect(breadcrumbId !== null ? breadcrumbId.y + breadcrumbId.height / 2 : -1).toBe(37);
+  expect(toggleCentreY()).toBe(lightsCentreY(false));
+  expect(lightsCentreY(false)).toBe(TITLE_BAR_HEIGHT / 2);
 
-  // Closed rail: 72px wide, the toggle centred on the group's axis, and the toolbar row still at 37px.
   await app.press("id:sidebar-toggle");
   await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
@@ -1809,9 +2043,10 @@ test("window controls are centred in the rail and level with the toolbar's first
   expect(rail?.width).toBe(72);
   expect(railToggle).not.toBeNull();
   expect(railToggle !== null ? railToggle.x + railToggle.width / 2 : -1).toBe((rail?.x ?? 0) + (rail?.width ?? 0) / 2);
+  expect(lightsCentreY(true)).toBe(TITLE_BAR_HEIGHT / 2);
   expect(app.layout("id:sheet")?.x).toBe(72);
-  const railBack = app.layout("id:back");
-  expect(railBack !== null ? railBack.y + railBack.height / 2 : -1).toBe(37);
+  // InboxRail: the closed toggle sits under the 52px title row, not in it.
+  expect(railToggle !== null && railToggle.y >= TITLE_BAR_HEIGHT).toBe(true);
 });
 
 test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {

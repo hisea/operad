@@ -51,7 +51,7 @@ title, bar and state, and gets one `edge` line under it, the boundary between
 what stays and what scrolls. In design system version 1797632341-893b the
 opened steps list (`op-calls`) has no height of its own and does not scroll
 inside, and its `op-run` line sticks to the top of the scrolling area; that
-change is not copied into `system/` yet.
+change is copied into `system/`.
 
 Updated 2026-12-18 from canvas version 1797634356-9f6c: the column of an
 opened task (title, rows, chat, message field) is 760px wide, was 680px

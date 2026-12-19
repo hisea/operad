@@ -1,15 +1,13 @@
+// Runs only through bun run test:real; a plain bun test skips this file.
 /**
  * The real agy: a read-only run writes no file and adds no branch or worktree,
  * and its words reach the session as text events.
  *
  * It starts the user's own signed-in `agy`, which spends model quota and
  * leaves a conversation and a brain folder under `~/.gemini`, so
- * `scripts/verify.sh` does not run it. Run it by hand:
- *
- *   OPERAD_TEST_AGY=1 bun test test/agents/agy/real-agy.test.ts
- *
- * Without `OPERAD_TEST_AGY=1`, or without a signed-in `agy` on the PATH, it is
- * skipped, and `agy` is not started at all.
+ * `scripts/verify.sh` does not run it. Run it by hand with `bun run test:real`.
+ * Without a signed-in `agy` on the PATH, it is skipped, and `agy` is not started
+ * at all.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -29,9 +27,12 @@ function agyReady(): boolean {
   return ran.exitCode === 0;
 }
 
-const optedIn = process.env.OPERAD_TEST_AGY === "1";
+const optedIn =
+  process.env.OPERAD_TEST_REAL === "1" && process.env.OPERAD_TEST_AGY === "1";
 const ready = optedIn && agyReady();
-if (!optedIn) console.info("skipped the real agy check: set OPERAD_TEST_AGY=1 to run it");
+if (process.env.OPERAD_TEST_REAL === "1" && process.env.OPERAD_TEST_AGY !== "1") {
+  console.info("skipped the real agy check: set OPERAD_TEST_AGY=1 to run it");
+}
 
 function git(cwd: string, ...args: string[]): string {
   const ran = Bun.spawnSync(["git", ...args], {

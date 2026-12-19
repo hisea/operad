@@ -9,11 +9,15 @@
  * processes (default 2), and `test/heavy/` in OPERAD_TEST_HEAVY_PARALLEL
  * worker processes (default 8). Tests that cannot run beside another run one
  * after another in a serial `--parallel=1` step after them: the LaunchAgent
- * test installs and unloads a real service, and the real-agent tests drive the
- * machine's own authenticated agent CLIs and their provider network. Each test
- * file gets its own TMPDIR through the preload; a leftover fails with status
- * 70. Each step's whole output is written in one piece and any failed step
- * fails the check.
+ * test installs and unloads a real service. Real-agent tests
+ * (`test/agents/<agent>/real-*.test.ts`)
+ * drive the machine's real agent programs and their providers' network; the
+ * check never runs them, including with OPERAD_CHECK_ALL=1. Run them by hand
+ * with `bun run test:real`. A change under `src/agents/<agent>/` should be
+ * followed by `bun run test:real` by the person or the lead, by hand. Each
+ * test file gets its own TMPDIR through the preload; a leftover fails with
+ * status 70. Each step's whole output is written in one piece and any failed
+ * step fails the check.
  *
  * Measured on this 10-core Mac, with load average printed by uptime:
  * - before (serial `bun test --timeout 30000` on main): 1307 s, load 5.10
@@ -37,6 +41,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  REAL_TEST_COMMAND,
+  REAL_TEST_SKIP_REASON,
+  isRealAgentTestFile,
+} from "./test-real.ts";
 
 export type Part = "documents" | "desktop" | "phone" | "server";
 
@@ -91,17 +100,11 @@ export const HEAVY_PARALLEL_DEFAULT = 8;
 export const TEST_TIMEOUT_MS = 30000;
 /**
  * Tests that must run one at a time, after the light and heavy steps: the
- * LaunchAgent test installs and unloads a real service through launchd, and
- * the real-agent tests drive the machine's own authenticated agent CLIs and
- * their provider network (`real-agy`, `real-codex`, `real-radian` run only when
- * opted in; `real-grok` runs when the machine's grok is signed in).
+ * LaunchAgent test installs and unloads a real service through launchd.
+ * Real-agent tests are not in this list; `bun run test:real` runs them.
  */
 export const SERIAL_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
-  "test/agents/agy/real-agy.test.ts",
-  "test/agents/codex/real-codex.test.ts",
-  "test/agents/grok/real-grok.test.ts",
-  "test/agents/radian/real-radian.test.ts",
 ];
 export const DESKTOP_COMMAND = "bash scripts/verify-desktop.sh";
 export const PHONE_COMMAND = "bash scripts/verify-ios.sh";
@@ -371,6 +374,10 @@ export function planForClassification(
         : "no phone files changed",
     });
   }
+  skipped.push({
+    command: REAL_TEST_COMMAND,
+    reason: REAL_TEST_SKIP_REASON,
+  });
   return {
     counts: classification.counts,
     parts: classification.parts,
@@ -799,6 +806,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     const heavy: string[] = [];
     const alone: string[] = [];
     for (const file of testFilesIn(options.cwd, "test")) {
+      if (isRealAgentTestFile(file)) continue;
       if (serial.has(file)) alone.push(file);
       else if (file.startsWith("test/heavy/")) heavy.push(file);
       else light.push(file);
