@@ -16,6 +16,7 @@ import { stateIcon } from "../src/logic/stateicon";
 import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
+import { ChatPage } from "./chat";
 import { shadow } from "./raised";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
@@ -1496,6 +1497,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
+      <ChatPage client={props.client} chat={props.chat} go={props.go} besideList {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} />
     </View>
   );
 

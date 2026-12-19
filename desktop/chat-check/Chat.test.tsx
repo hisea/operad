@@ -478,6 +478,7 @@ test("speakers: session and server messages show sender name and fold after 6 li
   await app.waitFor("id:fold:m1");
   expect(app.shows("id:message:m1 >> text:p1")).toBe(true);
   expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(false);
+  expect(app.viewStyle("id:bubble:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   await app.press("id:fold:m1");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Line 7 hidden")));
   expect(app.shows("id:message:m2 >> text:operad")).toBe(true);

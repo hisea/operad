@@ -1740,3 +1740,10 @@ merge.
 | 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
 | 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
+| 261219-z7wk-M19 | desktop/app/pages.tsx | the project page drew no chat beside its list | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M20 | desktop/app/terminal.tsx | the terminal screen sat 16px in from the sides, not 26 | the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in |
+| 261219-z7wk-M21 | desktop/app/chat.tsx | a session or server message kept radius 14 | speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header |
+| 261219-z7wk-M22 | desktop/app/ui.tsx | an Inbox row kept radius 6 | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M23 | desktop/app/chat.tsx | the message field kept a 1px edge outline | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M24 | desktop/app/chat.tsx | the message field wore no shadow | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M25 | desktop/app/ui.tsx | the send button was 30px, not 32 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |

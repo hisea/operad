@@ -543,10 +543,13 @@ test("a page's link to a chat opens the chat page, read and then live", async ()
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
   await app.waitFor("text:Alpha");
-  await app.press("id:chat:p1");
+  // The project's chat is already beside its list (the Project board); its Chat button opens it full width, read again.
   await app.waitFor("text:Plan the release");
+  expect(app.shows("id:message-field")).toBe(true);
+  await app.press("id:chat:p1");
+  await app.waitUntil(() => w.lastEventIds.length === 2);
   await app.waitFor("id:message:m2");
-  expect(w.lastEventIds).toEqual(["5"]);
+  expect(w.lastEventIds).toEqual(["5", "5"]);
   expect(app.shows("text:Project · p1")).toBe(true);
 });
 
@@ -630,7 +633,7 @@ test("the Terminal page shows the output, and Esc, Ctrl+C, Shift+Tab, a paste an
   expect(sizes[0]?.cols === 80 && sizes[0]?.rows === 24).toBe(false);
 });
 
-test("the Terminal page: a tab is 30px tall with radius 8 and a round close button", async () => {
+test("the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in", async () => {
   const w = running();
   w.terminals = [terminal("x1", { project: "p1", command: "bash" })];
   w.streams.set("x1", { body: sse({ type: "output", data: "ready$ " }), open: true });
@@ -642,6 +645,11 @@ test("the Terminal page: a tab is 30px tall with radius 8 and a round close butt
   expect(app.viewStyle("id:tabcell:x1")?.backgroundColor).toBe("#f4f4f6ff");
   expect(app.viewStyle("id:close:x1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.layout("id:close:x1")?.width).toBe(24);
+  await app.waitFor("id:screen:x1");
+  // The screen sits 26px in from the sides and 6px from the top of its area, as the board has it.
+  const pad = app.layout("id:screen-pad");
+  const screen = app.layout("id:screen:x1");
+  expect(pad !== null && screen !== null && [screen.x - pad.x, screen.y - pad.y]).toEqual([26, 6]);
 });
 
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {

@@ -470,7 +470,7 @@ function MessageRow(props: {
             <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
             <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
-          <View class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
+          <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
             <View class="min-w-0 flex-1 gap-1.5">
               {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} />}
               {message.attachments.map((attachment) => (

@@ -22,7 +22,7 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   return (
     <Terminal
       testID={`screen:${id}`}
-      class="flex-1 bg-sheet px-[26px] py-1.5"
+      class="flex-1 bg-sheet"
       palette={terminalPalette(currentTheme())}
       fontFamily={currentTheme().font.mono}
       accessibilityLabel={WORDS.terminal}
@@ -154,7 +154,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               const failure = props.terminals().failureOf(id);
               return failure === undefined ? null : <Refusal text={failure} />;
             }}
-            <TerminalScreenView terminals={props.terminals()} id={id} />
+            <View testID="screen-pad" class="flex-1 px-[26px] py-1.5">
+              <TerminalScreenView terminals={props.terminals()} id={id} />
+            </View>
           </View>
         );
       }}
