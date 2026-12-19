@@ -1448,31 +1448,6 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
-| 261218-r7wg-M1 | src/tasks/project.schema.json | renamed the schema's defaultKind property so it no longer named the setting | project kinds settings > the two project schemas are equal and name kinds and defaultKind |
-| 261218-r7wg-M2 | src/tasks/chain.ts | gave an agent link a wrong brief name | project kinds settings > reads the example kinds and builds the example chains |
-| 261218-r7wg-M3 | src/tasks/chain.ts | ignored a per-task then override in the expanded chain | project kinds settings > a per-task then override replaces the links after the first kind |
-| 261218-r7wg-M4 | src/tasks/project-settings.ts | stopped making a reviews: true kind read-only | project kinds settings > reviews: true with changes not false is read-only |
-| 261218-r7wg-M5 | src/tasks/project-settings.ts | stopped refusing an unknown then name | project kinds settings > refuses an unknown then with a line naming the kind and field |
-| 261218-r7wg-M6 | src/tasks/project-settings.ts | stopped refusing an unknown defaultKind | project kinds settings > refuses an unknown defaultKind |
-| 261218-r7wg-M7 | src/tasks/project-settings.ts | stopped refusing a kind with no doer | project kinds settings > refuses a kind with no doer |
-| 261218-r7wg-M8 | src/tasks/project-settings.ts | stopped refusing a kind with two doers at the doer count | project kinds settings > refuses a kind with two doers |
-| 261218-r7wg-M9 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for changes on a non-agent kind | project kinds settings > refuses changes: false on a kind that is not an agent's |
-| 261218-r7wg-M10 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for reviews on a non-agent kind | project kinds settings > refuses reviews: true on a kind that is not an agent's |
-| 261218-r7wg-M11 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for commit on a non-agent kind | project kinds settings > refuses commit on a kind that is not an agent's |
-| 261218-r7wg-M12 | src/tasks/project-settings.ts | accepted an agent kind whose queue has no agents | project kinds settings > refuses an agent kind whose queue has no agents |
-| 261218-r7wg-M13 | src/tasks/project-settings.ts | accepted an exec kind whose queue has agents | project kinds settings > refuses an exec kind whose queue has agents |
-| 261218-r7wg-M14 | src/tasks/project-settings.ts | stopped refusing a chain that meets the same kind twice | project kinds settings > refuses a chain that meets the same kind twice, following then from every kind |
-| 261218-r7wg-M15 | src/tasks/project-settings.ts | accepted an empty kinds object | project kinds settings > refuses an empty kinds object as an empty chain |
-| 261218-r7wg-M16 | src/tasks/project-settings.ts | accepted an agent kind whose brief file does not exist | project kinds settings > refuses a brief file that does not exist |
-| 261218-r7wg-M17 | src/tasks/chain.ts | left the project's checks out of the generated check link | the generated default chain > review off: code then check, with no review link and no queue when checksQueue is unset |
-| 261218-r7wg-M18 | src/tasks/chain.ts | left the review link out of the generated chain when review was on | the generated default chain > review on: code then check then review with the review queue and brief |
-| 261218-r7wg-M19 | src/tasks/chain.ts | dropped the checksQueue queue from the generated check link | the generated default chain > checksQueue set: the check link takes that queue |
-| 261218-r7wg-M20 | src/tasks/rules.ts | made an exec or review failure return to a read-only agent instead of the nearest changing agent | pure chain rules, by the settled rule numbers > rule 1: an exec failure or review critical/major returns to the nearest earlier changing agent link |
-| 261218-r7wg-M21 | src/tasks/rules.ts | made a person's reply skip a changes: false agent link | pure chain rules, by the settled rule numbers > rule 1: a person's reply at a person link returns to the nearest earlier agent link, changes: false included |
-| 261218-r7wg-M22 | src/tasks/rules.ts | included the returned-to link in the links that run again | pure chain rules, by the settled rule numbers > rules 2 and 3: every link after the link returned to runs again |
-| 261218-r7wg-M23 | src/tasks/rules.ts | treated every person link as approving the merge, not only the last | pure chain rules, by the settled rule numbers > rule 6: a last person link approves the merge, otherwise it approves only the next link |
-| 261218-r7wg-M24 | src/cli/doctor.ts | joined the expanded chain's kind names without the arrow | doctor shows the expanded chain with the project's own kind names > prints the generated default chain's kinds |
-| 261218-r7wg-M25 | src/tasks/runner.ts | applied a settings file with broken kinds instead of keeping the last good settings | a settings file with kinds > reloads a good change and refuses broken kinds, keeping the last good settings |
 | 261218-r3pm-M1 | scripts/check.ts | sorted an unknown path into documents instead of server | scripts/check.ts path table > sorts paths into parts, with unknown paths as server |
 | 261218-r3pm-M2 | scripts/check.ts | removed the HTTP description from the shared files that trigger both client checks | scripts/check.ts changed files > a change to the HTTP description runs server, desktop and phone |
 | 261218-r3pm-M3 | scripts/check.ts | dropped deleted paths from the diff, so a rename lost the old part | scripts/check.ts changed files > a rename across parts counts both the old and the new path |
@@ -1535,3 +1510,28 @@ merge.
 | 261218-744y-M7 | desktop/src/logic/tray.ts | showed only the first usage row | desktop/test/logic/tray.test.ts › the menu bar > a subscription added through a project queue shows as its own row |
 | 261218-744y-M8 | src/connection/resources.ts | left project queue models out of an agent's settings usage ids | the agents' settings > a project queue's model adds its usage row to the agent's settings row |
 | 261218-744y-M9 | src/connection/api.json | changed an agent's usage ids back to one string without regenerating the clients | the generated files > are up to date with the description |
+| 261218-r7wg-M1 | src/tasks/project.schema.json | renamed the schema's defaultKind property so it no longer named the setting | project kinds settings > the two project schemas are equal and name kinds and defaultKind |
+| 261218-r7wg-M2 | src/tasks/chain.ts | gave an agent link a wrong brief name | project kinds settings > reads the example kinds and builds the example chains |
+| 261218-r7wg-M3 | src/tasks/chain.ts | ignored a per-task then override in the expanded chain | project kinds settings > a per-task then override replaces the links after the first kind |
+| 261218-r7wg-M4 | src/tasks/project-settings.ts | stopped making a reviews: true kind read-only | project kinds settings > reviews: true with changes not false is read-only |
+| 261218-r7wg-M5 | src/tasks/project-settings.ts | stopped refusing an unknown then name | project kinds settings > refuses an unknown then with a line naming the kind and field |
+| 261218-r7wg-M6 | src/tasks/project-settings.ts | stopped refusing an unknown defaultKind | project kinds settings > refuses an unknown defaultKind |
+| 261218-r7wg-M7 | src/tasks/project-settings.ts | stopped refusing a kind with no doer | project kinds settings > refuses a kind with no doer |
+| 261218-r7wg-M8 | src/tasks/project-settings.ts | stopped refusing a kind with two doers at the doer count | project kinds settings > refuses a kind with two doers |
+| 261218-r7wg-M9 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for changes on a non-agent kind | project kinds settings > refuses changes: false on a kind that is not an agent's |
+| 261218-r7wg-M10 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for reviews on a non-agent kind | project kinds settings > refuses reviews: true on a kind that is not an agent's |
+| 261218-r7wg-M11 | src/tasks/project-settings.ts | stopped giving the agent-only refusal for commit on a non-agent kind | project kinds settings > refuses commit on a kind that is not an agent's |
+| 261218-r7wg-M12 | src/tasks/project-settings.ts | accepted an agent kind whose queue has no agents | project kinds settings > refuses an agent kind whose queue has no agents |
+| 261218-r7wg-M13 | src/tasks/project-settings.ts | accepted an exec kind whose queue has agents | project kinds settings > refuses an exec kind whose queue has agents |
+| 261218-r7wg-M14 | src/tasks/project-settings.ts | stopped refusing a chain that meets the same kind twice | project kinds settings > refuses a chain that meets the same kind twice, following then from every kind |
+| 261218-r7wg-M15 | src/tasks/project-settings.ts | accepted an empty kinds object | project kinds settings > refuses an empty kinds object as an empty chain |
+| 261218-r7wg-M16 | src/tasks/project-settings.ts | accepted an agent kind whose brief file does not exist | project kinds settings > refuses a brief file that does not exist |
+| 261218-r7wg-M17 | src/tasks/chain.ts | left the project's checks out of the generated check link | the generated default chain > review off: code then check, with no review link and no queue when checksQueue is unset |
+| 261218-r7wg-M18 | src/tasks/chain.ts | left the review link out of the generated chain when review was on | the generated default chain > review on: code then check then review with the review queue and brief |
+| 261218-r7wg-M19 | src/tasks/chain.ts | dropped the checksQueue queue from the generated check link | the generated default chain > checksQueue set: the check link takes that queue |
+| 261218-r7wg-M20 | src/tasks/rules.ts | made an exec or review failure return to a read-only agent instead of the nearest changing agent | pure chain rules, by the settled rule numbers > rule 1: an exec failure or review critical/major returns to the nearest earlier changing agent link |
+| 261218-r7wg-M21 | src/tasks/rules.ts | made a person's reply skip a changes: false agent link | pure chain rules, by the settled rule numbers > rule 1: a person's reply at a person link returns to the nearest earlier agent link, changes: false included |
+| 261218-r7wg-M22 | src/tasks/rules.ts | included the returned-to link in the links that run again | pure chain rules, by the settled rule numbers > rules 2 and 3: every link after the link returned to runs again |
+| 261218-r7wg-M23 | src/tasks/rules.ts | treated every person link as approving the merge, not only the last | pure chain rules, by the settled rule numbers > rule 6: a last person link approves the merge, otherwise it approves only the next link |
+| 261218-r7wg-M24 | src/cli/doctor.ts | joined the expanded chain's kind names without the arrow | doctor shows the expanded chain with the project's own kind names > prints the generated default chain's kinds |
+| 261218-r7wg-M25 | src/tasks/runner.ts | applied a settings file with broken kinds instead of keeping the last good settings | a settings file with kinds > reloads a good change and refuses broken kinds, keeping the last good settings |
