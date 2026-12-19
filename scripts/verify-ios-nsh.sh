@@ -63,6 +63,17 @@ done
 echo $$ >"$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
+# nsh generates the probe's Rust workspace (ios/tailnet-probe/.nsh/rust) when the
+# headless test above runs, and its lock can take nsh-dev 0.10.1 while nsh-core is
+# pinned lower. Hold nsh-dev at the nsh-core version the repository pins.
+nsh_version=$(sed -n 's/^nsh-core = "\([^"]*\)".*/\1/p' ios/native/nsh-tailnet/Cargo.toml | head -n 1)
+if [ -z "$nsh_version" ]; then
+  echo "verify-ios-nsh: no nsh-core version in ios/native/nsh-tailnet/Cargo.toml" >&2
+  exit 1
+fi
+echo "verify-ios-nsh: holding nsh-dev at $nsh_version"
+(cd ios/tailnet-probe/.nsh/rust && cargo update -p nsh-dev --precise "$nsh_version")
+
 echo "verify-ios-nsh: running simulator test (nsh test probe.test.tsx --target ios)"
 if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
   (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
