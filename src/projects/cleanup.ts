@@ -24,3 +24,19 @@ export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResul
   git(projectPath, ["worktree", "prune"]);
   return "removed";
 }
+
+export interface CleanupFacts {
+  readonly ending: "merged" | "done" | "closed";
+  readonly ownsTree: boolean;
+  readonly reviewOpen: boolean;
+  readonly inUse: boolean;
+}
+
+export type CleanupDecision = "remove-branch" | "remove" | "wait" | "nothing";
+
+/** Decide what can happen to an ended task's own tree. */
+export function decideCleanup(facts: CleanupFacts): CleanupDecision {
+  if (!facts.ownsTree) return "nothing";
+  if (facts.reviewOpen || facts.inUse) return "wait";
+  return facts.ending === "merged" ? "remove-branch" : "remove";
+}

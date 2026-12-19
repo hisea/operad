@@ -1594,3 +1594,7 @@ merge.
 | 261218-57mw-M2 | src/projects/cleanup.ts | skipped deleting the merged branch | removes a clean tree and its merged branch even with ignored files |
 | 261218-57mw-M3 | src/projects/cleanup.ts | deleted the branch when asked to keep it | keeps the branch when removal is requested without branch deletion |
 | 261218-57mw-M4 | src/projects/cleanup.ts | treated an unregistered folder as absent | does not remove an unregistered folder |
+| 261218-57mw-M5 | src/projects/cleanup.ts | treated reviews as owning a tree | cleanup decision 5 |
+| 261218-57mw-M6 | src/projects/cleanup.ts | ignored an open review | cleanup decision 3 |
+| 261218-57mw-M7 | src/projects/cleanup.ts | ignored an in-use tree | cleanup decision 4 |
+| 261218-57mw-M8 | src/projects/cleanup.ts | kept the branch after a merge | cleanup decision 0 |
