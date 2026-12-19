@@ -133,6 +133,41 @@ describe("the server's commit of a merge", () => {
     }
   });
 
+  for (const [whose, theirs] of [
+    ["one side has", "theirs\n"],
+    ["both sides have", "Title\n=======\ntheirs\n"],
+  ] as const) {
+    test(`counts a separator left behind apart from the same line ${whose}`, async () => {
+      const w = await conflicted(nothing, writes("a", "Heading\n=======\nours\n"), writes("a", theirs));
+      try {
+        writeFileSync(join(w.tree, "a"), "Heading\n=======\nours\n=======\ntheirs\n");
+        expect(w.commitLeft).toThrow(UNMERGED);
+        expect(w.last()).toBe("ours");
+      } finally {
+        w.close();
+      }
+    });
+  }
+
+  test("leaves out a repository inside the work tree", async () => {
+    const w = await conflicted(nothing, writes("a", "ours\n"), writes("a", "theirs\n"));
+    try {
+      writeFileSync(join(w.tree, "a"), "both\n");
+      const inner = join(w.tree, "inner");
+      mkdirSync(inner);
+      git(inner, ["init", "-q", "-b", "main"]);
+      git(inner, ["config", "user.name", "test"]);
+      git(inner, ["config", "user.email", "test@example.com"]);
+      commitFile(inner, "theirs.txt");
+      w.commitLeft();
+      expect(w.last()).toBe("left");
+      expect(git(w.tree, ["ls-files"]).split("\n")).toEqual(["a", "start.txt"]);
+      expect(git(w.tree, ["status", "--porcelain"])).toBe("?? inner/");
+    } finally {
+      w.close();
+    }
+  });
+
   test("takes a line like a mark that a side already had for its text", async () => {
     const w = await conflicted(nothing, writes("a", "Heading\n=======\nours\n"), writes("a", "theirs\n"));
     try {

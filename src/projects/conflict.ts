@@ -38,9 +38,11 @@ function markSize(tree: string, file: string): number | undefined {
 /**
  * Whether a file git still reports as unmerged was settled by editing it. Only a
  * text both sides have can show it: git marked the conflict there, and none of
- * the marks is left. A line that looks like one and that a side already had is
- * that side's text. Of anything else git leaves one side in place, or nothing,
- * so it is settled only once it was added or removed in git.
+ * the marks is left. A line that looks like one may be a side's own text, so it
+ * may stand in the file as often as in the side that has it most often, and no
+ * more: a file that truly keeps such a line from both sides is refused, which is
+ * the safe way round. That file, and any where git leaves one side in place or
+ * nothing, is settled only once it was added or removed in git.
  */
 export function settledInFile(tree: string, file: string): boolean {
   const listed = git(tree, ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", file], true);
@@ -56,8 +58,10 @@ export function settledInFile(tree: string, file: string): boolean {
     const text = readFileSync(path, "utf8");
     if (text.includes("\u0000")) return false;
     const mark = new RegExp(`^(?:<{${size}}|\\|{${size}}|={${size}}|>{${size}})(?: |$)`);
-    const known = new Set([...linesOf(ours), ...linesOf(theirs)]);
-    return !linesOf(text).some((line) => mark.test(line) && !known.has(line));
+    const times = (side: string, line: string): number => linesOf(side).filter((item) => item === line).length;
+    return [...new Set(linesOf(text).filter((line) => mark.test(line)))].every(
+      (line) => times(text, line) <= Math.max(times(ours, line), times(theirs, line)),
+    );
   } catch {
     return false;
   }

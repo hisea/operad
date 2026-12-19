@@ -2113,3 +2113,6 @@ merge.
 | 261219-c6j7-M25 | src/projects/conflict.ts | looked only for the first of the marks git leaves in a conflict | the server's commit of a merge > takes "=======" left in a file for a conflict that is not settled |
 | 261219-c6j7-M26 | src/projects/conflict.ts | did not ask whether git marks conflicts in the file at all | the server's commit of a merge > does not choose a side for a text git is told not to merge until it was added |
 | 261219-c6j7-M27 | src/projects/conflict.ts | took a heading's underline that a side already had for a mark | the server's commit of a merge > takes a line like a mark that a side already had for its text |
+| 261219-c6j7-M28 | src/projects/conflict.ts | let a line like a mark stand as often as both sides have it together | the server's commit of a merge > counts a separator left behind apart from the same line both sides have |
+| 261219-c6j7-M29 | src/tasks/approval.ts | kept an approval that went stale as the base although its link was opened again | an approval no longer holds > after a new commit that came before the merge: the person is asked about that one |
+| 261219-c6j7-M30 | src/projects/server-commit.ts | committed a repository inside the work tree as a link to its commit | the server's commit of a merge > leaves out a repository inside the work tree |

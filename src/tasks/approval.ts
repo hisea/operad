@@ -62,19 +62,21 @@ export function resultToApprove(
 /**
  * The person's last approval in a chain that still holds, which names the commit
  * they saw. A return clears the approvals after the link it went to: that link
- * has a lower number and was entered again since.
+ * has a lower number and was entered again since. An approval whose person link
+ * was opened again, as after a new commit, gave its place to the newer link.
  */
 export function previousApproval(task: Task): TaskLink | undefined {
   const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));
   const links = taskLinks(task);
-  const cleared = (approval: TaskLink): boolean =>
-    links.some(
-      (link) =>
-        link.number < approval.number &&
-        (link.reenteredAt?.at(-1) ?? -Infinity) >= (approval.endedAt ?? approval.startedAt),
+  const noLongerHolds = (approval: TaskLink): boolean =>
+    links.some((link) =>
+      link.number > approval.number
+        ? link.kind === approval.kind
+        : link.number < approval.number &&
+          (link.reenteredAt?.at(-1) ?? -Infinity) >= (approval.endedAt ?? approval.startedAt),
     );
   return links.findLast(
     (link) =>
-      persons.has(link.kind) && link.state === "passed" && link.commit !== undefined && !cleared(link),
+      persons.has(link.kind) && link.state === "passed" && link.commit !== undefined && !noLongerHolds(link),
   );
 }

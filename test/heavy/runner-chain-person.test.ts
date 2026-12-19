@@ -240,6 +240,8 @@ describe("an approval no longer holds", () => {
       expect(again).toMatchObject({ state: "pending", accepted: false, chainRun: { position: 1, rounds: 0 } });
       expect(again.acceptedBy).toBeUndefined();
       expect(w.links(second.id)).toEqual(["1 code passed", "2 look passed", "3 look open"]);
+      // The whole change is asked about, not only what came after the approval that went stale.
+      expect(approvalAsked(w.project(), w.store, again)).toMatchObject({ commit: late, files: ["b.txt", "late.txt"] });
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).not.toContain("b.txt");
       w.accept(second.id);
       await w.done(second.id);

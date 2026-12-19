@@ -141,6 +141,9 @@ describe("the approval to merge", () => {
     const after = [...links.slice(0, 3), link(4, "look", "passed", "c2"), link(5, "check", "passed"), link(6, "approve", "open")];
     const again = [{ ...first, reenteredAt: [3] }, ...after.slice(1)];
     expect(previousApproval(standing(CHAIN, 3, again))?.number).toBe(4);
+    // A later person link's approval is cleared too, before that link is reached again.
+    const past = [first, link(2, "look", "passed", "c1"), link(3, "approve", "passed", "c1"), link(4, "look", "open")];
+    expect(previousApproval(standing([code, look, approve], 1, past))).toBeUndefined();
     // A return to a link after the approval leaves it as it was.
     const polish: ChainLink = { ...code, kind: "polish" };
     const later = [link(1, "code", "passed", "c1"), link(2, "look", "passed", "c1"), { ...link(3, "polish", "passed", "c2"), reenteredAt: [9] }, link(4, "approve", "open")];
@@ -153,6 +156,7 @@ describe("the approval to merge", () => {
     expect(again).toMatchObject({ state: "pending", accepted: false, head: 2, chainRun: { position: 1, rounds: 0 } });
     expect(again.acceptedBy).toBeUndefined();
     expect(states(again)).toEqual(["1 code passed", "2 look passed", "3 look open"]);
+    expect(previousApproval(again)).toBeUndefined();
   });
 
   test("is asked again when the checks it had in view changed and the chain has none", () => {
