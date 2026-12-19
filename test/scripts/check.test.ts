@@ -6,6 +6,7 @@ import {
   CHECK_ALL_ENV,
   CHECK_RUN_ENV,
   CHECK_TEST_FILE_ENV,
+  LEFTOVER_PROCESS_EXIT,
   RunProcessGuard,
   DESKTOP_COMMAND,
   PARTS,
@@ -14,6 +15,7 @@ import {
   SERVER_COMMAND,
   classifyChanges,
   decideCheck,
+  envValue,
   formatPlan,
   formatSlowestTests,
   isSharedPath,
@@ -852,6 +854,67 @@ describe("scripts/check.ts working folder", () => {
   });
 });
 
+  test("a real check whose folder is deleted during the server suite ends with one line and exit 2", async () => {
+    const repo = makeRepo();
+    branchWith(repo, {
+      "src/connection/http.ts": "export const ok = true;\n",
+      "test/tiny.test.ts": "",
+    });
+    const scratch = tempRootSync();
+    const bin = join(scratch, "bin");
+    mkdirSync(bin, { recursive: true });
+    const started = join(scratch, "started");
+    const release = join(scratch, "release");
+    writeFileSync(join(bin, "bunx"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, "bunx"), 0o755);
+    writeFileSync(
+      join(bin, "bun"),
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "test" ]; then',
+        `  printf started > '${started}'`,
+        `  while [ ! -f '${release}' ]; do sleep 0.01; done`,
+        "  exit 0",
+        "fi",
+        "exit 0",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(bin, "bun"), 0o755);
+    const script = join(import.meta.dir, "..", "..", "scripts", "check.ts");
+    const child = Bun.spawn([process.execPath, script], {
+      cwd: repo,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const pid = checkedPid(child.pid, "the check child pid");
+    try {
+      await waitForFile(started);
+      rmSync(repo, { recursive: true, force: true });
+      writeFileSync(release, "go\n");
+      const [out, err, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const lines = `${out}${err}`
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0);
+      expect(code).toBe(2);
+      expect(lines.filter((line) => line.startsWith("check: the working folder "))).toHaveLength(1);
+      expect(lines.at(-1)).toBe(`check: the working folder does not exist: ${repo}`);
+      await waitForGone(pid);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
 describe("the run's leftover processes", () => {
   function waiter(marker: string, env: Record<string, string>): ReturnType<typeof Bun.spawn> {
     return Bun.spawn(
@@ -903,6 +966,79 @@ describe("the run's leftover processes", () => {
           child.kill("SIGKILL");
           await child.exited;
         }
+      }
+    }
+  });
+
+  test("reads a NUL-separated environment and finds a real token-carrying child", async () => {
+    const root = tempRootSync();
+    const guard = new RunProcessGuard();
+    const marker = join(root, "child");
+    const child = waiter(marker, {
+      [CHECK_RUN_ENV]: guard.runId,
+      [CHECK_TEST_FILE_ENV]: "test/scripts/check.test.ts",
+      AFTER_TOKEN: "after",
+    });
+    const pid = checkedPid(child.pid, "the child pid");
+    try {
+      const environ = [
+        "OTHER=1",
+        `${CHECK_RUN_ENV}=${guard.runId}`,
+        `${CHECK_TEST_FILE_ENV}=test/scripts/check.test.ts`,
+        "AFTER_TOKEN=after",
+      ].join("\0");
+      expect(envValue(environ, CHECK_RUN_ENV)).toBe(guard.runId);
+      expect(envValue(environ, CHECK_TEST_FILE_ENV)).toBe("test/scripts/check.test.ts");
+      await waitForFile(marker);
+      const found = await guard.findLeftovers();
+      expect(found.map((one) => one.pid)).toContain(pid);
+      expect(found.find((one) => one.pid === pid)?.testFile).toBe("test/scripts/check.test.ts");
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
+  test("runCheck reports and fails on a leftover process from its command", async () => {
+    const repo = makeRepo();
+    branchWith(repo, { "docs/guide.md": "guide\n" });
+    const root = tempRootSync();
+    const marker = join(root, "child");
+    const log: string[] = [];
+    let child: ReturnType<typeof Bun.spawn> | undefined;
+    let childPid: number | undefined;
+    try {
+      const result = await runCheck({
+        cwd: repo,
+        env: { [CHECK_TEST_FILE_ENV]: "test/scripts/check.test.ts" },
+        phoneNshExists: false,
+        log: (line) => log.push(line),
+        run: async (command, _cwd, env) => {
+          if (command === ALWAYS_COMMANDS[0] && child === undefined) {
+            child = waiter(marker, {
+              ...env,
+              ...(env[CHECK_RUN_ENV] === undefined ? {} : { [CHECK_RUN_ENV]: env[CHECK_RUN_ENV] }),
+              [CHECK_TEST_FILE_ENV]: "test/scripts/check.test.ts",
+            });
+            childPid = checkedPid(child.pid, "the leftover child pid");
+            await waitForFile(marker);
+          }
+          return 0;
+        },
+      });
+      expect(result.exitCode).toBe(LEFTOVER_PROCESS_EXIT);
+      const text = log.join("\n");
+      expect(text).toContain(`check: process still running after the run: ${childPid} `);
+      expect(text).toContain("setInterval");
+      expect(text).toContain("test/scripts/check.test.ts");
+      expect(text).toContain("check: this run left 1 process alive");
+      expect(childPid !== undefined && alive(childPid)).toBe(true);
+    } finally {
+      if (child !== undefined && child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
       }
     }
   });

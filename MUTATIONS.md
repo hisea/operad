@@ -2031,3 +2031,6 @@ merge.
 | 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
 | 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
 | 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
+| 261219-xaff-M26 | scripts/check.ts | let envValue's value pattern run past NUL into the following environment entries | the run's leftover processes > reads a NUL-separated environment and finds a real token-carrying child |
+| 261219-xaff-M27 | scripts/check.ts | removed the leftover-process guard report and exit 71 path from runCheck | the run's leftover processes > runCheck reports and fails on a leftover process from its command |
+| 261219-xaff-M28 | scripts/check.ts | printed the missing-folder line again after the server suite had already reported it | a real check whose folder is deleted during the server suite ends with one line and exit 2 |

@@ -494,9 +494,9 @@ export function workingFolderProblem(cwd: string): string | undefined {
   }
 }
 
-function envValue(text: string, name: string): string | undefined {
+export function envValue(text: string, name: string): string | undefined {
   let found: string | undefined;
-  for (const match of text.matchAll(new RegExp(`(?:^|[\\0\\s])${name}=(\\S+)`, "g"))) found = match[1];
+  for (const match of text.matchAll(new RegExp(`(?:^|[\\0\\s])${name}=([^\\0\\s]+)`, "g"))) found = match[1];
   return found;
 }
 
@@ -631,6 +631,7 @@ export async function runShell(
 export interface ServerSuiteOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
+  readonly folderGone?: boolean | undefined;
 }
 
 export type TestStepName = "light" | "heavy" | "serial";
@@ -855,6 +856,7 @@ export interface RunTestsOptions {
 export interface RunTestsOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
+  readonly folderGone?: boolean | undefined;
 }
 
 /**
@@ -869,7 +871,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const writeError =
     options.writeError ?? ((text: string) => void process.stderr.write(text));
   const reportFolder = (problem: string): void => writeError(`check: ${problem}\n`);
-  if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests: [] };
+  if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests: [], folderGone: true };
   const lightParallel = parsePositiveCount(
     env,
     LIGHT_PARALLEL_ENV,
@@ -935,7 +937,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     };
     show(lightOutcome);
     show(heavyOutcome);
-    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests };
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     if (alone.length > 0) {
       const serialStep = buildTestStep(
         "serial",
@@ -947,7 +949,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       const serialOutcome = await run(serialStep, context);
       show(serialOutcome);
     }
-    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests };
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     const leftovers = leftoverEntries(scratch, testsRoot);
     if (leftovers.total > 0) {
       for (const line of leftovers.lines) writeError(`${line}\n`);
@@ -973,7 +975,11 @@ export async function runServerSuite(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<ServerSuiteOutcome> {
   const outcome = await runTests({ cwd, env });
-  return { exitCode: outcome.exitCode, tests: outcome.tests };
+  return {
+    exitCode: outcome.exitCode,
+    tests: outcome.tests,
+    ...(outcome.folderGone === true ? { folderGone: true } : {}),
+  };
 }
 
 export type ServerSuiteRunner = (
@@ -1020,7 +1026,8 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
   let exitCode = 0;
-  const reportFolder = (problem: string): void => log(`check: ${problem}`);
+  let folderReported = false;
+  const reportFolder = (problem: string): void => { if (!folderReported) log(`check: ${problem}`); };
   for (const planned of plan.commands) {
     const stop = (): void => { exitCode = 2; failedCommand = planned.command; };
     if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
@@ -1032,6 +1039,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
         serverTests = suite.tests;
         code = suite.exitCode;
+        if (suite.folderGone === true) folderReported = true;
       } else {
         code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
