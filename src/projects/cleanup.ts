@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { baseRef, branchExists, currentBranch, git, isAncestor, isRegistered } from "./git.ts";
+import { filesExecMade, removeFilesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { resolveRemote, workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
 
 export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" | "absent";
@@ -10,6 +11,8 @@ export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" |
 export interface TaskRemovalOptions extends RemoveWorktreeOptions {
   /** Called with the reason when a branch deletion was refused and the branch stays. */
   readonly refused?: ((reason: string) => void) | undefined;
+  /** Untracked files the task's exec links made: they go with the tree. */
+  readonly madeByExec?: ReadonlySet<string> | undefined;
 }
 
 /** Delete a task's branch only when its tip is in the main branch; false when it was kept. */
@@ -57,9 +60,15 @@ export function removeTaskWorktree(options: TaskRemovalOptions): RemovalResult {
     // The tree is already gone: finish the branch an earlier pass left.
     return options.branch !== false && !deleteMergedBranch(options) ? "branch-failed" : "absent";
   }
-  const status = git(path, ["status", "--porcelain", "--untracked-files=normal"]);
+  const made = options.madeByExec ?? new Set<string>();
+  const status = uncommittedStatus(path, made);
   if (!status.ok) return "failed";
   if (status.out.length > 0) return "changes";
+  removeFilesExecMade(path, made);
+  // What is still there, such as a repository a command made, is not thrown away.
+  const left = uncommittedStatus(path, new Set());
+  if (!left.ok) return "failed";
+  if (left.out.length > 0) return "changes";
   if (!git(projectPath, ["worktree", "remove", path]).ok) return "failed";
   if (options.branch !== false && !deleteMergedBranch(options)) return "branch-failed";
   return "removed";
@@ -141,6 +150,7 @@ export function cleanupEndedTask(options: {
     settings: project.settings(),
     taskId: task.id,
     branch: decision === "remove-branch",
+    madeByExec: filesExecMade(store, project.projectPath, task.id),
   });
   if (result === "changes") {
     if (store.get(KEPT_TREE_TYPE, task.id) === undefined) {

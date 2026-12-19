@@ -4,6 +4,7 @@
  */
 
 import { TaskStateError } from "../tasks/errors.ts";
+import { execRuns } from "../tasks/exec-link.ts";
 import {
   fileMatchesAcceptByPerson,
   loadProjectSettingsSync,
@@ -17,6 +18,7 @@ import type {
   TaskMessage,
   Tasks,
 } from "../tasks/types.ts";
+import { uncommittedStatus } from "./exec-record.ts";
 import { baseRef, commitOf, git } from "./git.ts";
 import { resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
@@ -27,23 +29,20 @@ export function taskCommit(projectPath: string, taskId: string): string | undefi
 
 /**
  * Whether a task's work tree holds anything main does not: commits that change
- * its tree since it left main, or files not committed yet. True when git
- * cannot say, so work is never taken for nothing.
+ * its tree since it left main, or files not committed yet that no exec link
+ * made. True when git cannot say, so work is never taken for nothing.
  */
 export function taskChangedTree(
   projectPath: string,
   settings: ProjectSettings,
   taskId: string,
+  madeByExec: ReadonlySet<string>,
 ): boolean {
   const commit = taskCommit(projectPath, taskId);
   if (commit === undefined) return true;
   const base = baseRef(resolveRemote(projectPath, settings));
   if (!git(projectPath, ["diff", "--quiet", `${base}...${commit}`]).ok) return true;
-  const status = git(worktreePath(projectPath, settings, taskId), [
-    "status",
-    "--porcelain",
-    "--untracked-files=normal",
-  ]);
+  const status = uncommittedStatus(worktreePath(projectPath, settings, taskId), madeByExec);
   return !status.ok || status.out.length > 0;
 }
 
@@ -419,6 +418,8 @@ export function acceptProjectTask(
     if (read !== undefined) {
       const now = taskCommit(projectPath, taskId);
       if (now === undefined || !sameTaskChange(projectPath, settings, read, now)) {
+        // The review of an earlier commit, before a chain returned: it neither stops nor allows the person's Done.
+        if (now !== undefined && by === "person" && execRuns(task)) return tasks.accept(taskId, by, options);
         throw new TaskStateError(
           `the latest review of task "${taskId}" read commit ${read.slice(0, 12)}, but the commit to be merged is ${
             now?.slice(0, 12) ?? "missing"

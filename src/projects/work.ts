@@ -1,9 +1,14 @@
 /** What a task's work looks like to a reader: its check result and its diff. */
 
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { join } from "node:path";
 import { isMissingFile } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import { linkChainOf, type TaskLink } from "../tasks/links.ts";
+import type { Task } from "../tasks/types.ts";
+import { execLogName } from "./exec-link.ts";
 import { baseRef, git } from "./git.ts";
+import { projectLogDirectoryFor, safeLogName, type ProjectLogLocation } from "./log.ts";
 import { taskCommit } from "./review.ts";
 import type { ResolvedProjectSettings } from "./settings.ts";
 import { readCheckRecord, type CheckRecord } from "./state.ts";
@@ -48,6 +53,27 @@ export function latestCheck(
   if (record === undefined) return undefined;
   const logTail = record.log === undefined ? undefined : tailOf(record.log, LOG_TAIL_READ_BYTES);
   return { record, ...(logTail === undefined ? {} : { logTail }) };
+}
+
+/**
+ * The end of what an exec link's commands wrote: the log is written as they
+ * run, so an open link's output grows. Undefined for a link with no commands.
+ */
+export function linkOutput(
+  location: ProjectLogLocation,
+  task: Task,
+  link: TaskLink,
+): string | undefined {
+  if (linkChainOf(task).find((item) => item.kind === link.kind)?.doer !== "exec") return undefined;
+  const name = execLogName(task, link);
+  if (name === undefined) return MISSING_CHECK_LOG;
+  const directory = projectLogDirectoryFor(location);
+  // Before the first command there is only what the prepare commands write.
+  for (const file of [name, `${name}-prepare`]) {
+    const text = tailOf(join(directory, `${safeLogName(file)}.log`), LOG_TAIL_READ_BYTES);
+    if (text !== MISSING_CHECK_LOG) return text;
+  }
+  return link.state === "open" ? "" : MISSING_CHECK_LOG;
 }
 
 /** The files a task's branch changes against main, or undefined without a branch. */

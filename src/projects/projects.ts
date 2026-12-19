@@ -13,7 +13,8 @@ import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
 import { GENERATED_WORK_BRIEF, openingChain } from "../tasks/chain.ts";
-import { ownLinkPosition } from "../tasks/links.ts";
+import { workTreeLink } from "../tasks/exec-link.ts";
+import { ownLinkPosition, taskLinks, type TaskLink } from "../tasks/links.ts";
 import {
   clearCheckWait,
   readCheckWait,
@@ -64,6 +65,10 @@ import {
   releaseCheckPlace,
   setCheckQueueForProject,
 } from "./check-queue.ts";
+import { execLogName, runExecLink } from "./exec-link.ts";
+import { linkOutput } from "./work.ts";
+import { checkPlanOf, type CheckPlan } from "./check-plan.ts";
+import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import {
@@ -85,6 +90,7 @@ import {
 import {
   claimCheckRun,
   isLatestCheckRun,
+  readCheckRecord,
   saveCheckRecord,
 } from "./state.ts";
 import {
@@ -232,6 +238,7 @@ export async function runProjectChecks(
     readonly changedTree?: boolean | undefined;
     readonly reason?: string | undefined;
     readonly log?: string | undefined;
+    readonly plan?: CheckPlan | undefined;
   }): void => {
     if (options.signal?.aborted === true) return;
     if (
@@ -250,6 +257,7 @@ export async function runProjectChecks(
       changedTree: record.changedTree === true,
       ...(record.reason === undefined ? {} : { reason: record.reason }),
       ...(record.log === undefined ? {} : { log: record.log }),
+      ...(record.plan === undefined ? {} : { plan: record.plan }),
       at: now(),
     });
   };
@@ -319,6 +327,10 @@ export async function runProjectChecks(
     const checkCommands = taskCheckDefinitions(task, settings);
     const checks = checkQueueOf(settings);
     const store = context.store;
+    const open = taskLinks(task).find((link) => link.state === "open");
+    const logName =
+      (open === undefined ? undefined : execLogName(task, open)) ??
+      `task-${task.id}-r${task.head}-check`;
     const aborted = (): boolean => signal.aborted;
     const checkRoot = gate ?? ensured.path;
     const runAttempt = async (): Promise<{
@@ -385,7 +397,7 @@ export async function runProjectChecks(
           cwd,
           commands: settings.prepare,
           logDirectory,
-          logName: `task-${task.id}-r${task.head}-check-prepare`,
+          logName: `${logName}-prepare`,
           timeoutSecs: settings.commandTimeoutSecs,
           ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
           ...(context.env === undefined ? {} : { env: context.env }),
@@ -404,7 +416,7 @@ export async function runProjectChecks(
           cwd,
           commands: checkCommands,
           logDirectory,
-          logName: `task-${task.id}-r${task.head}-check`,
+          logName,
           timeoutSecs: settings.commandTimeoutSecs,
           ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
           rerun: settings.check.rerun,
@@ -547,11 +559,10 @@ export async function runProjectChecks(
           checkedTree !== mainTree;
       }
     }
-    const liveStatus = git(ensured.path, [
-      "status",
-      "--porcelain",
-      "--untracked-files=normal",
-    ]);
+    const liveStatus = uncommittedStatus(
+      ensured.path,
+      filesExecMade(store, options.projectPath, task.id),
+    );
     const worktreeDirty = !liveStatus.ok || liveStatus.out.length > 0;
     const changedNothing =
       outcome.passed && work.length === 0 && !changedTree && !worktreeDirty;
@@ -563,6 +574,11 @@ export async function runProjectChecks(
       changedTree,
       ...(outcome.passed ? {} : { reason: outcome.reason }),
       log: outcome.log,
+      plan: checkPlanOf(
+        task,
+        settings,
+        store === undefined ? undefined : readCheckRecord(store, options.projectPath, task.id)?.plan,
+      ),
     });
     return changedNothing ? { ...outcome, changed: false } : outcome;
   } finally {
@@ -579,12 +595,33 @@ export async function runProjectChecks(
   }
 }
 
+/** Runs the commands a task stands at: its exec link in the work tree, or its project's check. */
+async function runTaskCommands(options: ProjectCheckOptions): Promise<CheckRunResult> {
+  if (workTreeLink(options.task) !== undefined) {
+    const settings = resolveProjectSettings(
+      options.settings ?? loadProjectSettingsSync(options.projectPath),
+    );
+    return runExecLink({
+      ...options,
+      settings,
+      signal: options.signal ?? new AbortController().signal,
+    });
+  }
+  const outcome = await runProjectChecks(options);
+  return {
+    passed: outcome.passed,
+    ...(outcome.changed === false ? { changed: false } : {}),
+    ...(outcome.passed ? {} : { reason: outcome.reason }),
+    ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
+  };
+}
+
 /** Creates the real check runner for a project. */
 export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskCheckRunner {
   const context = resolveContext(options);
   return {
-    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
-      const outcome = await runProjectChecks({
+    run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
+      return runTaskCommands({
         projectPath: context.projectPath,
         settings: context.settings,
         ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
@@ -599,12 +636,6 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),
       });
-      return {
-        passed: outcome.passed,
-        ...(outcome.changed === false ? { changed: false } : {}),
-        ...(outcome.passed ? {} : { reason: outcome.reason }),
-        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
-      };
     },
   };
 }
@@ -830,6 +861,8 @@ export interface Projects {
   prepareTask(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
   runChecks(taskId: string): Promise<Task>;
   runMerge(taskId: string): Promise<Task>;
+  /** The end of what an exec link's commands wrote, while they run and after. */
+  linkOutput(task: Task, link: TaskLink): string | undefined;
   flakyTests(): readonly FlakyRecord[];
   rerunCounts(): readonly RerunCount[];
 }
@@ -859,8 +892,8 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   };
   const checkRunner: TaskCheckRunner = {
-    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
-      const outcome = await runProjectChecks({
+    run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
+      return runTaskCommands({
         projectPath,
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         settings,
@@ -875,12 +908,6 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),
       });
-      return {
-        passed: outcome.passed,
-        ...(outcome.changed === false ? { changed: false } : {}),
-        ...(outcome.passed ? {} : { reason: outcome.reason }),
-        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
-      };
     },
   };
   const merger = createProjectMerger(context);
@@ -1004,6 +1031,9 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
     async runMerge(taskId) {
       return tasks.runMerge(taskId);
+    },
+    linkOutput(task, link) {
+      return linkOutput({ projectPath, projectId: options.projectId, logDirectory, home: options.home }, task, link);
     },
     flakyTests() {
       return listFlakyTests(options.store, projectPath);

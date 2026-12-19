@@ -252,6 +252,22 @@ public struct TaskLink: Codable, Sendable, Equatable {
     }
 }
 
+/// A link with the end of what its commands wrote, at most as much as the end of a check log.
+/// No output means the link runs no commands.
+public struct LinkOutput: Codable, Sendable, Equatable {
+    public var number: Int
+    public var kind: String
+    public var state: String
+    public var output: String?
+
+    public init(number: Int, kind: String, state: String, output: String? = nil) {
+        self.number = number
+        self.kind = kind
+        self.state = state
+        self.output = output
+    }
+}
+
 /// One of a task's instructions as a chat message: the text as the chat holds it (the first
 /// with its brief), the text the server added, who sent it and when. A session's secret is
 /// never in it.
@@ -1320,6 +1336,12 @@ public struct OperadAPI: Sendable {
     /// when the tailnet node waits for one.
     public func readInbox() async throws -> Inbox {
         try await send("GET", path: "/v1/inbox", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// The end of what the commands of one link wrote, by the link's number. It grows while the
+    /// link is open, so a reader asks again, and it stays after the link ended.
+    public func readLinkOutput(task: String, link: String) async throws -> LinkOutput {
+        try await send("GET", path: "/v1/tasks/\(Self.segment(task))/links/\(Self.segment(link))/output", query: [], body: Optional<NoBody>.none)
     }
 
     /// One project.

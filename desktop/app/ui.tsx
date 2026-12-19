@@ -135,7 +135,7 @@ export function Icon(props: { readonly name: IconName; readonly color: string; r
 
 /**
  * A row of the list: title (14px/500) and time, a line of two at most, and a
- * foot (the step bars). Radius 12. Selected is raised on the sheet (`lift` with
+ * foot (the step bars), every row 88px high whatever it holds: the line is one line, cut with an ellipsis, and empty when there is no text. Radius 12. Selected is raised on the sheet (`lift` with
  * its shadow, no well, no outline); hover is a 3% ink tint. Focusable button: Return opens.
  */
 export function Row(props: {
@@ -153,20 +153,18 @@ export function Row(props: {
       selected={props.on}
       onPress={props.onPress}
       style={props.on ? { boxShadow: shadow("lift") } : undefined}
-      class={`w-full rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      class={`h-[88px] w-full shrink-0 rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
-      <View class="w-full flex-row items-baseline gap-2.5">
+      <View class="h-5 w-full flex-row items-baseline gap-2.5">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
           {props.title}
         </Text>
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
-      {props.line === undefined ? null : (
-        <Text class="mt-0.5 text-[13px] leading-[18px] text-mid line-clamp-2">
-          {props.line}
-        </Text>
-      )}
-      {props.foot === undefined ? null : <View class="mt-[9px] min-h-4 flex-row items-center gap-2.5">{props.foot}</View>}
+      <View testID="row-line" class="mt-0.5 h-[18px] w-full">
+        {props.line === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
+      </View>
+      <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
     </BaseButton>
   );
 }

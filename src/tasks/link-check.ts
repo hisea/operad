@@ -4,6 +4,7 @@
  * the link the chain rules name. Used by tests and by doctor for open tasks.
  */
 
+import { isProjectCheck } from "./chain-run.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import {
   expectedLinkKind,
@@ -136,6 +137,29 @@ export function linkProblem(task: Task): string | undefined {
   return task.chainRun === undefined ? undefined : chainRunProblem(task, task.chainRun);
 }
 
+/**
+ * Why a chain's exec links are none: the server runs each, every run is a new
+ * link, and only the project's check says that a revision passed its checks. A
+ * merged revision had the check of its merge.
+ */
+function execLinksProblem(task: Task): string | undefined {
+  const chain = linkChainOf(task);
+  const links = taskLinks(task);
+  const execs = new Set(chain.filter((link) => link.doer === "exec").map((link) => link.kind));
+  for (const link of links) {
+    if (!execs.has(link.kind)) continue;
+    if (link.taskId !== undefined) return `exec link ${link.id} names a task, but the server runs it`;
+    if (link.reenteredAt !== undefined) return `exec link ${link.id} was entered again`;
+  }
+  const check = chain.find(isProjectCheck);
+  if (check === undefined || task.head === 0 || task.checked !== task.head || task.merged === task.head) {
+    return undefined;
+  }
+  return links.some((link) => link.kind === check.kind && link.state === "passed")
+    ? undefined
+    : `task ${task.id} has passed checks on revision ${task.head} with no passed check link`;
+}
+
 /** When a link last began: its start, or the last time it was entered again. */
 function lastBegun(link: TaskLink): number {
   return link.reenteredAt?.at(-1) ?? link.startedAt;
@@ -176,7 +200,7 @@ function chainRunProblem(task: Task, run: ChainRun): string | undefined {
   if (open !== undefined && lastBegun(open) < begun) {
     return `open link ${open.id} began before the link it follows`;
   }
-  return reviewLinkProblem(task);
+  return reviewLinkProblem(task) ?? execLinksProblem(task);
 }
 
 /** Why a chain's review links disagree with the review tasks they name. */
