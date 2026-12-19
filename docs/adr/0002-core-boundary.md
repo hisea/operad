@@ -42,6 +42,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18.
 - "Try again", the button beside a load that failed, which loads it again; on the desktop and the iPhone; owner, 2026-12-18.
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.
+- The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
