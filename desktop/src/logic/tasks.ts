@@ -3,7 +3,7 @@
  * task, the confirmation a refused Done asks for, and the body of an answer.
  * The Native Shell app uses it.
  */
-import type { Answer, Done, Inbox, Question, Review, TaskSummary } from "../api/operad-api";
+import type { Answer, Done, Inbox, InboxItem, Question, Review, TaskSummary } from "../api/operad-api";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
@@ -14,6 +14,45 @@ export function isReviewStep(task: Pick<TaskSummary, "state" | "step">): boolean
 /** The inbox without the tasks in review: they show under Working, so they are neither listed nor counted. */
 export function withoutReviews(inbox: Inbox): Inbox {
   return { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
+}
+
+/** The key of an inbox item: the same for the Inbox page and for the inbox the app holds. */
+export function inboxItemKey(item: InboxItem): string {
+  if (item.kind === "task") return `task:${item.task.id}`;
+  if (item.kind === "login") return `login:${item.url}`;
+  return `question:${item.chat}:${item.question.id}`;
+}
+
+/** The key of the inbox item for one open question of a chat. */
+export function questionItemKey(chat: string, question: string): string {
+  return `question:${chat}:${question}`;
+}
+
+/** The inbox without one item: how the Inbox page and the app's held inbox lose a question that was answered or ended. */
+export function inboxWithout(inbox: Inbox, key: string): Inbox {
+  return { items: inbox.items.filter((item) => inboxItemKey(item) !== key) };
+}
+
+/** Where a task's open questions are known: the app's inbox, or the open chat's own questions. */
+export interface AskingSources {
+  readonly inbox?: Inbox | undefined;
+  readonly chatQuestions?: readonly Question[] | undefined;
+}
+
+/**
+ * Whether a task is waiting on an open question for the person. One function
+ * answers it for every place that draws `Steps`: an open chat's questions, or
+ * the inbox the app holds (its questions name their task and its chat).
+ */
+export function taskIsAsking(task: Pick<TaskSummary, "id" | "chat">, sources: AskingSources = {}): boolean {
+  if ((sources.chatQuestions?.length ?? 0) > 0) return true;
+  const inbox = sources.inbox;
+  if (inbox === undefined) return false;
+  return inbox.items.some((item) => {
+    if (item.kind !== "question") return false;
+    if (item.task !== undefined) return item.task.id === task.id || item.task.chat === task.chat;
+    return item.chat === task.chat || item.chat === task.id;
+  });
 }
 
 /** Whether the review is still queued or working. */

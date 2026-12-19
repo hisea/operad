@@ -141,6 +141,8 @@ class Tally {
   #unpriced = 0;
   lastStop: string | undefined;
   lastError: string | undefined;
+  /** The text of the last assistant message of this run that said anything; never an earlier run's. */
+  lastText: string | undefined;
   lastUsage: Required<WorkerUsage> | undefined;
 
   add(message: Extract<AgentSessionEvent, { type: "message_end" }>["message"]): WorkerLine | undefined {
@@ -165,6 +167,8 @@ class Tally {
     this.lastStop = message.stopReason;
     // A later success clears the earlier failed attempt: only the last message decides the run.
     this.lastError = message.stopReason === "error" ? (message.errorMessage ?? "the model failed") : undefined;
+    const spoken = textOf(message.content, "");
+    if (spoken.trim().length > 0) this.lastText = spoken;
     const said = messageSummary(textOf(message.content));
     return {
       type: "message_end",
@@ -268,6 +272,18 @@ async function signedInModel(
   if (found !== undefined) known.log(`no model was named; using ${found.provider}/${found.id}`);
   return found;
 }
+
+/**
+ * How a message from pi's model ends (pi-ai StopReason). `stop` is the model
+ * finishing its answer and `toolUse` is a round that goes on with the tool's
+ * result: these end a turn well (the last one of a turn is `stop`). `length` means the model ran out of room
+ * (context or output); `error` is a failure the provider reported; `aborted`
+ * is a cancel. `pending` and `deferred` are not ends. Only `stop` is a done
+ * turn; `length` is handled by compacting once and going on, else it fails.
+ */
+const CONTEXT_FULL = "the context is full";
+const CONTINUE_AFTER_COMPACTION =
+  "Your last answer was cut off because there was no room left. The session is smaller now. Go on from where you stopped.";
 
 /** A failed Result; `input` is given where the failure may be a missing sign-in. */
 function failure(reason: FailureReason, message: string, input?: WorkerInput): WorkerResult {
@@ -817,7 +833,7 @@ export async function runWorker(
       sessionId: session.sessionFile ?? null,
       usage: tally.usage,
       cost: tally.cost,
-      finalMessage: heldFinal !== undefined ? heldFinal : (session.getLastAssistantText() ?? null),
+      finalMessage: heldFinal !== undefined ? heldFinal : (tally.lastText ?? null),
       ...(compaction === undefined ? {} : { compaction }),
       ...(answering === undefined ? {} : { model: answering }),
       ...(chosen === undefined || name !== "done" ? {} : { chosenModel: `${chosen.provider}/${chosen.id}` }),
@@ -844,7 +860,7 @@ export async function runWorker(
     const before = usage?.tokens ?? usedNow() ?? 0;
     const forced = options.only === true || options.now === true;
     if (!forced && !(window > 0 && before >= options.at * window)) return;
-    heldFinal = options.only === true ? null : (session.getLastAssistantText() ?? null);
+    heldFinal = options.only === true ? null : (tally.lastText ?? null);
     heldUsed = usedNow();
     let flushed = false;
     if (options.flush !== undefined) {
@@ -874,6 +890,34 @@ export async function runWorker(
       if (done.estimatedTokensAfter !== undefined) heldUsed = done.estimatedTokensAfter;
     } catch (error) {
       io.log(`the compaction failed: ${messageOf(error)}`);
+    }
+  };
+
+  // The last message stopped for lack of room (stopReason "length"): the turn
+  // is not done. Once, pi compacts the session and the same turn goes on; when
+  // that fails, or the turn stops for length again, the caller fails the turn.
+  const recoverFromLength = async (): Promise<void> => {
+    try {
+      const done = await session.compact();
+      compaction = {
+        reason: "threshold",
+        before: done.tokensBefore,
+        ...(done.estimatedTokensAfter === undefined ? {} : { after: done.estimatedTokensAfter }),
+        flushed: false,
+      };
+      if (done.estimatedTokensAfter !== undefined) heldUsed = done.estimatedTokensAfter;
+    } catch (error) {
+      io.log(`the compaction failed: ${messageOf(error)}`);
+      return;
+    }
+    if (cancelled) return;
+    settled = arm();
+    try {
+      await session.prompt(CONTINUE_AFTER_COMPACTION, { expandPromptTemplates: false });
+      if (!cancelled) await settled;
+    } catch (error) {
+      io.log(`the turn could not go on after the compaction: ${messageOf(error)}`);
+      tally.lastStop = "length";
     }
   };
 
@@ -953,6 +997,21 @@ export async function runWorker(
       }
       if (!cancelled) await settled;
     }
+    if (!cancelled && input.compact?.only !== true && tally.lastError === undefined && tally.lastStop === "length") {
+      await recoverFromLength();
+      if (!cancelled && tally.lastStop === "length") {
+        return finish(
+          {
+            ...failure("model_error", CONTEXT_FULL, input),
+            sessionId: session.sessionFile ?? null,
+            usage: tally.usage,
+            cost: tally.cost,
+            ...(compaction === undefined ? {} : { compaction }),
+          },
+          EXIT_FAILED,
+        );
+      }
+    }
     if (!cancelled && input.compact !== undefined && tally.lastError === undefined) {
       await compactIfDue(input.compact);
     }
@@ -968,7 +1027,7 @@ export async function runWorker(
           sessionId: session.sessionFile ?? null,
           usage: tally.usage,
           cost: tally.cost,
-          finalMessage: session.getLastAssistantText() ?? null,
+          finalMessage: tally.lastText ?? null,
         },
         EXIT_FAILED,
       );

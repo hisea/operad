@@ -23,3 +23,21 @@ describe("the design system's transcript", () => {
     expect(readme).toContain("stays at the top");
   });
 });
+
+describe("the design system's Steps", () => {
+  test("finished bars are past in bundle.css, its README and its preview", () => {
+    const css = readFileSync(join(DESKTOP, "design", "system", "components", "bundle.css"), "utf8");
+    expect(css).toContain(".op-steps i.done{background:var(--past)}");
+    expect(css).not.toContain(".op-steps i.done{background:var(--ink)}");
+
+    const readme = readFileSync(join(DESKTOP, "design", "system", "components", "Steps", "README.md"), "utf8");
+    expect(readme).toContain("Finished bars are `done` (`past`)");
+    expect(readme).toContain("a task that is done has four `past` bars");
+    expect(readme).not.toContain("finished bars are `done` (`ink`)");
+
+    const preview = readFileSync(join(DESKTOP, "design", "system", "components", "Steps", "preview.html"), "utf8");
+    expect(preview).toContain('<i class="done"></i>');
+    expect(preview).toContain('aria-label="Done"');
+    expect(preview).not.toContain("var(--ink)");
+  });
+});
