@@ -207,7 +207,8 @@ export function expectedLinkKind(task: Task, step: "work" | "check" | "review"):
     );
   }
   if (step === "check") {
-    return chain.find((link) => link.doer === "exec")?.kind ?? "check";
+    const at = task.chainRun === undefined ? undefined : chain[task.chainRun.position];
+    return (at?.doer === "exec" ? at : chain.find((link) => link.doer === "exec"))?.kind ?? "check";
   }
   return chain.find((link) => link.reviews)?.kind ?? "review";
 }
@@ -384,6 +385,12 @@ function keepsReviewLink(task: Task): boolean {
   return link !== undefined && (link.reviewTaskId === undefined || link.reviewTaskId === link.id);
 }
 
+/** Whether a restart goes on with the open link: an exec link runs again from its first command. */
+function keepsExecLink(task: Task): boolean {
+  if (task.chainRun === undefined || task.step !== "check") return false;
+  return linkChainOf(task)[task.chainRun.position]?.inWorkTree === true;
+}
+
 /** Ends the open link that was running when the server started again, and opens its next attempt. */
 export function restartLinks(
   task: Task,
@@ -495,7 +502,7 @@ export function restartedTaskLinks(
     if (!hasTaskLinks(task) || task.state !== "working") continue;
     if (task.step === "work" && startsWithoutPlace(task)) continue;
     if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
-    if (keepsReviewLink(task)) continue;
+    if (keepsReviewLink(task) || keepsExecLink(task)) continue;
     const review =
       task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;
     const next = restartLinks(task, now, review?.id, review?.review?.commit);

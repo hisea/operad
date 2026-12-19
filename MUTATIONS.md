@@ -1904,6 +1904,18 @@ merge.
 | 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
 | 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
 | 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-8q7j-M1 | src/tasks/chain-run.ts | skipped the exec links of a chain that changed nothing | an exec link > runs after a link that changed nothing, and after the review |
+| 261219-8q7j-M2 | src/projects/exec-link.ts | passed an exec link that changed tracked files | an exec link > that changed tracked files fails and names the first of them |
+| 261219-8q7j-M3 | src/projects/exec-link.ts | did not end what a killed server left before the link ran again | an exec link > runs again from its first command after a killed server, with its number, once the old run is gone |
+| 261219-8q7j-M4 | src/tasks/exec-link.ts | told the agent of a failed check in place of the failed exec link | an exec link > that failed goes back to the changing link with the end of its output, and counts a round |
+| 261219-8q7j-M5 | src/projects/merge.ts | took a passed check for the merged content whatever main holds | the check of a chain > is run again at the merge when main moved after it passed |
+| 261219-8q7j-M6 | src/projects/merge.ts | ran a chain's check again at the merge on the content it passed on | the check of a chain > is not run again at the merge on the content it passed on |
+| 261219-8q7j-M7 | src/projects/work.ts | gave the latest link's output for every link number | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M8 | src/tasks/exec-link.ts | left the output of a running link out of read_task | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M9 | src/tasks/tasks.ts | did not stop the running link at Done | while a link of commands runs > Done stops it, leaves out the links after it and merges what passes the checks |
+| 261219-8q7j-M10 | src/projects/review.ts | refused Done for a review of an earlier commit | while a link of commands runs > Done is not held by the review of a commit the chain has gone past |
+| 261219-8q7j-M11 | src/tasks/tasks.ts | asked for passed checks of a chain that changed nothing | while a link of commands runs > Done ends a chain that changed nothing with its last message |
+| 261219-8q7j-M12 | src/tasks/tasks.ts | did not stop the running link at a reply | while a link of commands runs > a reply stops it and goes to the agent link before it, which starts once its processes are gone |
 | 261219-77ww-M1 | desktop/src/logic/settings.ts | wrote a theme choice without the other appearance's choice and the theme's other keys | withThemeChoice > sets one appearance, keeps the other one and every other key |
 | 261219-77ww-M2 | desktop/app/theme.ts | chose a theme in the file only, so the window kept the old one | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M3 | desktop/app/theme.ts | marked the chosen but missing or refused theme as the one in use instead of the built-in one | a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line |
@@ -2007,3 +2019,17 @@ merge.
 | 261219-k66h-M13 | desktop/src/logic/words.ts | changed the approved Reading word to Reading files | the action table > says the approved words exactly |
 | 261219-k66h-M14 | desktop/app/chat.tsx | put the time in the working line's screen reader label | an opened running task ends with a working line: action, object and time, hidden while words arrive and when not running |
 | 261219-k66h-M15 | desktop/app/chat.tsx | stopped the working line's clock from ticking each second | an opened running task ends with a working line: action, object and time, hidden while words arrive and when not running |
+| 261219-8q7j-M13 | src/projects/merge.ts | took a passed check for the merge whatever commands the settings ask for now | the check of a chain > is run again at the merge when the prepare commands changed or its record does not say what it ran |
+| 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
+| 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
+| 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
+| 261219-bqpa-M1 | src/platform/process-group.ts | dropped the newline when flushing complete lines | a command's output log > a cut at 16 KB keeps the newline between two lines |
+| 261219-bqpa-M2 | src/platform/process-group.ts | made the one-second flush write nothing instead of the waiting complete lines | a command's output log > a waiting line is written after one second and no timer runs before output |
+| 261219-bqpa-M3 | src/platform/process-group.ts | left the flush timer armed when the command ended | a command's output log > a command that ends before the second clears its flush timer |
+| 261219-bqpa-M4 | src/platform/process-group.ts | armed another timer for a trailing partial line after flushing | a command's output log > a partial line waits without a timer until more is written |
+| 261219-bqpa-M5 | src/platform/process-group.ts | wrote each complete line as its own write | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M6 | src/platform/process-group.ts | stopped flushing complete lines at 16 KB while the command ran | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M7 | src/platform/process-group.ts | dropped output without a last newline at the end | a command's output log > the log is exactly what the command wrote with or without a last newline |
+| 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
+| 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
+| 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |

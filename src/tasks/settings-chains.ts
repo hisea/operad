@@ -3,7 +3,13 @@
  * checking that it does not loosen one. Pure: it reads validated settings only.
  */
 
-import { chainEqual, expandChain, generatedDefaultChain, type ChainLink } from "./chain.ts";
+import {
+  chainEqual,
+  expandChain,
+  GENERATED_CHECK_KIND,
+  generatedDefaultChain,
+  type ChainLink,
+} from "./chain.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 
 /** The name under which the chain of a task that names no kind is kept. */
@@ -32,7 +38,7 @@ function heads(settings: ProjectSettings): readonly string[] {
 
 function label(link: ChainLink): string {
   if (link.doer === "person") return `${link.kind} (person)`;
-  if (link.doer === "exec") return `${link.kind} (checks)`;
+  if (link.kind === GENERATED_CHECK_KIND && link.doer === "exec") return `${link.kind} (checks)`;
   return link.reviews ? `${link.kind} (review)` : link.kind;
 }
 

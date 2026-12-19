@@ -702,3 +702,398 @@ describe("the sentinel's host", () => {
     }
   });
 });
+
+describe("a command's output log", () => {
+  test("a cut at 16 KB keeps the newline between two lines", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    const first = "a".repeat(17_000);
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${first}'`,
+        `while [ ! -f '${release}' ]; do :; done`,
+        "printf 'second\\n'",
+      ].join("\n") + "\n",
+    );
+    let logged = "";
+    let firstWritten: (() => void) | undefined;
+    const flushed = new Promise<void>((resolve) => {
+      firstWritten = resolve;
+    });
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        logged += text;
+        firstWritten?.();
+        return logger.path;
+      },
+    };
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock: manualClock(),
+      logger,
+    });
+    await flushed;
+    writeFileSync(release, "go");
+    const outcome = await running;
+    expect(outcome.exitCode).toBe(0);
+    expect(logged).toBe(`${first}\nsecond\n`);
+  });
+
+  function gate(): { readonly promise: Promise<void>; resolve(): void } {
+    let release: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, resolve: () => release() };
+  }
+
+  test("a waiting line is written after one second and no timer runs before output", async () => {
+    const root = await tempRoot();
+    const ready = join(root, "ready");
+    const print = join(root, "print");
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    writeFileSync(
+      script,
+      [
+        `touch '${ready}'`,
+        `while [ ! -f '${print}' ]; do :; done`,
+        "printf 'first\\n'",
+        `while [ ! -f '${release}' ]; do :; done`,
+      ].join("\n") + "\n",
+    );
+    let logged = "";
+    const wrote = gate();
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        logged += text;
+        wrote.resolve();
+        return logger.path;
+      },
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    try {
+      await waitForFile(ready);
+      expect(clock.pending).toBe(0);
+      writeFileSync(print, "go");
+      await clock.when(() => clock.scheduled === 1);
+      expect(clock.pending).toBe(1);
+      expect(clock.timers[0]?.ms).toBe(1000);
+      expect(logged).toBe("");
+      const flushed = wrote.promise;
+      clock.fireTimeoutsOf(1000);
+      await flushed;
+      expect(logged).toBe("first\n");
+      expect(clock.pending).toBe(0);
+      writeFileSync(release, "go");
+      const outcome = await running;
+      expect(outcome.exitCode).toBe(0);
+      expect(logged).toBe("first\n");
+      expect(clock.pending).toBe(0);
+    } finally {
+      writeFileSync(print, "go");
+      writeFileSync(release, "go");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("a partial line waits without a timer until more is written", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "sent");
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    writeFileSync(
+      script,
+      [
+        "printf 'line\\npartial'",
+        `touch '${marker}'`,
+        `while [ ! -f '${release}' ]; do :; done`,
+        "printf ' rest\\n'",
+      ].join("\n") + "\n",
+    );
+    let logged = "";
+    const wrote = gate();
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        logged += text;
+        wrote.resolve();
+        return logger.path;
+      },
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    try {
+      await waitForFile(marker);
+      await clock.when(() => clock.pending === 1);
+      const flushed = wrote.promise;
+      clock.fireTimeoutsOf(1000);
+      await flushed;
+      expect(logged).toBe("line\n");
+      expect(clock.pending).toBe(0);
+      writeFileSync(release, "go");
+      const outcome = await running;
+      expect(outcome.exitCode).toBe(0);
+      expect(logged).toBe("line\npartial rest\n");
+      expect(clock.pending).toBe(0);
+    } finally {
+      writeFileSync(release, "go");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("a command that ends before the second clears its flush timer", async () => {
+    const root = await tempRoot();
+    let logged = "";
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        logged += text;
+        return logger.path;
+      },
+    };
+    const clock = manualClock();
+    const outcome = await runLine({
+      line: "printf 'only\\n'",
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(logged).toBe("only\n");
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a fast command's lines are written in chunks, not one write per line", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "printed");
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    const count = 5000;
+    writeFileSync(
+      script,
+      [
+        "i=0",
+        `while [ "$i" -lt ${count} ]; do`,
+        "  printf 'line %s\\n' \"$i\"",
+        "  i=$((i + 1))",
+        "done",
+        `touch '${marker}'`,
+        `while [ ! -f '${release}' ]; do :; done`,
+      ].join("\n") + "\n",
+    );
+    const expected = Array.from({ length: count }, (_, i) => `line ${i}\n`).join("");
+    const writes: string[] = [];
+    const firstWrite = gate();
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        writes.push(text);
+        firstWrite.resolve();
+        return logger.path;
+      },
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    try {
+      await waitForFile(marker);
+      await firstWrite.promise;
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes.length).toBeLessThan(100);
+      writeFileSync(release, "go");
+      const outcome = await running;
+      expect(outcome.exitCode).toBe(0);
+      expect(writes.join("")).toBe(expected);
+      expect(writes.length).toBeLessThan(100);
+      expect(clock.pending).toBe(0);
+    } finally {
+      writeFileSync(release, "go");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("the log is exactly what the command wrote with or without a last newline", async () => {
+    for (const text of ["one\ntwo\n", "one\ntwo"]) {
+      const root = await tempRoot();
+      const data = join(root, "data");
+      writeFileSync(data, text);
+      let logged = "";
+      const logger = {
+        path: join(root, "run.log"),
+        write: async (chunk: string): Promise<string> => {
+          logged += chunk;
+          return logger.path;
+        },
+      };
+      const outcome = await runLine({
+        line: `cat '${data}'`,
+        cwd: root,
+        signal: new AbortController().signal,
+        clock: manualClock(),
+        logger,
+      });
+      expect(outcome.exitCode).toBe(0);
+      expect(logged).toBe(text);
+    }
+  });
+
+  test("a line longer than the hard limit is logged exactly", async () => {
+    const long = "x".repeat(70_000);
+    for (const text of [`${long}\ntail\n`, `${long}tail`]) {
+      const root = await tempRoot();
+      const data = join(root, "data");
+      writeFileSync(data, text);
+      let logged = "";
+      const logger = {
+        path: join(root, "run.log"),
+        write: async (chunk: string): Promise<string> => {
+          logged += chunk;
+          return logger.path;
+        },
+      };
+      const outcome = await runLine({
+        line: `cat '${data}'`,
+        cwd: root,
+        signal: new AbortController().signal,
+        clock: manualClock(),
+        logger,
+      });
+      expect(outcome.exitCode).toBe(0);
+      expect(logged).toBe(text);
+    }
+  });
+
+  test("a character cut between two chunks is logged whole", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "sent");
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    writeFileSync(
+      script,
+      [
+        "printf 'line\\n\\303'",
+        `touch '${marker}'`,
+        `while [ ! -f '${release}' ]; do :; done`,
+        "printf '\\251\\n'",
+      ].join("\n") + "\n",
+    );
+    let logged = "";
+    const logger = {
+      path: join(root, "run.log"),
+      write: async (text: string): Promise<string> => {
+        logged += text;
+        return logger.path;
+      },
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    try {
+      await waitForFile(marker);
+      await clock.when(() => clock.pending === 1);
+      expect(logged).toBe("");
+      writeFileSync(release, "go");
+      const outcome = await running;
+      expect(outcome.exitCode).toBe(0);
+      expect(logged).toBe("line\né\n");
+      expect(outcome.tail).toEqual(["line", "é"]);
+      expect(clock.pending).toBe(0);
+    } finally {
+      writeFileSync(release, "go");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("the end waits for every write and keeps their order", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const script = join(root, "print.sh");
+    const first = "a".repeat(17_000);
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${first}'`,
+        `while [ ! -f '${release}' ]; do :; done`,
+        "printf 'second\\n'",
+      ].join("\n") + "\n",
+    );
+    const writes: string[] = [];
+    const releases: Array<() => void> = [];
+    const firstStarted = gate();
+    const secondStarted = gate();
+    let finished = false;
+    const logger = {
+      path: join(root, "run.log"),
+      write: (text: string): Promise<string> => {
+        writes.push(text);
+        if (writes.length === 1) firstStarted.resolve();
+        if (writes.length === 2) secondStarted.resolve();
+        return new Promise<string>((resolve) => {
+          releases.push(() => resolve(logger.path));
+        });
+      },
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      signal: new AbortController().signal,
+      clock,
+      logger,
+    });
+    void running.then(() => {
+      finished = true;
+    });
+    try {
+      await firstStarted.promise;
+      expect(writes).toEqual([`${first}\n`]);
+      writeFileSync(release, "go");
+      releases[0]?.();
+      await secondStarted.promise;
+      expect(writes).toEqual([`${first}\n`, "second\n"]);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(finished).toBe(false);
+      releases[1]?.();
+      const outcome = await running;
+      expect(outcome.exitCode).toBe(0);
+      expect(finished).toBe(true);
+      expect(writes).toEqual([`${first}\n`, "second\n"]);
+      expect(clock.pending).toBe(0);
+    } finally {
+      writeFileSync(release, "go");
+      for (const releaseWrite of releases) releaseWrite();
+      await running.catch(() => undefined);
+    }
+  });
+});

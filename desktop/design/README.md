@@ -138,6 +138,17 @@ The owner's decisions after the raised look, each on the boards named.
   a 6% `ink` tint, no steps. A click copies it and a check mark stands
   before it for a second. In a chat the id chip keeps its steps and opens
   the task.
+- The settings page has a fourth section, Tailnet (`SettingsTailnet*`):
+  a switch for the Tailnet node of the computer the app is paired with,
+  and under it the node's state: needs login with a Log in button,
+  running with Log out, the node's name and address, or stopped with one
+  line of reason. The words are approved in English and Chinese: the
+  caption "This computer joins your tailnet as a device of its own, so
+  the phone reaches it away from home." (这台电脑作为一台独立设备加入你的
+  tailnet，手机不在家时也能连上它。), "The login page opens in the
+  browser." (登录页会在浏览器里打开。), "Since 09:12 today" (今天 09:12
+  起), Name (名称), Address (地址), and Tailnet 节点 for the switch. The
+  caption names the paired computer; "This computer" stands for it.
 
 Copied from design system version 1797665664-8583 on 2026-12-19, with
 the column width at 760px as in version 1797699191-5f1b. On 2026-12-19

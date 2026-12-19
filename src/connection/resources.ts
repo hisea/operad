@@ -18,6 +18,7 @@ import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
+import { taskLinks } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
@@ -521,6 +522,19 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   };
 }
 
+function readLinkOutput(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, project } = taskNamed(options, param(input, "task"));
+  const number = param(input, "link");
+  const link = taskLinks(task).find((item) => String(item.number) === number);
+  if (link === undefined) throw new HttpRefusal(404, `there is no link "${number}" in task "${task.id}"`);
+  return {
+    number: link.number,
+    kind: link.kind,
+    state: link.state,
+    ...optional("output", project?.projects.linkOutput(task, link)),
+  };
+}
+
 function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   const project = input.query.get("project");
   const bot = input.query.get("bot");
@@ -642,6 +656,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   openTask,
   listTasks,
   readTask,
+  readLinkOutput,
   doneTask: (input, options) => {
     const found = taskNamed(options, param(input, "task"));
     const pastFailedChecks = body(input).pastFailedChecks === true;

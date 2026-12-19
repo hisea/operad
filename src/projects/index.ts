@@ -18,6 +18,8 @@ export * from "./merge.ts";
 export * from "./projects.ts";
 export * from "./review.ts";
 export * from "./review-link.ts";
+export * from "./exec-link.ts";
+export * from "./exec-record.ts";
 export * from "./work.ts";
 export * from "./brief.ts";
 export * from "./worker-nodes.ts";
