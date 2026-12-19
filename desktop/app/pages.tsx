@@ -640,8 +640,12 @@ export function QuestionCard(props: {
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
   return (
-    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-20) border border-edge px-2 pt-4 pb-2">
-      <View class="px-2.5 pb-1">
+    <View
+      testID={`question-card:${question.id}`}
+      style={{ boxShadow: shadow("lift") }}
+      class="gap-2 rounded-(--radius-20) bg-lift px-2.5 pt-[18px] pb-2.5"
+    >
+      <View class="px-2.5 pb-0.5">
         <QuestionText text={question.text} />
       </View>
       {yesNo ? (
@@ -988,34 +992,37 @@ function InboxTaskSheet(props: {
                 }}
               </View>
             )}
-            {item.kind === "question" ? (
-              <QuestionCard
-                chat={item.chat}
-                question={item.question}
-                client={props.client}
-                text={() => props.drafts.text(item.question.id)}
-                picked={() => props.drafts.picked(item.question.id)}
-                onText={(value) => props.drafts.setText(item.question.id, value)}
-                onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
-                onAnswered={() => {
-                  props.drafts.drop(item.question.id);
-                  if (item.task !== undefined) {
-                    const known = agent();
-                    if (known !== undefined) {
-                      props.onStatus(WORDS.sentGoesOn(known));
-                    } else {
-                      void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
-                        props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
-                      });
-                    }
-                  }
-                  props.onRemove();
-                }}
-              />
-            ) : null}
           </View>
         </Column>
       </Scroll>
+      {/* The question waits under the scrolling part, as the board has it. */}
+      {item.kind === "question" ? (
+        <View testID="question-dock" class="w-full max-w-(--size-text-column) shrink-0 self-center px-8 pb-5">
+          <QuestionCard
+            chat={item.chat}
+            question={item.question}
+            client={props.client}
+            text={() => props.drafts.text(item.question.id)}
+            picked={() => props.drafts.picked(item.question.id)}
+            onText={(value) => props.drafts.setText(item.question.id, value)}
+            onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
+            onAnswered={() => {
+              props.drafts.drop(item.question.id);
+              if (item.task !== undefined) {
+                const known = agent();
+                if (known !== undefined) {
+                  props.onStatus(WORDS.sentGoesOn(known));
+                } else {
+                  void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
+                    props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
+                  });
+                }
+              }
+              props.onRemove();
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

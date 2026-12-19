@@ -24,8 +24,8 @@ export const FRAME = {
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
   sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-20) border border-edge bg-sheet",
   listDivider: "border-r border-edge",
-  rowSelected: "bg-ink/4 border border-edge",
-  rowIdle: "border border-transparent hover:bg-ink/3",
+  rowSelected: "bg-lift",
+  rowIdle: "hover:bg-ink/3",
 } as const;
 
 type Look = { readonly box: string; readonly text: string; readonly shadow?: "lift" | "pri" };
@@ -124,8 +124,8 @@ export function Icon(props: { readonly name: IconName; readonly color: string; r
 
 /**
  * A row of the list: title (14px/500) and time, a line of two at most, and a
- * foot (the step bars). Selected is a 4% ink tint with a 1px edge outline,
- * radius-6; hover is 3% tint with no outline. Focusable button: Return opens.
+ * foot (the step bars). Radius 12. Selected is raised on the sheet (`lift` with
+ * its shadow, no well, no outline); hover is a 3% ink tint. Focusable button: Return opens.
  */
 export function Row(props: {
   readonly title: string;
@@ -141,7 +141,8 @@ export function Row(props: {
       testID={props.testID}
       selected={props.on}
       onPress={props.onPress}
-      class={`w-full rounded-(--radius-6) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      style={props.on ? { boxShadow: shadow("lift") } : undefined}
+      class={`w-full rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">

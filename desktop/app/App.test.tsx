@@ -703,10 +703,11 @@ for (const theme of FOUR) {
     // Inbox groups under project name and shows list count.
     expect(app.shows("id:inbox-group:Alpha")).toBe(true);
     expect(app.shows("id:list-count")).toBe(true);
-    // Selected list row: radius-6, 1px edge outline, 4% ink tint, 14px/500 title.
-    expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
-    expect(app.viewStyle("id:row:task:t1")?.borderWidths).toEqual([1, 1, 1, 1]);
-    expect(app.viewStyle("id:row:task:t1")?.backgroundColor?.slice(0, 7)).toBe(theme.ink.slice(0, 7));
+    // Selected list row: radius 12, raised on the sheet (lift with its shadow, no outline, no well), 14px/500 title.
+    expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+    expect(app.viewStyle("id:row:task:t1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+    expect(app.viewStyle("id:row:task:t1")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:row:task:t1")?.boxShadow?.length).toBeGreaterThan(0);
     expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontSize).toBe(14);
     expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontWeight).toBe(500);
     // Current sidebar item is marked with hov fill, weight 500, ink text.
@@ -2093,11 +2094,17 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   expect(app.viewStyle("id:sidebar-toggle")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
 
-  // Inner items (radius-6): list row inside sheet, answer box inside question block.
-  expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+  // Inner items: an Inbox row is radius 12, the answer box inside the question block radius 6.
+  expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([12, 12, 12, 12]);
   await app.press("id:row:question:chat-t2:q1");
   await app.waitFor("id:question-card:q1");
   expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([20, 20, 20, 20]);
+  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 600 wide at most.
+  expect(app.viewStyle("id:question-card:q1")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:question-card:q1")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:question-card:q1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+  expect(app.shows("id:sheet-scroll >> id:question-card:q1")).toBe(false);
+  expect(app.layout("id:question-dock")?.width).toBeLessThanOrEqual(600);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([6, 6, 6, 6]);
 
   // A Tasks row is radius-12 in a radius-16 well; the More button is round; its menu radius-16 with radius-8 items.

@@ -1706,3 +1706,7 @@ merge.
 | 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
 | 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
 | 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-z7wk-M1 | desktop/app/ui.tsx | the selected Inbox row kept the 4% ink tint instead of lift | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M2 | desktop/app/ui.tsx | the selected Inbox row wore no shadow | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M3 | desktop/app/pages.tsx | the question card was not raised (no lift fill) | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M4 | desktop/app/pages.tsx | the question card was not docked under the scrolling part of the Inbox sheet | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
