@@ -45,6 +45,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.
 - The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
+- The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
