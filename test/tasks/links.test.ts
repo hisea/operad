@@ -15,7 +15,7 @@ import {
 } from "../../src/index.ts";
 import { runDoctor } from "../../src/cli/doctor.ts";
 import { TASK_OBJECT_TYPE, readTasks, saveTask } from "../../src/tasks/persistence.ts";
-import { makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { checkedTaskWritesCount, hookTaskSaves, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
   tempRoot,
@@ -806,5 +806,43 @@ describe("the chain and links a reader sees", () => {
     } finally {
       await h.stop();
     }
+  });
+});
+
+describe("the test world's link check", () => {
+  test("counts the task writes it checks in a known run", async () => {
+    const root = await tempRoot();
+    makeProject(join(root, "p"), { checks: ["true"], doneBy: "accept" });
+    const before = checkedTaskWritesCount();
+    const w = openWorld({ root });
+    try {
+      const opened = w.open("one");
+      const task = await w.reach(opened.id, (found) => found.step === "work");
+      w.project().tasks.finishWork(task.id, { commit: "c1" });
+      expect(checkedTaskWritesCount()).toBeGreaterThan(before);
+      expect(checkedTaskWritesCount()).toBeGreaterThan(0);
+      expect(linkProblem(must(w.project().tasks.get(task.id)))).toBeUndefined();
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("the hook checks a store opened by a test directly", async () => {
+    const store = openStore({ path: join(await tempRoot(), "hooked.sqlite") });
+    hookTaskSaves(store);
+    const tasks = openTasks({
+      store,
+      clock: () => 1_000,
+      newId: () => "t1",
+      projectSettings: SETTINGS,
+      queuePlaces: { q: 2, checks: 1, review: 1 },
+      agents: { agents: { fake: { sessions: 4, wallTimeSecs: 60, stallSecs: 10 } } },
+      checks: { run: () => ({ passed: true }) },
+      merge: { merge: () => ({ ok: true }) },
+    });
+    const before = checkedTaskWritesCount();
+    const opened = openWork(tasks);
+    expect(checkedTaskWritesCount()).toBeGreaterThan(before);
   });
 });

@@ -1054,6 +1054,7 @@ describe("projects rework fixes", () => {
       doneBy: "checks",
     });
     const store = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(store);
     const agent = { sessions: 10, wallTimeSecs: 100, stallSecs: 10 };
     const projects = openProjects({
       store,

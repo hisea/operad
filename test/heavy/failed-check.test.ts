@@ -12,6 +12,7 @@ import {
   projectSettingsPath,
 } from "../../src/index.ts";
 import { manualClock, type ManualClock } from "../manual-clock.ts";
+import { hookTaskSaves } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -107,6 +108,7 @@ async function makeRepo(
 
 function openRepo(repo: Repo, clock: ManualClock) {
   const store = openStore({ path: repo.storePath });
+  hookTaskSaves(store);
   const projects = openProjects({
     store,
     projectPath: repo.repo,
