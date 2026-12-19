@@ -31,6 +31,8 @@ export interface TaskLink {
   readonly commit?: string | undefined;
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string | undefined;
+  /** The task running a read-only agent link. */
+  readonly taskId?: string | undefined;
   /** When the same link was entered again after a return. */
   readonly reenteredAt?: readonly number[] | undefined;
   /** The link number a return went to. */
@@ -41,6 +43,29 @@ export interface TaskLink {
 /** The links a task has run so far, in the order they were opened. */
 export function taskLinks(task: Task): readonly TaskLink[] {
   return task.links ?? [];
+}
+
+/** The next chain link and whether a separate task runs it. */
+export function nextLinkToRun(task: Task): { readonly link: ChainLink; readonly ownTask: boolean } | undefined {
+  const chain = linkChainOf(task);
+  const work = chain.findIndex((link) => link.doer === "agent" && link.changes && !link.reviews);
+  if (work < 0) return undefined;
+  for (const link of chain.slice(0, work)) {
+    const last = taskLinks(task).findLast((item) => item.kind === link.kind);
+    if (last?.state !== "passed") return { link, ownTask: true };
+  }
+  const step = task.step;
+  const kind = step === "check" || step === "review" ? expectedLinkKind(task, step) : chain[work]?.kind;
+  const link = chain.find((item) => item.kind === kind);
+  return link === undefined ? undefined : { link, ownTask: false };
+}
+
+/** Opens a read-only link for a separate task. */
+export function beginAgentLink(task: Task, kind: string, taskId: string, at: number, commit: string): Task {
+  if (!hasTaskLinks(task)) return task;
+  const links = taskLinks(task);
+  const number = links.reduce((max, link) => Math.max(max, link.number), 0) + 1;
+  return { ...task, links: [...links, { id: `${task.id}-${number}`, number, kind, state: "open", startedAt: at, taskId, commit }] };
 }
 
 /** Only a project chain task has links; bot, review and pre-chain records do not. */

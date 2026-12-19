@@ -1653,3 +1653,5 @@ merge.
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
 | 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
 | 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
+| 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M4 | src/tasks/links.ts | reused the first link number | read-only links run in order and retries get new numbers before work |
