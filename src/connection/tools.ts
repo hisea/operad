@@ -9,6 +9,7 @@ import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import {
   acceptProjectTask,
+  approvalAsked,
   diffSummary,
   latestCheck,
   latestReview,
@@ -22,6 +23,7 @@ import {
 import type { Store } from "../store/index.ts";
 import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
+import { onlyPersonEnds } from "../tasks/person-link.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
@@ -278,6 +280,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
     task,
     (id) => project.projects.tasks.get(id)?.findings,
     (link) => project.projects.linkOutput(task, link),
+    approvalAsked(project.projects, task),
   );
   return {
     ...summaryOf(project, task),
@@ -631,7 +634,7 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
       if (task.state === "pending") {
         const yours =
           isOpener(context, task) &&
-          (task.reason !== "waiting for acceptance" || task.rules.openerAuthorised);
+          (task.reason !== "waiting for acceptance" || (task.rules.openerAuthorised && !onlyPersonEnds(task)));
         const findings = findingsOf(project.projects.tasks, task);
         items.push({
           ...summaryOf(project, task),
@@ -836,7 +839,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "accept_task",
     description:
-      "Accept a pending task you opened as done, which merges its work. Only when a person allowed its opener to, and its checks passed. A task that changed a file matching acceptByPerson is accepted only by the person, or with relayed: true when the opener relays the person's own decision.",
+      "Accept a pending task you opened as done, which merges its work. Only when a person allowed its opener to, and its checks passed. A task that changed a file matching acceptByPerson is accepted only by the person, or with relayed: true when the opener relays the person's own decision. So is a task whose chain waits for the person: read_task says on its open link what that link asks approval of, and accepting it opens the next link, or merges when it is the last.",
     inputSchema: schema(
       {
         ...TASK,

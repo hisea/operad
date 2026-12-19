@@ -5,6 +5,7 @@
 
 import { linkWithOutput } from "./exec-link.ts";
 import type { TaskLink } from "./links.ts";
+import { openPersonLink } from "./person-link.ts";
 import type { Task, TaskFinding } from "./types.ts";
 
 /** A task's chain as a reader sees it, or undefined when it has none. */
@@ -31,15 +32,18 @@ export function taskChainView(task: Task): readonly Record<string, unknown>[] | 
 /**
  * A task's links as a reader sees them, or undefined when it has no chain.
  * `findingsOf` gives a review task's findings, to show them on its link, and
- * `outputOf` the end of what an exec link wrote.
+ * `outputOf` the end of what an exec link wrote. `asked` is what the open person
+ * link asks approval of.
  */
 export function taskLinksView(
   task: Task,
   findingsOf?: (reviewTaskId: string) => readonly TaskFinding[] | undefined,
   outputOf?: (link: TaskLink) => string | undefined,
+  asked?: object,
 ): readonly Record<string, unknown>[] | undefined {
   if (task.owner.type !== "project" || task.review !== undefined) return undefined;
   const shown = outputOf === undefined ? undefined : linkWithOutput(task);
+  const asking = openPersonLink(task);
   return (task.links ?? []).map((link) => {
     const findings = link.reviewTaskId === undefined ? undefined : findingsOf?.(link.reviewTaskId);
     const logTail = link === shown ? outputOf?.(link) : undefined;
@@ -54,6 +58,7 @@ export function taskLinksView(
       ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
       ...(findings === undefined ? {} : { findings }),
       ...(logTail === undefined ? {} : { log_tail: logTail }),
+      ...(asked === undefined || link !== asking ? {} : { asks: asked }),
     };
   });
 }

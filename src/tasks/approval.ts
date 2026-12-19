@@ -40,6 +40,25 @@ export function approvalWentStale(task: Task, now: number, commit: string): Task
   return askPersonAgain(withCommit(task, commit), now);
 }
 
+/**
+ * The text the person reads before they approve: the result of the nearest link
+ * before that has one. A review's is in the review task, which `resultOf` reads;
+ * commands and persons leave none.
+ */
+export function resultToApprove(
+  task: Task,
+  resultOf: (reviewTaskId: string) => string | undefined,
+): string | undefined {
+  for (const link of linkChainOf(task).slice(0, task.chainRun?.position ?? 0).reverse()) {
+    if (link.doer !== "agent") continue;
+    if (!link.reviews) return task.result;
+    const id = taskLinks(task).findLast((item) => item.kind === link.kind)?.reviewTaskId;
+    const result = id === undefined ? undefined : resultOf(id);
+    if (result !== undefined) return result;
+  }
+  return undefined;
+}
+
 /** The person's last approval in a chain before now, which names the commit they saw. */
 export function previousApproval(task: Task): TaskLink | undefined {
   const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));

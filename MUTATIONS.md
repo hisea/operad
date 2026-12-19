@@ -2015,3 +2015,7 @@ merge.
 | 261219-c6j7-M5 | src/tasks/approval.ts | an approved commit that no link made kept the revision the checks passed on | a person link > approved on a commit no link made is a new revision, which no check has passed |
 | 261219-c6j7-M6 | src/tasks/chain-run.ts | a reply at a person link with no agent link before it did not keep it waiting | a chain at a person link > a person link before any work waits first, and a reply there is for the first agent link |
 | 261219-c6j7-M7 | src/projects/merge.ts | merged a commit that came after the person's approval | an approval no longer holds > after a new commit that came before the merge: the person is asked about that one |
+| 261219-c6j7-M8 | src/projects/approval.ts | listed every file since main although the person had approved before | an open person link > says the result before it, the commit, and the files changed since main and then since the last approval |
+| 261219-c6j7-M9 | src/projects/approval.ts | listed the files a merge of main brought into the branch | an open person link > says the result before it, the commit, and the files changed since main and then since the last approval |
+| 261219-c6j7-M10 | src/tasks/approval.ts | gave the agent's result although a review came after it | the text the person reads > is the review's when the review is nearest |
+| 261219-c6j7-M11 | src/connection/tools.ts | told an authorised opener that a chain at a person link waits for them | an open person link > waits for the person in the inbox, and the opener only relays the decision |

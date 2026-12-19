@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src/index.ts";
-import { approvalIsStale, approvalWentStale, personApproved, previousApproval } from "../../src/tasks/approval.ts";
+import { approvalIsStale, approvalWentStale, personApproved, previousApproval, resultToApprove } from "../../src/tasks/approval.ts";
 import { atCheckAgain, linkPassed, replyReturn, withoutCheck } from "../../src/tasks/chain-run.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink } from "../../src/tasks/person-link.ts";
 
@@ -96,6 +96,23 @@ describe("a person link", () => {
     expect(after).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
     expect(after?.chainRun).toEqual({ position: 0, rounds: 0, news: 1 });
     expect(after === undefined ? undefined : openPersonLink(after)?.number).toBe(1);
+  });
+});
+
+describe("the text the person reads", () => {
+  const review: ChainLink = { ...code, kind: "review", changes: false, reviews: true };
+  const read: TaskLink = { ...link(2, "review", "passed"), reviewTaskId: "r" };
+  const resultOf = (id: string) => (id === "r" ? "No findings." : undefined);
+
+  test("is the agent's, past commands that leave none, and before any work there is none", () => {
+    const after = standing([code, check, look], 2, [link(1, "code", "passed"), link(2, "check", "passed"), link(3, "look", "open")], { result: "Written." });
+    expect(resultToApprove(after, resultOf)).toBe("Written.");
+    expect(resultToApprove(standing([look, code], 0, [link(1, "look", "open")]), resultOf)).toBeUndefined();
+  });
+
+  test("is the review's when the review is nearest", () => {
+    const after = standing([code, review, look], 2, [link(1, "code", "passed"), read, link(3, "look", "open")], { result: "Written." });
+    expect(resultToApprove(after, resultOf)).toBe("No findings.");
   });
 });
 
