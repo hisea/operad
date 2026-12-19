@@ -156,6 +156,13 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
     loosens: (before, after) => before.review !== undefined && after.review === undefined,
   },
   {
+    id: "review-added",
+    setting: "review",
+    rule: "a project whose tasks wait to be accepted gets a review, and a clean review merges by itself",
+    loosens: (before, after) =>
+      before.review === undefined && after.review !== undefined && before.doneBy !== "checks",
+  },
+  {
     id: "review-rounds",
     setting: "review.rounds",
     rule: "the rounds with major findings are raised",
@@ -163,13 +170,6 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
       before.review !== undefined &&
       after.review !== undefined &&
       after.review.rounds > before.review.rounds,
-  },
-  {
-    id: "review-acceptWhenClean",
-    setting: "review.acceptWhenClean",
-    rule: "false or absent becomes true",
-    loosens: (before, after) =>
-      before.review?.acceptWhenClean !== true && after.review?.acceptWhenClean === true,
   },
   {
     id: "chain-person-and-review-links",

@@ -52,7 +52,7 @@ export interface SettingsView {
   readonly checks: readonly CheckCommand[];
   readonly merged_check: { readonly commands: readonly CheckCommand[]; readonly batch: number };
   readonly prepare: readonly string[];
-  readonly review?: { readonly queue: string; readonly rounds: number; readonly accept_when_clean: boolean };
+  readonly review?: { readonly queue: string; readonly rounds: number };
   readonly done_by: string;
   readonly opener_may_accept: boolean;
   readonly accept_by_person: readonly string[];
@@ -115,11 +115,7 @@ export function projectSettingsView(settings: ProjectSettings): SettingsView {
     ...(settings.review === undefined
       ? {}
       : {
-          review: {
-            queue: settings.review.queue,
-            rounds: settings.review.rounds,
-            accept_when_clean: settings.review.acceptWhenClean,
-          },
+          review: { queue: settings.review.queue, rounds: settings.review.rounds },
         }),
     done_by: settings.doneBy ?? "accept",
     opener_may_accept: settings.openerMayAccept === true,

@@ -40,7 +40,7 @@ describe("project settings", () => {
     expect(Object.keys(schema.properties)).toContain("acceptByPerson");
   });
 
-  test("acceptByPerson globs and review.acceptWhenClean validate and fill defaults", () => {
+  test("acceptByPerson globs validate, and review fills its defaults and drops acceptWhenClean", () => {
     const settings = validateProjectSettings({
       review: { queue: "default", acceptWhenClean: true },
       acceptByPerson: ["src/platform/**", "docs/*.md"],
@@ -48,14 +48,12 @@ describe("project settings", () => {
     expect(settings.review).toEqual({
       queue: "default",
       rounds: 2,
-      acceptWhenClean: true,
     });
     expect(settings.acceptByPerson).toEqual(["src/platform/**", "docs/*.md"]);
     expect(validateProjectSettings({}).acceptByPerson).toEqual([]);
     expect(validateProjectSettings({ review: { queue: "default" } }).review).toEqual({
       queue: "default",
       rounds: 2,
-      acceptWhenClean: false,
     });
     expect(() => validateProjectSettings({ acceptByPerson: "src/**" })).toThrow(
       /acceptByPerson/,

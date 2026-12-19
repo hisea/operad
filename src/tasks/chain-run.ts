@@ -10,6 +10,7 @@ import { TaskStateError } from "./errors.ts";
 import {
   beginAgentLink,
   beginCheckLink,
+  beginReviewLink,
   endOpenLink,
   linkChainOf,
   ownLinkPosition,
@@ -20,7 +21,7 @@ import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
 
-/** The reason a task shows while its review opens, or while its chain's end is decided. */
+/** The reason a task shows while its chain's end is decided. */
 const WAITING = "waiting for acceptance";
 
 const NO_PLACE = { agent: undefined, mergingRevision: undefined } as const;
@@ -88,10 +89,38 @@ export function hasReviewLink(task: Task): boolean {
   return linkChainOf(task).some((link) => link.reviews);
 }
 
-/** Whether the chain's end merges with nobody accepting it: its done rule, or a clean review. */
+/** Whether the chain's end merges with nobody accepting it: its done rule, or a clean review in a project that has reviews. */
 export function endsByItself(task: Task, settings: ProjectSettings): boolean {
   if (task.rules.doneBy === "checks") return true;
-  return hasReviewLink(task) && settings.review?.acceptWhenClean === true;
+  return hasReviewLink(task) && settings.review !== undefined;
+}
+
+/** The chain in review at the review link it stands at; the runner opens the review's own task. */
+function enterReview(task: Task, now: number): Task {
+  return beginReviewLink(
+    {
+      ...task,
+      ...NO_PLACE,
+      state: "working",
+      step: "review",
+      reason: undefined,
+      agentModel: undefined,
+      updatedAt: now,
+    },
+    now,
+  );
+}
+
+/**
+ * A waiting chain back at its review, for a review asked for by hand: a new
+ * link. Undefined when the chain has no review or has not come to it.
+ */
+export function reviewAgain(task: Task, now: number): Task | undefined {
+  const run = task.chainRun;
+  if (run === undefined || task.state !== "pending" || task.changed !== true) return undefined;
+  const position = linkChainOf(task).findIndex((link) => link.reviews);
+  if (position < 0 || run.position < position) return undefined;
+  return enterReview({ ...task, chainRun: { ...run, position } }, now);
 }
 
 /** The chain moved to the link after the one that passed, in the same record. */
@@ -112,9 +141,8 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
   if (link === undefined && moved.changed !== true) {
     return { ...moved, state: "done", step: undefined, changed: false, result: moved.result ?? "" };
   }
-  if (link === undefined || link.reviews) {
-    return { ...moved, state: "pending", step: undefined, reason: WAITING };
-  }
+  if (link === undefined) return { ...moved, state: "pending", step: undefined, reason: WAITING };
+  if (link.reviews) return enterReview(moved, now);
   if (link.doer === "exec") {
     return beginCheckLink({ ...moved, state: "working", step: "check" }, now);
   }
@@ -284,6 +312,7 @@ export function atCheckAgain(task: Task): Task | undefined {
 /** A chain with no check of its own whose checks changed: a merge that started is decided anew. */
 export function withoutCheck(task: Task, wasAccepted: boolean, now: number): Task {
   if (!wasAccepted) return task;
+  if (currentLink(task)?.reviews === true) return enterReview(task, now);
   return { ...task, state: "pending", step: undefined, reason: WAITING, updatedAt: now };
 }
 

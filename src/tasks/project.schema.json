@@ -239,7 +239,7 @@
     "review": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Automatic reviews: when a task that changed code passes its checks, the server opens its review in this queue.",
+      "description": "Automatic reviews: when a task that changed code passes its checks, the server opens its review in this queue, and merges the task when the review has no critical or major finding and no changed file matches acceptByPerson.",
       "properties": {
         "queue": {
           "type": "string",
@@ -251,11 +251,6 @@
           "minimum": 1,
           "default": 2,
           "description": "How many rounds with major findings the server sends back before the task waits in the inbox."
-        },
-        "acceptWhenClean": {
-          "type": "boolean",
-          "default": false,
-          "description": "Whether the server accepts a reviewed task when its review has no critical or major finding and no changed file matches acceptByPerson."
         }
       },
       "required": [
