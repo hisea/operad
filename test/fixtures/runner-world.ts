@@ -12,9 +12,37 @@ import {
   type AgentsSettings,
   type Clock,
   type FakeSession,
+  linkProblem,
   type Store,
   type Task,
 } from "../../src/index.ts";
+import { readTask } from "../../src/tasks/persistence.ts";
+
+let checkedTaskWrites = 0;
+
+/** How many task writes this process checked through `hookTaskSaves`. */
+export function checkedTaskWritesCount(): number {
+  return checkedTaskWrites;
+}
+
+/** Checks every task a test stores against its state and step. */
+export function hookTaskSaves(store: Store): void {
+  const put = store.put.bind(store);
+  store.put = (type, id, data, cause) => {
+    const result = put(type, id, data, cause);
+    if (type === "task") {
+      const task = readTask(store, id);
+      if (task !== undefined) {
+        checkedTaskWrites += 1;
+        const problem = linkProblem(task);
+        if (problem !== undefined) {
+          throw new Error(`task link check after ${cause}: ${problem}`);
+        }
+      }
+    }
+    return result;
+  };
+}
 
 export function git(cwd: string, args: readonly string[]): string {
   const result = Bun.spawnSync({
@@ -115,6 +143,7 @@ export function openWorld(options: WorldOptions) {
     path: join(options.root, "store.sqlite"),
     ...(options.follow === false ? { follow: false } : {}),
   });
+  hookTaskSaves(store);
   const adapter = new AwaitedAdapter("fake");
   const names = options.projects ?? ["p"];
   const agents = options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } };

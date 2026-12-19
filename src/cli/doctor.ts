@@ -23,8 +23,10 @@ import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
 import { messageOf } from "../platform/support.ts";
-import { SCHEMA_VERSION } from "../store/index.ts";
+import { openStore, SCHEMA_VERSION } from "../store/index.ts";
 import { expandChain } from "../tasks/chain.ts";
+import { linkProblem } from "../tasks/link-check.ts";
+import { readTasks } from "../tasks/persistence.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
 import { countKeptTrees } from "../projects/cleanup.ts";
 import { checkProjectBriefs } from "../projects/brief.ts";
@@ -178,6 +180,32 @@ async function tailnetLine(
   return { ok: true, check: "tailnet", detail: "off" };
 }
 
+
+function checkTaskLinks(home: string): DoctorLine {
+  const path = storePath(home);
+  if (!existsSync(path)) return { ok: true, check: "tasks", detail: "none yet; the first serve makes it" };
+  let store: ReturnType<typeof openStore> | undefined;
+  try {
+    store = openStore({ path });
+    const open = readTasks(store).filter((task) => task.state !== "done" && task.state !== "closed");
+    for (const task of open) {
+      const problem = linkProblem(task);
+      if (problem !== undefined) {
+        return { ok: false, check: "tasks", detail: `task ${task.id}: ${problem}` };
+      }
+    }
+    return {
+      ok: true,
+      check: "tasks",
+      detail: open.length === 0 ? "no open tasks" : `${open.length} open task(s) consistent`,
+    };
+  } catch (error) {
+    return { ok: false, check: "tasks", detail: `task links cannot be read: ${messageOf(error)}` };
+  } finally {
+    store?.close();
+  }
+}
+
 export async function runDoctor(options: DoctorOptions): Promise<readonly DoctorLine[]> {
   const { home } = options;
   const lines: DoctorLine[] = [];
@@ -187,6 +215,7 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   add(true, "home", isFolder ? home : `${home} does not exist yet; serve makes it`);
 
   lines.push(checkStore(home));
+  lines.push(checkTaskLinks(home));
 
   const agents = await readAgentsSettings(home);
   add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);

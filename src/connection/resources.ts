@@ -19,6 +19,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
+import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { tailnetLoginItem } from "./tailnet/index.ts";
 import {
@@ -468,6 +469,8 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const review = reviewView(tasks, task);
   return {
     ...taskSummary(tasks, task),
+    ...optional("chain", taskChainView(task)),
+    ...optional("links", taskLinksView(task)),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
     doneBy: task.rules.doneBy,
@@ -521,6 +524,7 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
   const queue = text(given.queue);
   const done = given.done === "accept" || given.done === "checks" ? given.done : undefined;
   const model = text(given.model);
+  const kind = text(given.kind);
   // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
   const chat = projectChatId(project.id);
   await ensureOwnChat(options, chat, { kind: "project", project });
@@ -531,6 +535,7 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
     title: String(given.title),
     message: String(given.text),
     ...optional("model", model),
+    ...optional("kind", kind),
     rules: {
       ...optional("after", after),
       ...optional("queue", queue),

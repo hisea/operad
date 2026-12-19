@@ -4,6 +4,7 @@
  * optional per-task then override expand to the links a runner can follow.
  */
 
+import { TaskRuleError } from "./errors.ts";
 import {
   ProjectSettingsError,
   type CheckCommand,
@@ -43,6 +44,9 @@ export interface GeneratedDefaultChain {
 export const GENERATED_DEFAULT_FIRST_KIND = "code";
 export const GENERATED_WORK_BRIEF = "work.md";
 export const GENERATED_REVIEW_BRIEF = "review.md";
+
+/** The line that refuses a chain the runner does not follow yet. */
+export const KINDS_BEYOND_DEFAULT = "kinds beyond the default are not run yet";
 
 /**
  * Present behaviour the generated default chain cannot express yet: the input
@@ -310,7 +314,52 @@ export function expandChain(
   return names.map((name) => linkOfKind(name, requireKind(kinds, name)));
 }
 
-/** Aliases for the chain expansion. */
-export const taskChain = expandChain;
-export const expandTaskChain = expandChain;
-export const chainForTask = expandChain;
+function commandKey(command: CheckCommand): string {
+  return typeof command === "string" ? command : JSON.stringify(command);
+}
+
+/** Whether two expanded chains are the same list of links. */
+export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((link, index) => {
+    const other = right[index];
+    if (other === undefined) return false;
+    const leftCommands = link.commands ?? [];
+    const rightCommands = other.commands ?? [];
+    return (
+      link.kind === other.kind &&
+      link.doer === other.doer &&
+      link.queue === other.queue &&
+      link.brief === other.brief &&
+      link.changes === other.changes &&
+      link.reviews === other.reviews &&
+      link.commit === other.commit &&
+      leftCommands.length === rightCommands.length &&
+      leftCommands.every((command, at) => commandKey(command) === commandKey(rightCommands[at] ?? ""))
+    );
+  });
+}
+
+/**
+ * The chain stored when a project task opens. Anything but the generated
+ * default is refused: the runner does not follow it yet.
+ */
+export function openingChain(
+  settings: ProjectSettings,
+  kind: string | undefined,
+  taskQueue: string,
+): readonly ChainLink[] {
+  const generated = generatedDefaultChain(settings, taskQueue).links;
+  if (settings.kinds === undefined) {
+    if (kind === undefined || kind === GENERATED_DEFAULT_FIRST_KIND) return generated;
+  }
+  let expanded: readonly ChainLink[];
+  try {
+    expanded = expandChain(settings, kind, undefined, taskQueue);
+  } catch (error) {
+    if (error instanceof ProjectSettingsError) throw new TaskRuleError(error.message);
+    throw error;
+  }
+  if (!chainEqual(expanded, generated)) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+  return expanded;
+}

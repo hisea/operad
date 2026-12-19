@@ -27,6 +27,24 @@ import {
   TaskStartRefusedError,
   TaskStateError,
 } from "./errors.ts";
+import {
+  beginCheckLink,
+  beginRestoredReviewLink,
+  beginReviewLink,
+  beginStepLink,
+  beginWorkLink,
+  chainForNewTask,
+  endOpenLink,
+  latestAutomaticReviewOf,
+  linkFailedCheck,
+  newerTask,
+  recheckLinks,
+  replyLinks,
+  restartedTaskLinks,
+  reviewRestoredWait,
+  reviewWaitEnd,
+  waitingForReview,
+} from "./links.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -194,29 +212,6 @@ function isOpenReview(task: Task | undefined): boolean {
   );
 }
 
-function latestAutomaticReviewOf(
-  tasks: Iterable<Task>,
-  taskId: string,
-): Task | undefined {
-  let latest: Task | undefined;
-  for (const candidate of tasks) {
-    if (candidate.review?.of !== taskId || candidate.reviewAutomatic !== true) continue;
-    if (latest === undefined || newerTask(candidate, latest)) latest = candidate;
-  }
-  return latest;
-}
-
-function waitingForReview(task: Task, now: number, reason: string): Task {
-  return changeTask(task, now, {
-    state: "pending",
-    step: undefined,
-    reason,
-    agent: undefined,
-    agentModel: undefined,
-    mergingRevision: undefined,
-  });
-}
-
 function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
   const closed: string[] = [];
   for (const id of task.rules.after) {
@@ -286,16 +281,6 @@ function isProjectSettings(value: unknown): value is ProjectSettings {
 
 function queueOrderKey(task: Task): string {
   return `${task.owner.type}:${task.owner.id}\u0000${task.rules.queue}`;
-}
-
-function newerTask(candidate: Task, latest: Task): boolean {
-  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
-    return candidate.createdOrder > latest.createdOrder;
-  }
-  if (candidate.createdAt !== latest.createdAt) {
-    return candidate.createdAt > latest.createdAt;
-  }
-  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
 }
 
 function compareQueueTasks(left: Task, right: Task): number {
@@ -400,6 +385,9 @@ class TaskService implements Tasks {
     this.homeAgents = this.agentSettingsFrom(options);
     this.limiter =
       providedLimiter ?? new AgentLimiter({ settings: this.homeAgents });
+    for (const task of restartedTaskLinks(taskMap(this.store), this.clock)) {
+      saveTask(this.store, task, "tasks:link-restart");
+    }
     this.restoreReviewStates();
     this.reconcileWorkingAgents();
   }
@@ -426,35 +414,25 @@ class TaskService implements Tasks {
         task.reason === "waiting for acceptance" &&
         isOpenReview(latest)
       ) {
-        changed.set(
-          task.id,
-          changeTask(task, now, {
-            state: "working",
-            step: "review",
-            reason: undefined,
-            agent: undefined,
-            agentModel: undefined,
-            mergingRevision: undefined,
-          }),
-        );
+        changed.set(task.id, beginRestoredReviewLink(task, now, latest));
         continue;
       }
       if (task.state !== "working" || task.step !== "review") continue;
       if (latest === undefined) {
-        changed.set(task.id, waitingForReview(task, now, "review could not be opened"));
+        changed.set(task.id, reviewRestoredWait(task, now, "review could not be opened", latest));
         continue;
       }
       if (latest.state === "closed") {
-        changed.set(task.id, waitingForReview(task, now, "the review was closed"));
+        changed.set(task.id, reviewRestoredWait(task, now, "the review was closed", latest));
         continue;
       }
       if (latest.state === "pending") {
         const why = latest.reason === undefined ? "the review stopped" : oneLine(latest.reason);
-        changed.set(task.id, waitingForReview(task, now, `review failed: ${why}`));
+        changed.set(task.id, reviewRestoredWait(task, now, `review failed: ${why}`, latest));
         continue;
       }
       if (latest.state === "done" && latest.reviewCancelled === true) {
-        changed.set(task.id, waitingForReview(task, now, "waiting for acceptance"));
+        changed.set(task.id, reviewRestoredWait(task, now, "waiting for acceptance", latest));
       }
     }
     for (const task of changed.values()) {
@@ -680,6 +658,7 @@ class TaskService implements Tasks {
     }
     assertAfterExists(rules.after, (dep) => map.has(dep));
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
+    const chain = chainForNewTask(input, settings, rules);
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
@@ -720,6 +699,7 @@ class TaskService implements Tasks {
       ...(internal.proposed === true ? { proposed: true } : {}),
       ...(internal.localOnly === true ? { localOnly: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
+      ...(chain === undefined ? {} : { chain }),
     };
     const initial =
       internal.proposed === true
@@ -880,7 +860,11 @@ class TaskService implements Tasks {
         changed.state === "working" &&
         (changed.step === "check" || changed.step === "merge")
       ) {
-        changed = changeTask(invalidated, now, { step: "check", reason: undefined });
+        const ended = endOpenLink(invalidated, now, "stoppedByPerson");
+        changed = beginCheckLink(
+          changeTask(ended, now, { step: "check", reason: undefined }),
+          now,
+        );
       } else if (changed.state === "queued") {
         const waitingAtCheck =
           changed.head > 0 && (changed.accepted || changed.step === "check");
@@ -1031,7 +1015,7 @@ class TaskService implements Tasks {
       task.state === "pending"
         ? this.checkAgain(task, invalidated, map, now, "checks run again")
         : changeTask(invalidated, now, { step: "check", reason: undefined });
-    const saved = saveTask(this.store, next, "tasks:recheck");
+    const saved = saveTask(this.store, recheckLinks(task, next, now), "tasks:recheck");
     if (saved.state !== "working") this.leaveWorking(id);
     return saved;
   }
@@ -1147,13 +1131,18 @@ class TaskService implements Tasks {
     if (task.state === "working" && task.step === "review") {
       // A review holds no place and no agent: a reply returns the task to its queue.
       const map = taskMap(this.store);
-      const queued = changeTask(withMessage, now, {
-        state: "queued",
-        step: undefined,
-        reason: undefined,
-        agent: undefined,
-        mergingRevision: undefined,
-      });
+      const queued = replyLinks(
+        task,
+        changeTask(withMessage, now, {
+          state: "queued",
+          step: undefined,
+          reason: undefined,
+          agent: undefined,
+          mergingRevision: undefined,
+        }),
+        now,
+        fromPersonOrOpener,
+      );
       const next = this.refreshDependencyState(queued, map, now);
       const saved = saveTask(this.store, next, "tasks:reply");
       this.leaveWorking(id);
@@ -1179,7 +1168,7 @@ class TaskService implements Tasks {
     if (task.state === "working") {
       this.stopTaskSession(id);
       const preparing = task.step === "prepare" || task.prepareAgain === true;
-      const next = changeTask(withMessage, now, {
+      const moved = changeTask(withMessage, now, {
         state: "working",
         step: preparing ? "prepare" : "work",
         reason: undefined,
@@ -1191,7 +1180,7 @@ class TaskService implements Tasks {
             }
           : { prepareCancelled: undefined }),
       });
-      return saveTask(this.store, next, "tasks:reply");
+      return saveTask(this.store, replyLinks(task, moved, now, true), "tasks:reply");
     }
     // Pending with an earlier task closed: go on without those closed tasks.
     const map = taskMap(this.store);
@@ -1233,7 +1222,8 @@ class TaskService implements Tasks {
     clearCheckWait(this.store, id);
     this.abortActive(id);
     const now = this.clock();
-    const closed = changeTask(task, now, {
+    const ended = endOpenLink(task, now, "stoppedByPerson");
+    const closed = changeTask(ended, now, {
       state: "closed",
       reason: undefined,
       step: undefined,
@@ -1256,7 +1246,7 @@ class TaskService implements Tasks {
       const closedIds = unwaivedClosedAfter(candidate, map);
       if (closedIds.length === 0) continue;
       if (candidate.state === "working") this.abortActive(candidate.id);
-      const next = changeTask(candidate, now, {
+      const next = changeTask(endOpenLink(candidate, now, "stoppedByPerson"), now, {
         state: "pending",
         reason: closedReason(candidate, closedIds),
         step: undefined,
@@ -1361,7 +1351,7 @@ class TaskService implements Tasks {
     const preparing = step === "prepare";
     this.leaveWorking(task.id);
     const acquired = merging ? undefined : this.acquireAgent(task);
-    return changeTask(task, now, {
+    const next = changeTask(task, now, {
       state: "working",
       step,
       reason,
@@ -1376,6 +1366,7 @@ class TaskService implements Tasks {
         ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined }
         : { prepareCancelled: undefined }),
     });
+    return beginStepLink(next, now, step);
   }
 
   start(id: string, options: StartOptions = {}): Task {
@@ -1649,7 +1640,7 @@ class TaskService implements Tasks {
       prepareCancelled: undefined,
       prepareAgain: undefined,
     });
-    return saveTask(this.store, next, "tasks:prepared");
+    return saveTask(this.store, beginWorkLink(next, now), "tasks:prepared");
   }
 
   prepareNothingToDo(id: string, answer: string, run?: number): Task {
@@ -1709,7 +1700,7 @@ class TaskService implements Tasks {
       prepareAgain: true,
       messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
-    return saveTask(this.store, next, "tasks:prepare-conflict");
+    return saveTask(this.store, beginWorkLink(next, now), "tasks:prepare-conflict");
   }
 
   restartPrepare(id: string): Task {
@@ -1718,7 +1709,7 @@ class TaskService implements Tasks {
       throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
     }
     const now = this.clock();
-    const next = changeTask(task, now, {
+    const next = changeTask(endOpenLink(task, now, "stoppedByPerson"), now, {
       step: "prepare",
       reason: undefined,
       mergingRevision: undefined,
@@ -1731,7 +1722,10 @@ class TaskService implements Tasks {
   finishWork(id: string, result: WorkResult = {}): Task {
     const task = this.requireWorkingStep(id, "work");
     const now = this.clock();
-    const next = changeTask(task, now, {
+    const ended = endOpenLink(task, now, "passed", {
+      ...(result.commit === undefined ? {} : { commit: result.commit }),
+    });
+    const next = changeTask(beginCheckLink(ended, now), now, {
       head: task.head + 1,
       unworked: undefined,
       step: "check",
@@ -1811,11 +1805,11 @@ class TaskService implements Tasks {
     ) {
       return current;
     }
-    if (result.passed) return this.applyCheckPassed(current, result.changed);
+    if (result.passed) return this.applyCheckPassed(current, result.changed, result.commit);
     if (result.waitForPerson === true) {
-      return this.applyCheckWaiting(current, result.reason ?? "checks failed");
+      return this.applyCheckWaiting(current, result.reason ?? "checks failed", result.commit);
     }
-    return this.applyCheckFailed(current, result.reason ?? "checks failed");
+    return this.applyCheckFailed(current, result.reason ?? "checks failed", result.commit);
   }
 
   accept(id: string, by: TaskAcceptActor, options: AcceptOptions = {}): Task {
@@ -1876,7 +1870,8 @@ class TaskService implements Tasks {
     }
     this.assertDependenciesDone(task);
     const now = this.clock();
-    const accepted = changeTask(task, now, {
+    const ended = endOpenLink(task, now, by === "server" ? "passed" : "stoppedByPerson");
+    const accepted = changeTask(ended, now, {
       accepted: true,
       acceptedBy: by,
       reason: undefined,
@@ -1987,7 +1982,7 @@ class TaskService implements Tasks {
         messages: [...task.messages, { text, time: now }],
       });
     }
-    const next = changeTask(task, now, {
+    const next = changeTask(endOpenLink(task, now, "failed"), now, {
       state: "pending",
       step: undefined,
       reason: text,
@@ -2051,13 +2046,18 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:review-findings");
   }
 
-  reviewStarted(id: string): Task {
+  reviewStarted(id: string, reviewTaskId?: string): Task {
     const task = this.requireTask(id);
     if (task.state === "working" && task.step === "review") return task;
     if (task.state !== "pending" || task.reason !== "waiting for acceptance") {
       throw new TaskStateError(`task "${id}" is not waiting for acceptance`);
     }
-    const next = changeTask(task, this.clock(), {
+    const now = this.clock();
+    const map = taskMap(this.store);
+    const latest = latestAutomaticReviewOf(map.values(), id);
+    const reviewId = reviewTaskId ?? latest?.id;
+    const reviewCommit = reviewId === undefined ? undefined : map.get(reviewId)?.review?.commit;
+    const next = changeTask(task, now, {
       state: "working",
       step: "review",
       reason: undefined,
@@ -2065,7 +2065,11 @@ class TaskService implements Tasks {
       agentModel: undefined,
       mergingRevision: undefined,
     });
-    const saved = saveTask(this.store, next, "tasks:review-started");
+    const saved = saveTask(
+      this.store,
+      beginReviewLink(next, now, reviewId, reviewCommit),
+      "tasks:review-started",
+    );
     this.leaveWorking(id);
     return saved;
   }
@@ -2075,7 +2079,11 @@ class TaskService implements Tasks {
     const text = requireText(reason, "reason");
     if (task.state === "working" && task.step === "review") {
       const next = waitingForReview(task, this.clock(), text);
-      const saved = saveTask(this.store, next, "tasks:review-wait");
+      const saved = saveTask(
+        this.store,
+        endOpenLink(next, this.clock(), reviewWaitEnd(text)),
+        "tasks:review-wait",
+      );
       this.leaveWorking(id);
       return saved;
     }
@@ -2182,10 +2190,13 @@ class TaskService implements Tasks {
     return this.mergeConflicted(id, result.conflict, revision);
   }
 
-  private applyCheckPassed(task: Task, changedByCheck?: boolean): Task {
+  private applyCheckPassed(task: Task, changedByCheck?: boolean, commit?: string): Task {
     clearCheckWait(this.store, task.id);
     const now = this.clock();
-    const passed = changeTask(task, now, {
+    const ended = endOpenLink(task, now, "passed", {
+      ...(commit === undefined ? {} : { commit }),
+    });
+    const passed = changeTask(ended, now, {
       checked: task.head,
       fails: 0,
       lastFailure: undefined,
@@ -2246,10 +2257,13 @@ class TaskService implements Tasks {
     return saved;
   }
 
-  private applyCheckWaiting(task: Task, reason: string): Task {
+  private applyCheckWaiting(task: Task, reason: string, commit?: string): Task {
     const failure = requireText(reason, "check failure reason");
     const now = this.clock();
-    const next = changeTask(task, now, {
+    const ended = endOpenLink(task, now, "failed", {
+      ...(commit === undefined ? {} : { commit }),
+    });
+    const next = changeTask(ended, now, {
       state: "pending",
       step: undefined,
       reason: failure,
@@ -2262,7 +2276,7 @@ class TaskService implements Tasks {
     return saved;
   }
 
-  private applyCheckFailed(task: Task, reason: string): Task {
+  private applyCheckFailed(task: Task, reason: string, commit?: string): Task {
     clearCheckWait(this.store, task.id);
     const failure = requireText(reason, "check failure reason");
     const now = this.clock();
@@ -2281,7 +2295,11 @@ class TaskService implements Tasks {
         agent: undefined,
         mergingRevision: undefined,
       });
-      const saved = saveTask(this.store, next, "tasks:check-failed");
+      const saved = saveTask(
+        this.store,
+        linkFailedCheck(task, next, now, commit),
+        "tasks:check-failed",
+      );
       this.leaveWorking(task.id);
       return saved;
     }
@@ -2293,7 +2311,11 @@ class TaskService implements Tasks {
       mergingRevision: undefined,
       ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
     });
-    return saveTask(this.store, next, "tasks:check-failed");
+    return saveTask(
+      this.store,
+      linkFailedCheck(task, next, now, commit),
+      "tasks:check-failed",
+    );
   }
 
   private refreshDependencyState(

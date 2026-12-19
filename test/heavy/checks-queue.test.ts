@@ -15,7 +15,7 @@ import {
   releaseCheckPlace,
   type Clock,
 } from "../../src/index.ts";
-import { commitFile, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
+import { commitFile, hookTaskSaves, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
   manualClock,
@@ -84,6 +84,7 @@ function openRepo(
   options: { readonly timerClock?: Clock } = {},
 ) {
   const store = openStore({ path: join(root, "store.sqlite") });
+  hookTaskSaves(store);
   const projects = openProjects({
     store,
     projectPath: repo,

@@ -21,6 +21,7 @@ import type { Store } from "../store/index.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
+import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
 import type { SessionGrant } from "./tokens.ts";
 
@@ -272,6 +273,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const review = reviewView(project.projects.tasks, task);
   return {
     ...summaryOf(project, task),
+    ...(taskChainView(task) === undefined ? {} : { chain: taskChainView(task) }),
+    ...(taskLinksView(task) === undefined ? {} : { links: taskLinksView(task) }),
     opened_by_you: isOpener(context, task),
     rules: {
       after: task.rules.after,
@@ -340,6 +343,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
   const queue = optionalText(args.queue);
   const checks = list(args.checks);
   const model = optionalText(args.model);
+  const kind = optionalText(args.kind);
   const task = project.projects.openTask({
     owner: { type: "project", id: project.id },
     opener: { type: "session", id: context.grant.session },
@@ -347,6 +351,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
     message: text(args.text),
     sender: sessionSender(context),
     ...(model === undefined ? {} : { model }),
+    ...(kind === undefined ? {} : { kind }),
     rules: {
       ...(after === undefined ? {} : { after }),
       ...(queue === undefined ? {} : { queue }),
@@ -721,6 +726,9 @@ export const TOOLS: readonly ToolDefinition[] = [
         queue: string("The queue of the task. Omit to use the default queue."),
         model: string(
           "A model the task's queue allows. Omit to use the queue's default for whichever agent takes the task.",
+        ),
+        kind: string(
+          "The kind the task starts with. Omit for the project's default. A kind other than the default is not run yet.",
         ),
         done: string(
           'How the task becomes done: "accept" waits to be accepted; "checks" is done once the checks pass, when the project allows that.',

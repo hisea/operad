@@ -21,7 +21,7 @@ import {
 import { operadClient } from "../../desktop/src/api/operad-api.ts";
 import type { Fixture } from "../connection/support.ts";
 import { listen, ok, refused } from "../connection/support.ts";
-import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { commitFile, git, hookTaskSaves, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -2428,6 +2428,7 @@ describe("automatic review", () => {
     const read = readProjectSettingsSync(folder);
     if (!read.ok) throw new Error(read.message);
     const store = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(store);
     const tasks = openTasks({
       store,
       projectSettings: read.settings,

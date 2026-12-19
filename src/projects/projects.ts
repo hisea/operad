@@ -771,6 +771,7 @@ export function openProjectTask(
       ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
       ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
       ...(input.model === undefined ? {} : { model: input.model }),
+      ...(input.kind === undefined ? {} : { kind: input.kind }),
       owner: input.owner,
       opener: input.opener,
       message: input.message,

@@ -12,7 +12,7 @@ import {
 } from "../../src/index.ts";
 import { assistant, fakeSpawn, result, SESSION, systemInit } from "../agents/claude/fake-claude.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
-import { makeProject, until } from "../fixtures/runner-world.ts";
+import { hookTaskSaves, makeProject, until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -61,6 +61,7 @@ describe("a background run", () => {
       ),
     });
     const store = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(store);
     const home = join(root, "home");
     const agents = {
       agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
@@ -151,6 +152,7 @@ describe("a background run", () => {
         ),
       });
       const store = openStore({ path: join(root, "store.sqlite") });
+      hookTaskSaves(store);
       const home = join(root, "home");
       const agents = {
         agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },

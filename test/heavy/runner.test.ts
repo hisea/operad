@@ -20,6 +20,7 @@ import {
 import {
   commitFile,
   git,
+  hookTaskSaves,
   makeProject,
   openWorld,
   type WorldOptions,
@@ -675,6 +676,7 @@ describe("after the server is stopped", () => {
     });
     const home = join(root, "home");
     const setupStore = openStore({ path: join(root, "store.sqlite") });
+    hookTaskSaves(setupStore);
     const projects = openProjects({ store: setupStore, projectPath: folder, home });
     let firstId = "";
     let secondId = "";

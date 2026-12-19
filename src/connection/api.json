@@ -79,7 +79,7 @@
     "/v1/tasks/{task}": {
       "get": {
         "operationId": "readTask",
-        "summary": "One task with its rules, reports, check and result.",
+        "summary": "One task with its rules, chain, links, reports, check and result.",
         "parameters": [{ "$ref": "#/components/parameters/task" }],
         "responses": {
           "200": { "description": "The task.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskDetail" } } } },
@@ -490,6 +490,38 @@
         "required": ["id", "state", "commit"],
         "additionalProperties": false
       },
+      "ChainLink": {
+        "type": "object",
+        "description": "One link of the chain fixed when the task opened: who does it, its queue or brief or commands, and its flags.",
+        "properties": {
+          "kind": { "type": "string" },
+          "doer": { "type": "string", "description": "agent, exec or person." },
+          "queue": { "type": "string" },
+          "brief": { "type": "string" },
+          "commands": { "type": "array", "items": { "type": "string" } },
+          "changes": { "type": "boolean" },
+          "reviews": { "type": "boolean" },
+          "commit": { "type": "string", "description": "The server commits the agent's changes when this is server." }
+        },
+        "required": ["kind", "doer", "changes", "reviews"],
+        "additionalProperties": false
+      },
+      "TaskLink": {
+        "type": "object",
+        "description": "One link a task ran or runs: its number, kind, state, start and end times, commit and, for a review, its review task.",
+        "properties": {
+          "number": { "type": "integer" },
+          "kind": { "type": "string" },
+          "state": { "type": "string" },
+          "startedAt": { "type": "integer" },
+          "endedAt": { "type": "integer" },
+          "commit": { "type": "string" },
+          "reviewTaskId": { "type": "string", "description": "The id of the review task this review link belongs to." },
+          "reenteredAt": { "type": "array", "items": { "type": "integer" } }
+        },
+        "required": ["number", "kind", "state", "startedAt"],
+        "additionalProperties": false
+      },
       "TaskDetail": {
         "type": "object",
         "properties": {
@@ -510,6 +542,8 @@
           "openerMayAccept": { "type": "boolean" },
           "instructions": { "type": "array", "items": { "type": "string" }, "description": "The task's messages that say what to do, the first as its opener wrote it." },
           "brief": { "type": "string", "description": "The project's brief file added to the first message for the agent, relative to the project." },
+          "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ChainLink" }, "description": "The chain fixed when a project task was opened." },
+          "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },
           "check": { "$ref": "#/components/schemas/CheckResult" },
@@ -531,6 +565,7 @@
           "text": { "type": "string", "minLength": 1, "description": "What to do: the task's first message." },
           "queue": { "type": "string" },
           "model": { "type": "string" },
+          "kind": { "type": "string", "description": "The kind the task starts with. Omit for the project's default. A kind other than the default is not run yet." },
           "after": { "type": "array", "items": { "type": "string" } },
           "checks": { "type": "array", "items": { "type": "string" } },
           "done": { "$ref": "#/components/schemas/DoneRule" }

@@ -2,7 +2,10 @@
 
 import type { JsonObject, JsonValue, Store, StoredObject } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
+import type { ChainDoer, ChainLink } from "./chain.ts";
+import type { LinkReturnCause, TaskLink, TaskLinkState } from "./links.ts";
 import { TaskRuleError } from "./errors.ts";
+import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
   AcceptedBy,
   OpenerKind,
@@ -157,6 +160,93 @@ function decodeWaived(value: unknown): string[] {
   return [];
 }
 
+function decodeFailedRerun(value: unknown): FailedRerun {
+  if (!isRecord(value)) {
+    throw new TaskRuleError("a failed rerun in the stored task is not an object");
+  }
+  const stress = optionalText(value.stress);
+  const rule = optionalText(value.rule);
+  return {
+    match: text(value.match, "failed.match"),
+    rerun: text(value.rerun, "failed.rerun"),
+    max: number(value.max, "failed.max"),
+    ...(stress === undefined ? {} : { stress }),
+    ...(rule === undefined ? {} : { rule }),
+  };
+}
+
+function decodeCommand(value: unknown): CheckCommand {
+  if (typeof value === "string" && value.length > 0) return value;
+  if (!isRecord(value) || typeof value.run !== "string" || value.run.length === 0) {
+    throw new TaskRuleError("a chain command in the stored task is not a command");
+  }
+  return {
+    run: value.run,
+    ...(value.failed === undefined ? {} : { failed: decodeFailedRerun(value.failed) }),
+  };
+}
+
+function decodeChain(value: unknown): readonly ChainLink[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TaskRuleError("chain in the stored task is not an array");
+  return value.map((item) => {
+    if (!isRecord(item)) throw new TaskRuleError("a chain link in the stored task is not an object");
+    const doer = text(item.doer, "chain.doer");
+    if (doer !== "agent" && doer !== "exec" && doer !== "person") {
+      throw new TaskRuleError("chain.doer in the stored task is not known");
+    }
+    const queue = optionalText(item.queue);
+    const brief = optionalText(item.brief);
+    if (item.commands !== undefined && !Array.isArray(item.commands)) {
+      throw new TaskRuleError("chain.commands in the stored task is not an array");
+    }
+    const commands =
+      item.commands === undefined ? undefined : item.commands.map(decodeCommand);
+    const commit = item.commit === "server" ? "server" : undefined;
+    return {
+      kind: text(item.kind, "chain.kind"),
+      doer: doer as ChainDoer,
+      ...(queue === undefined ? {} : { queue }),
+      ...(brief === undefined ? {} : { brief }),
+      ...(commands === undefined ? {} : { commands }),
+      changes: item.changes === true,
+      reviews: item.reviews === true,
+      ...(commit === undefined ? {} : { commit }),
+    };
+  });
+}
+
+function encodeCommand(command: CheckCommand): JsonValue {
+  if (typeof command === "string") return command;
+  return {
+    run: command.run,
+    ...(command.failed === undefined
+      ? {}
+      : {
+          failed: {
+            match: command.failed.match,
+            rerun: command.failed.rerun,
+            max: command.failed.max,
+            ...(command.failed.stress === undefined ? {} : { stress: command.failed.stress }),
+            ...(command.failed.rule === undefined ? {} : { rule: command.failed.rule }),
+          },
+        }),
+  };
+}
+
+function encodeChain(chain: readonly ChainLink[]): JsonValue {
+  return chain.map((link) => ({
+    kind: link.kind,
+    doer: link.doer,
+    ...(link.queue === undefined ? {} : { queue: link.queue }),
+    ...(link.brief === undefined ? {} : { brief: link.brief }),
+    ...(link.commands === undefined ? {} : { commands: link.commands.map(encodeCommand) }),
+    changes: link.changes,
+    reviews: link.reviews,
+    ...(link.commit === undefined ? {} : { commit: link.commit }),
+  }));
+}
+
 function decodeTask(stored: StoredObject): Task {
   const data = stored.data;
   const after = strings(data.after, "after");
@@ -194,6 +284,8 @@ function decodeTask(stored: StoredObject): Task {
   const lastRunId = optionalText(data.lastRunId);
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
+  const chain = decodeChain(data.chain);
+  const links = decodeLinks(data.links);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
@@ -256,6 +348,8 @@ function decodeTask(stored: StoredObject): Task {
     ...(lastRunId === undefined ? {} : { lastRunId }),
     ...(lastSkip === undefined ? {} : { lastSkip }),
     ...(queueFront === undefined ? {} : { queueFront }),
+    ...(chain === undefined ? {} : { chain }),
+    ...(links === undefined ? {} : { links }),
     ...(failures === undefined ? {} : { failures }),
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
@@ -271,6 +365,77 @@ function encodeStart(start: TaskStart | undefined): JsonValue {
     everyMs: start.everyMs,
     ...(start.from === undefined ? {} : { from: start.from }),
   };
+}
+
+function decodeLinkState(value: unknown): TaskLinkState {
+  if (
+    value === "open" ||
+    value === "passed" ||
+    value === "failed" ||
+    value === "returned" ||
+    value === "stoppedByPerson" ||
+    value === "stoppedByRestart"
+  ) {
+    return value;
+  }
+  throw new TaskRuleError("a link state in the stored task is not known");
+}
+
+function decodeReturnCause(value: unknown): LinkReturnCause | undefined {
+  if (value === undefined) return undefined;
+  if (value === "failure" || value === "person") return value;
+  throw new TaskRuleError("a link return cause in the stored task is not known");
+}
+
+function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TaskRuleError("links in the stored task are not an array");
+  return value.map((item) => {
+    if (!isRecord(item)) throw new TaskRuleError("a link in the stored task is not an object");
+    if (item.reenteredAt !== undefined && !Array.isArray(item.reenteredAt)) {
+      throw new TaskRuleError("link.reenteredAt in the stored task is not an array");
+    }
+    const reenteredAt =
+      item.reenteredAt === undefined
+        ? undefined
+        : item.reenteredAt.map((time) => number(time, "link.reenteredAt"));
+    const endedAt = item.endedAt === undefined ? undefined : number(item.endedAt, "link.endedAt");
+    const commit = optionalText(item.commit);
+    const reviewTaskId = optionalText(item.reviewTaskId);
+    const returnedTo =
+      item.returnedTo === undefined ? undefined : number(item.returnedTo, "link.returnedTo");
+    const returnedBy = decodeReturnCause(item.returnedBy);
+    const state = decodeLinkState(item.state);
+    return {
+      id: text(item.id, "link.id"),
+      number: number(item.number, "link.number"),
+      kind: text(item.kind, "link.kind"),
+      state,
+      startedAt: number(item.startedAt, "link.startedAt"),
+      ...(endedAt === undefined ? {} : { endedAt }),
+      ...(commit === undefined ? {} : { commit }),
+      ...(reviewTaskId === undefined ? {} : { reviewTaskId }),
+      ...(reenteredAt === undefined ? {} : { reenteredAt }),
+      ...(returnedTo === undefined ? {} : { returnedTo }),
+      ...(returnedBy === undefined ? {} : { returnedBy }),
+    };
+  });
+}
+
+function encodeLinks(links: readonly TaskLink[]): JsonValue {
+  return links.map((link) => ({
+    id: link.id,
+    number: link.number,
+    kind: link.kind,
+    state: link.state,
+    startedAt: link.startedAt,
+    ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
+    ...(link.commit === undefined ? {} : { commit: link.commit }),
+    ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
+    ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
+    ...(link.returnedTo === undefined ? {} : { returnedTo: link.returnedTo }),
+    ...(link.returnedBy === undefined ? {} : { returnedBy: link.returnedBy }),
+  }));
 }
 
 function encodeTask(task: Task): JsonObject {
@@ -338,6 +503,8 @@ function encodeTask(task: Task): JsonObject {
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;
   if (task.lastSkip !== undefined) data.lastSkip = task.lastSkip;
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;
+  if (task.chain !== undefined) data.chain = encodeChain(task.chain);
+  if (task.links !== undefined) data.links = encodeLinks(task.links);
   if (task.failures !== undefined) data.failures = task.failures;
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;
