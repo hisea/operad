@@ -7,8 +7,7 @@
  * Run: bun scripts/measure/start-owner.ts [chats]
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultAccess } from "../../src/agents/index.ts";
 import { openChats } from "../../src/chats/chats.ts";
@@ -21,6 +20,7 @@ import { startServe } from "../../src/cli/serve.ts";
 import { makeAdapter } from "../../src/cli/adapters.ts";
 import { openProjects } from "../../src/projects/index.ts";
 import { openStore } from "../../src/store/index.ts";
+import { makeTempRoot, removePath, runMeasurement } from "./lib.ts";
 
 const TASKS = 320;
 const DONE_TASKS = 304;
@@ -52,7 +52,7 @@ function git(cwd: string, args: readonly string[]): string {
 }
 
 async function main(): Promise<void> {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "operad-owner-start-"));
+  const root = makeTempRoot("operad-owner-start-");
   try {
     const home = join(root, "home");
     const repo = join(root, "repo");
@@ -171,8 +171,8 @@ async function main(): Promise<void> {
       await running.stop();
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removePath(root);
   }
 }
 
-await main();
+await runMeasurement("start-owner", main);
