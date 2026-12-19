@@ -249,3 +249,50 @@ describe("returns", () => {
     }
   });
 });
+
+describe("one limit of automatic returns", () => {
+  test("a failed check and a major finding count against the same limit; a reply starts it again", async () => {
+    const w = await chainWorld({ chain: ["code", "check", "review"], rounds: 2 });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "bad.txt", "Written.");
+      const second = await w.adapter.session();
+      removesBad(second.request.cwd);
+      commits(second, "a.txt", "Fixed.");
+      findsMajor(await w.adapter.session());
+      const waiting = await w.waiting(task.id);
+      expect(waiting.reason).toBe("review found major problems 1 times");
+      expect(waiting.chainRun).toMatchObject({ rounds: 2 });
+      expect(w.links(task.id).at(-1)).toBe("4 review failed");
+
+      await w.runner.reply(task.id, "keep both rows");
+      const third = await w.adapter.session();
+      expect(third.request.prompt).toContain("keep both rows");
+      expect(w.task(task.id).chainRun).toMatchObject({ position: 0, rounds: 0 });
+      commits(third, "bad.txt", "Kept.");
+      // One return is free again.
+      const fourth = await w.adapter.session();
+      expect(w.task(task.id).chainRun?.rounds).toBe(1);
+      removesBad(fourth.request.cwd);
+      says(fourth, "Fixed.");
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("the check's own line shows when the limit ends at a check", async () => {
+    const w = await chainWorld({ chain: ["code", "check"], rounds: 1 });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "bad.txt", "Written.");
+      const waiting = await w.waiting(task.id);
+      expect(waiting.reason).toStartWith("check failed 1 times: ");
+      expect(w.links(task.id)).toEqual(["1 code passed", "2 check failed"]);
+      expect(w.adapter.sessions).toHaveLength(1);
+    } finally {
+      await w.close();
+    }
+  });
+});

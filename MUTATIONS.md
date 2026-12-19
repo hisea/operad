@@ -1689,4 +1689,7 @@ merge.
 | 261219-wwxa-M8 | src/tasks/links.ts | gave the link a chain returned to a new number | a failed check goes back to the nearest changing link, in its own chat, with its number |
 | 261219-wwxa-M9 | src/tasks/chain-run.ts | returned every failure to the task's own link | a failed check goes back to the nearest changing link, in its own chat, with its number |
 | 261219-wwxa-M10 | src/tasks/chain-run.ts | returned a failure that has no changing link before it | a failure with no changing link before it waits for the person, whose reply goes to the read-only link |
+| 261219-wwxa-M11 | src/tasks/chain-run.ts | allowed one return more than the limit | the check's own line shows when the limit ends at a check |
+| 261219-wwxa-M12 | src/tasks/chain-run.ts | kept the count of returns after a reply | a failed check and a major finding count against the same limit; a reply starts it again |
 | 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |
+| 261219-wwxa-M16 | src/tasks/chain-run.ts | forgot the count of returns when a link passed | a failed check and a major finding count against the same limit; a reply starts it again |
