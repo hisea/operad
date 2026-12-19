@@ -24,7 +24,11 @@ struct TaskStateLine: View {
 
     static func detail(state: TaskState, reason: String?, step: TaskStep?) -> String? {
         switch state {
-        case .working: return step.map(Words.step)
+        case .working:
+            let stepWord = step.map(Words.step)
+            guard let reason, !reason.isEmpty else { return stepWord }
+            guard let stepWord else { return reason }
+            return "\(stepWord), \(reason)"
         case .queued, .pending: return reason
         case .done, .closed: return nil
         }

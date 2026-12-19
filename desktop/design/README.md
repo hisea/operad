@@ -58,3 +58,15 @@ opened task (title, rows, chat, message field) is 760px wide, was 680px
 (owner, 2026-12-18). The big title wraps and shows at most two lines, then an
 ellipsis; it never runs past the column. Chat, TaskPending, TaskClose,
 TaskReview, TaskScroll and Language are copied again.
+
+Updated 2026-12-18 from canvas version 1797634870-a174: every settled page is
+copied again, so `boards/` holds the latest of each (owner, 2026-12-18). New:
+`Chain` and `ChainDark` (tasks of one chain as a group on the Tasks page),
+`ChainTask` and `ChainTaskDark` (an opened chain), and `TasksDark`. The chain
+boards follow `docs/backlog/task-kinds.md`; six phrases on them are not
+approved: "waiting for you", "second time", "failed 3 times", "sent back 3
+times", "approved by you", "waiting for a place". The sidebar glass is 68%
+`ground` on every board, as in `system/`; the two commits before this one had
+copied nine boards with the canvas's 74% by mistake. Not copied: `TasksGlyph`
+(a state icon on each row), which the owner has not settled, and the old
+direction boards.

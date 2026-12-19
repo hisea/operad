@@ -16,22 +16,30 @@ export function reviewIsOpen(review: Pick<Review, "state">): boolean {
   return review.state === "queued" || review.state === "working";
 }
 
-/** The reason beside a queued or pending task, the step beside a working one (ADR 0002 D3). */
+/** The reason beside a queued or pending task, or the step and reason beside a working one (ADR 0002 D3). */
 export function taskNote(task: TaskSummary): string | undefined {
-  if (task.state === "working") return task.step === undefined ? undefined : STEP_WORDS[task.step];
+  if (task.state === "working") {
+    const step = task.step === undefined ? undefined : STEP_WORDS[task.step];
+    if (task.reason === undefined || task.reason === "") return step;
+    if (step === undefined || step === "") return task.reason;
+    return `${step}, ${task.reason}`;
+  }
   if (task.state === "queued" || task.state === "pending") return task.reason;
   return undefined;
 }
 
 /**
  * The state said once beside the steps: the step's word while working
- * (never "Working, Working"), the state's word otherwise with the reason
- * after a comma when present.
+ * (never "Working, Working"), with any reason beside it, and the state's
+ * word otherwise with the reason after a comma when present.
  */
 export function taskStateLine(task: TaskSummary): string {
   if (task.state === "working") {
-    if (task.step === "review") return `${STATE_WORDS.working}, ${STEP_WORDS.review}`;
-    return task.step === undefined ? STATE_WORDS.working : STEP_WORDS[task.step];
+    if (task.step === "review") {
+      const line = `${STATE_WORDS.working}, ${STEP_WORDS.review}`;
+      return task.reason === undefined || task.reason === "" ? line : `${line}, ${task.reason}`;
+    }
+    return taskNote(task) ?? STATE_WORDS.working;
   }
   const note = taskNote(task);
   if (note === undefined || note === "") return STATE_WORDS[task.state];

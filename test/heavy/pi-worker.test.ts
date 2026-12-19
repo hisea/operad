@@ -83,6 +83,7 @@ async function setup(options: SetupOptions): Promise<Harness> {
     ...(options.prune === undefined ? {} : { prune: options.prune as PiAdapterOptions["prune"] }),
     ...(options.pruneNow === undefined ? {} : { pruneNow: options.pruneNow }),
     ...(options.observeResources === undefined ? {} : { observeResources: options.observeResources }),
+    env: { JITI_FS_CACHE: "false", NODE_DISABLE_COMPILE_CACHE: "1" },
     registerProviders: async (runtime) => {
       const refresh = runtime.refresh.bind(runtime);
       const tracked = (...args: Parameters<ModelRuntime["refresh"]>): ReturnType<ModelRuntime["refresh"]> => {

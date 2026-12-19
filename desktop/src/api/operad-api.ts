@@ -54,7 +54,7 @@ export interface TaskSummary {
   readonly title?: string;
   readonly owner: Owner;
   readonly state: TaskState;
-  /** Why a queued or pending task waits, in one line. */
+  /** Why a task waits, in one line. */
   readonly reason?: string;
   readonly step?: TaskStep;
   readonly queue: string;

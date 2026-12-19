@@ -1,6 +1,8 @@
 /** A fake worker child speaking the adapter child protocol, for process tests. */
 
 import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const mode = process.argv[2] ?? "done";
 const marker = process.argv[3];
@@ -54,6 +56,7 @@ switch (mode) {
     const servers = input["mcpServers"] as { readonly envVars?: readonly string[] }[];
     const got = servers.flatMap((server) => server.envVars ?? []).map((name) => [name, process.env[name] ?? null]);
     result({ finalMessage: JSON.stringify(Object.fromEntries(got)) });
+    process.exit(0);
     break;
   }
   case "done":
@@ -183,7 +186,8 @@ switch (mode) {
     break;
   case "hang-tree": {
     const { spawn } = await import("node:child_process");
-    const child = spawn("/bin/sh", ["-c", `echo $$ > ${marker ?? "/tmp/operad-tree-child"}; sleep 5`], {
+    const treeMarker = marker ?? join(tmpdir(), "operad-tree-child");
+    const child = spawn("/bin/sh", ["-c", `echo $$ > ${treeMarker}; sleep 5`], {
       detached: true,
       stdio: "ignore",
     });

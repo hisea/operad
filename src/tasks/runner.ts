@@ -341,6 +341,7 @@ class TaskRunner implements Runner {
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
   private readonly clock: (() => number) | undefined;
   private readonly timers: Clock;
+  private readonly timerClock: Clock | undefined;
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -374,6 +375,7 @@ class TaskRunner implements Runner {
     this.store = options.store;
     this.home = options.home;
     const watchClock = isClock(options.clock) ? options.clock : undefined;
+    this.timerClock = watchClock;
     this.watchOptions = {
       ...(options.watchOptions ?? {}),
       ...(options.watchOptions?.clock === undefined && watchClock !== undefined
@@ -410,9 +412,9 @@ class TaskRunner implements Runner {
       agentsSettings: agents,
       projectSettings: settings,
       checks: {
-        run: (task, signal) => {
+        run: (task, signal, wait) => {
           if (task.owner.type !== "bot") {
-            return projectOf(task).checkRunner.run(task, signal);
+            return projectOf(task).checkRunner.run(task, signal, wait);
           }
           const bot = this.botOf(task.owner.id);
           if (bot === undefined) {
@@ -433,10 +435,10 @@ class TaskRunner implements Runner {
         },
       },
       merge: {
-        merge: (task, signal, commit) =>
+        merge: (task, signal, commit, wait) =>
           task.owner.type === "bot"
             ? { ok: true }
-            : projectOf(task).merger.merge(task, signal, commit),
+            : projectOf(task).merger.merge(task, signal, commit, wait),
       },
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.maxCheckFailures === undefined
@@ -540,6 +542,7 @@ class TaskRunner implements Runner {
       home: this.home,
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
+      ...(this.timerClock === undefined ? {} : { timerClock: this.timerClock }),
     });
     return { id: project.id, projects };
   }
