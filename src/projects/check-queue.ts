@@ -138,7 +138,6 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
     state = { active: 0, waiters: [], capacity: options.places, queue: options.queue };
     states.set(key, state);
   }
-  state.capacity = options.places;
   state.queue = options.queue;
   const signal = options.signal;
   if (signal?.aborted === true) {

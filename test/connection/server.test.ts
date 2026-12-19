@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+  TOOLS,
   createSessionToken,
   listSessionTokens,
   markSessionTokenUsed,
@@ -109,6 +110,13 @@ describe("the protocol", () => {
 });
 
 describe("tools", () => {
+  test("list_tasks' description names the waiting reason on a working task", () => {
+    const list = TOOLS.find((tool) => tool.name === "list_tasks");
+    expect(list?.description).toContain(
+      "reason a queued or pending task waits, or why a working task waits",
+    );
+  });
+
   test("opening says what happened: working, or queued with why", async () => {
     const f = await fixture();
     const first = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });

@@ -1653,3 +1653,5 @@ merge.
 | 261218-vrrg-M10 | src/projects/node-session.ts | did not kill a place's leftover process group before resetting its tree | a later run kills a leftover of that place before it resets the tree |
 | 261218-vrrg-M11 | src/projects/merge.ts | took a task place for a merge's check, so it did not go first | a check on a worker node > a merge's check runs on the node, before a task's check, and main is not written there |
 | 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
+| 261219-am3t-M3 | src/projects/check-queue.ts | took the capacity from each waiting run's old size, widening a smaller size set while runs waited | the checks queue capacity > a new run with an old queue size does not widen a smaller size while runs wait |
+| 261219-am3t-M4 | src/connection/tools.ts | left the working task's waiting reason out of list_tasks' description | tools > list_tasks' description names the waiting reason on a working task |

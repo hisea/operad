@@ -684,7 +684,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: "list_tasks",
-    description: "List tasks with their state and the one-line reason a queued or pending task waits.",
+    description: "List tasks with their state and the one-line reason a queued or pending task waits, or why a working task waits.",
     inputSchema: schema({
       project: string("Only this project."),
       state: string("Only this state.", TASK_STATES),

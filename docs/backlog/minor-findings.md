@@ -22,8 +22,7 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## Checks queue (reviews 261218-7g6p of task 261218-3rkr, 2026-12-18)
 
 - ADR 0002 D3 wording about a check waiting for a place.
-- `src/projects/check-queue.ts:85`: a capacity race when the queue's places change while runs wait.
-- The `list_tasks` tool description does not mention the waiting reason on a working task.
+  Waits for the owner's decision and a task that may change `docs/adr/`.
 
 ## A failed check on an untouched test (review of task 261218-x5vj, 2026-12-18)
 
