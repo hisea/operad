@@ -153,25 +153,28 @@ describe("a server killed between the answer and the write", () => {
     const after = before.replace('"places":1}', '"places":2}');
     expect(after).not.toBe(before);
     const first = openStore({ path: storePath });
-    recordSettingsChange(first, {
-      id: "change-1",
-      project: "p",
-      chat: "project-p",
-      beforeHash: textHash(before),
-      after,
-    });
+    openChats({ store: first, adapters: [new FakeAdapter("fake")] }).open({ id: "project-p", agent: "fake", folder });
     first.close();
+    const afterFile = join(root, "after.json");
+    writeFileSync(afterFile, after);
 
-    const child = Bun.spawn({ cmd: ["bun", CHILD, storePath, file, "change-1"], stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn({
+      cmd: ["bun", CHILD, storePath, folder, "project-p", "change-1", join(root, "home"), afterFile],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     await child.exited;
-    expect(child.signalCode).toBe("SIGKILL");
+    expect(child.signalCode, await new Response(child.stderr).text()).toBe("SIGKILL");
     expect(readFileSync(file, "utf8")).toBe(before);
 
     const store = openStore({ path: storePath });
     try {
       expect(getSettingsChange(store, "change-1")?.state).toBe("approved");
       const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
-      chats.open({ id: "project-p", agent: "fake", folder });
+      // The answer was recorded before the kill, with nothing written.
+      const asked = await chats.get("project-p");
+      expect(asked?.pending).toEqual([]);
+      expect(asked?.answered.map((item) => [item.id, item.answer.choices])).toEqual([["change-1", [APPLY_CHOICE]]]);
       const lines: string[] = [];
       const projects = openProjects({ store, projectPath: folder, projectId: "p", home: join(root, "home") });
       openSettingsQuestions({

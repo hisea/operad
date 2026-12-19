@@ -12,7 +12,9 @@ import type { AgentAnswer } from "../agents/index.ts";
 import type { Chats, ServerQuestions } from "../chats/index.ts";
 import { isMissingFile, messageOf } from "../platform/support.ts";
 import {
-  decideSettingsChange,
+  answerSettingsChange,
+  finishSettingsChange,
+  getSettingsChange,
   pendingSettingsChange,
   recordSettingsChange,
   recoverSettingsChanges,
@@ -237,7 +239,13 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
       const record = pendingSettingsChange(options.store, chat, question);
       if (record === undefined) return;
       const apply = answer.skipped !== true && answer.choices?.[0] === APPLY_CHOICE;
-      options.chats.note(chat, NOTES[decideSettingsChange(deps, record, apply)]);
+      answerSettingsChange(deps, record, apply);
+    },
+    settle: (chat: string, question: string) => {
+      const record = getSettingsChange(options.store, question);
+      if (record === undefined) return;
+      if (record.state === "declined") options.chats.note(chat, NOTES.declined);
+      if (record.state === "approved") options.chats.note(chat, NOTES[finishSettingsChange(deps, record)]);
     },
   };
   options.chats.setServerQuestions(handler);

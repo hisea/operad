@@ -21,6 +21,11 @@ import {
   type SettingsEdit,
 } from "./settings-edit.ts";
 import { looseningRefusal } from "./settings-limits.ts";
+import { schemaProblems } from "./settings-schema.ts";
+
+function parsed(text: string): unknown {
+  return JSON.parse(text.trim().length === 0 ? "{}" : text);
+}
 
 /** A change that is refused, with the line its proposer reads. */
 export class SettingsChangeRefused extends Error {
@@ -83,6 +88,14 @@ export function workOutSettingsChange(
     throw new SettingsChangeRefused("the file already says that: nothing changes");
   }
   const next = reading(after, projectPath);
+  // The reader accepts old names and fills defaults; the schema is what the file may say.
+  const known = new Set(schemaProblems(parsed(text)));
+  const fresh = schemaProblems(parsed(after)).filter((problem) => !known.has(problem));
+  if (fresh.length > 0) {
+    throw new SettingsChangeRefused(
+      `the project settings file "${PROJECT_SETTINGS_FILE}" breaks project.schema.json: ${fresh.join("; ")}`,
+    );
+  }
   const refusal = looseningRefusal(now, next);
   if (refusal !== undefined) throw new SettingsChangeRefused(refusal);
   const lines = changedLines(text, after);

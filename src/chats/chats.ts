@@ -1072,6 +1072,7 @@ class ChatService implements Chats {
           object: { type: CHAT_OBJECT_TYPE, id: chatId },
         },
       ]);
+      await handler.settle(chatId, questionId);
       return true;
     } finally {
       this.releaseQuestionClaim(chatId, questionId, claim);

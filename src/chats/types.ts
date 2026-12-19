@@ -265,7 +265,10 @@ export interface AnswerQuestionOptions {
  */
 export interface ServerQuestions {
   owns(chatId: string, questionId: string): boolean;
+  /** Stores the answer; it changes nothing else. The answered question is recorded right after. */
   answer(chatId: string, questionId: string, answer: AgentAnswer): Promise<void> | void;
+  /** Acts on a stored answer, after the question is recorded as answered. */
+  settle(chatId: string, questionId: string): Promise<void> | void;
 }
 
 /** The chats module on one store. */

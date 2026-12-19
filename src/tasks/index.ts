@@ -19,3 +19,4 @@ export * from "./settings-edit.ts";
 export * from "./settings-chains.ts";
 export * from "./settings-limits.ts";
 export * from "./settings-change.ts";
+export * from "./settings-schema.ts";

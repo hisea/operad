@@ -1692,3 +1692,5 @@ merge.
 | 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
 | 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
 | 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
+| 261219-tbza-M10 | src/tasks/settings-change.ts | did not refuse a result that breaks project.schema.json | a change worked out before anyone is asked > what the reader accepts but the schema does not is refused: an old name, a wrong type |
+| 261219-tbza-M11 | src/chats/chats.ts | acted on the person's answer before recording the question as answered | a server killed between the answer and the write > starting again finishes the change the person approved, once |

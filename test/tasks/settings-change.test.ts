@@ -173,6 +173,22 @@ describe("a change worked out before anyone is asked", () => {
     expect(refusal(FILE, path, "/nothingLikeIt = 1")).toContain("is not a project setting");
   });
 
+  test("what the reader accepts but the schema does not is refused: an old name, a wrong type", async () => {
+    const path = await project();
+    expect(refusal(FILE, path, '/gate = {"commands": ["true"]}')).toBe(
+      'the project settings file ".operad/project.json" breaks project.schema.json: gate: is not a project setting',
+    );
+    expect(refusal(FILE, path, "/timeoutSecs = 5")).toContain("timeoutSecs: is not a project setting");
+    expect(refusal(FILE, path, '/queues/pi/places = "many"')).toContain("queues.pi.places:");
+  });
+
+  test("a file that already breaks the schema can still take a change that breaks nothing new", async () => {
+    const path = await project();
+    const old = FILE.replace('"remote": null,', '"remote": null,\n  "timeoutSecs": 5,');
+    const change = work(old, path, "/queues/pi/places = 3");
+    expect(JSON.parse(change.after).queues.pi.places).toBe(3);
+  });
+
   test("a change that says what the file already says is refused", async () => {
     const path = await project();
     expect(refusal(FILE, path, '/defaultQueue = "pi"')).toBe("the file already says that: nothing changes");

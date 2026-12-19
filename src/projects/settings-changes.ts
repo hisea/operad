@@ -183,22 +183,32 @@ function finish(deps: SettingsChangeDeps, record: SettingsChangeRecord): Setting
 }
 
 /**
- * The person's answer to a waiting change. A refusal stores `declined` and
- * writes nothing. An approval is stored before anything is written, so a
- * server killed after it still writes the change when it starts again.
+ * Stores the person's answer to a waiting change and writes nothing. `declined`
+ * is final; `approved` is stored before anything is written, so a server killed
+ * after it still writes the change when it starts again.
  */
+export function answerSettingsChange(
+  deps: SettingsChangeDeps,
+  record: SettingsChangeRecord,
+  apply: boolean,
+): "approved" | "declined" {
+  const clock = deps.clock ?? Date.now;
+  const to = apply ? "approved" : "declined";
+  return move(deps.store, record.id, "pending", to, clock) ? to : "declined";
+}
+
+/** Writes an approved change, unless the file is no longer the one it was worked out against. */
+export function finishSettingsChange(deps: SettingsChangeDeps, record: SettingsChangeRecord): SettingsChangeOutcome {
+  return finish(deps, record);
+}
+
+/** The answer and the write in one step. */
 export function decideSettingsChange(
   deps: SettingsChangeDeps,
   record: SettingsChangeRecord,
   apply: boolean,
 ): SettingsChangeOutcome {
-  const clock = deps.clock ?? Date.now;
-  if (!apply) {
-    move(deps.store, record.id, "pending", "declined", clock);
-    return "declined";
-  }
-  if (!move(deps.store, record.id, "pending", "approved", clock)) return "declined";
-  return finish(deps, record);
+  return answerSettingsChange(deps, record, apply) === "declined" ? "declined" : finish(deps, record);
 }
 
 /** One approved change finished after a restart, and the chat it was asked in. */
