@@ -1806,3 +1806,4 @@ merge.
 | 261219-3xpv-M3 | src/tasks/settings-limits.ts | refused a check whose failed-test limit was lowered as if the command changed | the list of what cannot be loosened > a check command's failed-test limit may be lowered or kept, and not raised |
 | 261219-3xpv-M4 | src/tasks/settings-limits.ts | did not refuse raising a check's failed-test limit | the list of what cannot be loosened > a check command's failed-test limit may be lowered or kept, and not raised |
 | 261219-3xpv-M5 | src/tasks/settings-limits.ts | ignored changed check fields whose tighter direction is unclear | the list of what cannot be loosened > a check field whose tighter direction is unclear is refused naming the field |
+| 261219-3xpv-M6 | src/projects/settings-changes.ts | skipped backfilling index facts for settings changes stored before the index existed | what starting reads > a settings change recorded before the index facts existed is listed and recovered |

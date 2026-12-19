@@ -8,6 +8,7 @@ import {
   answerSettingsChange,
   FakeAdapter,
   getSettingsChange,
+  listSettingsChanges,
   openChats,
   openProjects,
   openRunner,
@@ -391,6 +392,51 @@ describe("what starting reads", () => {
       });
       expect(recovered).toEqual([]);
       expect(objectsRead).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a settings change recorded before the index facts existed is listed and recovered", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      const before = "before";
+      const after = "after";
+      const file = join(root, "project.json");
+      writeFileSync(file, after);
+      store.insert(
+        "settings-change",
+        "legacy-asked",
+        {
+          project: "p",
+          chat: "project-p",
+          state: "pending",
+          beforeHash: textHash(before),
+          after,
+          createdAt: 1,
+        },
+        "projects:settings-change-proposed",
+      );
+      store.insert(
+        "settings-change",
+        "legacy-approved",
+        {
+          project: "p",
+          chat: "project-p",
+          state: "approved",
+          beforeHash: textHash(before),
+          after,
+          createdAt: 2,
+        },
+        "projects:settings-change-proposed",
+      );
+
+      expect(listSettingsChanges(store, "pending").map((record) => record.id)).toEqual(["legacy-asked"]);
+      const recovered = recoverSettingsChanges({ store, file: () => file });
+      expect(recovered.map((item) => [item.record.id, item.outcome])).toEqual([["legacy-approved", "applied"]]);
+      expect(getSettingsChange(store, "legacy-asked")?.state).toBe("expired");
+      expect(getSettingsChange(store, "legacy-approved")?.state).toBe("applied");
     } finally {
       store.close();
     }

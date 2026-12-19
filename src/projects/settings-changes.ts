@@ -20,6 +20,9 @@ export const SETTINGS_CHANGE_OBJECT_TYPE = "settings-change";
 /** The fact kind that indexes settings changes, so startup reads no other facts. */
 const SETTINGS_CHANGE_FACT = "projects:settings-change";
 
+/** The fact kind marking that settings changes stored before the index facts were backfilled. */
+const SETTINGS_CHANGE_INDEXED_FACT = "projects:settings-change-indexed";
+
 /** Where a change is: waiting for the person, answered, written, or not written and why. */
 export type SettingsChangeState =
   | "pending"
@@ -103,6 +106,7 @@ export function recordSettingsChange(
   input: Omit<SettingsChangeRecord, "state" | "decidedAt" | "createdAt">,
   clock: () => number = Date.now,
 ): SettingsChangeRecord {
+  ensureSettingsChangeIndex(store);
   const record: SettingsChangeRecord = { ...input, state: "pending", createdAt: clock() };
   store.insert(SETTINGS_CHANGE_OBJECT_TYPE, record.id, encode(record), "projects:settings-change-proposed");
   appendIndexFact(store, record);
@@ -134,13 +138,46 @@ function indexedState(fact: Fact): { readonly id: string; readonly state: Settin
   return isState(state) ? { id: fact.object.id, state } : undefined;
 }
 
-function lastIndexedStates(store: Store): Map<string, SettingsChangeState> {
+function readIndexedStates(store: Store): Map<string, SettingsChangeState> {
   const states = new Map<string, SettingsChangeState>();
   for (const fact of store.readSync({ kinds: [SETTINGS_CHANGE_FACT] })) {
     const indexed = indexedState(fact);
     if (indexed !== undefined) states.set(indexed.id, indexed.state);
   }
   return states;
+}
+
+/** Backfills index facts for settings changes stored before this index existed, once per store. */
+function ensureSettingsChangeIndex(store: Store): void {
+  if (store.readSync({ kinds: [SETTINGS_CHANGE_INDEXED_FACT] }).length > 0) return;
+  const states = readIndexedStates(store);
+  let cursor: string | undefined;
+  for (;;) {
+    const page = store.list(SETTINGS_CHANGE_OBJECT_TYPE, {
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: 500,
+    });
+    for (const object of page.objects) {
+      const record = decode(object.id, object.data);
+      if (record === undefined || states.get(record.id) === record.state) continue;
+      appendIndexFact(store, record);
+      states.set(record.id, record.state);
+    }
+    if (page.next === undefined) break;
+    cursor = page.next;
+  }
+  store.append([
+    {
+      kind: SETTINGS_CHANGE_INDEXED_FACT,
+      payload: { version: 1 },
+      cause: "projects:settings-change-indexed",
+    },
+  ]);
+}
+
+function lastIndexedStates(store: Store): Map<string, SettingsChangeState> {
+  ensureSettingsChangeIndex(store);
+  return readIndexedStates(store);
 }
 
 function byId(left: SettingsChangeRecord, right: SettingsChangeRecord): number {
