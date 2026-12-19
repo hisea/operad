@@ -1588,5 +1588,13 @@ merge.
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
+| 261218-ghy7-M1 | src/cli/start-time.ts | named a start step only when it took more than 1000000 ms | start lines > a slow start step is named and a fast one is not |
+| 261218-x4ge-M1 | src/cli/serve.ts | named the network step with its internal module name | start lines > start lines use words a person sees, not internal module or file names |
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
+| 261218-x4ge-M2 | src/store/sqlite.ts | ignored the kinds filter when reading facts | the append-only fact log > appends facts with cause and injected time, and reads them in order |
+| 261218-x4ge-M3 | src/chats/recovery.ts | read every fact of every chat in startup question recovery | review regressions > starting chats with 300 long histories reads only question facts and closes both open questions |
+| 261218-x4ge-M4 | src/cli/start-time.ts | wrote the total start line with zero duration | start lines > a slow start step is named and a fast one is not |
+| 261218-x4ge-M5 | src/cli/start-time.ts | finished a promise step before its promise settled | start lines > a pending promise step names its time only after it settles |
+| 261218-x4ge-M6 | src/store/schema.ts | created no facts_by_kind index on fresh or migrated stores | the sqlite file, schema and migration > migrates a version 1 store to the current schema and keeps its data |
+| 261218-x4ge-M7 | src/store/sqlite.ts | readSync ignored the after position | the append-only fact log > appends facts with cause and injected time, and reads them in order |

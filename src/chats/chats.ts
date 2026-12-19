@@ -44,6 +44,7 @@ import {
   unansweredMessages,
   type ChatMeta,
 } from "./persistence.ts";
+import { recoverOpenQuestions } from "./recovery.ts";
 import {
   CHAT_OBJECT_TYPE,
   MESSAGE_FACT,
@@ -216,8 +217,8 @@ class ChatService implements Chats {
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
-    this.recoverOpenQuestions();
-    this.ready = this.recoverOpenQuestionsAsync().catch(() => undefined);
+    recoverOpenQuestions(this.store);
+    this.ready = Promise.resolve();
   }
 
   open(input: OpenChatInput): Chat {
@@ -613,67 +614,6 @@ class ChatService implements Chats {
     if (stored === undefined) throw new ChatNotFoundError(chatId);
     const facts = await this.readFacts(chatId);
     return chatFromFacts(stored, facts);
-  }
-
-  /**
-   * Closes questions left open by an earlier process, once when the module
-   * starts. Reads never append facts.
-   */
-  private recoverOpenQuestions(): void {
-    let cursor: string | undefined;
-    for (;;) {
-      const page = this.store.list(CHAT_OBJECT_TYPE, {
-        ...(cursor === undefined ? {} : { cursor }),
-        limit: 1000,
-      });
-      for (const stored of page.objects) {
-        const facts: Fact[] = [];
-        const stop = this.store.watch(
-          (fact) => {
-            facts.push(fact);
-          },
-          { object: { type: CHAT_OBJECT_TYPE, id: stored.id }, after: 0 },
-        );
-        stop();
-        const pending = readChatFacts(facts).pending;
-        if (pending.length === 0) continue;
-        this.store.append(
-          pending.map((question) => ({
-            kind: QUESTION_END_FACT,
-            payload: questionEndFactPayload(question.id, "closed"),
-            cause: "chats:question-closed",
-            object: { type: CHAT_OBJECT_TYPE, id: stored.id },
-          })),
-        );
-      }
-      if (page.next === undefined) return;
-      cursor = page.next;
-    }
-  }
-
-  private async recoverOpenQuestionsAsync(): Promise<void> {
-    let cursor: string | undefined;
-    for (;;) {
-      const page = this.store.list(CHAT_OBJECT_TYPE, {
-        ...(cursor === undefined ? {} : { cursor }),
-        limit: 1000,
-      });
-      for (const stored of page.objects) {
-        const facts = await this.readFacts(stored.id);
-        const pending = readChatFacts(facts).pending;
-        if (pending.length === 0) continue;
-        this.store.append(
-          pending.map((question) => ({
-            kind: QUESTION_END_FACT,
-            payload: questionEndFactPayload(question.id, "closed"),
-            cause: "chats:question-closed",
-            object: { type: CHAT_OBJECT_TYPE, id: stored.id },
-          })),
-        );
-      }
-      if (page.next === undefined) return;
-      cursor = page.next;
-    }
   }
 
   private deliverMidRun(chatId: string, message: ChatMessage): Promise<void> {
