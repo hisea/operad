@@ -4093,3 +4093,22 @@ test("the menu bar reads when the stream says so, and every 30 seconds only whil
   await app.clock?.runFor(1_000);
   await app.waitUntil(() => w.trays.at(-1) === "2");
 });
+
+test("a task's opened confirmation stays when its own row changes in the background", async () => {
+  const w = running();
+  const line = 'task "t1" has not passed its checks on the latest work; a person can confirm to merge it without them';
+  w.done = () => ({ status: 409, body: { message: line } });
+  w.tasks = [task("t1", "pending", { title: "first" })];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor(`text:${line}`);
+  w.tasks = [task("t1", "pending", { title: "first, renamed" })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:first, renamed");
+  expect(app.shows(`text:${line}`)).toBe(true);
+  expect(app.shows("id:confirm:t1")).toBe(true);
+});
