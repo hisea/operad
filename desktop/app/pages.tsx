@@ -837,6 +837,7 @@ function TableRow(props: {
           class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-8) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
         >
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
+            {/* A task summary does not say whether a question is open, so a task list never draws state-asking: a working task shows its step's icon. */}
             {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) })} />}
             <View class="min-w-0 flex-1">
               <Text testID={`title:${task.id}`} class="text-[15px] leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
