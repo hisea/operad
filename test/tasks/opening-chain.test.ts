@@ -46,9 +46,19 @@ describe("opening chains", () => {
     expect(kindsOf(["review", "plan"], "code")).toEqual(["code", "review", "plan"]);
   });
 
+  test("accepts a person link anywhere, but not a chain of person links alone", () => {
+    const look: ProjectKind = { doer: "person", person: true };
+    const kinds = { plan, code: { ...code, then: undefined }, check: { ...check, then: undefined }, review, look, first: look, last: look };
+    const kindsOf = (kind: string, then: readonly string[]) =>
+      openingChain({ ...base, kinds }, kind, "q", then).map((link) => link.kind);
+    expect(kindsOf("plan", ["look", "code", "check"])).toEqual(["plan", "look", "code", "check"]);
+    expect(kindsOf("first", ["code", "look", "check", "last"])).toEqual(["first", "code", "look", "check", "last"]);
+    expect(() => kindsOf("look", ["last"])).toThrow(KINDS_BEYOND_DEFAULT);
+    expect(() => kindsOf("look", ["check"])).toThrow(KINDS_BEYOND_DEFAULT);
+  });
+
   test("refuses links that cannot run yet and other checks or reviews", () => {
     const variants: readonly Readonly<Record<string, ProjectKind>>[] = [
-      { plan: { doer: "person", person: true, then: "code" }, code, check, review },
       { plan: { doer: "exec", queue: "checks", run: ["other"], then: "code" }, code, check, review },
       { plan: { ...plan, commit: "server" }, code, check, review },
       { plan, code: { ...code, commit: "server" }, check, review },

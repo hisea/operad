@@ -2008,3 +2008,4 @@ merge.
 | 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
 | 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
 | 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
+| 261219-c6j7-M1 | src/tasks/chain-run.ts | a chain did not wait when it reached a person link | a person link > is reached pending, with its record open and no agent |

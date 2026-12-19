@@ -15,8 +15,10 @@ import {
   linkChainOf,
   ownLinkPosition,
   taskLinks,
+  usedWorkTree,
   type LinkReturnCause,
 } from "./links.ts";
+import { openPersonLink, waitForPerson } from "./person-link.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
@@ -125,22 +127,26 @@ export function reviewAgain(task: Task, now: number): Task | undefined {
   if (run === undefined || task.state !== "pending" || task.changed !== true) return undefined;
   const position = linkChainOf(task).findIndex((link) => link.reviews);
   if (position < 0 || run.position < position) return undefined;
-  return enterReview({ ...task, chainRun: { ...run, position } }, now);
+  const left = endOpenLink(task, now, "stoppedByPerson");
+  return enterReview({ ...left, chainRun: { ...run, position } }, now);
 }
 
 /** The chain moved to the link after the one that passed, in the same record. */
 function goOn(task: Task, run: ChainRun, now: number): Task {
   const chain = linkChainOf(task);
   const next = run.position + 1;
-  // With nothing changed, no agent left to change it and no exec link of the
-  // chain's own left to run, nothing is left to check, review or merge.
-  const works = (link: ChainLink): boolean => isAgent(link) || link.inWorkTree === true;
+  // With nothing changed, no agent left to change it, no exec link of the chain's
+  // own left to run and no person to ask, nothing is left to check, review or merge.
+  const works = (link: ChainLink): boolean =>
+    isAgent(link) || link.inWorkTree === true || link.doer === "person";
   const position = task.changed !== true && !chain.slice(next).some(works) ? chain.length : next;
+  // A person link is given no messages: those that came before its end are for the link after it.
+  const news = chain[run.position]?.doer === "person" ? run.news : task.messages.length;
   const moved: Task = {
     ...task,
     ...NO_PLACE,
     reason: undefined,
-    chainRun: { position, rounds: run.rounds, news: task.messages.length },
+    chainRun: { position, rounds: run.rounds, news },
     updatedAt: now,
   };
   const link = chain[position];
@@ -148,11 +154,15 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
     return { ...moved, state: "done", step: undefined, changed: false, result: moved.result ?? "" };
   }
   if (link === undefined) return { ...moved, state: "pending", step: undefined, reason: WAITING };
+  if (link.doer === "person") return waitForPerson(moved, now);
   if (link.reviews) return enterReview(moved, now);
   if (link.doer === "exec") {
     return beginCheckLink({ ...moved, state: "working", step: "check" }, now);
   }
-  if (position === ownLinkPosition(chain)) return { ...moved, state: "queued", step: undefined };
+  // The first link after person links that began the chain has no work tree yet.
+  if (position === ownLinkPosition(chain) || !usedWorkTree(moved)) {
+    return { ...moved, state: "queued", step: undefined };
+  }
   return beginAgentLink(
     { ...moved, state: "working", step: "work", agentModel: undefined },
     link.kind,
@@ -304,15 +314,18 @@ export function replyChanges(task: Task, fromPersonOrOpener: boolean): Partial<T
 }
 
 /**
- * A chain put back at its project's check, for running the checks again. Undefined when
- * the chain has no check or has not come to it.
+ * A chain put back at its project's check, for running the checks again; a person
+ * link it waited at ends and is reached again. Undefined when the chain has no check
+ * or has not come to it.
  */
 export function atCheckAgain(task: Task): Task | undefined {
   const run = task.chainRun;
   if (run === undefined) return task;
   const position = linkChainOf(task).findIndex(isProjectCheck);
   if (position < 0 || run.position < position) return undefined;
-  return { ...task, chainRun: { ...run, position } };
+  const left =
+    openPersonLink(task) === undefined ? task : endOpenLink(task, task.updatedAt, "stoppedByPerson");
+  return { ...left, chainRun: { ...run, position } };
 }
 
 /** A chain with no check of its own whose checks changed: a merge that started is decided anew. */

@@ -1,0 +1,41 @@
+/**
+ * A person link of a chain: the chain waits until the person approves it
+ * (docs/backlog/task-kinds.md, rules 1, 6, 7 and 14). It runs nothing and holds
+ * no queue place: its task is pending, in the inbox, with the link open. Pure
+ * functions over a task record.
+ */
+
+import type { ChainLink } from "./chain.ts";
+import { beginPersonLink, linkChainOf, taskLinks, type TaskLink } from "./links.ts";
+import type { Task } from "./types.ts";
+
+/** The reason a task shows while it waits for the person at a person link. */
+const WAITING = "waiting for acceptance";
+
+/** The person link a chain stands at, whether it was opened yet or not. */
+export function personLinkAt(task: Task): ChainLink | undefined {
+  if (task.chainRun === undefined) return undefined;
+  const link = linkChainOf(task)[task.chainRun.position];
+  return link?.doer === "person" ? link : undefined;
+}
+
+/** The open record of the person link a chain waits at. */
+export function openPersonLink(task: Task): TaskLink | undefined {
+  if (task.state !== "pending" || personLinkAt(task) === undefined) return undefined;
+  return taskLinks(task).find((link) => link.state === "open");
+}
+
+/** The chain waiting at the person link it stands at: its record opens here, unless it is open. */
+export function waitForPerson(task: Task, now: number): Task {
+  const waiting: Task = {
+    ...task,
+    state: "pending",
+    step: undefined,
+    reason: WAITING,
+    agent: undefined,
+    agentModel: undefined,
+    mergingRevision: undefined,
+    updatedAt: now,
+  };
+  return taskLinks(task).some((link) => link.state === "open") ? waiting : beginPersonLink(waiting, now);
+}

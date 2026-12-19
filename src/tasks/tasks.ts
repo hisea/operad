@@ -50,6 +50,7 @@ import {
   reviewRestoredWait,
   reviewWaitEnd,
   startsWithoutPlace,
+  usedWorkTree,
   waitingForReview,
 } from "./links.ts";
 import {
@@ -67,6 +68,7 @@ import {
   withoutCheck,
 } from "./chain-run.ts";
 import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
+import { personLinkAt, waitForPerson } from "./person-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -1384,6 +1386,7 @@ class TaskService implements Tasks {
     options: StartOptions,
     reason: string | undefined,
   ): Task {
+    if (personLinkAt(task) !== undefined) return waitForPerson(task, now);
     const merging = mergesOnStart(task);
     const step = merging
       ? "merge"
@@ -1392,7 +1395,7 @@ class TaskService implements Tasks {
         : task.step === "prepare" ||
             task.prepareAgain === true ||
             (options.prepare === true && !preparedReadOnly(task)) ||
-            (startsWithoutPlace(task) && (task.links?.length ?? 0) === 0)
+            (startsWithoutPlace(task) && !usedWorkTree(task))
           ? "prepare"
           : "work";
     const preparing = step === "prepare";
@@ -2472,6 +2475,8 @@ class TaskService implements Tasks {
         });
       }
       if (afterChanged && closedReasonShown) {
+        // It had come to the person link: the person is asked again.
+        if (personLinkAt(task) !== undefined && task.links !== undefined) return waitForPerson(task, now);
         return changeTask(task, now, {
           state: "queued",
           step: undefined,

@@ -349,10 +349,10 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 
 /**
  * The chain stored when a project task opens: agent links and exec links in any
- * order and the project's automatic review. It starts with an agent link, so a
- * reply always has a link to go to, and no link changes files after the review,
- * so the review reads everything that merges. `then` replaces the kinds' own order for
- * this task.
+ * order, the project's automatic review, and person links anywhere. The first
+ * link that is not a person's is an agent link, so a reply to work always has a
+ * link to go to, and no link changes files after the review, so the review reads
+ * everything that merges. `then` replaces the kinds' own order for this task.
  */
 export function openingChain(
   settings: ProjectSettings,
@@ -380,13 +380,14 @@ export function openingChain(
   // The name `check` is the project's check, so it cannot stand for other commands.
   const isOwnExec = (link: ChainLink): boolean =>
     link.doer === "exec" && link.kind !== GENERATED_CHECK_KIND;
-  const first = expanded[0];
+  const isPerson = (link: ChainLink): boolean => link.doer === "person";
+  const first = expanded.find((link) => !isPerson(link));
   const review = expanded.findIndex((link) => link.reviews);
   if (
     first === undefined ||
     !isWork(first) ||
     (review >= 0 && expanded.slice(review).some((link) => isWork(link) && link.changes)) ||
-    !expanded.every((link) => isWork(link) || isOwnExec(link) || isGenerated(link))
+    !expanded.every((link) => isPerson(link) || isWork(link) || isOwnExec(link) || isGenerated(link))
   ) {
     throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
   }

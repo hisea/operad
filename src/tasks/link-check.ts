@@ -1,10 +1,12 @@
 /**
  * Checks a task record's links against its state and step: at most one open
- * link, its kind matches the step, numbering increases, and a return went to
- * the link the chain rules name. Used by tests and by doctor for open tasks.
+ * link, its kind matches the step or the person link a pending chain waits at,
+ * numbering increases, and a return went to the link the chain rules name. Used
+ * by tests and by doctor for open tasks.
  */
 
 import { isProjectCheck } from "./chain-run.ts";
+import { personLinkAt } from "./person-link.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import {
   expectedLinkKind,
@@ -94,7 +96,8 @@ export function linkProblem(task: Task): string | undefined {
   const step = task.step;
   const activeStep =
     state === "working" && (step === "work" || step === "check" || step === "review");
-  if (!activeStep && open.length > 0) {
+  const waitsForPerson = state === "pending" && personLinkAt(task) !== undefined;
+  if (!activeStep && !waitsForPerson && open.length > 0) {
     return `task ${task.id} has an open link at ${state}${step === undefined ? "" : ` ${step}`}`;
   }
   if (!hasTaskLinks(task)) {
@@ -200,7 +203,33 @@ function chainRunProblem(task: Task, run: ChainRun): string | undefined {
   if (open !== undefined && lastBegun(open) < begun) {
     return `open link ${open.id} began before the link it follows`;
   }
-  return reviewLinkProblem(task) ?? execLinksProblem(task);
+  return reviewLinkProblem(task) ?? execLinksProblem(task) ?? personLinksProblem(task);
+}
+
+/**
+ * Why a chain's person links are none: one is open exactly while its chain is
+ * pending at it, unless a closed earlier task or a proposal holds the chain. It
+ * runs nothing, so it never fails, is never resumed, and is new each time.
+ */
+function personLinksProblem(task: Task): string | undefined {
+  const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));
+  const links = taskLinks(task);
+  for (const link of links) {
+    if (!persons.has(link.kind)) continue;
+    if (link.taskId !== undefined) return `person link ${link.id} names a task, but a person does it`;
+    if (link.reenteredAt !== undefined) return `person link ${link.id} was entered again`;
+    if (link.state === "failed" || link.state === "stoppedByRestart") {
+      return `person link ${link.id} is ${link.state}, but it runs nothing`;
+    }
+  }
+  if (personLinkAt(task) === undefined) return undefined;
+  if (task.state === "working") return `task ${task.id} works at a person link`;
+  if (task.state !== "pending") return undefined;
+  if (task.agent !== undefined) return `task ${task.id} has an agent while it waits for the person`;
+  if (task.proposed === true || task.reason?.startsWith("after task ") === true) return undefined;
+  return links.some((link) => link.state === "open")
+    ? undefined
+    : `task ${task.id} waits at a person link that is not open`;
 }
 
 /** Why a chain's review links disagree with the review tasks they name. */
