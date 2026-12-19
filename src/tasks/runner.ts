@@ -43,7 +43,7 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
-import { waitForMergeAttempts } from "../projects/merge.ts";
+import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
 import {
@@ -89,6 +89,9 @@ const NETWORK_RETRY_WAIT_MS = [10_000, 60_000, 300_000] as const;
 
 /** How much of the end of a check log the agent gets with a failure. */
 const FAILURE_LOG_CHARS = 2000;
+
+/** How many findings one review reply names. */
+export const MAX_FINDINGS_PER_REPLY = 20;
 
 const CONTINUE_PROMPT = "Continue the task.";
 const NETWORK_CONTINUE_PROMPT =
@@ -248,6 +251,7 @@ export const MAX_FINDING_FIELD_CHARS = 200;
 function oneLine(text: string): string {
   return text
     .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\p{Cf}+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -373,6 +377,7 @@ class TaskRunner implements Runner {
   private closed = false;
   private stopping: Promise<void> | undefined;
   private readonly stopController = new AbortController();
+  private readonly mergeAttempts: MergeAttempts = createMergeAttempts();
 
   constructor(options: RunnerOptions) {
     this.store = options.store;
@@ -454,6 +459,7 @@ class TaskRunner implements Runner {
       this.served.push(served);
     }
     for (const bot of this.botsList()) this.applyBotSettings(bot);
+    this.clearTerminalStopMarkers();
     this.chats = openChats({
       store: options.store,
       adapters: this.adapters,
@@ -547,6 +553,8 @@ class TaskRunner implements Runner {
       settings,
       tasks: this.tasks,
       home: this.home,
+      log: this.log,
+      mergeAttempts: this.mergeAttempts,
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(this.timerClock === undefined ? {} : { timerClock: this.timerClock }),
@@ -594,6 +602,26 @@ class TaskRunner implements Runner {
     const previous = this.projectUnwatches.get(served.id);
     if (previous !== undefined) previous();
     this.projectUnwatches.set(served.id, stop);
+  }
+
+  private clearStopMarker(id: string): void {
+    if (this.store.get(RUN_STOP_OBJECT_TYPE, id) === undefined) return;
+    this.store.remove(RUN_STOP_OBJECT_TYPE, id, "tasks:run-stop");
+  }
+
+  private clearTerminalStopMarkers(): void {
+    let cursor: string | undefined;
+    do {
+      const page = this.store.list(RUN_STOP_OBJECT_TYPE, {
+        limit: 1000,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      for (const object of page.objects) {
+        const task = this.tasks.get(object.id);
+        if (task === undefined || task.state !== "working") this.clearStopMarker(object.id);
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
   }
 
   private reportInvalid(path: string, message: string): void {
@@ -837,11 +865,14 @@ class TaskRunner implements Runner {
     const sessionStops = roundIds.map((id) => this.chats.stop(id));
     await Promise.allSettled([...sessionStops, ...this.drivers.values()]);
     for (const id of roundIds) {
-      if (readRecord(this.store, id) !== undefined) {
+      const task = this.tasks.get(id);
+      if (task?.state === "working" && readRecord(this.store, id) !== undefined) {
         this.store.put(RUN_STOP_OBJECT_TYPE, id, { stopped: true }, "tasks:run-stop");
+      } else {
+        this.clearStopMarker(id);
       }
     }
-    await waitForMergeAttempts();
+    await this.mergeAttempts.wait();
     this.retiredTasks.clear();
   }
 
@@ -876,7 +907,10 @@ class TaskRunner implements Runner {
     if (this.closed) return;
     const task = this.tasks.get(id);
     if (task !== undefined) this.advanceReview(task);
-    if (task?.state !== "working") this.retiredTasks.delete(id);
+    if (task?.state !== "working") {
+      this.retiredTasks.delete(id);
+      this.clearStopMarker(id);
+    }
     const wakeRetry = this.retryWaits.get(id);
     if (wakeRetry !== undefined) {
       if (task === undefined || task.state !== "working") {
@@ -1109,10 +1143,12 @@ class TaskRunner implements Runner {
       );
       return;
     }
-    const lines = majors.map(
-      (finding) =>
-        `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
-    );
+    const lines = majors
+      .slice(0, MAX_FINDINGS_PER_REPLY)
+      .map(
+        (finding) =>
+          `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
+      );
     const header = `These are findings from the review of task ${reviewed.id}:`;
     this.tasks.reply(reviewed.id, `${header}\n${lines.join("\n")}`, {
       sender: { type: "server" },
@@ -1272,23 +1308,28 @@ class TaskRunner implements Runner {
     let retryReply = record?.retryReply;
     let retryAt = record?.retryAt;
     let networkContinue = false;
+    const reply =
+      record === undefined
+        ? undefined
+        : messages.findLast(
+            (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
+          );
+    if (reply !== undefined && reply.failed !== true) {
+      retries = 0;
+      retryReply = undefined;
+      retryAt = undefined;
+    }
     if (record?.retryReply !== undefined && record.retryAt === undefined) {
-      const failedReply = messages.findLast(
-        (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
-      );
       if (
-        failedReply?.id === record.retryReply &&
-        failedReply.failed === true &&
-        failedReply.retryable === true
+        reply?.id === record.retryReply &&
+        reply.failed === true &&
+        reply.retryable === true
       ) {
         networkContinue = true;
       }
     }
 
     if (!news && unanswered.length === 0 && record !== undefined && record.head === task.head) {
-      const reply = messages.findLast(
-        (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
-      );
       if (reply !== undefined && reply.failed !== true) {
         if (
           record.continues !== 0 ||

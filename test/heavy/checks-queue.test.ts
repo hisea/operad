@@ -15,7 +15,7 @@ import {
   releaseCheckPlace,
   type Clock,
 } from "../../src/index.ts";
-import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { commitFile, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
   manualClock,
@@ -283,58 +283,73 @@ describe("the project's checks queue", () => {
   });
 
   test("a place is given back when a check fails, is stopped, or its task is closed", async () => {
-    for (const how of ["fails", "stopped", "closed"] as const) {
-      const { root, repo } = await makeRepo({
-        checksQueue: "checks",
-        queues: baseQueues(1),
-        checks: ["true"],
-        doneBy: "checks",
-      });
-      const { store, projects } = openRepo(root, repo);
-      const startedA = join(root, "started-a");
-      const startedB = join(root, "started-b");
-      const releaseA = join(root, "release-a");
-      try {
-        const scriptA =
-          how === "fails"
-            ? `touch '${startedA}'; while [ ! -f '${releaseA}' ]; do sleep 0.01; done; exit 1`
-            : hold(startedA, releaseA);
-        prepareCheck(projects, "a", scriptA);
-        prepareCheck(projects, "b", `touch '${startedB}'`);
-        const runA = projects.runChecks("a");
-        await waitForFile(startedA);
-        const runB = projects.runChecks("b");
-        await waitUntil(
-          () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
-        );
-        expect(existsSync(startedB)).toBe(false);
-        if (how === "fails") {
-          writeFileSync(releaseA, "go\n");
-          await runA;
-          await waitUntil(() => existsSync(startedB));
-          await runB;
-        } else if (how === "stopped") {
+    const cases = ["fails", "stopped", "closed"] as const;
+    const results = await Promise.allSettled(
+      cases.map(async (how) => {
+        const { root, repo } = await makeRepo({
+          checksQueue: "checks",
+          queues: baseQueues(1),
+          checks: ["true"],
+          doneBy: "checks",
+        });
+        const { store, projects } = openRepo(root, repo);
+        const startedA = join(root, "started-a");
+        const startedB = join(root, "started-b");
+        const releaseA = join(root, "release-a");
+        const runs: Promise<unknown>[] = [];
+        try {
+          const scriptA =
+            how === "fails"
+              ? `touch '${startedA}'; while [ ! -f '${releaseA}' ]; do sleep 0.01; done; exit 1`
+              : hold(startedA, releaseA);
+          prepareCheck(projects, "a", scriptA);
+          prepareCheck(projects, "b", `touch '${startedB}'`);
+          const runA = projects.runChecks("a");
+          runs.push(runA);
+          await waitUntil(() => existsSync(startedA));
+          const runB = projects.runChecks("b");
+          runs.push(runB);
+          await until(
+            store,
+            () => projects.tasks.get("b"),
+            (task) => task.reason === 'queue "checks" is full',
+          );
+          expect(existsSync(startedB)).toBe(false);
+          if (how === "fails") {
+            writeFileSync(releaseA, "go\n");
+            await runA;
+            await waitUntil(() => existsSync(startedB));
+            await runB;
+          } else if (how === "stopped") {
+            projects.tasks.stopActive();
+            await Promise.all([runA, runB]);
+            const rerun = projects.runChecks("b");
+            runs.push(rerun);
+            await waitUntil(() => existsSync(startedB));
+            await rerun;
+          } else {
+            projects.tasks.close("a");
+            await runA;
+            await waitUntil(() => existsSync(startedB));
+            await runB;
+          }
+          expect(existsSync(startedB)).toBe(true);
+          expect(projects.tasks.get("b")?.checked).toBe(1);
+        } finally {
           projects.tasks.stopActive();
-          await Promise.all([runA, runB]);
-          const rerun = projects.runChecks("b");
-          await waitUntil(() => existsSync(startedB));
-          await rerun;
-        } else {
-          projects.tasks.close("a");
-          await runA;
-          await waitUntil(() => existsSync(startedB));
-          await runB;
+          await Promise.allSettled(runs);
+          if (projects.tasks.get("a")?.state !== "closed") {
+            projects.tasks.close("a");
+          }
+          projects.tasks.close("b");
+          store.close();
         }
-        expect(existsSync(startedB)).toBe(true);
-        expect(projects.tasks.get("b")?.checked).toBe(1);
-      } finally {
-        if (projects.tasks.get("a")?.state !== "closed") {
-          projects.tasks.close("a");
-        }
-        projects.tasks.close("b");
-        store.close();
-      }
-    }
+      }),
+    );
+    const failed = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failed !== undefined) throw failed.reason;
   });
 
   test("closing or replying to a task whose check waits takes it out of the line", async () => {

@@ -7,7 +7,15 @@
  * search, never loaded by themselves.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BotError, MemoryError } from "./errors.ts";
@@ -234,7 +242,11 @@ function markdownFilesUnder(
   directory: string,
   prefix = "",
 ): { readonly absolute: string; readonly relative: string }[] {
-  if (!existsSync(directory)) return [];
+  try {
+    if (!lstatSync(directory).isDirectory()) return [];
+  } catch {
+    return [];
+  }
   const found: { readonly absolute: string; readonly relative: string }[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
     left.name.localeCompare(right.name),
