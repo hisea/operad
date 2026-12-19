@@ -288,7 +288,11 @@ export interface RemoveWorktreeOptions {
 
 /** Removes a clean task worktree and optionally its merged local branch. */
 export async function removeWorktree(options: RemoveWorktreeOptions): Promise<void> {
-  removeTaskWorktree(options);
+  const result = removeTaskWorktree(options);
+  if (result === "removed" || result === "branch-failed") {
+    git(options.projectPath, ["worktree", "prune"]);
+  }
+  if (result === "branch-failed") throw new Error(`cannot delete branch ${workBranch(options.taskId)}`);
 }
 
 /** Older name of ensureWorktree, accepting either options or positional arguments. */

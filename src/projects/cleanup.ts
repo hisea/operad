@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { branchExists, currentBranch, git, isRegistered } from "./git.ts";
 import { workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
 
-export type RemovalResult = "removed" | "changes" | "failed" | "absent";
+export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" | "absent";
 
 /** Remove only a registered, clean worktree; never discard files on failure. */
 export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResult {
@@ -18,10 +18,9 @@ export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResul
   if (options.branch !== false) {
     const branch = workBranch(taskId);
     if (currentBranch(projectPath) !== branch && branchExists(projectPath, branch)) {
-      git(projectPath, ["branch", "-d", branch]);
+      if (!git(projectPath, ["branch", "-d", branch]).ok) return "branch-failed";
     }
   }
-  git(projectPath, ["worktree", "prune"]);
   return "removed";
 }
 

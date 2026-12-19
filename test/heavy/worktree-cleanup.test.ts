@@ -64,3 +64,14 @@ test("does not remove an unregistered folder", async () => {
   expect(removeTaskWorktree(options(root, true))).toBe("failed");
   expect(existsSync(join(tree, "work"))).toBe(true);
 });
+
+
+test("reports when a branch cannot be deleted", async () => {
+  const { root, tree } = await repo();
+  writeFileSync(join(tree, "tracked"), "new commit\n");
+  git(tree, ["add", "tracked"]);
+  git(tree, ["commit", "-qm", "unmerged"]);
+  expect(removeTaskWorktree(options(root, true))).toBe("branch-failed");
+  expect(existsSync(tree)).toBe(false);
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+});

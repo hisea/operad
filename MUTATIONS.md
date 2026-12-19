@@ -1598,3 +1598,4 @@ merge.
 | 261218-57mw-M6 | src/projects/cleanup.ts | ignored an open review | cleanup decision 3 |
 | 261218-57mw-M7 | src/projects/cleanup.ts | ignored an in-use tree | cleanup decision 4 |
 | 261218-57mw-M8 | src/projects/cleanup.ts | kept the branch after a merge | cleanup decision 0 |
+| 261218-57mw-M9 | src/projects/cleanup.ts | ignored a failed branch deletion | reports when a branch cannot be deleted |
