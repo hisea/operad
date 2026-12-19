@@ -27,7 +27,7 @@ export function taskNote(task: TaskSummary): string | undefined {
     const step = task.step === undefined ? undefined : STEP_WORDS[task.step];
     if (task.reason === undefined || task.reason === "") return step;
     if (step === undefined || step === "") return task.reason;
-    return `${step}, ${task.reason}`;
+    return WORDS.joined([step, task.reason]);
   }
   if (task.state === "queued" || task.state === "pending") return task.reason;
   return undefined;
@@ -41,14 +41,14 @@ export function taskNote(task: TaskSummary): string | undefined {
 export function taskStateLine(task: TaskSummary): string {
   if (task.state === "working") {
     if (task.step === "review") {
-      const line = `${STATE_WORDS.working}, ${STEP_WORDS.review}`;
-      return task.reason === undefined || task.reason === "" ? line : `${line}, ${task.reason}`;
+      const line = WORDS.joined([STATE_WORDS.working, STEP_WORDS.review]);
+      return task.reason === undefined || task.reason === "" ? line : WORDS.joined([line, task.reason]);
     }
     return taskNote(task) ?? STATE_WORDS.working;
   }
   const note = taskNote(task);
   if (note === undefined || note === "") return STATE_WORDS[task.state];
-  return `${STATE_WORDS[task.state]}, ${note}`;
+  return WORDS.joined([STATE_WORDS[task.state], note]);
 }
 
 /** The confirmation a refusal of Done asks for, from the server's line; undefined when none helps. */
@@ -76,7 +76,7 @@ export function answerFor(
   const withText = text === "" ? {} : { text };
   if (question.multiple === true) {
     const choices = given.choices ?? [];
-    return { body: { choices, ...withText }, shown: [...choices, ...(text === "" ? [] : [text])].join(", ") };
+    return { body: { choices, ...withText }, shown: WORDS.joined([...choices, ...(text === "" ? [] : [text])]) };
   }
   if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: given.choice };
   return { body: withText, shown: text };

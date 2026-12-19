@@ -357,24 +357,23 @@ export function svgSource(svg: string): string {
 // How long a reply took: "45s", "3m 48s", "1h 5m"; whole seconds, "<1s" under half a second.
 export function formatTook(ms: number): string {
   const total = Math.round(ms / 1000);
-  if (total < 1) return "<1s";
+  if (total < 1) return WORDS.underSecond;
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
-  if (hours > 0) return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
-  if (minutes > 0) return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
+  if (hours > 0) return WORDS.durationText(minutes === 0 ? { hours } : { hours, minutes });
+  if (minutes > 0) return WORDS.durationText(seconds === 0 ? { minutes } : { minutes, seconds });
+  return WORDS.durationText({ seconds });
 }
 
 // How many tokens a reply used: the count under 1,000, then "1.5k", "86k", "1.2M".
 export function formatTokens(count: number): string {
   const tokens = Math.round(count);
-  const word = tokens === 1 ? "token" : "tokens";
-  if (tokens < 1000) return `${tokens} ${word}`;
+  if (tokens < 1000) return WORDS.tokenCount(String(tokens), tokens);
   const tenths = (value: number): string => String(Math.round(value * 10) / 10);
-  if (tokens < 10_000) return `${tenths(tokens / 1000)}k ${word}`;
-  if (tokens < 999_500) return `${Math.round(tokens / 1000)}k ${word}`;
-  return `${tenths(tokens / 1_000_000)}M ${word}`;
+  if (tokens < 10_000) return WORDS.tokenCount(`${tenths(tokens / 1000)}k`, tokens);
+  if (tokens < 999_500) return WORDS.tokenCount(`${Math.round(tokens / 1000)}k`, tokens);
+  return WORDS.tokenCount(`${tenths(tokens / 1_000_000)}M`, tokens);
 }
 
 // The line under an agent's reply, "3m 48s · 86k tokens": each half only when known, nothing when neither is.

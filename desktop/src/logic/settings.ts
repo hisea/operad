@@ -4,6 +4,7 @@
  * the keychain). Other keys in the file are kept as they are.
  */
 import type { Choice } from "./host";
+import { isLanguageChoice, type LanguageChoice } from "./language";
 
 type SettingsFile = Record<string, unknown>;
 
@@ -58,6 +59,17 @@ export function withThemeChoice(text: string | undefined, scheme: "light" | "dar
   const file = parsed(text);
   const theme = typeof file.theme === "object" && file.theme !== null && !Array.isArray(file.theme) ? (file.theme as SettingsFile) : {};
   return `${JSON.stringify({ ...file, theme: { ...theme, [scheme]: id } }, null, 2)}\n`;
+}
+
+/** The language chosen in the file; a missing, broken or unknown value is `system`. */
+export function languageChoiceOf(text: string | undefined): LanguageChoice {
+  const value = parsed(text).language;
+  return isLanguageChoice(value) ? value : "system";
+}
+
+/** The file's text with the language choice in it, every other key kept. */
+export function withLanguageChoice(text: string | undefined, choice: LanguageChoice): string {
+  return `${JSON.stringify({ ...parsed(text), language: choice }, null, 2)}\n`;
 }
 
 /**
