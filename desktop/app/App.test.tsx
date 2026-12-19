@@ -697,7 +697,7 @@ for (const theme of FOUR) {
     expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
     expect(app.viewStyle("id:sidebar")?.backgroundColor).toBeUndefined();
     expect(app.viewStyle("id:sheet")?.borderWidths).toEqual([1, 1, 1, 1]);
-    expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([14, 14, 14, 14]);
+    expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
     expect(app.spanStyle("id:detail >> text:task t1").fontFamily?.startsWith(theme.read)).toBe(true);
     expect(app.spanStyle("id:list >> text:Inbox").fontFamily?.startsWith("Geist")).toBe(true);
     // Inbox groups under project name and shows list count.
@@ -2054,7 +2054,7 @@ test("the sidebar toggle's frame centre equals the window controls offset centre
   expect(railToggle !== null && railToggle.y >= TITLE_BAR_HEIGHT).toBe(true);
 });
 
-test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {
+test("the radii: the sheet 20, blocks 14 (not yet moved to 16), pills for controls, radius-8 for sidebar items, radius-6 inside", async () => {
   const w = running();
   const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
   const asked = task("t2", "working", { step: "work" });
@@ -2080,13 +2080,14 @@ test("three radii: blocks use radius-14, controls use radius-8, and inner items 
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
 
-  // Blocks (radius-14): sheet, Notice, check-failure card.
-  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  // The sheet is radius-20; the Notice and the check-failure card keep radius-14 until their boards' step.
+  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([14, 14, 14, 14]);
   expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([14, 14, 14, 14]);
 
   // Controls: a sidebar item keeps radius-8, a button is a pill.
   expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:sidebar-toggle")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
 
   // Inner items (radius-6): list row inside sheet, answer box inside question block.
@@ -2320,3 +2321,14 @@ for (const theme of [FOUR[0], FOUR[1]] as const) {
     expect(secondary?.boxShadow?.some((layer) => layer.inset)).toBe(theme.scheme === "dark");
   });
 }
+
+test("the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20", async () => {
+  const w = running();
+  const app = await openApp(w, { width: 800 });
+  await app.waitFor("id:nav:inbox");
+  expect(app.layout("id:sidebar")?.width).toBe(72);
+  expect(app.viewStyle("id:sidebar-toggle")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect([app.layout("id:nav:inbox")?.width, app.layout("id:nav:inbox")?.height]).toEqual([40, 34]);
+  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
+});

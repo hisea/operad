@@ -21,7 +21,7 @@ export const FRAME = {
   windowGround: (os: string): string => (os === "macos" ? FRAME.glass : FRAME.solid),
   sidebarWidthPx: (closed: boolean): number => (closed ? 72 : 196),
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
-  sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet",
+  sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-20) border border-edge bg-sheet",
   listDivider: "border-r border-edge",
   rowSelected: "bg-ink/4 border border-edge",
   rowIdle: "border border-transparent hover:bg-ink/3",
@@ -351,7 +351,7 @@ export function QuestionText(props: { readonly text: string }) {
   return <Text class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
 }
 
-/** The one open thing: 8 points from the window's edge, radius 14, a 1-point edge, no shadow. */
+/** The one open thing: 8 points from the window's edge, radius 20, a 1-point edge, no shadow. */
 export function Sheet(props: { readonly children?: JSX.Element; readonly testID?: string }) {
   return (
     <View testID={props.testID ?? "sheet"} class={FRAME.sheet}>

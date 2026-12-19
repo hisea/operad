@@ -238,7 +238,7 @@ function Sidebar() {
             testID="sidebar-toggle"
             accessibilityLabel={sidebarToggleLabel(rail)}
             onPress={onToggleSidebar}
-            class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+            class="size-(--size-control) shrink-0 items-center justify-center rounded-full hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
           >
             <Icon name="side" color={token("weak")} />
           </BaseButton>
