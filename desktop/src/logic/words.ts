@@ -140,6 +140,9 @@ export const WORDS = {
   // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); "Settings" is above.
   unpair: "Unpair",
   connected: "Connected",
+
+  // ADR 0002 D2: the context ring of a chat's message field (owner, 2026-12-19).
+  contextUsed: "Context used",
 } as const;
 
 /** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */

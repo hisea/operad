@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { isAlive } from "../../src/platform/file-lock.ts";
 import { runDoctor } from "../../src/cli/doctor.ts";
 import { countKeptTrees } from "../../src/projects/cleanup.ts";
+import { commits, makeChainProject, openChainWorld } from "../fixtures/chain-world.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import type { Store } from "../../src/store/types.ts";
@@ -60,6 +61,31 @@ test("closing a task waits for its session and keeps the branch", async () => {
   expect(git(w.folder, ["branch", "--list", `work/${task.id}`])).toContain(`work/${task.id}`);
   await w.runner.stop();
   w.store.close();
+});
+
+test("what only an exec link made goes with the tree, and anything else keeps it", async () => {
+  const root = await tempRoot();
+  makeChainProject(root, {
+    chain: ["code", "package", "review"],
+    exec: { package: ["mkdir -p out && echo built > out/built.txt"] },
+  });
+  const w = openChainWorld(root);
+  for (const forgotten of [false, true]) {
+    const task = w.open(forgotten ? "keeps" : "goes");
+    const code = await w.adapter.session();
+    const tree = code.request.cwd;
+    commits(code, forgotten ? "b.txt" : "a.txt", "Written.");
+    await w.adapter.session();
+    expect(existsSync(join(tree, "out", "built.txt"))).toBe(true);
+    if (forgotten) writeFileSync(join(tree, "out", "mine.txt"), "keep\n");
+    const result = cleaned(w.store, task.id);
+    w.runner.tasks.close(task.id);
+    expect(await result).toBe(forgotten ? "changes" : "removed");
+    expect(existsSync(join(tree, "out", "built.txt"))).toBe(forgotten);
+    expect(existsSync(join(tree, "out", "mine.txt"))).toBe(forgotten);
+  }
+  expect(countKeptTrees(join(root, "store.sqlite"), "p")).toBe(1);
+  await w.close();
 });
 
 test("a closed task keeps and records uncommitted changes", async () => {

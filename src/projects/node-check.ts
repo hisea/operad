@@ -35,6 +35,8 @@ export interface NodeCheckTarget {
   readonly repository: string;
   readonly commit: string;
   readonly kind: "task" | "merge";
+  /** The queue an exec link names; absent means the project's checks queue. */
+  readonly queue?: string | undefined;
   readonly signal: AbortSignal;
   readonly wait?: CheckWaitHooks | undefined;
   readonly timerClock?: Clock | undefined;
@@ -272,7 +274,7 @@ async function openReadyNode(
   const probe = await session.probe(target.signal);
   if (target.signal.aborted) return { kind: "cancelled" };
   if (!probe.ok) return { kind: "wait", reason: probeReason(node.name, probe.kind) };
-  const checks = checksWorkerNode(target.settings);
+  const checks = checksWorkerNode(target.settings, target.queue);
   if (checks === undefined) return { kind: "failed", reason: workerNodeDoesNotAnswer(node.name) };
   const acquired = await acquireCheckPlace({
     projectPath: target.projectPath,
@@ -280,21 +282,25 @@ async function openReadyNode(
     places: checks.places,
     kind: target.kind,
     signal: target.signal,
+    line: checks.line,
     ...(target.wait?.onWait === undefined ? {} : { onWait: target.wait.onWait }),
     ...(target.wait?.onStart === undefined ? {} : { onStart: target.wait.onStart }),
   });
   if (!acquired) return { kind: "cancelled" };
-  const slot = takeCheckPlaceSlot(target.projectPath, checks.places);
+  const slot = takeCheckPlaceSlot(target.projectPath, checks.places, checks.line);
   const brought = await session.bring({
-    projectKey: nodeProjectKey(target.projectPath),
+    // Two queues hand out the same place numbers, so each has its own trees.
+    projectKey: nodeProjectKey(
+      checks.line === undefined ? target.projectPath : `${target.projectPath}#${checks.line}`,
+    ),
     place: slot,
     repository: target.repository,
     commit: target.commit,
     signal: target.signal,
   });
   if (!brought.ok) {
-    giveCheckPlaceSlot(target.projectPath, slot, checks.places);
-    releaseCheckPlace(target.projectPath);
+    giveCheckPlaceSlot(target.projectPath, slot, checks.places, checks.line);
+    releaseCheckPlace(target.projectPath, checks.line);
     if (target.signal.aborted || brought.detail === "cancelled") return { kind: "cancelled" };
     if (brought.kind === "unreachable" || brought.kind === "folder" || brought.kind === "bun") {
       return { kind: "wait", reason: probeReason(node.name, brought.kind) };
@@ -305,12 +311,12 @@ async function openReadyNode(
 }
 
 /**
- * Prepares one place on the worker node the checks queue names. Returns
+ * Prepares one place on the worker node the queue names. Returns
  * `local` when the queue names no worker node, so the caller runs as today.
  * The caller must call `release` when the commands end, however they end.
  */
 export async function acquireWorkerPlace(target: NodeCheckTarget): Promise<NodeCheckReady> {
-  const checks = checksWorkerNode(target.settings);
+  const checks = checksWorkerNode(target.settings, target.queue);
   if (checks === undefined) return { kind: "local" };
   const clock = target.timerClock ?? systemClock;
   const host = target.nodes ?? sshNodeHost();
@@ -346,8 +352,8 @@ export async function acquireWorkerPlace(target: NodeCheckTarget): Promise<NodeC
     const release = (): void => {
       if (released) return;
       released = true;
-      giveCheckPlaceSlot(target.projectPath, slot, held.places);
-      releaseCheckPlace(target.projectPath);
+      giveCheckPlaceSlot(target.projectPath, slot, held.places, held.line);
+      releaseCheckPlace(target.projectPath, held.line);
     };
     const place: NodePlace = {
       tree: ready.tree,

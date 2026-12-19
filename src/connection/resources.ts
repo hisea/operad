@@ -13,11 +13,12 @@ import {
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import type { Bot, Bots } from "../bots/index.ts";
-import type { Chat, ChatMessage, ChatMessageItem, Chats, PendingQuestion } from "../chats/index.ts";
+import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
+import { taskLinks } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
@@ -299,6 +300,7 @@ export function messageJson(message: ChatMessage): Json {
     ...(message.failed === true ? { failed: true } : {}),
     ...optional("tookMs", message.tookMs),
     ...optional("tokens", message.tokens),
+    ...optional("context", message.context),
     ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
     ...optional("itemsOmitted", message.itemsOmitted),
     time: message.time,
@@ -323,7 +325,18 @@ export function questionJson(question: PendingQuestion): Json {
   };
 }
 
-function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
+/** The model a chat not begun yet will run: the task's, the project's default queue's, the bot's. */
+function unopenedModel(options: ResourcesOptions, target: ChatTarget): string | undefined {
+  if (target.kind === "task") return target.found.tasks.modelOf(target.found.task);
+  if (target.kind === "bot") return target.bot.model;
+  try {
+    return projectChatAgent(options, target.project).model;
+  } catch {
+    return undefined;
+  }
+}
+
+function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
   const owner =
     target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
   return {
@@ -331,8 +344,9 @@ function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEv
     kind: target.kind,
     owner,
     ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
-    ...optional("model", chat?.model),
+    ...optional("model", chat?.model ?? unopenedModel(options, target)),
     messages: (chat?.messages ?? []).map(messageJson),
+    ...optional("context", chatContext(chat?.messages ?? [])),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
@@ -359,20 +373,21 @@ function afterAction(options: ResourcesOptions, found: FoundTask): Json {
 }
 
 /** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
-function projectChatAgent(project: ServedProject): { agent: string; model?: string } {
+function projectChatAgent(options: ResourcesOptions, project: ServedProject): { agent: string; model?: string } {
   const settings = project.projects.settings();
   const entry = settings.queues[settings.defaultQueue]?.agents[0];
   if (entry === undefined) throw new HttpRefusal(409, `project "${project.id}" names no agent in its default queue`);
-  if (typeof entry === "string") return { agent: entry };
-  const model = entry.models?.[0];
-  return { agent: entry.agent, ...(model === undefined ? {} : { model }) };
+  const agent = typeof entry === "string" ? entry : entry.agent;
+  // The queue's own model for the agent, else the model its settings name.
+  const model = (typeof entry === "string" ? undefined : entry.models?.[0]) ?? agentSettingsFor(options.agents, agent).model;
+  return { agent, ...(model === undefined ? {} : { model }) };
 }
 
 /** Opens a project's or a bot's chat on its first message. */
 async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
   if ((await options.chats.get(id)) !== undefined) return;
   if (target.kind === "project") {
-    options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(target.project) });
+    options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(options, target.project) });
   } else if (target.kind === "bot") {
     options.chats.open({
       id,
@@ -507,6 +522,19 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   };
 }
 
+function readLinkOutput(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, project } = taskNamed(options, param(input, "task"));
+  const number = param(input, "link");
+  const link = taskLinks(task).find((item) => String(item.number) === number);
+  if (link === undefined) throw new HttpRefusal(404, `there is no link "${number}" in task "${task.id}"`);
+  return {
+    number: link.number,
+    kind: link.kind,
+    state: link.state,
+    ...optional("output", project?.projects.linkOutput(task, link)),
+  };
+}
+
 function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   const project = input.query.get("project");
   const bot = input.query.get("bot");
@@ -562,7 +590,7 @@ async function readChat(input: HandlerInput, options: ResourcesOptions): Promise
   const target = chatTarget(options, id);
   // Taken before the read, so following from it misses nothing.
   const last = options.store.lastSeq();
-  return chatJson(id, target, await options.chats.get(id), last);
+  return chatJson(options, id, target, await options.chats.get(id), last);
 }
 
 function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Json {
@@ -628,6 +656,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   openTask,
   listTasks,
   readTask,
+  readLinkOutput,
   doneTask: (input, options) => {
     const found = taskNamed(options, param(input, "task"));
     const pastFailedChecks = body(input).pastFailedChecks === true;

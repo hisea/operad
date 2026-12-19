@@ -137,6 +137,17 @@ export interface TaskLink {
 }
 
 /**
+ * A link with the end of what its commands wrote, at most as much as the end of a check log.
+ * No output means the link runs no commands.
+ */
+export interface LinkOutput {
+  readonly number: number;
+  readonly kind: string;
+  readonly state: string;
+  readonly output?: string;
+}
+
+/**
  * One of a task's instructions as a chat message: the text as the chat holds it (the first
  * with its brief), the text the server added, who sent it and when. A session's secret is
  * never in it.
@@ -270,6 +281,17 @@ export interface MessageToolItem {
  */
 export type MessageItem = MessageTextItem | MessageThinkingItem | MessageToolItem;
 
+/**
+ * How much of the model's context a chat has used, as its agent last reported it. Present
+ * only when both numbers are known; the chat's is that of its latest agent reply.
+ */
+export interface Context {
+  /** Tokens of context used. */
+  readonly used: number;
+  /** The model's context window in tokens. */
+  readonly window: number;
+}
+
 export interface Message {
   readonly id: string;
   readonly from: MessageFrom;
@@ -290,6 +312,7 @@ export interface Message {
    * the agent reported none.
    */
   readonly tokens?: number;
+  readonly context?: Context;
   /**
    * The agent reply's steps in order, between its pieces of text. Absent on old messages and
    * messages without steps.
@@ -336,6 +359,7 @@ export interface Chat {
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
+  readonly context?: Context;
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
@@ -697,6 +721,11 @@ export interface OperadClient {
    * when the tailnet node waits for one.
    */
   readInbox(signal?: AbortSignal): Promise<Inbox>;
+  /**
+   * The end of what the commands of one link wrote, by the link's number. It grows while the
+   * link is open, so a reader asks again, and it stays after the link ended.
+   */
+  readLinkOutput(task: string, link: string, signal?: AbortSignal): Promise<LinkOutput>;
   /** One project. */
   readProject(project: string, signal?: AbortSignal): Promise<Project>;
   /** One task with its rules, chain, links, reports, check and result. */
@@ -817,6 +846,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
     readInbox: (signal) =>
       json<Inbox>(send("GET", "/v1/inbox", undefined, {}, signal)),
+    readLinkOutput: (task, link, signal) =>
+      json<LinkOutput>(send("GET", `/v1/tasks/${segment(task)}/links/${segment(link)}/output`, undefined, {}, signal)),
     readProject: (project, signal) =>
       json<Project>(send("GET", `/v1/projects/${segment(project)}`, undefined, {}, signal)),
     readTask: (task, signal) =>

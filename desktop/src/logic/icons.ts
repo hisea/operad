@@ -55,7 +55,7 @@ const svgOf = (name: IconName): string => (name in STATE_ICONS ? STATE_ICONS[nam
 const MARK = /style="stroke:var\(--mark,\s*currentColor\)"/g;
 
 /** A color nsh's SVG reads: `#rrggbbaa` cut to `#rrggbb` when opaque. */
-function svgColor(color: string): string {
+export function svgColor(color: string): string {
   return /^#[0-9a-fA-F]{8}$/.test(color) && color.toLowerCase().endsWith("ff") ? color.slice(0, 7) : color;
 }
 
