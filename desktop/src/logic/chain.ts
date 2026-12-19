@@ -225,17 +225,17 @@ export interface LinkPill {
   readonly dot?: "now" | "failed";
 }
 
-function pillDot(detail: ChainDetail, link: TaskLink): LinkPill["dot"] {
+function pillDot(link: TaskLink): LinkPill["dot"] {
   if (link.state === "open") return "now";
   if (link.state === "failed") return "failed";
-  return link.state === "returned" && link.returnedBy === "failure" && linkView(detail, link) !== "person" ? "failed" : undefined;
+  return link.state === "returned" && link.returnedBy === "failure" ? "failed" : undefined;
 }
 
 /** The links a chain ran in the order they ran, each run of a link its own, then the kinds still to come. */
 export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail: ChainDetail): readonly LinkPill[] {
   const links = detail.links ?? [];
   const ran = links.map((link): LinkPill => {
-    const dot = pillDot(detail, link);
+    const dot = pillDot(link);
     return { kind: link.kind, number: link.number, ...(dot === undefined ? {} : { dot }) };
   });
   if (task.state === "done" || task.state === "closed") return ran;
