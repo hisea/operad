@@ -46,6 +46,16 @@ function App() {
           <IdLine line="waiting for tasks: 261217-xpwm, 261217-r7hb" class="text-[13px] text-mid" inRow />
         </View>
       </BaseButton>
+      <BaseButton testID="fit-row" onPress={() => open("fit")} class="h-[30px] w-[91px]">
+        <View testID="fit-line" class="h-[18px] w-full">
+          <IdLine line="261217-xpwm" class="text-[13px] text-mid" inRow />
+        </View>
+      </BaseButton>
+      <BaseButton testID="text-fit-row" onPress={() => open("text-fit")} class="h-[30px] w-[60px]">
+        <View testID="text-fit-line" class="h-[18px] w-full">
+          <IdLine line="waiting for 261217-xpwm" class="text-[13px] text-mid" inRow />
+        </View>
+      </BaseButton>
       <Text testID="opened">{`opened ${opened().join(",")}`}</Text>
     </View>
   );

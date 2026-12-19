@@ -134,3 +134,33 @@ test("an id that does not fit is not drawn at all, not cut", async () => {
   expect(app.shows("id:narrow-row >> id:id:261217-xpwm")).toBe(true);
   expect(app.shows("id:narrow-row >> id:id:261217-r7hb")).toBe(false);
 });
+
+test("a pill whose check mark's room does not fit is not drawn, so the copied pill never passes the line", async () => {
+  const app = await open("./taskid-check.tsx", options);
+  expect(app.shows("id:fit-row >> id:id:261217-xpwm")).toBe(false);
+  const line = app.layout("id:long-line");
+  await app.press("id:long-row >> id:id:261217-xpwm");
+  const pill = app.layout("id:long-row >> id:id:261217-xpwm");
+  expect((pill?.x ?? 0) + (pill?.width ?? 0)).toBeLessThanOrEqual((line?.x ?? 0) + (line?.width ?? 0));
+});
+
+test("the text of a line whose id does not fit uses the room and ends in an ellipsis; the id takes no width", async () => {
+  const app = await open("./taskid-check.tsx", options);
+  expect(app.shows("id:text-fit-row >> id:id:261217-xpwm")).toBe(false);
+  const line = app.layout("id:text-fit-line");
+  const words = app.layout("id:text-fit-line >> text:waiting for ");
+  expect(words?.width).toBe(line?.width);
+  expect(app.layout("id:fit-row >> id:fit-line")?.width).toBe(91);
+});
+
+test("it does not flicker: the same widths give the same drawing, before and after a click and a new layout", async () => {
+  const app = await open("./taskid-check.tsx", options);
+  const shown = (): boolean[] => ["id:long-row >> id:id:261217-xpwm", "id:fit-row >> id:id:261217-xpwm", "id:text-fit-row >> id:id:261217-xpwm"].map((id) => app.shows(id));
+  const before = shown();
+  await app.press("id:long-row >> id:id:261217-xpwm");
+  await app.wait(1000);
+  await app.setViewport(560, 700);
+  await app.setViewport(600, 700);
+  expect(shown()).toEqual(before);
+  expect(before).toEqual([true, false, false]);
+});

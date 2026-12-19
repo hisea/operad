@@ -1,4 +1,4 @@
-// A task's id pill (6% ink, 11% under the pointer) on every surface it stands on, in the four built-in themes: its text is 4.5:1.
+// A task's id pill (6% ink, 11% under the pointer) on every surface it stands on, in the four built-in themes: its text at rest (mid) and under the pointer (ink) is 4.5:1.
 import { describe, expect, test } from "bun:test";
 import { builtInThemes } from "../../src/logic/builtin-themes";
 import { contrastRatio, loadThemes, parseColor, type Rgba } from "../../src/logic/theme";
@@ -39,6 +39,9 @@ function surfaces(id: (typeof IDS)[number]): readonly (readonly [string, Rgba])[
   return all;
 }
 
+// `ok` in the copied state is not tested here: 22 of its pairs are below 4.5:1 (the lowest is 3.30:1, light
+// on a hovered ground) and wait for the owner's decision on the colour of the copied text. No color and no
+// limit is changed and the failures are not pinned as expected; the test is added with the decision.
 describe("the pill's text is 4.5:1 on every surface it stands on", () => {
   for (const id of IDS) {
     const theme = themeOf(id);
@@ -54,47 +57,3 @@ describe("the pill's text is 4.5:1 on every surface it stands on", () => {
   }
 });
 
-// `ok` in the copied state, on the pill at rest (ink 6%) and under the pointer (ink 11%: the pointer is still
-// over the pill just after the click). Some of these pairs are below 4.5:1 and are put to the owner as a
-// question: no color and no limit is changed here. This list is what is known to fail; a pair that starts or
-// stops failing (a theme's `ok`, `ink` or a surface changes) fails the test, so the question is looked at again.
-const OPEN_QUESTION: readonly string[] = [
-  "light: on sheet: ok on ink 11%",
-  "light: on sheet under a hovered row: ok on ink 6%",
-  "light: on sheet under a hovered row: ok on ink 11%",
-  "light: on ground: ok on ink 6%",
-  "light: on ground: ok on ink 11%",
-  "light: on ground under a hovered row: ok on ink 6%",
-  "light: on ground under a hovered row: ok on ink 11%",
-  "light: on well: ok on ink 6%",
-  "light: on well: ok on ink 11%",
-  "light: on well under a hovered row: ok on ink 6%",
-  "light: on well under a hovered row: ok on ink 11%",
-  "light: on lift: ok on ink 11%",
-  "dark: on lift: ok on ink 11%",
-  "paper: on sheet under a hovered row: ok on ink 11%",
-  "paper: on ground: ok on ink 6%",
-  "paper: on ground: ok on ink 11%",
-  "paper: on ground under a hovered row: ok on ink 6%",
-  "paper: on ground under a hovered row: ok on ink 11%",
-  "paper: on well: ok on ink 11%",
-  "paper: on well under a hovered row: ok on ink 6%",
-  "paper: on well under a hovered row: ok on ink 11%",
-  "paper-dark: on lift: ok on ink 11%",
-];
-
-describe("ok in the copied state", () => {
-  test("the pairs below 4.5:1 are exactly the ones put to the owner", () => {
-    const below: string[] = [];
-    for (const id of IDS) {
-      const theme = themeOf(id);
-      const ink = color(theme.color.ink);
-      for (const [label, surface] of surfaces(id)) {
-        for (const [alpha, name] of [[0.06, "6%"], [0.11, "11%"]] as const) {
-          if (contrastRatio(color(theme.color.ok), tint(ink, alpha, surface)) < 4.5) below.push(`${label}: ok on ink ${name}`);
-        }
-      }
-    }
-    expect(below).toEqual([...OPEN_QUESTION]);
-  });
-});
