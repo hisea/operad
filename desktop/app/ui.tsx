@@ -13,7 +13,7 @@ import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 
-export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
+export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
 /** Frame and list surface classes in one place: one glass surface on macOS (solid ground elsewhere), one sheet, tinted rows. */
 export const FRAME = {
@@ -36,6 +36,7 @@ const BUTTON: Readonly<Record<ButtonKind, Look>> = {
   gho: { box: "hover:bg-hov", text: "text-mid" },
   dng: { box: "bg-err", text: "text-onerr" },
   quiet: { box: "bg-hov", text: "text-mid" },
+  well: { box: "bg-well", text: "text-weak" },
 };
 
 /** The one soft shadow of a control: `lift` for a raised pill, `pri` (the highlight) for the primary one, none for the rest. */
@@ -76,10 +77,12 @@ export function IconButton(props: {
   readonly onPress: () => void;
   readonly testID?: string;
   readonly sm?: boolean;
+  /** 32px: the message field send button. */
+  readonly big?: boolean;
   readonly kind?: ButtonKind;
   readonly color?: string;
 }) {
-  const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
+  const size = props.sm === true ? "size-(--size-control-sm)" : props.big === true ? "size-8" : "size-(--size-control)";
   const look = props.kind === undefined ? undefined : BUTTON[props.kind];
   const box = look === undefined ? "hover:bg-fill" : look.box;
   const color = props.color ?? (props.kind === "pri" ? token("onpri") : props.kind === "quiet" ? token("mid") : token("weak"));

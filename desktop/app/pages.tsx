@@ -690,7 +690,7 @@ export function QuestionCard(props: {
         <View
           testID={`answer-box:${question.id}`}
           onPress={() => inputRef?.focus()}
-          class="flex-row items-center gap-2 rounded-(--radius-6) bg-fill p-1 pl-3 focus-within:ring-2 focus-within:ring-now"
+          class="mt-2 flex-row items-center rounded-[18px] bg-well py-1 pr-1 pl-3.5 focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {

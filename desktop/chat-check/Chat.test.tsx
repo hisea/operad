@@ -302,6 +302,7 @@ test("an agent's message is Markdown: its links are not live, its mermaid blocks
   expect(app.count("id:diagram")).toBe(1);
   expect(app.shows("text:plan.pdf")).toBe(true);
   expect(app.texts().some((line) => line.includes("const port = 8766;"))).toBe(true);
+  expect(app.viewStyle("id:code-block")?.cornerRadii).toEqual([12, 12, 12, 12]);
   await app.press("text:the guide");
   expect(app.openedUrls()).toEqual([]);
 });
@@ -514,10 +515,16 @@ test("while a question is open it docks at the chat's foot in place of the messa
   expect(app.shows("id:question-dock")).toBe(false);
   expect(app.shows("id:ended:q1")).toBe(true);
   expect(app.shows("id:draft")).toBe(true);
-  // Outlined with edge (1px border, radius-14), not filled.
-  expect(app.viewStyle("id:message-field")?.borderWidths).toEqual([1, 1, 1, 1]);
-  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
-  expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
+  // A raised card: lift fill with its shadow, radius 20, no outline; the send button is round and grey while the field is empty.
+  expect(app.viewStyle("id:message-field")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([20, 20, 20, 20]);
+  expect(app.viewStyle("id:message-field")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:message-field")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:send")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.layout("id:send")?.width).toBe(32);
+  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#f4f4f6ff");
+  await app.type("id:draft", "hello");
+  await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#f4f4f6ff");
 });
 
 test("an agent's message shows a round first-letter mark and a Copy button that copies its Markdown source", async () => {
@@ -952,6 +959,8 @@ test("a refusal right before an agent message with no words shows the run and it
   const { app } = await openChat(w);
   await app.waitFor("id:run:1:0");
   expect(app.shows("id:message:m2 >> text:3 steps")).toBe(true);
+  expect(app.viewStyle("id:refused:1:0:2")?.cornerRadii).toEqual([16, 16, 16, 16]);
+  expect(app.viewStyle("id:message:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
   expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);
   expect(app.shows(`id:refused:1:0:2 >> text:${reason}`)).toBe(true);

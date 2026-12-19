@@ -56,6 +56,7 @@ import {
   type Route,
 } from "./pages";
 import { FindingsList } from "./findings";
+import { shadow } from "./raised";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -75,7 +76,7 @@ export interface ChatPageProps {
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
   return (
-    <View class="rounded-(--radius-14) bg-fill px-4 py-3.5">
+    <View testID="code-block" class="rounded-(--radius-12) bg-fill px-4 py-3.5">
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{
@@ -287,7 +288,7 @@ function RefusedBlock(props: {
     <View
       role="status"
       testID={`refused:${props.rowIndex}:${props.ordinal}:${refusal.key}`}
-      class="flex-row gap-2.5 rounded-(--radius-14) border border-edge px-3.5 py-2.5"
+      class="flex-row gap-2.5 rounded-(--radius-16) border border-edge px-3.5 py-2.5"
     >
       <View class="mt-1.5 size-1.5 shrink-0 rounded-full bg-err" />
       <View class="min-w-0 flex-1">
@@ -447,7 +448,7 @@ function MessageRow(props: {
     return (
       <View class="w-full gap-3">
         {brief}
-        <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-1.5 rounded-(--radius-14) bg-fill px-4 py-2.5">
+        <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-1.5 rounded-(--radius-16) bg-fill px-4 py-2.5">
           <Markdown text={split.text} />
           {message.attachments.map((attachment) => (
             <Text class="text-xs text-weak">{attachment.name}</Text>
@@ -469,7 +470,7 @@ function MessageRow(props: {
             <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
             <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
-          <View class="w-full flex-row items-end gap-2 rounded-(--radius-14) bg-fill pt-3 pr-2 pb-2 pl-4">
+          <View class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
             <View class="min-w-0 flex-1 gap-1.5">
               {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} />}
               {message.attachments.map((attachment) => (
@@ -510,8 +511,9 @@ function MessageRow(props: {
 
 /**
  * The chat foot slot (one place for message composer or future docked question):
- * outlined with `edge`, radius-14; clicking anywhere focuses the input; send
- * button is radius-6, quiet when the view already has a primary Done action.
+ * a raised card (`lift` with its shadow, radius 20); clicking anywhere focuses
+ * the input; the send button is round, grey while the field is empty and quiet
+ * when the view already has a primary Done action.
  */
 function ChatFoot(props: {
   readonly agent?: string;
@@ -531,7 +533,8 @@ function ChatFoot(props: {
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
-          class="rounded-(--radius-14) border border-edge pt-[13px] pr-2 pb-2 pl-4 focus-within:ring-2 focus-within:ring-now"
+          style={{ boxShadow: shadow("lift") }}
+          class="rounded-(--radius-20) bg-lift pt-3.5 pr-2.5 pb-2.5 pl-[18px] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -550,13 +553,10 @@ function ChatFoot(props: {
           />
           <View class="mt-2 flex-row items-center gap-2">
             <View class="flex-1" />
-            <IconButton
-              icon="send"
-              label={WORDS.send}
-              testID="send"
-              kind={props.quietSend ? "quiet" : "pri"}
-              onPress={props.onSend}
-            />
+            {() => {
+              const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
+              return <IconButton icon="send" label={WORDS.send} testID="send" big kind={kind} onPress={props.onSend} />;
+            }}
           </View>
         </View>
         {() => {
