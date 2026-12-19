@@ -89,12 +89,6 @@ export const PLAN_TITLE = "Plan";
 /** The capability that lets an answer say a question was skipped. */
 export const UNANSWERED_CAPABILITY = "ask_user_question_unanswered_v1";
 
-/** The mode claude reported, cleaned and capped for a log line. */
-function reportedMode(mode: unknown): string {
-  if (typeof mode !== "string" || mode.length === 0) return "no mode";
-  return mode.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 40);
-}
-
 /**
  * The questions claude's `AskUserQuestion` asked, in the shape the shared form
  * takes (ADR 0026 D6). Claude always offers the person their own words, so
@@ -569,6 +563,12 @@ export interface SpawnWatchedEnvironment {
   readonly jobKernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+}
+
+/** A reported permission mode for a log line, without control characters and capped. */
+function reportedMode(mode: unknown): string {
+  if (typeof mode !== "string" || mode.length === 0) return "no mode";
+  return mode.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 40);
 }
 
 /**

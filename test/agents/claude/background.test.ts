@@ -652,7 +652,7 @@ describe("claude background runs", () => {
     expect(warnings[1]).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
   });
 
-  test("a first-init reported mode is capped at 40 characters and control characters are dropped from the log", async () => {
+  test("a first init reported mode is capped and control characters are dropped from the log", async () => {
     const mode = "\u001b" + "m".repeat(39) + "\u0007" + "n".repeat(10);
     const { code, logs } = await runWithMessages([systemInit(SESSION, undefined, mode)]);
     expect(code).toBe(0);

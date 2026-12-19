@@ -689,7 +689,6 @@ merge.
 | 261217-wzxp-M13 | src/chats/persistence.ts | read a malformed stored sender as the server instead of leaving it a person | who sent a task's chat messages > a malformed stored sender reads as a person message |
 | 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
 | 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |
-| 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
 | 261217-wzxp-M14 | src/connection/tools.ts | dropped added from each read_task instruction entry | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M15 | src/tasks/runner.ts | did not record the server-added text on the task's message | who sent a task's chat messages > instructions keep server-added failure text out of the chat slice |
 | 261217-wzxp-M16 | src/connection/tools.ts | showed the brief in an instruction's text instead of the opener text and brief name | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
@@ -704,10 +703,6 @@ merge.
 | 261217-s76j-M35 | src/connection/resources.ts | opened a person's task with the project's chat as opener without opening that chat | tasks > opens a task from a project and lists and reads it |
 | 261217-s76j-M36 | src/connection/server.ts | served MCP to a client token | client tokens > a client token is refused on MCP, for a call and for the event stream |
 | 261217-s76j-M37 | src/connection/resources.ts | showed a task's first instruction with the brief added to it | tasks > opens a task from a project and lists and reads it |
-| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
-| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
-| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
-| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
 | 261217-p6rj-M1 | src/tasks/runner.ts | project settings reload updated the projects view but not the tasks queue settings | live settings changes > raising a queue's places lets a queued task start without a restart |
 | 261217-p6rj-M2 | src/tasks/runner.ts | project settings reload updated the tasks queue settings but not the project settings view | live settings changes > lowering a queue's places stops no running task |
 | 261217-p6rj-M3 | src/tasks/runner.ts | agents settings reload cleared the adapters' models instead of applying the new one | live settings changes > a changed model is used by the next session started |
@@ -728,8 +723,6 @@ merge.
 | 261217-p6rj-M18 | src/platform/watch.ts | watchFile's fallback reported on every tick instead of only when the file stat changed | watchFile reports nothing on a quiet fallback tick |
 | 261217-p6rj-M19 | src/tasks/runner.ts | did not pass an injected clock with timers to the watches | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
-| 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
-| 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
 | 261217-84te-M1 | test/support.ts | waited only for the directory event and never checked again when the watch missed the change or the folder was absent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch |
@@ -1446,18 +1439,6 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
-| 261218-vrrg-M1 | src/projects/node-check.ts | took no place in the checks queue before a run on a worker node | a check on a worker node > places stay in order, and a later run of a place uses its own tree |
-| 261218-vrrg-M2 | src/projects/node-check.ts | treated every exit code from the worker node as a pass | a check on a worker node > a failing exit code comes back and nothing runs on this machine |
-| 261218-vrrg-M3 | src/projects/commands.ts | did not run the failed-test rerun | a check on a worker node > output and the exit code come back, and the failed-test rerun runs on the node |
-| 261218-vrrg-M4 | src/projects/node-check.ts | did not end the node command when the run was aborted | a check on a worker node > closing, replying, a command limit, a stall and a dropped connection end the run and give the place back |
-| 261218-vrrg-M5 | src/projects/node-check.ts | failed the check at once when the worker node did not answer, instead of waiting | a check on a worker node > an unreachable node waits, then starts when it answers, and never runs here |
-| 261218-vrrg-M6 | src/projects/worker-nodes.ts | never refused a queue naming a worker node the home does not know | worker node settings > a queue names a worker node, and an unknown name is refused |
-| 261218-vrrg-M7 | src/projects/node-check.ts | kept the first reading of the home's worker nodes for later runs | a check on a worker node > a changed home setting applies to the next run |
-| 261218-vrrg-M8 | src/projects/node-session.ts | ran the command without the watcher that ends it when the server dies | killing the server ends the watched command |
-| 261218-vrrg-M9 | src/projects/node-session.ts | left out the watcher that ends the command group when the connection drops | the connection dropping ends the command group on the node |
-| 261218-vrrg-M10 | src/projects/node-session.ts | did not kill a place's leftover process group before resetting its tree | a later run kills a leftover of that place before it resets the tree |
-| 261218-vrrg-M11 | src/projects/merge.ts | took a task place for a merge's check, so it did not go first | a check on a worker node > a merge's check runs on the node, before a task's check, and main is not written there |
-| 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
 | 261218-r3pm-M1 | scripts/check.ts | sorted an unknown path into documents instead of server | scripts/check.ts path table > sorts paths into parts, with unknown paths as server |
 | 261218-r3pm-M2 | scripts/check.ts | removed the HTTP description from the shared files that trigger both client checks | scripts/check.ts changed files > a change to the HTTP description runs server, desktop and phone |
 | 261218-r3pm-M3 | scripts/check.ts | dropped deleted paths from the diff, so a rename lost the old part | scripts/check.ts changed files > a rename across parts counts both the old and the new path |
@@ -1796,5 +1777,28 @@ merge.
 | 261218-9w9c-M22 | src/tasks/links.ts | did not return a review major finding to the same code link | links record what each step ran > a review's major finding returns to the same code link, then new check and review links follow |
 | 261219-nfre-M17 | scripts/stress.ts | dropped the first failure's error lines (replaces M4's old test name) | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M18 | scripts/stress.ts | left out the indented error line after a `(fail)` line (replaces M13's old test name) | scripts/stress.ts report > reads a real timeout failure's line with rerun-each 2 and once |
-| 261219-wadz-M1 | src/agents/claude/worker.ts | logged the raw first-init reported mode without dropping control characters or capping it | claude background runs > a first-init reported mode is capped at 40 characters and control characters are dropped from the log |
 | 261219-wadz-M2 | src/agents/access/command.ts | left redirections and their targets in the find expression instead of parsing over the cleaned token list | match.test.ts › a find redirection is skipped while its target stays judged as a path |
+| 261219-am3t-M1 | src/connection/stream.ts | closed a stream as soon as the unread backlog passed the limit, even with a large output event in flight | a chat's stream > a large reply stays open for a slower reader across a heartbeat |
+| 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
+| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
+| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
+| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
+| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
+| 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
+| 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
+| 261219-am3t-M2 | src/agents/claude/worker.ts | wrote the raw first-init permission mode into the log line | claude background runs > a first init reported mode is capped and control characters are dropped from the log |
+| 261218-vrrg-M1 | src/projects/node-check.ts | took no place in the checks queue before a run on a worker node | a check on a worker node > places stay in order, and a later run of a place uses its own tree |
+| 261218-vrrg-M2 | src/projects/node-check.ts | treated every exit code from the worker node as a pass | a check on a worker node > a failing exit code comes back and nothing runs on this machine |
+| 261218-vrrg-M3 | src/projects/commands.ts | did not run the failed-test rerun | a check on a worker node > output and the exit code come back, and the failed-test rerun runs on the node |
+| 261218-vrrg-M4 | src/projects/node-check.ts | did not end the node command when the run was aborted | a check on a worker node > closing, replying, a command limit, a stall and a dropped connection end the run and give the place back |
+| 261218-vrrg-M5 | src/projects/node-check.ts | failed the check at once when the worker node did not answer, instead of waiting | a check on a worker node > an unreachable node waits, then starts when it answers, and never runs here |
+| 261218-vrrg-M6 | src/projects/worker-nodes.ts | never refused a queue naming a worker node the home does not know | worker node settings > a queue names a worker node, and an unknown name is refused |
+| 261218-vrrg-M7 | src/projects/node-check.ts | kept the first reading of the home's worker nodes for later runs | a check on a worker node > a changed home setting applies to the next run |
+| 261218-vrrg-M8 | src/projects/node-session.ts | ran the command without the watcher that ends it when the server dies | killing the server ends the watched command |
+| 261218-vrrg-M9 | src/projects/node-session.ts | left out the watcher that ends the command group when the connection drops | the connection dropping ends the command group on the node |
+| 261218-vrrg-M10 | src/projects/node-session.ts | did not kill a place's leftover process group before resetting its tree | a later run kills a leftover of that place before it resets the tree |
+| 261218-vrrg-M11 | src/projects/merge.ts | took a task place for a merge's check, so it did not go first | a check on a worker node > a merge's check runs on the node, before a task's check, and main is not written there |
+| 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
+| 261219-am3t-M3 | src/projects/check-queue.ts | took the capacity from each waiting run's old size, widening a smaller size set while runs waited | the checks queue capacity > a new run with an old queue size does not widen a smaller size while runs wait |
+| 261219-am3t-M4 | src/connection/tools.ts | left the working task's waiting reason out of list_tasks' description | tools > list_tasks' description names the waiting reason on a working task |
+| 261219-am3t-M5 | src/projects/flaky.ts | compared the flaky record load with twice the cores instead of the configured flaky load limit | isFlaky > uses the configured flaky load limit, counting only loads below it |
