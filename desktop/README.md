@@ -164,9 +164,10 @@ of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
 use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share
 left and when it resets, with a submenu of all its windows and when they were
 last read. A stale or failed row stays, with a line saying why. No cost,
-tokens, charts or past windows. It reads the inbox every 30 seconds and the
-usage every 5 minutes on an injected clock, and both again when the app is
-reopened. It is the native tray menu, not a window of its own.
+tokens, charts or past windows. It reads the inbox and the working tasks when the
+server's change stream says they changed, and every 30 seconds only while that
+stream is away; it reads the usage every 5 minutes on an injected clock, and
+both again when the app is reopened. It is the native tray menu, not a window of its own.
 
 In the Native Shell app (`app/menubar.ts`) the clock is the app's own
 `setTimeout`, which `nsh test` runs on a manual clock; the inbox page hands
