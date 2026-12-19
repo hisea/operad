@@ -15,7 +15,15 @@
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TEST_TIMEOUT_MS, leftoverEntries, removeScratch } from "./check.ts";
+import { randomUUID } from "node:crypto";
+import { CHECK_RUN_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
+import {
+  RunProcessGuard,
+  TEST_TIMEOUT_MS,
+  leftoverEntries,
+  removeScratch,
+  reportLeftovers,
+} from "./check.ts";
 
 /** The status `run-tests.sh` and the check use when a test left temporary entries. */
 const LEFTOVER_EXIT = 70;
@@ -72,6 +80,9 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
   }
   env["TMPDIR"] = scratch;
   env["RUN_TESTS_TMPDIR_ROOT"] = testsRoot;
+  // A run id of its own, as the check has: a process the test leaves alive carries it.
+  const runId = randomUUID();
+  env[CHECK_RUN_ENV] = runId;
   try {
     const output = join(reports, "rerun.out");
     const fd = openSync(output, "w");
@@ -110,6 +121,9 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
     if (leftovers.total > 0) {
       for (const line of leftovers.lines) writeError(`${line}\n`);
       return LEFTOVER_EXIT;
+    }
+    if (reportLeftovers(await new RunProcessGuard(runId).findLeftovers(), (line) => writeError(`${line}\n`))) {
+      return LEFTOVER_PROCESS_EXIT;
     }
     const problem = rerunProblem(counts, exitCode);
     if (problem !== undefined) {

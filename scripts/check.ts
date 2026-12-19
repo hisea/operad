@@ -44,6 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
+import { messageOf } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import {
   REAL_TEST_COMMAND,
@@ -545,7 +546,7 @@ export class RunProcessGuard {
   }
 }
 
-function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
+export function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
   if (found.length === 0) return false;
   for (const one of found) {
     const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
@@ -1039,6 +1040,8 @@ export interface RunOptions {
   readonly git?: GitRunner | undefined;
   readonly run?: CommandRunner | undefined;
   readonly serverSuite?: ServerSuiteRunner | undefined;
+  /** Replaces the search for processes this run left alive. */
+  readonly findLeftovers?: (() => Promise<readonly LeftoverProcess[]>) | undefined;
   readonly phoneNshExists?: boolean | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
@@ -1071,6 +1074,10 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   const commandsRun: string[] = [];
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
+  // The first thing that failed and is not a failed test of the server suite.
+  // The one marker at the end names it (see `failureMarker`).
+  let otherFailure: string | undefined;
+  let folderLost = false;
   let exitCode = 0;
   let folderReported = false;
   const reportFolder = (problem: string): void => { if (!folderReported) log(`check: ${problem}`); };
@@ -1078,6 +1085,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     const stop = (): void => {
       if (exitCode === 0) exitCode = 2;
       failedCommand = failedCommand ?? planned.command;
+      folderLost = true;
     };
     if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     log(`check: $ ${planned.command}`);
@@ -1095,8 +1103,12 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
     } catch (error) {
-      if (workingFolderProblem(options.cwd) === undefined) throw error;
-      stop();
+      if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
+      // A command that throws is a failure that names no test; its text stays in the log.
+      log(`check: ${planned.command} threw: ${messageOf(error)}`);
+      if (exitCode === 0) exitCode = 1;
+      failedCommand = failedCommand ?? planned.command;
+      otherFailure = otherFailure ?? planned.command;
       break;
     }
     if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
@@ -1107,18 +1119,32 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
       // A suite that failed by named tests does not stop the check: the
       // desktop and phone checks still run, and the server reruns each test.
       if (planned.command === SERVER_COMMAND && testsOnly) continue;
-      logMarker(log, planned.command);
+      otherFailure = otherFailure ?? planned.command;
       break;
     }
   }
   // A folder that is gone prints no marker: its one line stays the last, and
   // the server's rerun runs in that folder too, so it cannot pass.
-  if (folderGone(options.cwd, reportFolder)) exitCode = 2;
-  else if (reportLeftovers(await guard.findLeftovers(), log)) {
-    exitCode = LEFTOVER_PROCESS_EXIT;
-    failedCommand = failedCommand ?? "processes started by this run";
-    logMarker(log, "processes started by this run");
+  if (folderGone(options.cwd, reportFolder)) {
+    exitCode = 2;
+    folderLost = true;
+  } else {
+    try {
+      if (reportLeftovers(await (options.findLeftovers ?? (() => guard.findLeftovers()))(), log)) {
+        exitCode = LEFTOVER_PROCESS_EXIT;
+        failedCommand = failedCommand ?? "processes started by this run";
+        otherFailure = otherFailure ?? "processes started by this run";
+      }
+    } catch (error) {
+      log(`check: the search for processes left by this run threw: ${messageOf(error)}`);
+      if (exitCode === 0) exitCode = 1;
+      failedCommand = failedCommand ?? "processes started by this run";
+      otherFailure = otherFailure ?? "processes started by this run";
+    }
   }
+  // The one place a failure that is not a test leaves its marker: every end of
+  // this function that is not a pass and not a lost folder comes through here.
+  if (otherFailure !== undefined && !folderLost) logMarker(log, otherFailure);
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {
     for (const line of formatSlowestTests(serverTests)) log(line);

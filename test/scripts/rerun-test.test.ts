@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LEFTOVER_PROCESS_EXIT } from "../../scripts/check-env.ts";
 import { countJunit, rerunProblem } from "../../scripts/rerun-test.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -83,6 +84,29 @@ describe("scripts/rerun-test.ts", () => {
     const result = await rerun(source, "^messy case$");
     expect(result.code).toBe(70);
     expect(result.out).toContain("left 1 entries in its temporary directory");
+  });
+
+  test("a test that leaves a process alive fails with the leftover-process status", async () => {
+    const pidFile = join(await tempRoot(), "pid");
+    const source = [
+      'import { test } from "bun:test";',
+      `test("lingering case", () => {`,
+      `  Bun.spawn([process.execPath, "-e", ${JSON.stringify(
+        `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => undefined, 1000);`,
+      )}], { env: { ...process.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();`,
+      "});",
+      "",
+    ].join("\n");
+    const result = await rerun(source, "^lingering case$");
+    await waitForFile(pidFile);
+    try {
+      expect(result.code).toBe(LEFTOVER_PROCESS_EXIT);
+      expect(result.out).toContain("process still running after the run");
+    } finally {
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      process.kill(pid, "SIGKILL");
+      await waitForGone(pid);
+    }
   });
 
   test("it needs exactly one pattern", async () => {

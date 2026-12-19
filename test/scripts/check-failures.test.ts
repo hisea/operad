@@ -30,12 +30,19 @@ interface Scenario {
   readonly suite: { readonly exitCode: number; readonly testsOnly: boolean; readonly lines: string[] };
   /** The exit status of each other command, by command; the rest pass. */
   readonly exits?: Readonly<Record<string, number>>;
+  /** Commands whose runner throws. */
+  readonly throws?: readonly string[];
+  /** The suite runner throws, after printing its lines. */
+  readonly suiteThrows?: boolean;
+  /** The search for processes left alive throws. */
+  readonly searchThrows?: boolean;
 }
 
 interface Verdict {
   readonly passed: boolean;
   readonly reason: string;
   readonly ran: readonly string[];
+  readonly exitCode: number;
   readonly lines: readonly string[];
 }
 
@@ -61,9 +68,16 @@ async function verdictOf(scenario: Scenario): Promise<Verdict> {
     env: { OPERAD_CHECK_ALL: "1" },
     phoneNshExists: false,
     log: (line) => lines.push(line),
-    run: (command) => scenario.exits?.[command] ?? 0,
+    run: (command) => {
+      if (scenario.throws?.includes(command) === true) throw new Error(`${command} blew up`);
+      return scenario.exits?.[command] ?? 0;
+    },
+    ...(scenario.searchThrows === true
+      ? { findLeftovers: () => Promise.reject(new Error("no process table")) }
+      : {}),
     serverSuite: async (): Promise<ServerSuiteOutcome> => {
       lines.push(...scenario.suite.lines);
+      if (scenario.suiteThrows === true) throw new Error("the suite runner blew up");
       return { exitCode: scenario.suite.exitCode, tests: [], testsOnly: scenario.suite.testsOnly };
     },
   });
@@ -86,6 +100,7 @@ async function verdictOf(scenario: Scenario): Promise<Verdict> {
     passed: checked.passed,
     reason: checked.reason,
     ran: result.commandsRun,
+    exitCode: result.exitCode,
     lines,
   };
 }
@@ -144,6 +159,46 @@ describe("a check passes only when everything it planned ran and passed", () => 
     });
     expect(verdict.passed).toBe(false);
     expect(verdict.lines).toContain(failureMarker(SERVER_COMMAND));
+  });
+
+  test("a named failure, then a desktop command that throws: the check fails and the error stays in the log", async () => {
+    const verdict = await verdictOf({
+      suite: { exitCode: 1, testsOnly: true, lines: UNSTEADY_LINES },
+      throws: [DESKTOP_COMMAND],
+    });
+    expect(verdict.passed).toBe(false);
+    expect(verdict.lines).toContain(failureMarker(DESKTOP_COMMAND));
+    expect(verdict.lines.join("\n")).toContain(`${DESKTOP_COMMAND} blew up`);
+    expect(verdict.exitCode).not.toBe(0);
+  });
+
+  test("a named failure, then a phone command that throws: the check fails", async () => {
+    const verdict = await verdictOf({
+      suite: { exitCode: 1, testsOnly: true, lines: UNSTEADY_LINES },
+      throws: [PHONE_COMMAND],
+    });
+    expect(verdict.passed).toBe(false);
+  });
+
+  test("a suite runner that throws fails the check", async () => {
+    const verdict = await verdictOf({
+      suite: { exitCode: 0, testsOnly: true, lines: UNSTEADY_LINES },
+      suiteThrows: true,
+    });
+    expect(verdict.passed).toBe(false);
+    expect(verdict.lines).toContain(failureMarker(SERVER_COMMAND));
+    expect(verdict.lines.join("\n")).toContain("the suite runner blew up");
+  });
+
+  test("a named failure, then a search for leftover processes that throws: the check fails", async () => {
+    const verdict = await verdictOf({
+      suite: { exitCode: 1, testsOnly: true, lines: UNSTEADY_LINES },
+      searchThrows: true,
+    });
+    expect(verdict.passed).toBe(false);
+    expect(verdict.lines).toContain(failureMarker("processes started by this run"));
+    expect(verdict.lines.join("\n")).toContain("no process table");
+    expect(verdict.exitCode).not.toBe(0);
   });
 
   test("a failed command before the suite stops the run and fails the check", async () => {
@@ -225,7 +280,7 @@ describe("the line a failure that is not a test prints", () => {
 });
 
 describe("the marker line is on a line of its own", () => {
-  test("a failed command that wrote no last newline does not hide it", async () => {
+  test("a failed command that ends mid-line: the server still finds its failure line by the command's name", async () => {
     const root = await tempRoot();
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
