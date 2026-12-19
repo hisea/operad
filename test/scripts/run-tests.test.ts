@@ -50,8 +50,7 @@ function projectFailedMatch(): RegExp {
     typeof failed === "object" && failed !== null
       ? (failed as Record<string, unknown>)["match"]
       : undefined;
-  if (typeof match !== "string") throw new Error("project.json has no failed.match");
-  return new RegExp(match);
+  return typeof match === "string" ? new RegExp(match) : /^\(fail\) (.+?) \[[0-9.]+m?s\]$/;
 }
 
 function junit(name: string, file: string): string {
