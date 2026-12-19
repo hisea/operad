@@ -63,6 +63,96 @@
           ]
         }
       ]
+    },
+    "kind": {
+      "description": "One kind of link in a task's chain: an agent with a brief, an exec of commands in a queue with no agents, or a person.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "queue",
+            "brief"
+          ],
+          "properties": {
+            "queue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The queue of agents that work on this kind."
+            },
+            "brief": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A brief file under the project's .operad/brief/ folder."
+            },
+            "changes": {
+              "type": "boolean",
+              "default": true,
+              "description": "False when the agent reads only; reviews true also makes it read-only."
+            },
+            "reviews": {
+              "type": "boolean",
+              "default": false,
+              "description": "True when the agent reads only and its result is a findings list."
+            },
+            "commit": {
+              "const": "server",
+              "description": "The server commits the changes the agent leaves."
+            },
+            "then": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The kind that follows this one in a chain."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "queue",
+            "run"
+          ],
+          "properties": {
+            "queue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A queue with no agents, where the server runs these commands."
+            },
+            "run": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/checkCommand"
+              },
+              "description": "The commands the server runs; each may name how a failed test is found and run again alone."
+            },
+            "then": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The kind that follows this one in a chain."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "person"
+          ],
+          "properties": {
+            "person": {
+              "const": true,
+              "description": "This kind waits for the person."
+            },
+            "then": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The kind that follows this one in a chain."
+            }
+          }
+        }
+      ]
     }
   },
   "properties": {
@@ -265,6 +355,23 @@
       "default": [],
       "description": "Glob patterns of files, from the project root, whose changes only the person accepts; ** matches any depth and * matches one name."
     },
+    "kinds": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/kind"
+      },
+      "description": "The task kinds of the project, keyed by the project's own kind names; each names its doer and optionally the kind that follows it."
+    },
+    "defaultKind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The kind a task starts with when it names none."
+    },
     "doneBy": {
       "type": "string",
       "enum": [
@@ -314,5 +421,13 @@
   },
   "required": [
     "queues"
-  ]
+  ],
+  "dependentRequired": {
+    "kinds": [
+      "defaultKind"
+    ],
+    "defaultKind": [
+      "kinds"
+    ]
+  }
 }

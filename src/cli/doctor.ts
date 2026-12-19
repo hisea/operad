@@ -24,6 +24,7 @@ import { isAlive } from "../platform/file-lock.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
 import { messageOf } from "../platform/support.ts";
 import { SCHEMA_VERSION } from "../store/index.ts";
+import { expandChain } from "../tasks/chain.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
 import { checkProjectBriefs } from "../projects/brief.ts";
 import { projectLogDirectory } from "../projects/log.ts";
@@ -268,7 +269,9 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
       refusal !== undefined
         ? refusal
         : settings.ok
-          ? `${project.path}, settings ${existsSync(projectSettingsPath(project.path)) ? projectSettingsPath(project.path) : "default"}`
+          ? `${project.path}, settings ${existsSync(projectSettingsPath(project.path)) ? projectSettingsPath(project.path) : "default"}, tasks ${expandChain(settings.settings)
+              .map((link) => link.kind)
+              .join(" → ")}`
           : settings.message,
     );
     const briefs = checkProjectBriefs(project.path);
