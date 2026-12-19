@@ -1588,3 +1588,5 @@ merge.
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
+| 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
+| 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
