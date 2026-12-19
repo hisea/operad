@@ -4,6 +4,6 @@
   "version": "0.0.1",
   "build": 1,
   "dependencies": {
-    "operad-tailnet-probe": { "path": "../ext/tailnet-probe" }
+    "nsh-tailnet-probe": { "path": "../ext/tailnet-probe" }
   }
 }

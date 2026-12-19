@@ -6,14 +6,14 @@
 //! to iOS reclaiming loopback listeners during suspension), and dials upstream
 //! servers via `tailscale_dial` behind `LoopbackProxy`.
 //!
-//! Every error returned across the module boundary uses the fixed ADR 0002 D2
-//! text (`NOT_RUNNING`), never FFI step names, internal names, or raw C/OS strings.
+//! Every error returned across the module boundary uses the fixed text
+//! (`NOT_RUNNING`), never FFI step names, internal names, or raw C/OS strings.
 
 use std::path::PathBuf;
 
 use crate::status::ParsedStatus;
 
-/// Approved ADR 0002 D2 error text (`TailnetWords.notRunning`).
+/// The fixed error text returned across the module boundary.
 pub const NOT_RUNNING: &str = "the tailnet node is not running";
 
 /// Information returned when a tailnet node starts.
@@ -474,8 +474,8 @@ mod tests {
     #[test]
     fn format_dial_addr_brackets_ipv6_and_leaves_ipv4_and_dns_unbracketed() {
         assert_eq!(
-            format_dial_addr("mac.example.ts.net", 443),
-            "mac.example.ts.net:443"
+            format_dial_addr("node.example.ts.net", 443),
+            "node.example.ts.net:443"
         );
         assert_eq!(format_dial_addr("100.64.0.1", 7480), "100.64.0.1:7480");
         assert_eq!(
@@ -494,7 +494,7 @@ mod tests {
 
     #[cfg(not(tailnet_linked))]
     #[test]
-    fn not_linked_fallback_reports_stopped_refuses_start_with_d2_word_and_clears_state_on_logout() {
+    fn not_linked_fallback_reports_stopped_refuses_start_with_fixed_error_and_clears_state_on_logout() {
         assert!(!is_linked());
 
         let base = std::env::temp_dir().join(format!(
@@ -507,7 +507,7 @@ mod tests {
 
         let start_err = start(
             state_dir.clone(),
-            "operad-test".into(),
+            "nsh-tailnet-test".into(),
             "https://controlplane.tailscale.com".into(),
         )
         .expect_err("start must fail when libtailscale is not linked");
