@@ -40,7 +40,7 @@ export function contextRing(context: Context | undefined): ContextRing | undefin
     percent,
     fraction,
     nearlyUsedUp: fraction * 100 >= NEARLY_USED_UP_PERCENT,
-    label: `${WORDS.contextUsed}: ${percent}%`,
+    label: WORDS.contextUsed(percent),
   };
 }
 

@@ -34,7 +34,7 @@ export function terminalName(terminal: Terminal): string {
   const what = terminal.command === "" ? WORDS.shell : terminal.command;
   const where = terminal.project ?? WORDS.home;
   const end =
-    terminal.state === "ended" ? ` · ${WORDS.ended}${terminal.exitCode === undefined ? "" : ` (${WORDS.exitCode} ${terminal.exitCode})`}` : "";
+    terminal.state === "ended" ? ` · ${WORDS.endedLine(terminal.exitCode)}` : "";
   return `${what} · ${where}${end}`;
 }
 

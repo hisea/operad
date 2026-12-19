@@ -158,7 +158,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                     <View
                       role="button"
                       testID={`close:${terminal.id}`}
-                      accessibilityLabel={`${WORDS.closeTerminal} ${name}`}
+                      accessibilityLabel={WORDS.closeTerminalNamed(name)}
                       onPress={() => void props.terminals().close(terminal.id)}
                       class="mr-0.5 size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
                     >

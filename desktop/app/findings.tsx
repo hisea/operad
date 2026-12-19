@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { Finding } from "../src/api/operad-api";
 import { isBadFinding } from "../src/logic/chatpage";
-import { WORDS } from "../src/logic/words";
+import { severityWord, WORDS } from "../src/logic/words";
 import { Weak } from "./ui";
 
 /** A review's findings rendered as a list (severity, summary, fix, file:line in mono), never raw JSON. */
@@ -21,7 +21,7 @@ export function FindingsList(props: { readonly findings: readonly Finding[] }) {
           class={`flex-row gap-3 py-3 ${index > 0 ? "border-t border-edge" : "pt-1"}`}
         >
           <Text class={`w-[52px] shrink-0 text-[13px] leading-5 font-medium ${isBadFinding(finding) ? "text-err" : "text-weak"}`}>
-            {finding.severity}
+            {severityWord(finding.severity)}
           </Text>
           <View class="min-w-0 flex-1">
             <Text class="text-sm leading-5 font-medium text-ink">{finding.summary}</Text>
