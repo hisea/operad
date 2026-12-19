@@ -31,6 +31,9 @@ const file = (body: Record<string, unknown>): string => JSON.stringify(body);
 
 interface DesignTokens {
   readonly color: { readonly tokens: readonly { readonly name: string; readonly value: Record<string, string>; readonly usage: string }[] };
+  readonly shadow: { readonly tokens: readonly { readonly name: string; readonly value: Record<string, string>; readonly usage: string }[] };
+  readonly radius: { readonly tokens: readonly { readonly name: string; readonly value: string; readonly usage: string }[] };
+  readonly type: { readonly groups: readonly { readonly styles: readonly { readonly name: string; readonly fontSize: string; readonly usage: string }[] }[] };
 }
 
 describe("built-in themes", () => {
@@ -79,10 +82,10 @@ describe("built-in themes", () => {
 
 describe("the raised look's tokens", () => {
   const BOARD = {
-    light: { lift: "#FFFFFF", well: "#F4F4F6", liftsh: "0 0 0 1px rgba(20,20,30,.09), 0 1px 2px rgba(20,20,30,.07), 0 3px 8px rgba(20,20,30,.04)", prish: "inset 0 1px 0 rgba(255,255,255,.16), 0 1px 2px rgba(0,0,0,.22)" },
-    dark: { lift: "#34343C", well: "#111114", liftsh: "inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(255,255,255,.07), 0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.5), 0 1px 2px rgba(0,0,0,.4)" },
-    paper: { lift: "#FFFDF9", well: "#F3ECE0", liftsh: "0 0 0 1px rgba(60,40,20,.11), 0 1px 2px rgba(60,40,20,.08), 0 3px 8px rgba(60,40,20,.05)", prish: "inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(60,30,10,.25)" },
-    "paper-dark": { lift: "#3D352D", well: "#15110E", liftsh: "inset 0 1px 0 rgba(255,240,220,.08), 0 0 0 1px rgba(255,240,220,.07), 0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.22), 0 1px 2px rgba(0,0,0,.4)" },
+    light: { lift: "#FFFFFF", well: "#F4F4F6", liftsh: "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)" },
+    dark: { lift: "#34343C", well: "#111114", liftsh: "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.4)" },
+    paper: { lift: "#FFFDF9", well: "#F3ECE0", liftsh: "0 0 0 1px rgba(60,40,20,.11),0 1px 2px rgba(60,40,20,.08),0 3px 8px rgba(60,40,20,.05)", prish: "inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(60,30,10,.25)" },
+    "paper-dark": { lift: "#3D352D", well: "#15110E", liftsh: "inset 0 1px 0 rgba(255,240,220,.08),0 0 0 1px rgba(255,240,220,.07),0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4)" },
   } as const;
 
   test("every theme has lift, well, both shadows and the 20 radius, with the boards' values", () => {
@@ -93,6 +96,41 @@ describe("the raised look's tokens", () => {
       expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish });
       expect(theme?.radius["20"]).toBe(20);
       expect([theme?.radius["12"], theme?.radius["16"]]).toEqual([12, 16]);
+    }
+  });
+
+  test("the shadows, radii and titles equal the design system's", () => {
+    const design = read("design/system/tokens.json") as DesignTokens;
+    const shadows = new Map(design.shadow.tokens.map((token) => [token.name, token]));
+    const radii = new Map(design.radius.tokens.map((token) => [token.name, token]));
+    const styles = new Map(design.type.groups.flatMap((group) => group.styles).map((style) => [style.name, style]));
+    for (const id of BUILT_IN_IDS) {
+      const theme = only({}).themes.get(id);
+      const raw = read(`themes/${id}.tokens.json`) as {
+        shadow: Record<string, { $value: string; $description: string }>;
+        radius: Record<string, { $value: { value: number; unit: string }; $description: string }>;
+        size: Record<string, { $value: { value: number; unit: string }; $description: string }>;
+      };
+      for (const [app, designed] of [["lift", "lift-shadow"], ["pri", "pri-shadow"]] as const) {
+        const token = shadows.get(designed);
+        if (token === undefined) throw new Error(`no ${designed}`);
+        const value = token.value[id];
+        if (value === undefined) throw new Error(`no ${designed} value in ${id}`);
+        expect(raw.shadow[app]).toEqual({ $value: value, $description: token.usage });
+        expect(theme?.shadow[app]).toBe(value);
+      }
+      for (const key of ["12", "16", "20", "pill"] as const) {
+        const token = radii.get(`radius-${key}`);
+        if (token === undefined) throw new Error(`no radius-${key}`);
+        const value = Number.parseFloat(token.value);
+        expect(raw.radius[key]).toEqual({ $value: { value, unit: "px" }, $description: token.usage });
+        expect(theme?.radius[key]).toBe(value);
+      }
+      const style = styles.get(id.startsWith("paper") ? "title-paper" : "title");
+      if (style === undefined) throw new Error(`no title style for ${id}`);
+      const title = Number.parseFloat(style.fontSize);
+      expect(raw.size.title).toEqual({ $value: { value: title, unit: "px" }, $description: style.usage });
+      expect(theme?.size.title).toBe(title);
     }
   });
 
@@ -133,6 +171,7 @@ describe("the raised look's tokens", () => {
     expect([tokens.lift, tokens.well]).toEqual(["#34343cff", "#111114ff"]);
     expect([tokens["shadow-lift"], tokens["shadow-pri"]]).toEqual([BOARD.dark.liftsh, BOARD.dark.prish]);
     expect(tokens["radius-20"]).toBe("20px");
+    expect(tokens["radius-pill"]).toBe("999px");
   });
 });
 
@@ -170,6 +209,7 @@ describe("the contrast table", () => {
       { text: "step", on: "ground", min: 3 },
       { text: "step", on: "sheet", min: 3 },
     ]);
+    expect(CONTRAST_PAIRS.filter((pair) => pair.min !== 3).every((pair) => pair.min === 4.5)).toBe(true);
   });
 
   test("computes the WCAG 2.x ratio", () => {
@@ -203,6 +243,18 @@ describe("a person's theme", () => {
     expect(dusk?.color.ground).toBe("#09090B");
     expect(dusk?.color.now).toBe("oklch(80% 0.1 250)");
     expect(dusk?.color["syn-k"]).toBe("oklch(80% 0.1 250)");
+  });
+
+  test("extends a built-in theme without naming lift or well and gets them from it", () => {
+    const set = only({
+      "mine.tokens": file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { now: { $value: "#35569E" } } }),
+      "raised.tokens": file({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { lift: { $value: "#FAFAFA" } } }),
+    });
+    expect(set.refused).toEqual([]);
+    expect(set.themes.get("mine")?.color.lift).toBe("#FFFFFF");
+    expect(set.themes.get("mine")?.color.well).toBe("#F4F4F6");
+    expect(set.themes.get("raised")?.color.lift).toBe("#FAFAFA");
+    expect(set.themes.get("raised")?.surface.lift).toBe("#FAFAFA");
   });
 
   test("with a built-in theme's name overrides that theme", () => {

@@ -98,9 +98,10 @@ again, and `Composer` and `ComposerDark` are new. What changed:
   title. The dots on chain links are gone.
 - The line icons are thinner: 1.9 on a 24 grid, was 2.5.
 
-The boards carry four values that `system/tokens.json` does not have yet,
-per theme, as `--lift`, `--liftsh`, `--well` and `--prish` in each board's
-`op-surface` style. `system/` is not updated: its radius, shadow and type
-rules are the old ones. The words on `Composer` are not approved, and
-nothing says the server can do what it shows (queued messages, stop, the
-model menu, "/" commands).
+Copied from design system version 1797665664-8583 on 2026-12-19, with
+the column width at 760px as in version 1797699191-5f1b. On 2026-12-19
+the owner ruled `weak` is `#9D9DA7` in dark and `#AC9E8B` in paper-dark
+for contrast on `lift`; the terminal palette keeps its own `#92929D` and
+`#A89A88`. The words on `Composer` are not approved, and nothing says the
+server can do what it shows (queued messages, stop, the model menu, "/"
+commands).

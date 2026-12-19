@@ -84,6 +84,14 @@
       "$value": "#3F6B45",
       "$description": "Connected, a passed check mark, strings in code. Reads as text on sheet and fill."
     },
+    "lift": {
+      "$value": "#FFFDF9",
+      "$description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
+    },
+    "well": {
+      "$value": "#F3ECE0",
+      "$description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
+    },
     "scrim": {
       "$value": "#0A0A0E47",
       "$description": "Behind a dialog."
@@ -162,7 +170,7 @@
         "value": 27,
         "unit": "px"
       },
-      "$description": "The title of the open thing. One per view. Line height 1.3."
+      "$description": "title in the paper themes."
     },
     "question": {
       "$value": {
@@ -305,7 +313,7 @@
         "value": 12,
         "unit": "px"
       },
-      "$description": "Rows in a well, options, notices, code blocks."
+      "$description": "Menus, notices, code blocks."
     },
     "14": {
       "$value": {
@@ -319,14 +327,21 @@
         "value": 16,
         "unit": "px"
       },
-      "$description": "Blocks: a group in a well, the filter track, menus, dialogs."
+      "$description": "Blocks: a well, a card, a notice, a popover, the person's messages."
     },
     "20": {
       "$value": {
         "value": 20,
         "unit": "px"
       },
-      "$description": "The sheet, the message field and the question card."
+      "$description": "The sheet, the message field, the question card."
+    },
+    "pill": {
+      "$value": {
+        "value": 999,
+        "unit": "px"
+      },
+      "$description": "Buttons, the filter and its pills, the answer field."
     }
   },
   "space": {
@@ -399,22 +414,22 @@
     "$type": "color",
     "lift": {
       "$value": "#FFFDF9",
-      "$description": "A raised surface: secondary buttons, the selected pill or row in a well. Wears the lift shadow. Hosts ink, mid and weak text."
+      "$description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
     },
     "well": {
       "$value": "#F3ECE0",
-      "$description": "The recess a group of task rows, the filter and the link pills sit in. Hosts the raised surface."
+      "$description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
     }
   },
   "shadow": {
     "$type": "shadow",
     "lift": {
-      "$value": "0 0 0 1px rgba(60,40,20,.11), 0 1px 2px rgba(60,40,20,.08), 0 3px 8px rgba(60,40,20,.05)",
-      "$description": "The shadow of a raised surface: on controls, the selected row and cards, nowhere else. CSS box-shadow layers."
+      "$value": "0 0 0 1px rgba(60,40,20,.11),0 1px 2px rgba(60,40,20,.08),0 3px 8px rgba(60,40,20,.05)",
+      "$description": "The one soft shadow, with a hairline ring: on every lift surface and nowhere else. In the dark themes it is mostly a light top edge."
     },
     "pri": {
-      "$value": "inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(60,30,10,.25)",
-      "$description": "The highlight and shadow of the primary button. CSS box-shadow layers."
+      "$value": "inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(60,30,10,.25)",
+      "$description": "The highlight and shadow of the primary button and the send button."
     }
   },
   "opacity": {
