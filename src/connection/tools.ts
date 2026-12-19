@@ -344,6 +344,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
   const checks = list(args.checks);
   const model = optionalText(args.model);
   const kind = optionalText(args.kind);
+  const then = list(args.then);
   const task = project.projects.openTask({
     owner: { type: "project", id: project.id },
     opener: { type: "session", id: context.grant.session },
@@ -352,6 +353,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
     sender: sessionSender(context),
     ...(model === undefined ? {} : { model }),
     ...(kind === undefined ? {} : { kind }),
+    ...(then === undefined ? {} : { then }),
     rules: {
       ...(after === undefined ? {} : { after }),
       ...(queue === undefined ? {} : { queue }),
@@ -728,7 +730,10 @@ export const TOOLS: readonly ToolDefinition[] = [
           "A model the task's queue allows. Omit to use the queue's default for whichever agent takes the task.",
         ),
         kind: string(
-          "The kind the task starts with. Omit for the project's default. A kind other than the default is not run yet.",
+          "The kind the task starts with. Omit for the project's default.",
+        ),
+        then: strings(
+          "The kinds that follow the first one, in order, for this task only. Omit to follow the project's settings.",
         ),
         done: string(
           'How the task becomes done: "accept" waits to be accepted; "checks" is done once the checks pass, when the project allows that.',

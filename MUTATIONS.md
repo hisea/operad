@@ -1691,6 +1691,22 @@ merge.
 | 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
 | 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-wwxa-M1 | src/tasks/runner.ts | gave a second changing link's task read-only access | runs as a task of its own on the chain's branch, and its commits are the chain's |
+| 261219-wwxa-M2 | src/tasks/runner.ts | took the last link's lack of changes for the whole chain's | keeps the changes of the first link when the second changes nothing |
+| 261219-wwxa-M3 | src/tasks/runner.ts | sent a link task its message again when the server had stopped before recording it | a killed server goes on in the link the chain returned to, its task given its message but not yet recorded |
+| 261219-wwxa-M4 | src/tasks/chain-run.ts | never let the merge's check decide for a chain with no check | a chain with no check still merges only when the checks pass on the merged content |
+| 261219-wwxa-M5 | src/tasks/chain-run.ts | ran the check and review of a chain that changed nothing | a chain that changed nothing ends with its last link's message and no check |
+| 261219-wwxa-M6 | src/tasks/links.ts | ignored the kinds given for one task | replace the settings' order for that task only |
+| 261219-wwxa-M7 | src/connection/resources.ts | dropped `then` from the HTTP request | the HTTP request takes then as open_task does |
+| 261219-wwxa-M8 | src/tasks/links.ts | gave the link a chain returned to a new number | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M9 | src/tasks/chain-run.ts | returned every failure to the task's own link | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M10 | src/tasks/chain-run.ts | returned a failure that has no changing link before it | a failure with no changing link before it waits for the person, whose reply goes to the read-only link |
+| 261219-wwxa-M11 | src/tasks/chain-run.ts | allowed one return more than the limit | the check's own line shows when the limit ends at a check |
+| 261219-wwxa-M12 | src/tasks/chain-run.ts | kept the count of returns after a reply | a failed check and a major finding count against the same limit; a reply starts it again |
+| 261219-wwxa-M13 | src/tasks/chain-run.ts | returned a reply only to links that change files | to a waiting chain goes to the nearest agent link before, a read-only one included |
+| 261219-wwxa-M14 | src/tasks/chain-run.ts | kept the acceptance after a return | a merge conflict goes back, clears the acceptance and needs a new review |
+| 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |
+| 261219-wwxa-M16 | src/tasks/chain-run.ts | forgot the count of returns when a link passed | a failed check and a major finding count against the same limit; a reply starts it again |
 | 261219-9u6v-M1 | desktop/src/logic/theme.ts | accepted any string as a shadow value | the raised look's tokens > a shadow of words is refused with one line |
 | 261219-9u6v-M2 | desktop/themes/paper-dark.tokens.json | changed paper dark's lift colour by one digit | the raised look's tokens > every theme has lift, well, both shadows and the 20 radius, with the boards' values |
 | 261219-9u6v-M3 | desktop/src/logic/icons.ts | one icon kept the old 2.5 line | the icons are the design's files with the raised look's thinner line: 1.9 (the dots 2.9), was 2.5 (3.5) |
@@ -1722,3 +1738,4 @@ merge.
 | 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
 | 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
+| 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |

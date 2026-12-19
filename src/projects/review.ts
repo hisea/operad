@@ -18,11 +18,33 @@ import type {
   Tasks,
 } from "../tasks/types.ts";
 import { baseRef, commitOf, git } from "./git.ts";
-import { resolveRemote, workBranch } from "./worktree.ts";
+import { resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** The commit of a task's branch, the one a merge would take. */
 export function taskCommit(projectPath: string, taskId: string): string | undefined {
   return commitOf(projectPath, `refs/heads/${workBranch(taskId)}`);
+}
+
+/**
+ * Whether a task's work tree holds anything main does not: commits that change
+ * its tree since it left main, or files not committed yet. True when git
+ * cannot say, so work is never taken for nothing.
+ */
+export function taskChangedTree(
+  projectPath: string,
+  settings: ProjectSettings,
+  taskId: string,
+): boolean {
+  const commit = taskCommit(projectPath, taskId);
+  if (commit === undefined) return true;
+  const base = baseRef(resolveRemote(projectPath, settings));
+  if (!git(projectPath, ["diff", "--quiet", `${base}...${commit}`]).ok) return true;
+  const status = git(worktreePath(projectPath, settings, taskId), [
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+  ]);
+  return !status.ok || status.out.length > 0;
 }
 
 /** The merge base with main and the commit of a task's branch. */

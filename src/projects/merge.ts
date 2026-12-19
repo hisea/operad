@@ -12,6 +12,7 @@ import type { Clock } from "../platform/index.ts";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import { mergeCheckDecides } from "../tasks/chain-run.ts";
 import { MergeCancelledError } from "../tasks/errors.ts";
 import type {
   CheckWaitHooks,
@@ -452,7 +453,8 @@ async function attemptLand(
           context.store === undefined
             ? undefined
             : readCheckRecord(context.store, projectPath, entry.task.id);
-        const work = record?.work ?? [];
+        // A check of an older revision says nothing about the commits since.
+        const work = record?.revision === entry.task.head ? record.work : [];
         const branchHead = commitOf(projectPath, workBranch(entry.task.id)) ?? entry.sha;
         const landed = (commit: string): boolean =>
           commit === base || isAncestor(projectPath, commit, base);
@@ -901,7 +903,9 @@ async function entryFor(
   const task = request.task;
   if (request.signal.aborted) return { kind: "failed", message: "cancelled" };
   const unchecked = skipsChecks(task);
-  if ((task.checked !== task.head && !unchecked) || task.head < 1) {
+  // A chain that did not check its last commits is checked here, merged.
+  const checkedHere = !unchecked && mergeCheckDecides(task);
+  if ((task.checked !== task.head && !unchecked && !checkedHere) || task.head < 1) {
     return {
       kind: "failed",
       message: "The task cannot merge until its checks passed on the latest work.",
@@ -909,7 +913,7 @@ async function entryFor(
   }
   const context = request.context;
   const record =
-    context.store === undefined
+    context.store === undefined || checkedHere
       ? undefined
       : readCheckRecord(context.store, context.projectPath, task.id);
   let sha: string | undefined;

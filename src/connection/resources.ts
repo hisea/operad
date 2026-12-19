@@ -525,6 +525,7 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
   const done = given.done === "accept" || given.done === "checks" ? given.done : undefined;
   const model = text(given.model);
   const kind = text(given.kind);
+  const then = list(given.then);
   // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
   const chat = projectChatId(project.id);
   await ensureOwnChat(options, chat, { kind: "project", project });
@@ -536,6 +537,7 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
     message: String(given.text),
     ...optional("model", model),
     ...optional("kind", kind),
+    ...optional("then", then),
     rules: {
       ...optional("after", after),
       ...optional("queue", queue),

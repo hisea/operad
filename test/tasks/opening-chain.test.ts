@@ -20,18 +20,40 @@ describe("opening chains", () => {
     expect(openingChain({ ...base, defaultKind: "second", kinds: { ...base.kinds, second } }, undefined, "q").map((link) => link.kind)).toEqual(["second", "plan", "code", "check", "review"]);
   });
 
-  test("refuses unsupported links, commits, order and tails", () => {
+  test("accepts agent links in any order, and a chain without the check or the review", () => {
+    const kindsOf = (kinds: Readonly<Record<string, ProjectKind>>, then?: readonly string[]) =>
+      openingChain({ ...base, kinds }, undefined, "q", then).map((link) => link.kind);
+    const later: ProjectKind = { ...plan, then: "check" };
+    expect(kindsOf({ plan: { ...plan, changes: true }, code, check, review })).toEqual(["plan", "code", "check", "review"]);
+    expect(kindsOf({ plan, code: { ...code, then: "later" }, later, check, review })).toEqual(["plan", "code", "later", "check", "review"]);
+    expect(kindsOf({ plan, code: { ...code, then: undefined }, check, review })).toEqual(["plan", "code"]);
+    expect(kindsOf({ plan, code, check: { ...check, then: undefined }, review })).toEqual(["plan", "code", "check"]);
+    expect(kindsOf({ plan: { ...plan, then: undefined }, code, check, review })).toEqual(["plan"]);
+    expect(kindsOf({ plan, code, check, review }, ["code"])).toEqual(["plan", "code"]);
+    expect(openingChain({ ...base, kinds: undefined }, undefined, "q", ["check"]).map((link) => link.kind)).toEqual(["code", "check"]);
+  });
+
+  test("refuses a link that changes files after the review, which would not have read it", () => {
+    const image: ProjectKind = { ...code, then: undefined };
+    const kinds = { plan, code: { ...code, then: "review" }, check, review: { ...review, then: "image" }, image };
+    const late = [undefined, ["code", "review", "image"], ["code", "check", "review", "image"]];
+    for (const then of late) {
+      expect(() => openingChain({ ...base, kinds }, undefined, "q", then)).toThrow(KINDS_BEYOND_DEFAULT);
+    }
+    const kindsOf = (then: readonly string[], kind?: string) =>
+      openingChain({ ...base, kinds }, kind, "q", then).map((link) => link.kind);
+    expect(kindsOf(["code", "image", "review"])).toEqual(["plan", "code", "image", "review"]);
+    expect(kindsOf(["review", "plan"], "code")).toEqual(["code", "review", "plan"]);
+  });
+
+  test("refuses links that cannot run yet and other checks or reviews", () => {
     const variants: readonly Readonly<Record<string, ProjectKind>>[] = [
       { plan: { doer: "person", person: true, then: "code" }, code, check, review },
       { plan: { doer: "exec", queue: "checks", run: ["other"], then: "code" }, code, check, review },
       { plan: { ...plan, commit: "server" }, code, check, review },
       { plan, code: { ...code, commit: "server" }, check, review },
-      { plan: { ...plan, changes: true }, code, check, review },
       { plan: { ...plan, reviews: true }, code, check, review },
-      { plan, code: { ...code, then: "later" }, later: { ...plan, then: "check" }, check, review },
-      { plan, code: { ...code, then: undefined }, check, review },
       { plan, code, check: { ...check, run: ["other"] }, review },
-      { plan, code, check: { ...check, then: undefined }, review },
     ];
     for (const kinds of variants) expect(() => openingChain({ ...base, kinds }, undefined, "q")).toThrow(KINDS_BEYOND_DEFAULT);
   });
