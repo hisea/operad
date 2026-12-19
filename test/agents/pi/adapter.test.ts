@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -11,15 +11,11 @@ import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
 
 const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
 
-const base = mkdtempSync(join(tmpdir(), "operad-pi-adapter-"));
 const temps: string[] = [];
 const pendingRefreshes = new Set<Promise<unknown>>();
 
-afterAll(() => {
-  rmSync(base, { recursive: true, force: true });
-});
 process.on("exit", () => {
-  rmSync(base, { recursive: true, force: true });
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
 afterEach(async () => {
@@ -28,7 +24,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(base, "t-"));
+  const dir = mkdtempSync(join(tmpdir(), "operad-pi-adapter-"));
   temps.push(dir);
   return dir;
 }

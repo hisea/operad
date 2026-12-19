@@ -1683,3 +1683,6 @@ merge.
 | 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
 | 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
 | 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
+| 261219-8qrs-M1 | src/agents/limits.ts | reported no waiting session for a named agent | a task's chat > a message for a round that waits for a free agent is not waited with |
+| 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
+| 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |

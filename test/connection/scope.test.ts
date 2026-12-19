@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { FakeAdapter, openChats, openStore, openTasks } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { openChats, openStore, openTasks } from "../../src/index.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { fixture, listen, ok, open } from "./support.ts";
 
 afterAll(cleanupTempRoots);
@@ -64,15 +65,15 @@ describe("starting and delivering", () => {
   test("a message nobody takes is not stored and starts no session", async () => {
     const root = await tempRoot();
     const store = openStore({ path: join(root, "store.sqlite") });
-    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const adapter = new AwaitedAdapter({ name: "quiet", supportsMessages: false });
     const chats = openChats({ store, adapters: [adapter] });
     chats.open({ id: "c", agent: "quiet", folder: root });
     expect(await chats.deliver("c", "idle")).toBe(false);
     expect(adapter.sessions).toHaveLength(0);
     const round = chats.sendMessage("c", { text: "start" });
-    await waitUntil(() => adapter.lastSession !== undefined);
+    const session = await adapter.session();
     expect(await chats.deliver("c", "busy")).toBe(false);
-    adapter.lastSession?.end("done");
+    session.end("done");
     await round;
     expect((await chats.messages("c")).map((message) => message.text)).toEqual(["start", ""]);
     store.close();

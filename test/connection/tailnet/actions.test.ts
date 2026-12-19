@@ -15,10 +15,30 @@ import {
   waitForControlReply,
   writeControlRequest,
 } from "../../../src/connection/tailnet/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../../support.ts";
+import { cleanupTempRoots, tempRoot } from "../../support.ts";
 import { FakeBinding, testStore } from "./support.ts";
 
 afterAll(cleanupTempRoots);
+
+function untilNodeState(
+  store: ReturnType<typeof testStore>,
+  state: string,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let stop: () => void = () => undefined;
+    let done = false;
+    const look = (): void => {
+      const stored = store.get(NODE_TYPE, NODE_ID);
+      if (done || stored === undefined || nodeDataOf(stored.data).state !== state) return;
+      done = true;
+      stop();
+      resolve();
+    };
+    stop = store.watch(() => queueMicrotask(look));
+    look();
+    if (done) stop();
+  });
+}
 
 function runtimeSettings(overrides: Partial<TailscaleSettings> = {}): TailscaleSettings {
   return {
@@ -78,13 +98,31 @@ test("turning the node on and off in tailnet.json starts and closes it", async (
   );
   const binding = new FakeBinding();
   const logs: string[] = [];
+  const store = testStore();
+  const fires = new Map<string, ((filename: string | null) => void)[]>();
+  const watchOptions = {
+    watch: (watched: string, onChange: (filename: string | null) => void) => {
+      const list = fires.get(watched) ?? [];
+      list.push(onChange);
+      fires.set(watched, list);
+      return () => {
+        const index = list.indexOf(onChange);
+        if (index >= 0) list.splice(index, 1);
+      };
+    },
+    repeat: () => () => undefined,
+  };
+  const fire = (): void => {
+    for (const onChange of [...(fires.get(home) ?? [])]) onChange("tailnet.json");
+  };
   const running = await startTailnet({
     home,
-    store: testStore(),
+    store,
     logger: { write: async (text) => (logs.push(text), text) },
     binding,
     clock: () => 1_000,
     target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+    watchOptions,
   });
   expect(nodeDataOf(running.runtime.data() as unknown as Record<string, unknown>).state).toBe("stopped");
   expect(binding.options).toHaveLength(0);
@@ -93,15 +131,18 @@ test("turning the node on and off in tailnet.json starts and closes it", async (
     tailnetSettingsPath(home),
     JSON.stringify({ enabled: true, hostname: "operad-test" }),
   );
-  await waitUntil(() => binding.node.closeCount === 0 && binding.options.length === 1);
-  await waitUntil(() => running.runtime.data().state === "running");
+  fire();
+  await untilNodeState(store, "running");
+  expect(binding.node.closeCount).toBe(0);
+  expect(binding.options).toHaveLength(1);
   expect(binding.options[0]?.hostname).toBe("operad-test");
 
   writeFileSync(
     tailnetSettingsPath(home),
     JSON.stringify({ enabled: false, hostname: "operad-test" }),
   );
-  await waitUntil(() => running.runtime.data().state === "stopped");
+  fire();
+  await untilNodeState(store, "stopped");
   expect(binding.node.closeCount).toBe(1);
   await running.stop();
   expect(binding.node.closeCount).toBe(1);

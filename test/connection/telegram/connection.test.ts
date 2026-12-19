@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanupTempRoots, waitUntil } from "../../support.ts";
+import { cleanupTempRoots } from "../../support.ts";
 import {
   BotApiError,
   createBotApi,
@@ -52,14 +52,14 @@ describe("a Telegram chat message and its reply", () => {
         log: (line) => log.push(line),
       });
       await source.poll();
-      await waitUntil(() => w.adapter.sessions.length === 1);
+      await w.adapter.session();
       const chat = await w.chats.get("bot-helper");
       expect(chat?.messages.map((message) => [message.role, message.text])).toEqual([["person", "hello from telegram"]]);
       const session = w.adapter.lastSession;
       if (session === undefined) throw new Error("no session");
       session.text("Hi **friend**");
       session.end("done");
-      await waitUntil(() => api.sent.length === 1);
+      await api.until(() => api.sent.length === 1);
       expect(api.sent[0]).toMatchObject({
         chatId: 555,
         text: "Hi <b>friend</b>",
@@ -146,7 +146,7 @@ describe("a Telegram chat message and its reply", () => {
     });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     const asked = w.chats.stream("bot-default", { after: w.store.lastSeq() });
@@ -166,7 +166,7 @@ describe("a Telegram chat message and its reply", () => {
     });
     const inboxHandle = inbox.start();
     await inboxHandle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
     const reply = replyUpdate(101, 42, 42, "third party", messageId);
     if (reply.message === undefined) throw new Error("no message");
@@ -230,7 +230,7 @@ describe("the inbox in Telegram", () => {
     });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     const asked = w.chats.stream("bot-default", { after: w.store.lastSeq() });
@@ -256,7 +256,7 @@ describe("the inbox in Telegram", () => {
     });
     const inboxHandle = inbox.start();
     await inboxHandle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     const card = api.sent[0];
     expect(card?.chatId).toBe(42);
     expect(card?.text).toContain("Which branch?");
@@ -309,7 +309,7 @@ describe("the inbox in Telegram", () => {
     });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.ask({ id: "q2", prompt: "What name?", freeText: true });
@@ -324,7 +324,7 @@ describe("the inbox in Telegram", () => {
     });
     const inboxHandle = inbox.start();
     await inboxHandle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
     const answering = new TelegramSource({
       api,
@@ -369,7 +369,7 @@ describe("the inbox in Telegram", () => {
     });
     const handle = inbox.start();
     await handle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     expect(api.sent[0]).toMatchObject({ chatId: 42 });
     expect(api.sent[0]?.text).toContain("read mail");
     expect(api.sent[0]?.text).toContain("pending");
@@ -394,7 +394,7 @@ describe("the inbox in Telegram", () => {
     });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.ask({ id: "q1", prompt: "Run?", choices: [{ label: "yes" }, { label: "no" }], freeText: false });
@@ -409,7 +409,7 @@ describe("the inbox in Telegram", () => {
     });
     const handle = inbox.start();
     await handle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
     api.updates = [tap(101, 77, 42, messageId, "o:0")];
     const answering = new TelegramSource({

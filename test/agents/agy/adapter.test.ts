@@ -6,6 +6,7 @@ import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
   cleanupTempRoots,
+  manualClock,
   runSession,
   tempRoot,
   waitForFile,
@@ -50,6 +51,7 @@ async function setup(
     readonly vars?: Record<string, string>;
     readonly readOnlyTools?: readonly string[];
     readonly cancelGraceMs?: number;
+    readonly clock?: ReturnType<typeof manualClock>;
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
@@ -68,6 +70,7 @@ async function setup(
     ...(options.effort === undefined ? {} : { effort: options.effort }),
     ...(options.readOnlyTools === undefined ? {} : { readOnlyTools: options.readOnlyTools }),
     ...(options.cancelGraceMs === undefined ? {} : { cancelGraceMs: options.cancelGraceMs }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
   const sent = (): Record<string, unknown>[] => {
     try {
@@ -528,7 +531,8 @@ describe("the agy adapter", () => {
   });
 
   test("stopping during a silent turn that ends end_turn sends no follow-up", async () => {
-    const env = await setup("silent-cancel-end-turn", { cancelGraceMs: 100 });
+    const clock = manualClock();
+    const env = await setup("silent-cancel-end-turn", { cancelGraceMs: 100, clock });
     const session = await env.adapter.start(request(env, { level: "full" }));
     const running = runSession(session);
     await waitForFile(env.marker);
@@ -536,6 +540,7 @@ describe("the agy adapter", () => {
     const { end } = await running;
     expect(end.reason).toBe("cancelled");
     expect(env.paramsOf("session/prompt")).toHaveLength(1);
+    expect(clock.pending).toBe(0);
   });
 
   test("a config agy refuses ends failed naming the setting", async () => {
