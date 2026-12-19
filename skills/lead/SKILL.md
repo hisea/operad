@@ -42,11 +42,11 @@ longer says what the task does, call `rename_task` with the new title.
   queued or working the task is `working` at step `review`: it is not in the
   inbox and holds no place in its queue. Do not call `open_review` for it. When
   the review ends, the task becomes pending only when the person must act: its
-  review was clean but it is not accepted by itself, a changed file matches
+  review was clean but the server could not accept it, a changed file matches
   `acceptByPerson`, the rounds are used up, the review gave no findings, or the
-  review failed or was closed. When `acceptWhenClean` is on, the server accepts
-  a clean review itself unless the task changed a file matching
-  `acceptByPerson`; such a task becomes pending until the person accepts. You
+  review failed or was closed. After a clean review the server accepts and
+  merges the task itself unless it changed a file matching `acceptByPerson`;
+  such a task becomes pending until the person accepts. You
   may still accept, reply or close the task while its review is open under the
   usual rules. Act on what the inbox escalates (such as `review found major
   problems` or `review gave no findings`) and on the minor findings shown in

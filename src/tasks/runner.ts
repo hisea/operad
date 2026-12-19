@@ -395,6 +395,7 @@ class TaskRunner implements Runner {
   private readonly homeUnwatches: (() => void)[] = [];
   private readonly reloads = new Map<string, ReloadState>();
   private readonly invalidLogged = new Map<string, string>();
+  private readonly ignoredLogged = new Set<string>();
   private projectsKey = "";
   private readonly drivers = new Map<string, Promise<void>>();
   private readonly cleanupTried = new Set<string>();
@@ -446,7 +447,10 @@ class TaskRunner implements Runner {
       options.projects.map((project) => {
         const read = readProjectSettingsSync(project.path);
         if (!read.ok) this.reportInvalid(projectSettingsPath(project.path), read.message);
-        else this.reportWorkerNodes(project.path, read.settings);
+        else {
+          this.reportWorkerNodes(project.path, read.settings);
+          this.reportIgnored(projectSettingsPath(project.path), read.ignored);
+        }
         return { project, settings: read.settings };
       }),
     );
@@ -702,6 +706,13 @@ class TaskRunner implements Runner {
     this.log(line);
   }
 
+  /** Says once for a file which of its settings the server no longer reads. */
+  private reportIgnored(path: string, ignored: readonly string[] | undefined): void {
+    if (ignored === undefined || this.ignoredLogged.has(path)) return;
+    this.ignoredLogged.add(path);
+    this.log(`settings ignored in ${path}: ${ignored.join(", ")}`);
+  }
+
   private noteGoodRead(path: string): void {
     if (!this.invalidLogged.delete(path)) return;
     this.log(`settings read again: ${path}`);
@@ -782,6 +793,7 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
+    this.reportIgnored(path, read.ignored);
     const refusal = workerNodeRefusal(read.settings, readWorkerNodesSync(this.home));
     if (refusal !== undefined) this.reportInvalid(path, refusal);
     else this.noteGoodRead(path);
@@ -855,6 +867,7 @@ class TaskRunner implements Runner {
         this.reportInvalid(projectSettingsPath(project.path), settingsRead.message);
       } else {
         this.reportWorkerNodes(project.path, settingsRead.settings);
+        this.reportIgnored(projectSettingsPath(project.path), settingsRead.ignored);
       }
       try {
         ensureProjectBriefs(project.path, this.log);
@@ -1308,7 +1321,9 @@ class TaskRunner implements Runner {
     const reviewed = this.tasks.get(task.review.of);
     if (reviewed === undefined) return;
     const inReview = reviewed.state === "working" && reviewed.step === "review";
+    // A chain that waits has gone on from this review: its own end decides (`endChain`).
     const legacyPending =
+      reviewed.chainRun === undefined &&
       reviewed.state === "pending" && reviewed.reason === "waiting for acceptance";
     if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
     const latest = this.latestAutomaticReview(reviewed);
@@ -1334,7 +1349,6 @@ class TaskRunner implements Runner {
       const commit = taskCommit(projectPath, reviewed.id);
       if (
         reviewed.owner.type === "project" &&
-        review.acceptWhenClean === true &&
         commit !== undefined &&
         sameTaskChange(projectPath, settings, task.review.commit, commit) &&
         reviewed.head > 0 &&

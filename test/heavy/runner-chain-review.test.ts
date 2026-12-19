@@ -150,6 +150,29 @@ describe("a chain's review link", () => {
   });
 });
 
+describe("a clean review", () => {
+  for (const { name, chain, review } of [
+    { name: "with no other setting", chain: CHAIN, review: {} },
+    { name: "with no check of its own", chain: ["code", "review"], review: {} },
+    { name: "with the old acceptWhenClean off", chain: CHAIN, review: { acceptWhenClean: false } },
+  ]) test(`merges the chain, ${name}`, async () => {
+    const settings = { doneBy: "accept", review: { queue: "review", rounds: 2, ...review } };
+    await withWorld({ chain, settings }, async (w) => {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      findsMinor(await w.adapter.session());
+      const ended = await w.reach(task.id, (item) =>
+        item.state === "done" || (item.state === "pending" && item.reason !== "waiting for acceptance"));
+      expect(ended).toMatchObject({ state: "done", acceptedBy: "server" });
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toContain("a.txt");
+      const path = join(w.path, ".operad", "project.json");
+      expect(w.logged.filter((line) => line.includes("ignored"))).toEqual(
+        "acceptWhenClean" in review ? [`settings ignored in ${path}: review.acceptWhenClean`] : [],
+      );
+    });
+  });
+});
+
 describe("accepting a chain", () => {
   test("a file only the person accepts counts from any link of the chain", async () => {
     const settings = { acceptByPerson: ["image.txt"], openerMayAccept: true };
@@ -368,6 +391,31 @@ describe("a server killed during a chain's review", () => {
         ]);
         expect(w.task(id).links?.[3]?.reviewTaskId).toBe("old-review");
         oneReview(w);
+      },
+    );
+  });
+
+  test("a chain stored as waiting after a clean review still waits for the person", async () => {
+    await afterKill(
+      (store, chain, review) => {
+        saveTask(store, { ...review, state: "done", step: undefined, agent: undefined, findings: [], reviewHandled: true }, "test:old-wait");
+        const links = chain.links?.map((link) =>
+          link.number === 3 ? { ...link, state: "passed" as const, endedAt: link.startedAt } : link);
+        saveTask(
+          store,
+          { ...chain, state: "pending", step: undefined, reason: "review is clean", links, chainRun: { position: 3, rounds: 0, news: 1 } },
+          "test:old-wait",
+        );
+      },
+      async (w, id) => {
+        // Another task going all the way shows that the server looked at every stored one.
+        const other = w.open("two");
+        commits(await w.adapter.session(), "b.txt", "Written.");
+        findsNothing(await w.adapter.session());
+        await w.done(other.id);
+        expect(w.task(id)).toMatchObject({ state: "pending", reason: "review is clean", accepted: false });
+        w.accept(id);
+        await w.done(id);
       },
     );
   });

@@ -89,10 +89,10 @@ export function hasReviewLink(task: Task): boolean {
   return linkChainOf(task).some((link) => link.reviews);
 }
 
-/** Whether the chain's end merges with nobody accepting it: its done rule, or a clean review. */
+/** Whether the chain's end merges with nobody accepting it: its done rule, or a clean review in a project that has reviews. */
 export function endsByItself(task: Task, settings: ProjectSettings): boolean {
   if (task.rules.doneBy === "checks") return true;
-  return hasReviewLink(task) && settings.review?.acceptWhenClean === true;
+  return hasReviewLink(task) && settings.review !== undefined;
 }
 
 /** The chain in review at the review link it stands at; the runner opens the review's own task. */

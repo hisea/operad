@@ -8,7 +8,7 @@ const check: ProjectKind = { doer: "exec", queue: "checks", run: ["check"], then
 const review: ProjectKind = { doer: "agent", queue: "review", brief: "review.md", changes: false, reviews: true };
 const base: ProjectSettings = {
   defaultQueue: "q", queues: {}, checks: ["check"], checksQueue: "checks",
-  review: { queue: "review", rounds: 1, acceptWhenClean: false },
+  review: { queue: "review", rounds: 1 },
   defaultKind: "plan", kinds: { plan, code, check, review },
 };
 

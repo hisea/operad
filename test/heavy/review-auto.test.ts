@@ -223,7 +223,7 @@ describe("automatic review", () => {
       reviewer.text(findingsText([]));
       reviewer.end("done");
       await w.reach(review.id, (found) => found.state === "done");
-      await w.reach(task.id, (found) => found.reason === "review is clean");
+      await w.reach(task.id, (found) => found.state === "done");
     } finally {
       await w.runner.stop();
       w.store.close();
@@ -330,8 +330,8 @@ describe("automatic review", () => {
     }
   });
 
-  test("a clean review leaves the task pending with the clean reason and findings stored", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+  test("a clean review leaves the task pending with the reason and findings stored when only the person accepts its files", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["one.txt"] });
     const { server, client } = clientFor(w);
     try {
       const task = await pendingTask(w);
@@ -341,7 +341,7 @@ describe("automatic review", () => {
       reviewer.text(findingsText([MINOR]));
       reviewer.end("done");
       await w.reach(review.id, (found) => found.state === "done");
-      const waited = await w.reach(task.id, (found) => found.reason === "review is clean");
+      const waited = await w.reach(task.id, (found) => found.reason === "changes files only the person accepts: one.txt");
       expect(waited.state).toBe("pending");
       expect(w.runner.tasks.get(review.id)?.findings).toEqual([MINOR]);
       expect(reviewsOf(w, task.id)).toHaveLength(1);
@@ -352,7 +352,7 @@ describe("automatic review", () => {
       expect(readTask.findings).toEqual([MINOR]);
       const inbox = (await ok(client, "list_inbox")).inbox as Record<string, unknown>[];
       const item = inbox.find((entry) => entry["task"] === task.id);
-      expect(item).toMatchObject({ reason: "review is clean", findings: [MINOR] });
+      expect(item).toMatchObject({ reason: "changes files only the person accepts: one.txt", findings: [MINOR] });
     } finally {
       await server.stop();
       await w.runner.stop();
@@ -401,7 +401,7 @@ describe("automatic review", () => {
       );
       secondReviewer.text(findingsText([]));
       secondReviewer.end("done");
-      await w.reach(task.id, (found) => found.reason === "review is clean");
+      await w.reach(task.id, (found) => found.state === "done");
     } finally {
       await w.runner.stop();
       w.store.close();
@@ -751,9 +751,9 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.reason === "review is clean" || found.reason === "review gave no findings",
+        (found) => found.state === "done" || found.reason === "review gave no findings",
       );
-      expect(waited.reason).toBe("review is clean");
+      expect(waited.state).toBe("done");
       expect(w.runner.tasks.get(review.id)?.findings).toEqual([MINOR]);
     } finally {
       await w.runner.stop();
@@ -772,9 +772,9 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.reason === "review is clean" || found.reason === "review gave no findings",
+        (found) => found.state === "done" || found.reason === "review gave no findings",
       );
-      expect(waited.reason).toBe("review is clean");
+      expect(waited.state).toBe("done");
       expect(w.runner.tasks.get(review.id)?.findings).toEqual([MINOR]);
     } finally {
       await w.runner.stop();
@@ -868,9 +868,9 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.reason === "review is clean" || found.messages.length > 1,
+        (found) => found.state === "done" || found.messages.length > 1,
       );
-      expect(waited.reason).toBe("review is clean");
+      expect(waited.state).toBe("done");
       expect(waited.messages).toHaveLength(1);
       expect(w.runner.tasks.get(review.id)?.findings).toEqual([]);
     } finally {
@@ -1037,7 +1037,7 @@ describe("automatic review", () => {
   });
 
   test("a clean review stays good when main is merged into the task branch", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["feature.txt"] });
     try {
       commitFile(
         w.folder,
@@ -1058,7 +1058,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "review is clean",
+        (found) => found.state === "pending" && found.reason === "changes files only the person accepts: feature.txt",
       );
       commitFile(
         w.folder,
@@ -1119,7 +1119,7 @@ describe("automatic review", () => {
   });
 
   test("a clean review stays good when the task branch is rebased onto main", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["one.txt"] });
     try {
       const task = await pendingTask(w);
       const reviewer = await w.adapter.session();
@@ -1127,7 +1127,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "review is clean",
+        (found) => found.state === "pending" && found.reason === "changes files only the person accepts: one.txt",
       );
       commitFile(w.folder, "main.txt", "main\n");
       const projectPath = w.project().projectPath;
@@ -1147,7 +1147,7 @@ describe("automatic review", () => {
   });
 
   test("a conflict resolved keeping the task's own lines keeps the review", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["conflict.txt"] });
     try {
       commitFile(w.folder, "conflict.txt", "one\ntwo\nthree\n");
       const task = w.open("conflict kept");
@@ -1168,7 +1168,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "review is clean",
+        (found) => found.state === "pending" && found.reason === "changes files only the person accepts: conflict.txt",
       );
       await recheckPending(w, task.id);
       const accepted = w.runner.done(task.id, { by: "person" });
@@ -1183,7 +1183,7 @@ describe("automatic review", () => {
   });
 
   test("a conflict resolved by changing the task's own lines makes the review stale", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["conflict.txt"] });
     try {
       commitFile(w.folder, "conflict.txt", "one\ntwo\nthree\n");
       const task = w.open("conflict changed");
@@ -1196,7 +1196,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "review is clean",
+        (found) => found.state === "pending" && found.reason === "changes files only the person accepts: conflict.txt",
       );
       commitFile(w.folder, "conflict.txt", "one\ntwo\nmain1\nmain2\nthree\n");
       const worktree = w.project().worktreePath(task.id);
@@ -1792,8 +1792,8 @@ describe("automatic review", () => {
     }
   });
 
-  test("acceptWhenClean off changes nothing", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+  test("acceptWhenClean off in an old file changes nothing: a clean review merges", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: false });
     try {
       const task = await pendingTask(w);
       const reviewer = await w.adapter.session();
@@ -1801,10 +1801,10 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "review is clean",
+        (found) => found.state === "done",
       );
-      expect(waited.state).toBe("pending");
-      expect(waited.accepted).toBe(false);
+      expect(waited.state).toBe("done");
+      expect(waited.accepted).toBe(true);
     } finally {
       await w.runner.stop();
       w.store.close();
@@ -1961,7 +1961,7 @@ describe("automatic review", () => {
       expect(w.runner.tasks.get(task.id)).toMatchObject({ state: "working", step: "review" });
       reviewer.text(findingsText([]));
       reviewer.end("done");
-      await w.reach(task.id, (found) => found.state === "pending" && found.reason === "review is clean");
+      await w.reach(task.id, (found) => found.state === "done");
     } finally {
       await w.runner.stop();
       w.store.close();
@@ -1969,7 +1969,7 @@ describe("automatic review", () => {
   });
 
   test("TaskDetail and read_task name the latest review with its state, commit and findings once it ended", async () => {
-    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    const w = await reviewWorld({ queue: "review", rounds: 2 }, { acceptByPerson: ["one.txt"] });
     const { server: mcpServer, client } = clientFor(w);
     const { server: httpServer, api } = httpFor(w);
     try {
@@ -1996,7 +1996,7 @@ describe("automatic review", () => {
 
       reviewer.text(findingsText([MINOR]));
       reviewer.end("done");
-      await w.reach(task.id, (found) => found.reason === "review is clean");
+      await w.reach(task.id, (found) => found.reason === "changes files only the person accepts: one.txt");
       const expected = {
         id: review.id,
         state: "done" as const,
@@ -2403,7 +2403,7 @@ describe("automatic review", () => {
       expect(reviewer.request.prompt).toContain("review this task's whole change");
       reviewer.text(findingsText([]));
       reviewer.end("done");
-      await w.reach(task.id, (found) => found.state === "pending" && found.reason === "review is clean");
+      await w.reach(task.id, (found) => found.state === "done");
       expect(reviewsOf(w, task.id)).toHaveLength(1);
       expect(reviewsOf(w, task.id)[0]?.id).toBe(review.id);
     } finally {

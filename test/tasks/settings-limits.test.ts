@@ -92,10 +92,10 @@ const CASES: Record<string, Case> = {
     loosens: { review: { queue: "review", rounds: 5 } },
     tightens: { review: { queue: "review", rounds: 1 } },
   },
-  "review-acceptWhenClean": {
-    before: { review: { queue: "review", rounds: 2, acceptWhenClean: false } },
-    loosens: { review: { queue: "review", rounds: 2, acceptWhenClean: true } },
-    tightens: { review: { queue: "review", rounds: 2 } },
+  "review-added": {
+    before: { doneBy: "accept" },
+    loosens: { doneBy: "accept", review: { queue: "review", rounds: 2 } },
+    tightens: { doneBy: "accept", name: "x" },
   },
   "chain-person-and-review-links": {
     before: CHAINED,

@@ -1798,3 +1798,10 @@ merge.
 | 261219-6w9r-M3 | desktop/app/ui.tsx | IconButton (send) kept a radius 8 instead of a pill | Chat.test.tsx › while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered (nsh test) |
 | 261219-tbza-M10 | src/tasks/settings-change.ts | did not refuse a result that breaks project.schema.json | a change worked out before anyone is asked > what the reader accepts but the schema does not is refused: an old name, a wrong type |
 | 261219-tbza-M11 | src/chats/chats.ts | acted on the person's answer before recording the question as answered | a server killed between the answer and the write > starting again finishes the change the person approved, once |
+| 261219-u4vf-M12 | src/tasks/chain-run.ts | made a chain wait for acceptance after a clean review | a clean review > merges the chain, with no other setting |
+| 261219-u4vf-M13 | src/tasks/runner.ts | made a task on the fixed steps wait after a clean review | automatic review > acceptWhenClean off in an old file changes nothing: a clean review merges |
+| 261219-u4vf-M14 | src/tasks/chain-run.ts | merged a chain after its review in a project with no review setting | a chain's end merges by itself after a review only in a project that has the review setting |
+| 261219-u4vf-M15 | src/tasks/project-settings.ts | did not name the ignored setting of an old file | review.acceptWhenClean: false is read past and named |
+| 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
+| 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
+| 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
