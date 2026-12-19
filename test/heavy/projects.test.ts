@@ -281,7 +281,7 @@ describe("project checks", () => {
     commitMain(
       repo,
       "fail.sh",
-      ["echo 'check.sh:'", "echo '(fail) widget > shape [1ms]'", "exit 1"].join("\n"),
+      ["echo 'test/widget.test.ts:'", "echo '(fail) widget > shape [1ms]'", "exit 1"].join("\n"),
     );
     writeSettings(repo, {
       checks: [
@@ -302,7 +302,7 @@ describe("project checks", () => {
       projects.tasks.start("t1");
       const ensured = projects.ensureWorktree("t1");
       if (ensured.kind !== "ready") throw new Error(ensured.message);
-      commitIn(ensured.path, "code.txt", "x\n");
+      commitIn(ensured.path, "test/widget.test.ts", "changed\n");
       projects.tasks.finishWork("t1");
       const failed = await projects.runChecks("t1");
       expect(failed.state).toBe("working");

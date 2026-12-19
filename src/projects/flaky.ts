@@ -7,6 +7,7 @@
 
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
+import type { MachineLoad } from "../platform/load.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, JsonValue, Store } from "../store/index.ts";
 import type { FailedRerun } from "./settings.ts";
@@ -29,7 +30,7 @@ export interface FlakyOccurrence {
   readonly excerpt: string;
   readonly stress?: string | undefined;
   readonly rule?: string | undefined;
-  /** Set when the machine was busy; such an occurrence does not count. */
+  /** The machine load when the test passed on its own rerun. */
   readonly load?: { readonly load1: number; readonly cores: number } | undefined;
 }
 
@@ -225,7 +226,10 @@ export function flakyTestFor(
 /** True when a record's practiced passes on rerun reach the threshold. */
 export function isFlaky(record: FlakyRecord, threshold: number): boolean {
   if (threshold <= 0) return false;
-  return record.occurrences.filter((entry) => entry.load === undefined).length >= threshold;
+  return record.occurrences.filter(
+    (entry) =>
+      entry.load === undefined || entry.load.load1 <= entry.load.cores * 2,
+  ).length >= threshold;
 }
 
 export interface TrackFlakyInput {
@@ -235,6 +239,8 @@ export interface TrackFlakyInput {
   readonly taskId: string;
   readonly names: readonly string[];
   readonly failedBy?: ReadonlyMap<string, FailedRerun> | undefined;
+  /** The load when each test passed on its rerun. */
+  readonly loads?: ReadonlyMap<string, MachineLoad> | undefined;
   readonly logText: string;
   readonly now: number;
   readonly secrets?: readonly string[] | undefined;
@@ -256,11 +262,13 @@ export function trackFlakyTests(input: TrackFlakyInput): number {
         : failureExcerpt(input.logText, name, failed.match);
     const file = found.file ?? searchTestFile(input.projectPath, name);
     const excerpt = maskSecrets(found.excerpt, input.secrets ?? [], input.env ?? process.env);
+    const load = input.loads?.get(name);
     const occurrence: FlakyOccurrence = {
       task: input.taskId,
       at: input.now,
       file,
       excerpt,
+      ...(load === undefined ? {} : { load: { load1: load.load1, cores: load.cores } }),
       ...(failed?.stress === undefined ? {} : { stress: failed.stress }),
       ...(failed?.rule === undefined ? {} : { rule: failed.rule }),
     };

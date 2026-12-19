@@ -10,6 +10,7 @@ export * from "./git.ts";
 export * from "./flaky.ts";
 export * from "./commands.ts";
 export * from "./check-queue.ts";
+export * from "./notcode.ts";
 export * from "./worktree.ts";
 export * from "./state.ts";
 export * from "./home-projects.ts";

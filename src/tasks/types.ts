@@ -292,6 +292,8 @@ export interface CheckRunResult {
   readonly changed?: boolean | undefined;
   /** Why the checks failed, when they did. */
   readonly reason?: string | undefined;
+  /** True when the failure waits for a person and does not count as the task's. */
+  readonly waitForPerson?: boolean | undefined;
 }
 
 /** How a check run tells its task that it waits for a place and then starts. */

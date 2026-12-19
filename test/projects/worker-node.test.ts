@@ -5,6 +5,8 @@ import { runDoctor, type DoctorOptions } from "../../src/cli/doctor.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
 import { FakeAdapter } from "../../src/agents/fake.ts";
 import {
+  LOAD_POLL_MS,
+  notCodeTestHooks,
   openProjects,
   openRunner,
   openStore,
@@ -391,22 +393,37 @@ describe("a check on a worker node", () => {
       await replying;
       expect(fake.runs[1]?.aborted).toBe(true);
 
+      let load = 20;
+      notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
       prepare(projects, "limit", "echo limit");
       const limited = projects.runChecks("limit");
       await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 30000) && fake.runs.length === 3);
       clock.fireTimeoutsOf(30000);
-      const limitedTask = await limited;
+      await waitUntil(
+        () =>
+          store.get("task-check-wait", "limit") !== undefined &&
+          clock.timers.some((timer) => timer.live && timer.ms === LOAD_POLL_MS),
+      );
       expect(fake.runs[2]?.ended).toBe(true);
-      expect(limitedTask.lastFailure).toContain("stopped after 30s");
+      load = 2;
+      clock.fireTimeoutsOf(LOAD_POLL_MS);
+      await waitUntil(() => fake.runs.length === 4);
+      await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 30000));
+      clock.fireTimeoutsOf(30000);
+      const limitedTask = await limited;
+      expect(limitedTask.state).toBe("pending");
+      expect(limitedTask.reason).toContain("stopped after 30s");
+      expect(fake.runs[3]?.ended).toBe(true);
 
       prepare(projects, "stall", "echo stall");
       const stalling = projects.runChecks("stall");
-      await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 4000) && fake.runs.length === 4);
+      await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 4000) && fake.runs.length === 5);
       clock.fireTimeoutsOf(4000);
       const stalledTask = await stalling;
-      expect(fake.runs[3]?.ended).toBe(true);
+      expect(fake.runs[4]?.ended).toBe(true);
       expect(stalledTask.lastFailure).toContain("wrote nothing");
     } finally {
+      notCodeTestHooks.load = undefined;
       fake.release();
       store.close();
     }

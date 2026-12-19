@@ -5,6 +5,7 @@
  */
 
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import type { MachineLoad } from "../platform/load.ts";
 import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -20,7 +21,13 @@ import {
   trackFlakyTests,
 } from "./flaky.ts";
 import type { Task } from "../tasks/types.ts";
-import type { CheckCommand, FailedRerun } from "./settings.ts"
+import type { CheckCommand, FailedRerun } from "./settings.ts";
+import {
+  currentLoad,
+  failedTests,
+  failureTestFile,
+  type CheckFailureFacts,
+} from "./notcode.ts";
 
 /** The exit status a prepare command uses to say there is nothing to do. */
 export const PREPARE_NOTHING_EXIT = 10;
@@ -437,6 +444,10 @@ export interface CheckRunOutcome {
   readonly reruns: number;
   /** False when passing checks found that the task changed nothing. */
   readonly changed?: boolean | undefined;
+  /** What the failing run's tests, file and command line were. */
+  readonly failure?: CheckFailureFacts | undefined;
+  /** Set when the failure waits for a person instead of going to the agent. */
+  readonly waitForPerson?: boolean | undefined;
 }
 
 export interface RunChecksOptions {
@@ -520,6 +531,29 @@ async function once(
   return { outcome, start };
 }
 
+function failureFacts(
+  text: string,
+  line: string | undefined,
+  names: readonly string[],
+  match: string | undefined,
+  aloneRerun: boolean,
+  aloneLoad?: MachineLoad,
+): CheckFailureFacts {
+  const tests = failedTests(text);
+  const allNames = names.length > 0 ? [...names] : tests.map((test) => test.name);
+  const first = allNames[0] ?? tests[0]?.name;
+  const testFile =
+    first === undefined ? undefined : failureTestFile(text, first, match);
+  return {
+    testNames: allNames,
+    testFailures: tests,
+    ...(testFile === undefined ? {} : { testFile }),
+    ...(line === undefined ? {} : { line }),
+    aloneRerun,
+    ...(aloneLoad === undefined ? {} : { aloneLoad }),
+  };
+}
+
 /**
  * Runs the check commands in order. A command with `failed` runs once; when
  * it fails in an ordinary exit and its log names failed tests, each is run
@@ -531,6 +565,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
   const signal = options.signal ?? new AbortController().signal;
   const rerunLimit = options.rerun ?? 0;
   const passed: string[] = [];
+  const passedLoads = new Map<string, MachineLoad>();
   const failedBy = new Map<string, FailedRerun>();
   const notes: string[] = [];
   let reran = false;
@@ -540,6 +575,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
     outcome: CommandOutcome | undefined,
     reason: string,
     passedResult: boolean,
+    failure?: CheckFailureFacts,
   ): Promise<CheckRunOutcome> => {
     await logger.cap();
     return {
@@ -552,6 +588,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
       failedBy,
       outcome,
       reruns,
+      ...(failure === undefined ? {} : { failure }),
     };
   };
 
@@ -564,13 +601,20 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
     if (failed === undefined) {
       const first = await once(line, options, logger, signal);
       last = first.outcome;
+      const firstText = await logSince(logger, first.start);
       const leftover = await leftoverOf(first.outcome, logger, first.start);
       if (leftover !== undefined) {
-        return finish(first.outcome, `leftover: ${leftover}`, false);
+        return finish(
+          first.outcome,
+          `leftover: ${leftover}`,
+          false,
+          failureFacts(firstText, line, [], undefined, false),
+        );
       }
       if (first.outcome.passed) continue;
       if (rerunLimit > 0 && first.outcome.kind === "exit") {
         let passedAgain = false;
+        let rerunText = firstText;
         for (let round = 0; round < rerunLimit; round += 1) {
           await heading(logger, RERUN_SEPARATOR);
           const before = await logMark(logger);
@@ -578,13 +622,18 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
           reran = true;
           reruns += 1;
           last = next.outcome;
-          const rerunText = await logSince(logger, before);
+          rerunText = await logSince(logger, before);
           const rerunLeftover =
             next.outcome.exitCode === LEFTOVER_EXIT
               ? leftoverFailure(rerunText) ?? LEFTOVER_MESSAGE
               : undefined;
           if (rerunLeftover !== undefined) {
-            return finish(next.outcome, `leftover: ${rerunLeftover}`, false);
+            return finish(
+              next.outcome,
+              `leftover: ${rerunLeftover}`,
+              false,
+              failureFacts(rerunText, line, [], undefined, false),
+            );
           }
           if (next.outcome.passed) {
             passedAgain = true;
@@ -594,9 +643,19 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
           if (next.outcome.kind !== "exit") break;
         }
         if (passedAgain) continue;
-        return finish(last, last?.reason ?? "checks failed", false);
+        return finish(
+          last,
+          last?.reason ?? "checks failed",
+          false,
+          failureFacts(rerunText, line, [], undefined, false),
+        );
       }
-      return finish(first.outcome, first.outcome.reason || "checks failed", false);
+      return finish(
+        first.outcome,
+        first.outcome.reason || "checks failed",
+        false,
+        failureFacts(firstText, line, [], undefined, false),
+      );
     }
 
     const first = await once(line, options, logger, signal);
@@ -604,13 +663,23 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
     if (first.outcome.passed) continue;
     const text = await logSince(logger, first.start);
     if (first.outcome.kind !== "exit") {
-      return finish(first.outcome, first.outcome.reason, false);
+      return finish(
+        first.outcome,
+        first.outcome.reason,
+        false,
+        failureFacts(text, line, [], failed.match, false),
+      );
     }
     const leftover = await leftoverOf(first.outcome, logger, first.start);
     const leftoverResult = leftover === undefined ? undefined : `leftover: ${leftover}`;
     const names = failedNames(failed, text);
     if (names.length === 0 || names.length > failed.max) {
-      return finish(first.outcome, leftoverResult ?? first.outcome.reason, false);
+      return finish(
+        first.outcome,
+        leftoverResult ?? first.outcome.reason,
+        false,
+        failureFacts(text, line, names, failed.match, false),
+      );
     }
     reran = true;
     for (const name of names) {
@@ -621,16 +690,26 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
       last = again.outcome;
       if (again.outcome.passed) {
         passed.push(name);
+        passedLoads.set(name, currentLoad());
         failedBy.set(name, failed);
         continue;
       }
+      const againText = await logSince(logger, again.start);
       return finish(
         again.outcome,
         `the failed test "${name}" failed again when run alone: ${again.outcome.reason}`,
         false,
+        failureFacts(againText, againLine, [name], failed.match, true, currentLoad()),
       );
     }
-    if (leftoverResult !== undefined) return finish(first.outcome, leftoverResult, false);
+    if (leftoverResult !== undefined) {
+      return finish(
+        first.outcome,
+        leftoverResult,
+        false,
+        failureFacts(text, line, names, failed.match, false),
+      );
+    }
     notes.push(`passed on rerun: ${passed.join("; ")}`);
   }
 
@@ -653,6 +732,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
         taskId: options.taskId,
         names: passed,
         failedBy,
+        loads: passedLoads,
         logText,
         now: (options.now ?? Date.now)(),
         ...(options.secrets === undefined ? {} : { secrets: options.secrets }),

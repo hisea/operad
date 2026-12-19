@@ -7,10 +7,17 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
+import type { MachineLoad } from "../platform/load.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
+import {
+  clearCheckWait,
+  readCheckWait,
+  saveCheckWait,
+  type CheckWaitRecord,
+} from "../tasks/check-wait.ts";
 import { composeBrief } from "./brief.ts";
 import type {
   CheckRunResult,
@@ -35,9 +42,17 @@ import {
 import {
   listFlakyTests,
   listRerunCounts,
+  searchTestFile,
   type FlakyRecord,
   type RerunCount,
 } from "./flaky.ts";
+import {
+  currentLoad,
+  isTimeoutOutcome,
+  judgeCheck,
+  waitForQuiet,
+} from "./notcode.ts";
+import { taskChangedFiles } from "./review.ts";
 import { baseRef, commitOf, git, headOf, noMergeCommits, treeOf } from "./git.ts";
 import { projectLogDirectoryFor } from "./log.ts";
 import {
@@ -298,74 +313,92 @@ export async function runProjectChecks(
     }
   }
   const signal = options.signal ?? new AbortController().signal;
-  let nodeRelease: (() => void) | undefined;
-  let commandCwd = gate;
-  let commandRunner: ((payload: import("./commands.ts").RunLinePayload) => Promise<import("./commands.ts").CommandOutcome>) | undefined;
-  if (onNode) {
-    const ready = await acquireWorkerPlace({
-      home: context.home,
-      projectPath: options.projectPath,
-      settings,
-      repository: options.projectPath,
-      commit,
-      kind: "task",
-      signal,
-      ...(options.wait === undefined ? {} : { wait: options.wait }),
-      ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-      ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
-      ...(context.env === undefined ? {} : { env: context.env }),
-    });
-    if (ready.kind === "cancelled") return failedCheck("cancelled");
-    if (ready.kind === "failed") {
-      saveRecord({ revision: task.head, commit, passed: false, reason: ready.reason });
-      return failedCheck(ready.reason);
-    }
-    if (ready.kind === "ready") {
-      commandCwd = ready.place.tree;
-      commandRunner = ready.place.run;
-      nodeRelease = ready.release;
-    }
-  }
   try {
     const checkCommands = taskCheckDefinitions(task, settings);
     const checks = checkQueueOf(settings);
-    let heldCheckPlace = false;
-    if (!onNode && checks !== undefined) {
-      const acquired = await acquireCheckPlace({
-        projectPath: options.projectPath,
-        queue: checks.queue,
-        places: checks.places,
-        kind: "task",
-        signal,
-        ...(options.wait?.onWait === undefined ? {} : { onWait: options.wait.onWait }),
-        ...(options.wait?.onStart === undefined ? {} : { onStart: options.wait.onStart }),
-      });
-      if (!acquired) return failedCheck("cancelled");
-      heldCheckPlace = true;
-    }
-    let outcome: CheckRunOutcome;
-    try {
-      const cwd = commandCwd ?? gate;
-      if (cwd === undefined) {
-        outcome = failedCheck("the task branch has no tree to check");
-      } else {
-      const prepared = await runPrepareCommands({
-        cwd,
-        commands: settings.prepare,
-        logDirectory,
-        logName: `task-${task.id}-r${task.head}-check-prepare`,
-        timeoutSecs: settings.commandTimeoutSecs,
-        ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
-        ...(context.env === undefined ? {} : { env: context.env }),
-        ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-        signal,
-        readNothingAnswer: false,
-        ...(commandRunner === undefined ? {} : { runner: commandRunner }),
-      });
-      if (prepared.kind === "failed") {
-        outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
-      } else {
-        outcome = await runCheckCommands({
+    const store = context.store;
+    const aborted = (): boolean => signal.aborted;
+    const checkRoot = gate ?? ensured.path;
+    const runAttempt = async (): Promise<{
+      readonly outcome: CheckRunOutcome;
+      readonly load: MachineLoad;
+    }> => {
+      let nodeRelease: (() => void) | undefined;
+      let commandCwd = gate;
+      let commandRunner:
+        | ((payload: import("./commands.ts").RunLinePayload) => Promise<import("./commands.ts").CommandOutcome>)
+        | undefined;
+      if (onNode) {
+        const ready = await acquireWorkerPlace({
+          home: context.home,
+          projectPath: options.projectPath,
+          settings,
+          repository: options.projectPath,
+          commit,
+          kind: "task",
+          signal,
+          ...(options.wait === undefined ? {} : { wait: options.wait }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+          ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
+          ...(context.env === undefined ? {} : { env: context.env }),
+        });
+        if (ready.kind === "cancelled") {
+          return { outcome: failedCheck("cancelled"), load: currentLoad() };
+        }
+        if (ready.kind === "failed") {
+          return { outcome: failedCheck(ready.reason), load: currentLoad() };
+        }
+        if (ready.kind === "ready") {
+          commandCwd = ready.place.tree;
+          commandRunner = ready.place.run;
+          nodeRelease = ready.release;
+        }
+      }
+      let heldCheckPlace = false;
+      if (!onNode && checks !== undefined) {
+        const acquired = await acquireCheckPlace({
+          projectPath: options.projectPath,
+          queue: checks.queue,
+          places: checks.places,
+          kind: "task",
+          signal,
+          ...(options.wait?.onWait === undefined ? {} : { onWait: options.wait.onWait }),
+          ...(options.wait?.onStart === undefined ? {} : { onStart: options.wait.onStart }),
+        });
+        if (!acquired) {
+          nodeRelease?.();
+          return { outcome: failedCheck("cancelled"), load: currentLoad() };
+        }
+        heldCheckPlace = true;
+      }
+      try {
+        const cwd = commandCwd ?? gate;
+        if (cwd === undefined) {
+          return {
+            outcome: failedCheck("the task branch has no tree to check"),
+            load: currentLoad(),
+          };
+        }
+        const prepared = await runPrepareCommands({
+          cwd,
+          commands: settings.prepare,
+          logDirectory,
+          logName: `task-${task.id}-r${task.head}-check-prepare`,
+          timeoutSecs: settings.commandTimeoutSecs,
+          ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
+          ...(context.env === undefined ? {} : { env: context.env }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+          signal,
+          readNothingAnswer: false,
+          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
+        });
+        if (prepared.kind === "failed") {
+          return {
+            outcome: failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? ""),
+            load: currentLoad(),
+          };
+        }
+        const result = await runCheckCommands({
           cwd,
           commands: checkCommands,
           logDirectory,
@@ -376,7 +409,7 @@ export async function runProjectChecks(
           ...(context.env === undefined ? {} : { env: context.env }),
           ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
           signal,
-          ...(context.store === undefined ? {} : { store: context.store }),
+          ...(store === undefined ? {} : { store }),
           repository: options.projectPath,
           projectPath: options.projectPath,
           taskId: task.id,
@@ -384,11 +417,122 @@ export async function runProjectChecks(
           ...(context.clock === undefined ? {} : { now: context.clock }),
           ...(commandRunner === undefined ? {} : { runner: commandRunner }),
         });
+        return { outcome: result, load: currentLoad() };
+      } finally {
+        nodeRelease?.();
+        if (heldCheckPlace) releaseCheckPlace(options.projectPath);
       }
+    };
+
+    const changedFiles = (): readonly string[] =>
+      taskChangedFiles(options.projectPath, settings, task.id);
+    const judge = (result: CheckRunOutcome, load: MachineLoad) => {
+      const failure = result.failure;
+      const testName = failure?.testNames[0] ?? failure?.testFailures[0]?.name;
+      const withFile: CheckRunOutcome =
+        failure === undefined || failure.testFile !== undefined || testName === undefined
+          ? result
+          : {
+              ...result,
+              failure: { ...failure, testFile: searchTestFile(checkRoot, testName) },
+            };
+      return judgeCheck({
+        outcome: withFile,
+        changedFiles: changedFiles(),
+        root: checkRoot,
+        load,
+        ...(settings.check.loadLimit === undefined
+          ? {}
+          : { loadLimit: settings.check.loadLimit }),
+        ...(settings.check.flakyLoadLimit === undefined
+          ? {}
+          : { flakyLoadLimit: settings.check.flakyLoadLimit }),
+      });
+    };
+    const waitQuiet = (): Promise<boolean> =>
+      waitForQuiet({
+        ...(settings.check.loadLimit === undefined
+          ? {}
+          : { loadLimit: settings.check.loadLimit }),
+        ...(context.timerClock === undefined ? {} : { clock: context.timerClock }),
+        signal,
+      });
+    const settleSecond = (
+      second: CheckRunOutcome,
+      secondLoad: MachineLoad,
+      record: CheckWaitRecord,
+    ): CheckRunOutcome => {
+      if (second.passed) return second;
+      const verdict = judge(second, secondLoad);
+      const repeatedTimeout =
+        record.mode === "not-code" && isTimeoutOutcome(second);
+      if (verdict.action === "pass") return second;
+      if (verdict.action === "code" && !repeatedTimeout) return second;
+      const reason = `check failed 2 times: ${second.reason}`;
+      return { ...second, passed: false, reason, waitForPerson: true };
+    };
+
+    const savedWait = store === undefined ? undefined : readCheckWait(store, task.id);
+    const resumeWait =
+      savedWait !== undefined &&
+      savedWait.repository === options.projectPath &&
+      savedWait.revision === task.head
+        ? savedWait
+        : undefined;
+    if (store !== undefined && savedWait !== undefined && resumeWait === undefined) {
+      clearCheckWait(store, task.id);
+    }
+
+    let outcome: CheckRunOutcome;
+    if (resumeWait !== undefined) {
+      const quiet = await waitQuiet();
+      if (!quiet || aborted()) {
+        outcome = failedCheck("cancelled");
+      } else {
+        const second = await runAttempt();
+        if (aborted()) {
+          outcome = failedCheck("cancelled");
+        } else {
+          if (store !== undefined) clearCheckWait(store, task.id);
+          outcome = settleSecond(second.outcome, second.load, resumeWait);
+        }
       }
-    } finally {
-      nodeRelease?.();
-      if (heldCheckPlace) releaseCheckPlace(options.projectPath);
+    } else {
+      const first = await runAttempt();
+      if (
+        first.outcome.passed ||
+        aborted() ||
+        first.outcome.reason === "cancelled"
+      ) {
+        outcome = first.outcome;
+      } else {
+        const verdict = judge(first.outcome, first.load);
+        if (verdict.action === "wait-code" || verdict.action === "wait-untouched") {
+          const record: CheckWaitRecord = {
+            taskId: task.id,
+            repository: options.projectPath,
+            revision: task.head,
+            mode: verdict.action === "wait-untouched" ? "untouched" : "not-code",
+            failure: verdict.failure,
+            ...(verdict.testName === undefined ? {} : { testName: verdict.testName }),
+          };
+          if (store !== undefined) saveCheckWait(store, record);
+          const quiet = await waitQuiet();
+          if (!quiet || aborted()) {
+            outcome = failedCheck("cancelled");
+          } else {
+            const second = await runAttempt();
+            if (aborted()) {
+              outcome = failedCheck("cancelled");
+            } else {
+              if (store !== undefined) clearCheckWait(store, task.id);
+              outcome = settleSecond(second.outcome, second.load, record);
+            }
+          }
+        } else {
+          outcome = first.outcome;
+        }
+      }
     }
     let work: readonly string[] = [];
     let changedTree = false;
@@ -460,6 +604,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         passed: outcome.passed,
         ...(outcome.changed === false ? { changed: false } : {}),
         ...(outcome.passed ? {} : { reason: outcome.reason }),
+        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
       };
     },
   };
@@ -732,6 +877,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         passed: outcome.passed,
         ...(outcome.changed === false ? { changed: false } : {}),
         ...(outcome.passed ? {} : { reason: outcome.reason }),
+        ...(outcome.waitForPerson === true ? { waitForPerson: true } : {}),
       };
     },
   };
