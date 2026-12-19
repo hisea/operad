@@ -3,7 +3,7 @@
  * bars (prepare, work, check, merge), the short time since a change, the
  * model's short name, the Tasks table's columns, and its groups by state.
  */
-import type { CheckResult, TaskState, TaskSummary } from "../api/operad-api";
+import type { CheckResult, TaskDetail, TaskState, TaskSummary } from "../api/operad-api";
 import { WORDS } from "./words";
 
 export type Bar = "done" | "now" | "todo" | "bad";
@@ -95,4 +95,28 @@ export function groupByState(tasks: readonly TaskSummary[]): { readonly state: T
     state,
     tasks: tasks.filter((task) => task.state === state).sort((a, b) => b.updatedAt - a.updatedAt),
   })).filter((group) => group.tasks.length > 0);
+}
+
+/** A length of time, short: 48s, 3m 48s, 1h 2m. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/**
+ * How long the task's latest finished check took, from the detail's links: the last link
+ * of the check kind (the chain's command link, or "check") that has ended. Undefined for a
+ * task whose detail has no links (opened before they existed), one with no finished check,
+ * or times that do not add up: never guessed.
+ */
+export function checkDuration(detail: Pick<TaskDetail, "links" | "chain"> | undefined): string | undefined {
+  const links = detail?.links;
+  if (links === undefined) return undefined;
+  const kind = detail?.chain?.find((link) => link.doer === "exec")?.kind ?? "check";
+  const link = links.findLast((item) => item.kind === kind && item.endedAt !== undefined);
+  if (link === undefined || link.endedAt === undefined || link.endedAt < link.startedAt) return undefined;
+  return formatDuration(link.endedAt - link.startedAt);
 }

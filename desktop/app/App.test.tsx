@@ -354,11 +354,11 @@ test("asks only once: declined, it shows pairing now and on the next open", asyn
   const w = world();
   w.answer = "no";
   const first = await openApp(w);
-  await first.waitFor("id:pair-link");
+  await first.waitFor("id:link");
   expect(w.asked).toBe(1);
   expect(w.ran).toEqual([]);
   const second = await openApp(w);
-  await second.waitFor("id:pair-link");
+  await second.waitFor("id:link");
   expect(w.asked).toBe(1);
   expect(w.ran).toEqual([]);
 });
@@ -367,7 +367,7 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   const w = world();
   w.answer = "no";
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:pair-button");
   expect(app.layout("id:sheet")?.x).toBe(8);
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.layout("id:pair")?.width).toBe(360);
@@ -379,8 +379,8 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
   expect(app.viewStyle("id:this-computer")?.backgroundColor).toBe("#ffffffff");
   expect(app.viewStyle("id:this-computer")?.boxShadow?.length).toBeGreaterThan(0);
-  expect(app.viewStyle("id:pair-address")?.backgroundColor).toBe("#1a1a1eff");
-  expect(app.viewStyle("id:pair-address")?.boxShadow?.[0]?.inset).toBe(true);
+  expect(app.viewStyle("id:pair-button")?.backgroundColor).toBe("#1a1a1eff");
+  expect(app.viewStyle("id:pair-button")?.boxShadow?.[0]?.inset).toBe(true);
 });
 
 test("pairs by a pasted link, keeping the token only after the server takes it", async () => {
@@ -388,13 +388,13 @@ test("pairs by a pasted link, keeping the token only after the server takes it",
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
   w.takes.set(REMOTE, "good");
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:link");
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=bad`);
-  await app.press("id:pair-link");
+  await app.press("id:pair-button");
   await app.waitFor("text:the token is not known");
   expect(w.items.size).toBe(0);
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
-  await app.press("id:pair-link");
+  await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address: REMOTE });
@@ -405,10 +405,10 @@ test("pairs by address and token", async () => {
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
   w.takes.set(REMOTE, "good");
   const app = await openApp(w);
-  await app.waitFor("id:pair-address");
+  await app.waitFor("id:pair-button");
   await app.type("id:address", "10.0.0.5:8766");
   await app.type("id:token", "good");
-  await app.press("id:pair-address");
+  await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
 });
@@ -703,10 +703,13 @@ test("starts a terminal in a project with a command, and closes a running one on
   const app = await openApp(w);
   await app.press("id:nav:terminal");
   await app.waitFor("text:Nothing here");
+  // The form is a popover: New terminal opens it, its Command choice shows the field, its own New terminal starts.
+  await app.press("id:new-terminal");
   await app.waitFor("id:where:p1");
   await app.press("id:where:p1");
+  await app.press("id:mode:command");
   await app.type("id:command", " bun test ");
-  await app.press("id:new-terminal");
+  await app.press("id:start-terminal");
   await app.waitFor("text:bun test · p1");
   expect((w.sent.get("start") ?? []).map((body) => JSON.parse(body) as unknown)).toEqual([{ cols: 80, rows: 24, project: "p1", command: "bun test" }]);
   w.terminals = [];
@@ -998,7 +1001,7 @@ test("first open asks in the board's words", async () => {
   const w = world();
   w.answer = "no";
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:link");
   expect(w.askedWith).toBe("Keep operad running on this computer?");
 });
 
@@ -2175,13 +2178,13 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   await app.press("id:row:question:chat-t2:q1");
   await app.waitFor("id:question-card:q1");
   expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([20, 20, 20, 20]);
-  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 600 wide at most.
+  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 760 wide at most (694 in this 1280 window).
   expect(app.viewStyle("id:question-card:q1")?.backgroundColor).toBe("#ffffffff");
   expect(app.viewStyle("id:question-card:q1")?.boxShadow?.length).toBeGreaterThan(0);
   expect(app.viewStyle("id:question-card:q1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
   expect(app.shows("id:sheet-scroll >> id:question-card:q1")).toBe(false);
-  expect(app.layout("id:question-dock")?.width).toBe(600);
-  expect(app.layout("id:question-card:q1")?.width).toBe(600);
+  expect(app.layout("id:question-dock")?.width).toBe(694);
+  expect(app.layout("id:question-card:q1")?.width).toBe(694);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([18, 18, 18, 18]);
   expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#f4f4f6ff");
 
@@ -2805,4 +2808,510 @@ test("language: a review's findings show their severity in Chinese", async () =>
   await app.waitFor("id:findings-list");
   for (const [at, word] of ["严重", "重要", "次要", "细节"].entries()) expect(app.shows(`id:finding:${at} >> text:${word}`)).toBe(true);
   for (const word of ["critical", "major", "minor", "nit"]) expect(app.shows(`text:${word}`)).toBe(false);
+
+// 261219-drtm part 1: how long the check took, at the right of the Checks row.
+const detailOf = (summary: ReturnType<typeof task>, extra: Record<string, unknown> = {}) => ({
+  ...summary,
+  after: [],
+  checks: ["bun test"],
+  doneBy: "accept",
+  openerMayAccept: false,
+  instructions: [],
+  reports: [],
+  check: { passed: true, current: true },
+  ...extra,
+});
+
+for (const theme of FOUR) {
+  test(`${theme.id}: the Checks row ends with how long the latest finished check took, in the weak colour; the Review row has no value`, async () => {
+    const w = themed(theme.choice);
+    const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
+    w.inbox = [{ kind: "task", task: t1 }];
+    w.tasks = [t1];
+    w.taskDetails.set(
+      "t1",
+      detailOf(t1, {
+        links: [
+          { number: 1, kind: "check", state: "failed", startedAt: 1_000, endedAt: 11_000 },
+          { number: 2, kind: "check", state: "passed", startedAt: 20_000, endedAt: 248_000 },
+        ],
+        review: { id: "r1", state: "done", commit: "abc", findings: [] },
+      }),
+    );
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:meta-checks >> text:3m 48s");
+    expect(app.spanStyle("id:meta-checks >> text:3m 48s").color).toBe(theme.weak);
+    expect(app.spanStyle("id:meta-checks >> text:3m 48s").fontSize).toBe(13);
+    // The review's model is not on the page's reads: the Review row has only its words.
+    expect(app.shows("id:meta-review >> text:no findings")).toBe(true);
+    expect(app.shows("id:meta-review >> text:3m 48s")).toBe(false);
+  });
+}
+
+test("a task whose detail has no links shows Checks without a time, and its opened page too", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Old", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1];
+  w.taskDetails.set("t1", detailOf(t1));
+  const app = await openApp(w);
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:check-took")).toBe(false);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:check-took")).toBe(false);
+});
+
+test("an opened task's Checks row shows the time from its own detail", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
+  w.tasks = [t1];
+  w.taskDetails.set("t1", detailOf(t1, { links: [{ number: 1, kind: "check", state: "passed", startedAt: 0, endedAt: 48_000 }] }));
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-checks >> text:48s");
+});
+
+// 261219-drtm part 2: the New terminal popover.
+const bodiesOf = (w: World, key: string): unknown[] => (w.sent.get(key) ?? []).map((body) => JSON.parse(body) as unknown);
+
+test("New terminal opens a popover with Login shell and Command, the projects, Home folder, Cancel and New terminal; nothing of it is on the page before", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Nothing here");
+  expect(app.shows("id:new-terminal-popover")).toBe(false);
+  expect(app.shows("id:command")).toBe(false);
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  for (const word of ["Login shell", "Command", "Alpha", "Home folder", "Cancel", "New terminal"]) expect(app.shows(`id:new-terminal-popover >> text:${word}`)).toBe(true);
+  expect(app.layout("id:new-terminal-popover")?.width).toBe(288 - 20);
+  // The Command field shows with the Command choice only.
+  expect(app.shows("id:command")).toBe(false);
+  await app.press("id:mode:command");
+  await app.waitFor("id:command");
+});
+
+test("each choice of the popover reaches the server: a login shell at home, a login shell in a project, a command in a project, a command at home", async () => {
+  const w = running();
+  w.streams.set("x2", { body: "", open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Nothing here");
+  const run = async (steps: () => Promise<void>): Promise<void> => {
+    await app.press("id:new-terminal");
+    await app.waitFor("id:new-terminal-popover");
+    await steps();
+    await app.press("id:start-terminal");
+    await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  };
+  await run(async () => undefined);
+  await run(async () => app.press("id:where:p1"));
+  await run(async () => {
+    await app.press("id:where:p1");
+    await app.press("id:mode:command");
+    await app.type("id:command", "bun test");
+  });
+  await run(async () => {
+    await app.press("id:where:home");
+    await app.press("id:mode:command");
+    await app.type("id:command", "ls");
+  });
+  expect(bodiesOf(w, "start")).toEqual([
+    { cols: 80, rows: 24 },
+    { cols: 80, rows: 24, project: "p1" },
+    { cols: 80, rows: 24, project: "p1", command: "bun test" },
+    { cols: 80, rows: 24, command: "ls" },
+  ]);
+});
+
+test("a command typed and then left by choosing Login shell is not sent; Return in the command field starts", async () => {
+  const w = running();
+  w.streams.set("x2", { body: "", open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.press("id:new-terminal");
+  await app.press("id:mode:command");
+  await app.type("id:command", "rm -rf x");
+  await app.press("id:mode:shell");
+  await app.press("id:start-terminal");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  expect(bodiesOf(w, "start")).toEqual([{ cols: 80, rows: 24 }]);
+  w.terminals = [];
+  await app.press("id:new-terminal");
+  await app.press("id:mode:command");
+  await app.type("id:command", "top");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  expect(bodiesOf(w, "start").at(-1)).toEqual({ cols: 80, rows: 24, command: "top" });
+});
+
+test("Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button", async () => {
+  const w = running();
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: sse({ type: "output", data: "hi" }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:tab:x1");
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  // The focus is on the popover's first control: Tab moves to Command, Return chooses it.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:command");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  // The focus is back on the button: Return opens the popover again.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover");
+  await app.press("id:tab:x1");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  await app.press("id:cancel-terminal");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover");
+  expect(w.sent.get("start")).toBeUndefined();
+});
+
+// 261219-drtm part 3: the larger soft shadow, on the message field and the question card only.
+for (const theme of FOUR) {
+  test(`${theme.id}: the message field and the question card have the larger soft shadow; a card of facts and a button keep the lift shadow`, async () => {
+    const w = themed(theme.choice);
+    const asked = task("t1", "pending", { title: "Asked", reason: "Waiting for acceptance" });
+    w.inbox = [{ kind: "question", chat: "chat-t1", question: { id: "q1", text: "Deploy now?", askedAt: 1 }, task: asked }];
+    w.tasks = [asked];
+    w.taskDetails.set("t1", detailOf(asked));
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:question-card:q1");
+    const card = app.viewStyle("id:question-card:q1")?.boxShadow ?? [];
+    const lifted = app.viewStyle("id:task-card")?.boxShadow ?? [];
+    // The soft shadow is the lift shadow's layers and the boards' 6px 20px layer.
+    expect(card.length).toBe(lifted.length + 1);
+    expect(card.at(-1)).toMatchObject({ x: 0, y: 6, blur: 20, spread: 0, inset: false });
+    expect(card.slice(0, lifted.length)).toEqual(lifted);
+    // The message field of a project's chat has it too.
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:message-field");
+    expect(app.viewStyle("id:message-field")?.boxShadow).toEqual(card);
+  });
+}
+
+// 261219-drtm part 4: one Pair button.
+async function unpaired(taken?: string) {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  if (taken !== undefined) w.takes.set(REMOTE, taken);
+  const app = await openApp(w);
+  await app.waitFor("id:pair-button");
+  return { w, app };
+}
+const linkTo = (token: string): string => `operad://pair?url=${encodeURIComponent(REMOTE)}&token=${token}`;
+
+test("the Pair page has one Pair button, bottom right beside This computer, and no Pair beside the link field", async () => {
+  const { app } = await unpaired();
+  expect(app.count("id:pair >> text:Pair")).toBe(1);
+  expect(app.count("id:pair-button")).toBe(1);
+  expect(app.shows("id:pair-link")).toBe(false);
+  expect(app.shows("id:pair-address")).toBe(false);
+  const button = app.layout("id:pair-button");
+  const computer = app.layout("id:this-computer");
+  expect(button !== null && computer !== null && button.x > computer.x && button.y === computer.y).toBe(true);
+});
+
+test("Pair cannot be pressed with neither a link nor both an address and a token, and can once there is one or the other", async () => {
+  const { w, app } = await unpaired("good");
+  const dim = app.viewStyle("id:pair-button")?.opacity;
+  expect(dim).toBeLessThan(1);
+  await expect(app.press("id:pair-button")).rejects.toThrow("disabled");
+  expect(w.items.size).toBe(0);
+  await app.type("id:address", "10.0.0.5:8766");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.type("id:token", "good");
+  expect(app.viewStyle("id:pair-button")?.opacity ?? 1).toBe(1);
+  await app.clear("id:token");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.type("id:link", linkTo("good"));
+  expect(app.viewStyle("id:pair-button")?.opacity ?? 1).toBe(1);
+  await app.clear("id:link");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.keyboard.press("enter");
+  expect(w.items.size).toBe(0);
+});
+
+test("with a link in its field Pair pairs by the link, whatever the address and token say", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.9.9.9:1");
+  await app.type("id:token", "wrong");
+  await app.type("id:link", linkTo("good"));
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:inbox");
+  expect(w.items.get(REMOTE)).toBe("good");
+  expect(w.items.size).toBe(1);
+});
+
+test("with the link field empty Pair pairs by the address and the token", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.0.0.5:8766");
+  await app.type("id:token", "good");
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:inbox");
+  expect(w.items.get(REMOTE)).toBe("good");
+});
+
+for (const field of ["link", "address", "token"] as const) {
+  test(`Return in the ${field} field does what the Pair button does: by the link when it has text, else by the address and token`, async () => {
+    const byLink = await unpaired("good");
+    await byLink.app.type("id:address", "10.9.9.9:1");
+    await byLink.app.type("id:token", "wrong");
+    await byLink.app.type("id:link", linkTo("good"));
+    // Typing focuses the field; Return there submits.
+    await byLink.app.clear(`id:${field}`);
+    await byLink.app.type(`id:${field}`, field === "link" ? linkTo("good") : field === "address" ? "10.9.9.9:1" : "wrong");
+    await byLink.app.keyboard.press("enter");
+    await byLink.app.waitFor("id:nav:inbox");
+    expect(byLink.w.items.get(REMOTE)).toBe("good");
+
+    const byAddress = await unpaired("good");
+    await byAddress.app.type("id:address", "10.0.0.5:8766");
+    await byAddress.app.type("id:token", "good");
+    const own = field === "link" ? "address" : field;
+    await byAddress.app.clear(`id:${own}`);
+    await byAddress.app.type(`id:${own}`, own === "token" ? "good" : "10.0.0.5:8766");
+    await byAddress.app.keyboard.press("enter");
+    await byAddress.app.waitFor("id:nav:inbox");
+    expect(byAddress.w.items.get(REMOTE)).toBe("good");
+  });
+}
+
+test("a refused token shows the server's line and never the token", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.0.0.5:8766");
+  await app.type("id:token", "bad-secret-token");
+  await app.press("id:pair-button");
+  await app.waitFor("text:the token is not known");
+  expect(app.shows("text:bad-secret-token")).toBe(false);
+  expect(w.items.size).toBe(0);
+  await app.type("id:link", linkTo("bad-link-secret"));
+  await app.press("id:pair-button");
+  await app.waitFor("text:the token is not known");
+  expect(app.shows("text:bad-link-secret")).toBe(false);
+  await app.type("id:link", "operad://pair?url=nonsense&token=bad-link-secret");
+  await app.press("id:pair-button");
+  await app.waitFor("text:the pairing link has no address or token", { state: "gone" }).catch(() => undefined);
+  expect(app.shows("text:bad-link-secret")).toBe(false);
+});
+
+// 261219-drtm part 5: a queued task shows its opener's text as the chat will show it once the task starts.
+const LONG = Array.from({ length: 8 }, (_, index) => `line ${index + 1}`).join("\n");
+const WITH_BRIEF = `${LONG}\n\n---\n\n## Rules\n\nNever skip tests.`;
+
+/** A task opened by `by` (a session `lead`, the person, or unknown to an older server), queued or started. */
+function openedBy(by: "lead" | "person" | "older", started: boolean): World {
+  const w = running();
+  const state = started ? "working" : "queued";
+  const shown = task("t-q", state, { title: "Queued task", ...(started ? { step: "work" } : { reason: 'queue "default" is full' }) });
+  w.tasks = [shown];
+  const sender = by === "lead" ? { sender: { type: "session", id: "lead" } } : {};
+  w.chats.set("chat-t-q", {
+    id: "chat-t-q",
+    kind: "task",
+    owner: "t-q",
+    agent: "claude",
+    task: shown,
+    messages: started ? [{ id: "m1", from: "person", text: WITH_BRIEF, added: "Commit your changes.", ...sender, attachments: [], time: 1_000_000 }] : [],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-q", {
+    ...detailOf(shown),
+    instructions: [LONG],
+    brief: ".operad/brief/work.md",
+    ...(by === "older" ? {} : { instructionMessages: [{ from: "person", text: WITH_BRIEF, added: "Commit your changes.", ...sender, time: 1_000_000 }] }),
+  });
+  return w;
+}
+
+async function theFirstMessage(w: World, id: string, expectBrief = true) {
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-q");
+  await app.press("id:open:t-q");
+  await app.waitFor(`id:message:${id}`);
+  if (expectBrief) await app.waitFor("id:brief:" + id);
+  return {
+    app,
+    width: app.layout(`id:message:${id}`)?.width,
+    name: app.shows(`id:message:${id} >> text:Alpha`),
+    time: app.shows(`id:message:${id} >> text:${new Date(1_000_000).getHours().toString().padStart(2, "0")}`),
+    folded: app.shows(`id:message:${id} >> text:line 8`),
+    foldButton: app.shows(`id:fold:${id}`),
+    briefLine: app.shows(`id:brief:${id} >> text:Brief`),
+    briefFile: app.shows(`id:brief:${id} >> text:.operad/brief/work.md`),
+    briefOpen: app.shows(`id:brief-body:${id}`),
+  };
+}
+
+test("a queued task opened by a session reads as it will once it starts: the column's full width, the sender's name and time, folded after six lines, a Brief line", async () => {
+  const before = await theFirstMessage(openedBy("lead", false), "instruction:0");
+  const after = await theFirstMessage(openedBy("lead", true), "m1");
+  expect(before.width).toBeGreaterThan(490);
+  expect(before.width).toBe(after.width);
+  expect([before.name, before.time, before.folded, before.foldButton, before.briefLine, before.briefFile, before.briefOpen]).toEqual([
+    after.name,
+    after.time,
+    after.folded,
+    after.foldButton,
+    after.briefLine,
+    after.briefFile,
+    after.briefOpen,
+  ]);
+  expect([before.name, before.folded, before.foldButton, before.briefLine, before.briefFile, before.briefOpen]).toEqual([true, false, true, true, true, false]);
+});
+
+test("a queued task the person opened keeps the person's bubble, before and after it starts", async () => {
+  const before = await theFirstMessage(openedBy("person", false), "instruction:0");
+  const after = await theFirstMessage(openedBy("person", true), "m1");
+  expect(before.width).toBeLessThanOrEqual(490);
+  expect(before.width).toBe(after.width);
+  expect([before.briefLine, before.briefFile]).toEqual([after.briefLine, after.briefFile]);
+  expect(before.name).toBe(false);
+  expect(before.foldButton).toBe(false);
+});
+
+test("against a server that does not say who wrote the instructions, a queued task draws the full-width form without a name", async () => {
+  const before = await theFirstMessage(openedBy("older", false), "instruction:0", false);
+  const started = await theFirstMessage(openedBy("lead", true), "m1");
+  expect(before.width).toBe(started.width);
+  expect(before.name).toBe(false);
+  expect(before.foldButton).toBe(true);
+});
+
+// 261219-drtm part 6: the reading column of the Inbox detail and of the chat beside a list is 760 at most.
+const REASON = "Pending, changes files only the person accepts: docs/adr/0002-core-boundary.md";
+
+/** An Inbox with one pending task that has a question, a long reason, a model and a review with a minor finding. */
+function inboxDetail(): World {
+  const w = running();
+  const asked = task("t1", "pending", { title: "A task with a long reason", reason: REASON.replace("Pending, ", ""), model: "anthropic/claude-sonnet-4" });
+  w.inbox = [{ kind: "question", chat: "chat-t1", question: { id: "q1", text: "Deploy now?", askedAt: 1 }, task: asked }];
+  w.tasks = [asked];
+  w.taskDetails.set(
+    "t1",
+    detailOf(asked, {
+      review: { id: "r1", state: "done", commit: "abc", findings: [{ severity: "minor", file: "a.ts", line: 3, summary: "Rename it", fix: "Use a better name." }] },
+    }),
+  );
+  return w;
+}
+
+const edges = (app: Awaited<ReturnType<typeof openApp>>, ids: readonly string[]): { x: number; right: number }[] =>
+  ids.map((id) => {
+    const box = app.layout(id);
+    if (box === null) throw new Error(`no layout for ${id}`);
+    return { x: box.x, right: box.x + box.width };
+  });
+
+test("the Inbox detail's state line, card and question card share one left and one right edge, 760 wide in a wide window", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:question-card:q1");
+  await app.waitFor("id:task-card");
+  const [first, ...rest] = edges(app, ["id:state-line:t1", "id:task-card", "id:question-card:q1"]);
+  for (const edge of rest) expect(edge).toEqual(first);
+  expect(first !== undefined && first.right - first.x).toBe(760);
+  expect(app.layout("id:question-dock")?.width).toBe(760);
+});
+
+test("the column is what the sheet leaves less 32 on each side, 760 from a 1346px window, and nothing runs past the sheet in the narrowest", async () => {
+  for (const [width, expected] of [[1280, 694], [1345, 759], [1346, 760], [1500, 760]] as const) {
+    const app = await openApp(inboxDetail(), { width });
+    await app.waitFor("id:task-card");
+    expect(app.layout("id:task-card")?.width).toBe(expected);
+    expect(app.layout("id:question-card:q1")?.width).toBe(expected);
+  }
+  // The narrowest window the design draws (the Narrow board): the sheet alone, the column fills it less its padding.
+  const narrow = await openApp(inboxDetail(), { width: 640 });
+  await narrow.waitFor("id:row:question:chat-t1:q1");
+  await narrow.press("id:row:question:chat-t1:q1");
+  await narrow.waitFor("id:task-card");
+  const sheet = narrow.layout("id:sheet");
+  if (sheet === null) throw new Error("no sheet");
+  for (const id of ["id:state-line:t1", "id:task-card", "id:question-card:q1"]) {
+    const box = narrow.layout(id);
+    expect(box !== null && box.x >= sheet.x && box.x + box.width <= sheet.x + sheet.width).toBe(true);
+    expect(box?.width).toBe(sheet.width - 2 - 64);
+  }
+});
+
+test("a long reason on the state line is cut on one line with the steps and the model keeping their size, the model ending at the column's right edge", async () => {
+  const app = await openApp(inboxDetail(), { width: 1280 });
+  await app.waitFor("id:state-line:t1");
+  const text = app.layout("id:state-text:t1");
+  const model = app.layout("id:state-model:t1");
+  const steps = app.layout("id:state-line:t1 >> id:steps:t1");
+  const card = app.layout("id:task-card");
+  if (text === null || model === null || steps === null || card === null) throw new Error("no layout");
+  expect(text.height).toBe(18);
+  expect(model.x + model.width).toBe(card.x + card.width);
+  expect(text.x + text.width).toBeLessThanOrEqual(model.x);
+  expect(steps.width).toBe(22 * 4 + 3 * 3);
+  // A short reason gives the model the same size, at the same right edge.
+  const short = running();
+  const quick = task("t1", "pending", { title: "Short", reason: "Waiting for acceptance", model: "anthropic/claude-sonnet-4" });
+  short.inbox = [{ kind: "task", task: quick }];
+  short.tasks = [quick];
+  short.taskDetails.set("t1", detailOf(quick));
+  const other = await openApp(short, { width: 1280 });
+  await other.waitFor("id:state-model:t1");
+  expect(other.layout("id:state-model:t1")?.width).toBe(model.width);
+  expect(other.layout("id:state-model:t1")?.x).toBe(model.x);
+  // The same on an opened task.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:state-model:t1");
+  expect(app.layout("id:state-text:t1")?.height).toBe(18);
+  const openedModel = app.layout("id:state-model:t1");
+  const openedLine = app.layout("id:state-line:t1");
+  if (openedModel === null || openedLine === null) throw new Error("no layout");
+  expect(openedModel.x + openedModel.width).toBe(openedLine.x + openedLine.width);
+});
+
+test("there is one 26px between the state line and the card, and none for a notice or a status line that is not there", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:task-card");
+  const line = app.layout("id:state-line:t1");
+  const card = app.layout("id:task-card");
+  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(26);
+  // The same on an opened task.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:task-card");
+  const openedLine = app.layout("id:state-line:t1");
+  const openedCard = app.layout("id:task-card");
+  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(26);
+});
+
+test("in the card the label Review and the first finding's severity start on the same line, as the other rows' labels do", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:finding:0");
+  const label = app.layout("id:meta-review >> text:Review");
+  const severity = app.layout("id:finding:0 >> text:minor");
+  // The label has 12 of padding above its line (the row is 44 tall for one line of 20), as the other rows' text is centred.
+  expect((label?.y ?? 0) + 12).toBe(severity?.y);
+  const review = app.layout("id:meta-review");
+  // The hairline above the row is 1.
+  expect(label !== null && review !== null && label.y + 12 - review.y).toBe(13);
+  const checks = app.layout("id:meta-checks >> text:Checks");
+  const row = app.layout("id:meta-checks");
+  expect(checks !== null && row !== null && checks.y - row.y).toBe(12);
 });
