@@ -1,8 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { join } from "node:path";
 import { beginAgentLink, endOpenLink, nextLinkToRun } from "../../src/tasks/links.ts";
+import { readTasks, saveTask } from "../../src/tasks/persistence.ts";
+import { openStore } from "../../src/store/index.ts";
 import type { Task } from "../../src/tasks/types.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
-test("read-only links run in order and retries get new numbers before work", () => {
+afterAll(cleanupTempRoots);
+
+test("read-only links run in order and retries get new numbers before work", async () => {
   let task: Task = {
     id: "t", owner: { type: "project", id: "p" },
     opener: { type: "chat", id: "c" },
@@ -18,6 +24,13 @@ test("read-only links run in order and retries get new numbers before work", () 
   };
   expect(nextLinkToRun(task)).toMatchObject({ link: { kind: "plan" }, ownTask: true });
   task = beginAgentLink(task, "plan", "p1", 1, "c1");
+  const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+  try {
+    saveTask(store, task, "test:link");
+    expect(readTasks(store)[0]?.links?.[0]?.taskId).toBe("p1");
+  } finally {
+    store.close();
+  }
   task = endOpenLink(task, 2, "failed");
   expect(nextLinkToRun(task)?.link.kind).toBe("plan");
   task = beginAgentLink(task, "plan", "p2", 3, "c1");

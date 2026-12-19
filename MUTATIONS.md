@@ -1655,3 +1655,5 @@ merge.
 | 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
 | 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
 | 261219-89vj-M4 | src/tasks/links.ts | reused the first link number | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M5 | src/tasks/persistence.ts | omitted the task id when reading a link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M6 | src/tasks/persistence.ts | omitted the task id when writing a link | read-only links run in order and retries get new numbers before work |

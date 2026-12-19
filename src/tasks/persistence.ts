@@ -402,6 +402,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
     const endedAt = item.endedAt === undefined ? undefined : number(item.endedAt, "link.endedAt");
     const commit = optionalText(item.commit);
     const reviewTaskId = optionalText(item.reviewTaskId);
+    const taskId = optionalText(item.taskId);
     const returnedTo =
       item.returnedTo === undefined ? undefined : number(item.returnedTo, "link.returnedTo");
     const returnedBy = decodeReturnCause(item.returnedBy);
@@ -415,6 +416,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
       ...(endedAt === undefined ? {} : { endedAt }),
       ...(commit === undefined ? {} : { commit }),
       ...(reviewTaskId === undefined ? {} : { reviewTaskId }),
+      ...(taskId === undefined ? {} : { taskId }),
       ...(reenteredAt === undefined ? {} : { reenteredAt }),
       ...(returnedTo === undefined ? {} : { returnedTo }),
       ...(returnedBy === undefined ? {} : { returnedBy }),
@@ -432,6 +434,7 @@ function encodeLinks(links: readonly TaskLink[]): JsonValue {
     ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
     ...(link.commit === undefined ? {} : { commit: link.commit }),
     ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
+    ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
     ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
     ...(link.returnedTo === undefined ? {} : { returnedTo: link.returnedTo }),
     ...(link.returnedBy === undefined ? {} : { returnedBy: link.returnedBy }),
