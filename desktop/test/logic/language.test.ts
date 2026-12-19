@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { isLanguageChoice, isSimplifiedChinese, languageOf, systemLanguage } from "../../src/logic/language";
 import { languageChoiceOf, withLanguageChoice } from "../../src/logic/settings";
 import { span, usageEntries, windowLine } from "../../src/logic/tray";
-import { ago } from "../../src/logic/steps";
+import { formatTook, formatTokens } from "../../src/logic/chatpage";
+import { notUsedLine } from "../../src/logic/settingspage";
+import { ago, formatDuration } from "../../src/logic/steps";
 import { setWordsLanguage, STATE_WORDS, STEP_WORDS, WORD_TABLES, WORDS, wordsFrom, wordsLanguage, type Words } from "../../src/logic/words";
 
 afterEach(() => setWordsLanguage("en"));
@@ -129,5 +131,32 @@ describe("times in the menu and the lists", () => {
     expect(WORDS.agoLine(ago(10 * minute, 0))).toBe("10 分钟前");
     const labels = usageEntries({ agent: "x", title: "Grok", windows: [], stale: true, error: "e" } as never, 0).map((entry) => ("label" in entry ? entry.label : ""));
     expect(labels).toEqual(["Grok · 还没有数据", "  不是最新: e"]);
+  });
+});
+
+describe("durations, token counts and the not-used line", () => {
+  test("English reads as it did", () => {
+    expect(formatTook(0)).toBe("<1s");
+    expect(formatTook(8_000)).toBe("8s");
+    expect(formatTook(228_000)).toBe("3m 48s");
+    expect(formatTook(3_900_000)).toBe("1h 5m");
+    expect(formatDuration(228_000)).toBe("3m 48s");
+    expect(formatTokens(1)).toBe("1 token");
+    expect(formatTokens(86_000)).toBe("86k tokens");
+    expect(notUsedLine("a.tokens: weak is 3:1")).toBe("Not used: weak is 3:1");
+  });
+
+  test("Chinese: one function for each, the unit in Chinese", () => {
+    setWordsLanguage("zh-Hans");
+    expect(formatTook(0)).toBe("不到 1 秒");
+    expect(formatTook(8_000)).toBe("8 秒");
+    expect(formatTook(228_000)).toBe("3 分 48 秒");
+    expect(formatTook(120_000)).toBe("2 分");
+    expect(formatTook(7_500_000)).toBe("2 小时 5 分");
+    expect(formatDuration(228_000)).toBe("3 分 48 秒");
+    expect(formatTokens(1)).toBe("1 Token");
+    expect(formatTokens(86_000)).toBe("86k Token");
+    expect(formatTokens(1_500_000)).toBe("1.5M Token");
+    expect(notUsedLine("a.tokens: weak is 3:1")).toBe("未使用：weak is 3:1");
   });
 });

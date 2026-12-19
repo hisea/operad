@@ -18,8 +18,11 @@ import type { TaskState, TaskStep } from "../api/operad-api";
 export type Language = "en" | "zh-Hans";
 export const LANGUAGES: readonly Language[] = ["en", "zh-Hans"];
 
-/** The unit of a short time span: days, hours, minutes. */
+/** The unit of a short time span ahead or behind: days, hours, minutes. */
 export type TimeUnit = "d" | "h" | "m";
+
+/** The unit of a length of time: hours, minutes, seconds. */
+export type DurationUnit = "h" | "m" | "s";
 
 const en = {
   // A task's five states (D2).
@@ -82,8 +85,14 @@ const en = {
   readAgo: (span: string): string => `read ${span} ago`,
   /** `5m ago`, in the Tasks list. */
   agoLine: (span: string): string => `${span} ago`,
-  /** One unit of a short time span: `5m`, `2h`, `3d`. */
+  /** One unit of a short time span ahead or behind (`2h 5m` in "resets in 2h 5m"): `5m`, `2h`, `3d`. */
   timeUnit: (count: number, unit: TimeUnit): string => `${count}${unit}`,
+  /** One unit of a length of time (how long a reply or a check took): `48s`, `3m`, `1h`. */
+  durationUnit: (count: number, unit: DurationUnit): string => `${count}${unit}`,
+  /** A length of time under half a second. */
+  underSecond: "<1s",
+  /** What a reply used: `86k tokens` (`amount` is `86k`, `count` the number). */
+  tokenCount: (amount: string, count: number): string => `${amount} ${count === 1 ? "token" : "tokens"}`,
   notCurrent: "Not current",
   noNumbers: "no numbers yet",
 
@@ -152,7 +161,8 @@ const en = {
   themeFiles: "Theme files",
   importTheme: "Import a theme…",
   remove: "Remove",
-  notUsed: "Not used:",
+  /** The line under a theme that is not used, with its reason. */
+  notUsed: (reason: string): string => `Not used: ${reason}`,
   themeFileHint: "A .tokens file or a VS Code theme. It is checked before it is used.",
   vsCodeTheme: "VS Code theme",
   fontInterface: "Interface",
@@ -234,6 +244,9 @@ const zhHans: Words = {
   readAgo: (span) => `${span}前读取`,
   agoLine: (span) => `${span}前`,
   timeUnit: (count, unit) => `${count} ${unit === "m" ? "分钟" : unit === "h" ? "小时" : "天"}`,
+  durationUnit: (count, unit) => `${count} ${unit === "s" ? "秒" : unit === "m" ? "分" : "小时"}`,
+  underSecond: "不到 1 秒",
+  tokenCount: (amount) => `${amount} Token`,
   notCurrent: "不是最新",
   noNumbers: "还没有数据",
 
@@ -294,7 +307,7 @@ const zhHans: Words = {
   themeFiles: "主题文件",
   importTheme: "导入主题…",
   remove: "移除",
-  notUsed: "未使用：",
+  notUsed: (reason) => `未使用：${reason}`,
   themeFileHint: ".tokens 文件或 VS Code 主题，检查通过后才会使用。",
   vsCodeTheme: "VS Code 主题",
   fontInterface: "界面",

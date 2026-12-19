@@ -2762,7 +2762,7 @@ test("language: the pairing line is one sentence in each language", async () => 
     const w = world();
     w.answer = "no";
     const app = await openApp(w, { languages: [...languages] });
-    await app.waitFor("id:pair-link");
+    await app.waitFor("id:pair");
     expect(app.shows(`text:${line}`)).toBe(true);
   }
 });
@@ -2808,6 +2808,7 @@ test("language: a review's findings show their severity in Chinese", async () =>
   await app.waitFor("id:findings-list");
   for (const [at, word] of ["严重", "重要", "次要", "细节"].entries()) expect(app.shows(`id:finding:${at} >> text:${word}`)).toBe(true);
   for (const word of ["critical", "major", "minor", "nit"]) expect(app.shows(`text:${word}`)).toBe(false);
+});
 
 // 261219-drtm part 1: how long the check took, at the right of the Checks row.
 const detailOf = (summary: ReturnType<typeof task>, extra: Record<string, unknown> = {}) => ({
@@ -3314,4 +3315,28 @@ test("in the card the label Review and the first finding's severity start on the
   const checks = app.layout("id:meta-checks >> text:Checks");
   const row = app.layout("id:meta-checks");
   expect(checks !== null && row !== null && checks.y - row.y).toBe(12);
+});
+
+test("language: how long a check took, and the checks' words, are in Chinese", async () => {
+  const w = speaking("zh-Hans");
+  const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1];
+  w.taskDetails.set(
+    "t1",
+    detailOf(t1, { links: [{ number: 1, kind: "check", state: "passed", startedAt: 20_000, endedAt: 248_000 }] }),
+  );
+  const app = await openApp(w);
+  await app.waitFor("id:meta-checks >> text:3 分 48 秒");
+  expect(app.shows("id:meta-checks >> text:通过")).toBe(true);
+});
+
+test("language: the line under a theme that is not used is one sentence in Chinese", async () => {
+  const w = themed({ light: "dim", dark: "dark" });
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, language: "zh-Hans", theme: { light: "dim", dark: "dark" } }));
+  w.files.set(`${THEMES}/dim.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }));
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:not-used:light");
+  expect(app.shows("text:未使用：weak on ground is 2.10:1, below 4.5:1")).toBe(true);
 });

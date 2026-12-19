@@ -100,10 +100,11 @@ export function groupByState(tasks: readonly TaskSummary[]): { readonly state: T
 /** A length of time, short: 48s, 3m 48s, 1h 2m. */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  const unit = WORDS.durationUnit;
+  if (seconds < 60) return unit(seconds, "s");
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  if (minutes < 60) return `${unit(minutes, "m")} ${unit(seconds % 60, "s")}`;
+  return `${unit(Math.floor(minutes / 60), "h")} ${unit(minutes % 60, "m")}`;
 }
 
 /**

@@ -56,5 +56,5 @@ export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly
  */
 export function notUsedLine(problem: string): string {
   const at = problem.indexOf(": ");
-  return `${WORDS.notUsed} ${at < 0 ? problem : problem.slice(at + 2)}`;
+  return WORDS.notUsed(at < 0 ? problem : problem.slice(at + 2));
 }

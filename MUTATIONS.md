@@ -1948,3 +1948,8 @@ merge.
 | 261219-drtm-M20 | desktop/app/App.tsx | the Settings entry of the sidebar opened another page | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
 | 261219-drtm-M21 | desktop/app/settings.tsx | made the settings column 720 wide instead of 680 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
 | 261219-drtm-M22 | desktop/app/settings.tsx | made the list of sections 220 wide instead of 200 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
+| 261219-53zg-M15 | desktop/src/logic/words.ts | wrote a length of time in Chinese with the English unit letters | durations, token counts and the not-used line > Chinese: one function for each, the unit in Chinese |
+| 261219-53zg-M16 | desktop/src/logic/words.ts | wrote a token count in Chinese with the English word `tokens` | durations, token counts and the not-used line > Chinese: one function for each, the unit in Chinese |
+| 261219-53zg-M17 | desktop/src/logic/steps.ts | drew how long a check took with its own English unit letters | durations, token counts and the not-used line > Chinese: one function for each, the unit in Chinese |
+| 261219-53zg-M18 | desktop/app/pages.tsx | kept the task action words as they were when the module loaded | no module keeps a word it read when it loaded > a top-level statement that reads a word is a function or a getter |
+| 261219-53zg-M19 | desktop/src/logic/words.ts | changed a word without changing ADR 0002 D2's table | the table of words > ADR 0002 D2 holds the table as it is built |
