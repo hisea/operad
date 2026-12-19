@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const NSH_FOLDERS = ["desktop/app", "desktop/chat-check", "desktop/operad-path-check"];
+const NSH_FOLDERS = ["desktop/app", "desktop/chat-check", "desktop/operad-path-check", "ios/tailnet-probe"];
 const PATHS = ["src", "test", "scripts", "bin", "desktop/src", "desktop/test", ...NSH_FOLDERS];
 
 function run(command: string[], cwd: string): number {

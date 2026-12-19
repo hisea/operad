@@ -5,3 +5,12 @@ Operad.xcodeproj/
 xcuserdata/
 # A link to the framework scripts/build-tailscalekit.sh builds once per machine.
 /Vendor/TailscaleKit.xcframework
+# Native Shell build output, generated types and Rust targets.
+.nsh/
+native/target/
+native/*/target/
+# libtailscale static archives built by scripts/build-libtailscale-ios.sh.
+native/nsh-tailnet/vendor/*.a
+native/nsh-tailnet/vendor/*.h
+native/nsh-tailnet/vendor/build.json
+
