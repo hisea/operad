@@ -1145,15 +1145,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "$type": {
-          "const": "dimension"
-        },
-        "$description": {
-          "type": "string"
-        },
-        "$extensions": {
-          "type": "object"
-        },
         "2": {
           "type": "object",
           "additionalProperties": false,
@@ -1262,7 +1253,7 @@
               "type": "object"
             }
           },
-          "description": "Menus, notices, code blocks."
+          "description": "Rows in a well, options, notices, code blocks."
         },
         "14": {
           "type": "object",
@@ -1284,7 +1275,7 @@
               "type": "object"
             }
           },
-          "description": "The sheet, the message field, the person's messages."
+          "description": "Kept for older theme files; the app draws 12, 16 and 20."
         },
         "16": {
           "type": "object",
@@ -1306,15 +1297,30 @@
               "type": "object"
             }
           },
-          "description": "Dialogs."
-        }
-      },
-      "description": "Corner radii."
-    },
-    "space": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
+          "description": "Blocks: a group in a well, the filter track, menus, dialogs."
+        },
+        "20": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/dimension"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "The sheet, the message field and the question card."
+        },
         "$type": {
           "const": "dimension"
         },
@@ -1323,7 +1329,14 @@
         },
         "$extensions": {
           "type": "object"
-        },
+        }
+      },
+      "description": "Corner radii."
+    },
+    "space": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
         "2": {
           "type": "object",
           "additionalProperties": false,
@@ -1521,9 +1534,138 @@
             }
           },
           "description": "From the sheet's edge to its text column, at least."
+        },
+        "$type": {
+          "const": "dimension"
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object"
         }
       },
       "description": "Spacing."
+    },
+    "surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "$type": {
+          "const": "color"
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object"
+        },
+        "lift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/color"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "A raised surface: secondary buttons, the selected pill or row in a well. Wears the lift shadow. Hosts ink, mid and weak text."
+        },
+        "well": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/color"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "The recess a group of task rows, the filter and the link pills sit in. Hosts the raised surface."
+        }
+      },
+      "description": "The raised look's surfaces."
+    },
+    "shadow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "$type": {
+          "const": "shadow"
+        },
+        "$description": {
+          "type": "string"
+        },
+        "$extensions": {
+          "type": "object"
+        },
+        "lift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/shadow"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "The shadow of a raised surface: on controls, the selected row and cards, nowhere else. CSS box-shadow layers."
+        },
+        "pri": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/shadow"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "The highlight and shadow of the primary button. CSS box-shadow layers."
+        }
+      },
+      "description": "The raised look's shadows."
     },
     "opacity": {
       "type": "object",
@@ -1628,6 +1770,11 @@
           "pattern": "^\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}$"
         }
       ]
+    },
+    "shadow": {
+      "type": "string",
+      "pattern": "^(\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}|(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\))(\\s*,\\s*(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\)))*)$",
+      "description": "CSS box-shadow layers, `inset` first in a layer: `0 1px 2px rgba(0,0,0,.2)`."
     }
   }
 }

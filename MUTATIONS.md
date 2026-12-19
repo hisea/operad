@@ -1679,6 +1679,21 @@ merge.
 | 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
 | 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-9u6v-M1 | desktop/src/logic/theme.ts | accepted any string as a shadow value | the raised look's tokens > a shadow of words is refused with one line |
+| 261219-9u6v-M2 | desktop/themes/paper-dark.tokens.json | changed paper dark's lift colour by one digit | the raised look's tokens > every theme has lift, well, both shadows and the 20 radius, with the boards' values |
+| 261219-9u6v-M3 | desktop/src/logic/icons.ts | one icon kept the old 2.5 line | the icons are the design's files with the raised look's thinner line: 1.9 (the dots 2.9), was 2.5 (3.5) |
+| 261219-9u6v-M4 | desktop/src/logic/stateicon.ts | a working task at its check step got the plain working icon | a task's state icon > working: by step, every step the server sends |
+| 261219-9u6v-M5 | desktop/src/logic/stateicon.ts | a queued task with a reason got the plain ring, not the dashed one | a task's state icon > queued: a dashed ring when the server gives a reason it waits, a plain ring when it gives none or an empty one |
+| 261219-9u6v-M6 | desktop/app/ui.tsx | the secondary button wore no shadow | light: the primary button is a pill with the highlight, the secondary a raised pill |
+| 261219-9u6v-M7 | desktop/app/ui.tsx | the primary button wore the lift shadow, not the highlight | light: the primary button is a pill with the highlight, the secondary a raised pill |
+| 261219-9u6v-M8 | desktop/app/ui.tsx | the chosen filter pill was not raised | dark: Tasks opens on Active (excluding Done and Closed) with pill filter track and returns to the filter it came from |
+| 261219-9u6v-M9 | desktop/app/ui.tsx | the sheet kept radius 14 | the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20 |
+| 261219-9u6v-M10 | desktop/app/ui.tsx | the group's well drew on fill, not well | dark: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px |
+| 261219-9u6v-M11 | desktop/app/pages.tsx | opening a task did not remember it as the raised row | a task opened from Tasks is the raised row when the page comes back; a new filter clears it |
+| 261219-9u6v-M12 | desktop/app/pages.tsx | choosing a filter kept the remembered raised row | a task opened from Tasks is the raised row when the page comes back; a new filter clears it |
+| 261219-9u6v-M13 | desktop/app/pages.tsx | the row's icon ignored a failed check | light: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px |
+| 261219-9u6v-M14 | desktop/app/theme.ts | the shown theme was not handed to the shadows | a person's theme file sets lift and its shadow: the chosen filter pill takes both |
+| 261219-9u6v-M15 | desktop/app/App.tsx | the sidebar toggle kept radius 8 | the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20 |
 | 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
 | 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
 | 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
@@ -1686,3 +1701,8 @@ merge.
 | 261219-8qrs-M1 | src/agents/limits.ts | reported no waiting session for a named agent | a task's chat > a message for a round that waits for a free agent is not waited with |
 | 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
 | 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |
+| 261219-9u6v-M16 | desktop/app/pages.tsx | the question card kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M17 | desktop/app/pages.tsx | the question's option rows kept radius 6 | a docked question keeps its typed answer and pick across live events, then sends what was typed |
+| 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |

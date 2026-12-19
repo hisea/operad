@@ -10,6 +10,7 @@ import { colorScheme, effect, setTheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
 import { settingsFileIn, settingsFolderOf } from "../src/logic/settings";
 import { loadThemes, nshTokens, themeChoiceOf, themeFor, THEME_FILE_SUFFIX, type ResolvedTheme, type ThemeChoice, type ThemeSet } from "../src/logic/theme";
+import { showTheme } from "./raised";
 import "./fonts/Geist-Regular.ttf";
 import "./fonts/Geist-Medium.ttf";
 import "./fonts/Geist-SemiBold.ttf";
@@ -61,6 +62,7 @@ export async function loadTheme(): Promise<void> {
 export function applyTheme(): void {
   effect(() => {
     try {
+      showTheme(currentTheme());
       setTheme({ cssVars: { theme: nshTokens(currentTheme()) } });
     } catch (error) {
       console.error(String(error));

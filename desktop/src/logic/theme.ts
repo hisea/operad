@@ -66,9 +66,13 @@ export const SIZE_TOKENS = [
   "step-w",
   "step-h",
 ] as const;
-export const RADIUS_TOKENS = ["2", "6", "8", "10", "12", "14", "16"] as const;
+export const RADIUS_TOKENS = ["2", "6", "8", "10", "12", "14", "16", "20"] as const;
 export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] as const;
 export const OPACITY_TOKENS = ["disabled"] as const;
+/** The two surfaces of the raised look: a raised thing and the well it sits in. */
+export const SURFACE_TOKENS = ["lift", "well"] as const;
+/** The shadows of the raised look: a raised surface's, and the primary button's highlight. */
+export const SHADOW_TOKENS = ["lift", "pri"] as const;
 
 /** The groups of a theme file, each with its DTCG type and its token names. */
 export const GROUPS = {
@@ -78,6 +82,8 @@ export const GROUPS = {
   radius: { type: "dimension", names: RADIUS_TOKENS },
   space: { type: "dimension", names: SPACE_TOKENS },
   opacity: { type: "number", names: OPACITY_TOKENS },
+  surface: { type: "color", names: SURFACE_TOKENS },
+  shadow: { type: "shadow", names: SHADOW_TOKENS },
 } as const;
 export type Group = keyof typeof GROUPS;
 const GROUP_NAMES = Object.keys(GROUPS) as Group[];
@@ -100,6 +106,10 @@ const ALIAS = "\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}";
 export const COLOR_PATTERN = `^(${HEX}|${OKLCH}|${ALIAS})$`;
 const COLOR_RE = new RegExp(COLOR_PATTERN);
 const ALIAS_RE = new RegExp(`^${ALIAS}$`);
+const LAYER = `(inset\\s+)?-?${NUM}(px)?\\s+-?${NUM}(px)?(\\s+${NUM}(px)?){0,2}\\s+(${HEX}|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\))`;
+/** A shadow value as the schema's `$defs.shadow.pattern` writes it: one or more layers of `[inset] x y [blur [spread]] color`, or an alias. */
+export const SHADOW_PATTERN = `^(${ALIAS}|${LAYER}(\\s*,\\s*${LAYER})*)$`;
+const SHADOW_RE = new RegExp(SHADOW_PATTERN);
 const PX_RE = new RegExp(`^(${NUM})px$`);
 
 /** A theme with every token resolved: colors as CSS colors, sizes in points. */
@@ -113,6 +123,9 @@ export interface ResolvedTheme {
   readonly radius: Readonly<Record<(typeof RADIUS_TOKENS)[number], number>>;
   readonly space: Readonly<Record<(typeof SPACE_TOKENS)[number], number>>;
   readonly opacity: Readonly<Record<(typeof OPACITY_TOKENS)[number], number>>;
+  readonly surface: Readonly<Record<(typeof SURFACE_TOKENS)[number], string>>;
+  /** CSS `box-shadow` text: layers separated by commas, `inset` first in a layer that has it. */
+  readonly shadow: Readonly<Record<(typeof SHADOW_TOKENS)[number], string>>;
 }
 
 /** A theme file read and checked, before it is laid over its base: `group.name` → raw `$value`. */
@@ -140,7 +153,8 @@ function isBuiltIn(id: string): id is BuiltInId {
 /** Whether `value` is a valid `$value` for a token of `group`. */
 function validValue(group: Group, value: unknown): boolean {
   if (typeof value === "string" && ALIAS_RE.test(value)) return true;
-  if (group === "color") return typeof value === "string" && COLOR_RE.test(value) && parseColor(value) !== undefined;
+  if (group === "color" || group === "surface") return typeof value === "string" && COLOR_RE.test(value) && parseColor(value) !== undefined;
+  if (group === "shadow") return typeof value === "string" && SHADOW_RE.test(value);
   if (group === "font") {
     if (typeof value === "string") return value.trim() !== "";
     return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string" && item.trim() !== "");
@@ -265,7 +279,7 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
     if (!resolved.ok) return resolved;
     const [group = "", name = ""] = path.split(".");
     const value = resolved.value;
-    (out[group] ??= {})[name] = group === "color" ? value : group === "font" ? fontOf(value) : group === "opacity" ? value : dimensionOf(value);
+    (out[group] ??= {})[name] = group === "color" || group === "surface" || group === "shadow" ? value : group === "font" ? fontOf(value) : group === "opacity" ? value : dimensionOf(value);
   }
   const baseId = file.extends ?? (isBuiltIn(file.id) ? file.id : undefined);
   const theme = {
@@ -530,6 +544,8 @@ export function nshTokens(theme: ResolvedTheme): Record<string, string | number>
   for (const name of RADIUS_TOKENS) out[`radius-${name}`] = `${theme.radius[name]}px`;
   for (const name of SPACE_TOKENS) out[`space-${name}`] = `${theme.space[name]}px`;
   out["opacity-disabled"] = theme.opacity.disabled;
+  for (const name of SURFACE_TOKENS) out[name] = hexOf(theme.surface[name]);
+  for (const name of SHADOW_TOKENS) out[`shadow-${name}`] = theme.shadow[name];
   out.radius = `${theme.radius["8"]}px`;
   return out;
 }

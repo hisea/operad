@@ -8,6 +8,7 @@ import {
   COLOR_TOKENS,
   CONTRAST_PAIRS,
   GROUPS,
+  SHADOW_PATTERN,
   TERMINAL_ANSI,
   contrastRatio,
   hexOf,
@@ -71,18 +72,80 @@ describe("built-in themes", () => {
     expect(paper?.size["reading-line"]).toBe(28);
     expect(light?.font.read.startsWith("Geist")).toBe(true);
     expect([paper?.size.title, paper?.size.question, paper?.size.reading]).toEqual([27, 18, 17]);
-    expect([light?.size.title, light?.size.question, light?.size.reading]).toEqual([24, 16, 15]);
+    expect([light?.size.title, light?.size.question, light?.size.reading]).toEqual([26, 16, 15]);
     expect(themes.get("paper-dark")?.name).toBe("Paper dark");
+  });
+});
+
+describe("the raised look's tokens", () => {
+  const BOARD = {
+    light: { lift: "#FFFFFF", well: "#F4F4F6", liftsh: "0 0 0 1px rgba(20,20,30,.09), 0 1px 2px rgba(20,20,30,.07), 0 3px 8px rgba(20,20,30,.04)", prish: "inset 0 1px 0 rgba(255,255,255,.16), 0 1px 2px rgba(0,0,0,.22)" },
+    dark: { lift: "#34343C", well: "#111114", liftsh: "inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(255,255,255,.07), 0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.5), 0 1px 2px rgba(0,0,0,.4)" },
+    paper: { lift: "#FFFDF9", well: "#F3ECE0", liftsh: "0 0 0 1px rgba(60,40,20,.11), 0 1px 2px rgba(60,40,20,.08), 0 3px 8px rgba(60,40,20,.05)", prish: "inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(60,30,10,.25)" },
+    "paper-dark": { lift: "#3D352D", well: "#15110E", liftsh: "inset 0 1px 0 rgba(255,240,220,.08), 0 0 0 1px rgba(255,240,220,.07), 0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.22), 0 1px 2px rgba(0,0,0,.4)" },
+  } as const;
+
+  test("every theme has lift, well, both shadows and the 20 radius, with the boards' values", () => {
+    const { themes } = only({});
+    for (const id of BUILT_IN_IDS) {
+      const theme = themes.get(id);
+      expect(theme?.surface).toEqual({ lift: BOARD[id].lift, well: BOARD[id].well });
+      expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish });
+      expect(theme?.radius["20"]).toBe(20);
+      expect([theme?.radius["12"], theme?.radius["16"]]).toEqual([12, 16]);
+    }
+  });
+
+  test("a theme that extends one gives only what it changes; one that extends nothing and lacks a shadow is refused", () => {
+    const set = only({
+      "own.tokens": file({ $extensions: { "io.operad.desktop": { extends: "light" } }, shadow: { lift: { $value: "0 1px 2px #00000033" } } }),
+      "bare.tokens": file({ shadow: { lift: { $value: "0 1px 2px #00000033" } } }),
+    });
+    expect(set.themes.get("own")?.shadow.lift).toBe("0 1px 2px #00000033");
+    expect(set.themes.get("own")?.shadow.pri).toBe(BOARD.light.prish);
+    expect(set.themes.has("bare")).toBe(false);
+    expect(set.refused.join("\n")).toContain("bare.tokens");
+  });
+
+  for (const [what, value] of [
+    ["words", "a soft shadow"],
+    ["a layer without a color", "0 1px 2px"],
+    ["a trailing comma", "0 1px 2px #000000, "],
+    ["a number", 3],
+  ] as const) {
+    test(`a shadow of ${what} is refused with one line`, () => {
+      const set = only({ "x.tokens": file({ $extensions: { "io.operad.desktop": { extends: "light" } }, shadow: { pri: { $value: value } } }) });
+      expect(set.themes.has("x")).toBe(false);
+      expect(set.refused).toHaveLength(1);
+      expect(set.refused[0]).toContain("shadow.pri");
+    });
+  }
+
+  test("a color of surface is checked like any color", () => {
+    const set = only({ "x.tokens": file({ $extensions: { "io.operad.desktop": { extends: "light" } }, surface: { well: { $value: "grey" } } }) });
+    expect(set.refused[0]).toContain("surface.well");
+  });
+
+  test("nsh gets lift and well as colors and the shadows as shadow-lift and shadow-pri", () => {
+    const dark = only({}).themes.get("dark");
+    if (dark === undefined) throw new Error("no dark");
+    const tokens = nshTokens(dark);
+    expect([tokens.lift, tokens.well]).toEqual(["#34343cff", "#111114ff"]);
+    expect([tokens["shadow-lift"], tokens["shadow-pri"]]).toEqual([BOARD.dark.liftsh, BOARD.dark.prish]);
+    expect(tokens["radius-20"]).toBe("20px");
   });
 });
 
 describe("the schema", () => {
   const schema = read("theme.schema.json") as {
-    $defs: { color: { pattern: string } };
+    $defs: { color: { pattern: string }; shadow: { pattern: string } };
     properties: Record<string, { properties?: Record<string, unknown> }>;
   };
   test("checks colors with the same pattern as the app", () => {
     expect(schema.$defs.color.pattern).toBe(COLOR_PATTERN);
+  });
+  test("checks shadows with the same pattern as the app", () => {
+    expect(schema.$defs.shadow.pattern).toBe(SHADOW_PATTERN);
   });
   test("names exactly the contract's tokens", () => {
     for (const group of Object.keys(GROUPS) as Group[]) {
