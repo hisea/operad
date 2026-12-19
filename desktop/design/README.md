@@ -70,3 +70,37 @@ times", "approved by you", "waiting for a place". The sidebar glass is 68%
 copied nine boards with the canvas's 74% by mistake. Not copied: `TasksGlyph`
 (a state icon on each row), which the owner has not settled, and the old
 direction boards.
+
+Updated 2026-12-19 from canvas version 1797665356-238c: the raised look
+(owner, 2026-12-19, after three reference designs). Every board is copied
+again, and `Composer` and `ComposerDark` are new. What changed:
+
+- Controls are pills. A secondary button is a raised surface (`lift` with
+  the `liftsh` shadow), the primary button is `pri` with a highlight
+  (`prish`), an icon button is round. This replaces "no shadow": one soft
+  shadow is allowed on controls, the selected row and cards, nowhere else.
+- Wells. A group of task rows, the filter and the link pills sit in a well
+  (`well`); the selected row or pill is a raised surface in it. In the Inbox
+  list the selected row is raised on the sheet, with no well.
+- Radii: 20 for the sheet, the message field and the question card, 16 for
+  blocks, 12 for rows in a well and options, pills for controls. This
+  replaces 14, 8 and 6 for those parts; small parts keep 8 and 6.
+- An opened task shows Checks, Review and After it in one raised card with
+  hairlines between rows. Page titles are 26px; a task row's title is 15px
+  and its second line 13px.
+- The message field is a raised card: add a file, the model's name (a menu
+  with model, effort and access), a ring for the context used, and a round
+  send button that is grey while the field is empty. `Composer` shows five
+  states: empty, text with files, a reply running with messages waiting,
+  the "/" list, and the model menu.
+- Every task row starts with a 16px state icon (line 1.5 on a 20 grid);
+  in a chain the head row has one and each link's icon sits under the
+  title. The dots on chain links are gone.
+- The line icons are thinner: 1.9 on a 24 grid, was 2.5.
+
+The boards carry four values that `system/tokens.json` does not have yet,
+per theme, as `--lift`, `--liftsh`, `--well` and `--prish` in each board's
+`op-surface` style. `system/` is not updated: its radius, shadow and type
+rules are the old ones. The words on `Composer` are not approved, and
+nothing says the server can do what it shows (queued messages, stop, the
+model menu, "/" commands).
