@@ -4,7 +4,7 @@
  * under the project's `.operad-worktrees/` folder. The server writes its own
  * start lines; this script prints them and the elapsed start time.
  *
- * Run: bun scripts/measure/start-owner.ts
+ * Run: bun scripts/measure/start-owner.ts [chats]
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -24,7 +24,10 @@ import { openStore } from "../../src/store/index.ts";
 
 const TASKS = 320;
 const DONE_TASKS = 304;
-const CHATS = 277;
+const CHATS = Number(process.argv[2] ?? "277");
+if (!Number.isInteger(CHATS) || CHATS < 0) {
+  throw new Error(`the chat count must be a whole number of 0 or more, not "${process.argv[2]}"`);
+}
 const MESSAGES_PER_CHAT = 30;
 const MESSAGE_CHARS = 3500;
 const WORKTREES = 110;

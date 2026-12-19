@@ -1592,5 +1592,5 @@ merge.
 | 261218-x4ge-M1 | src/cli/serve.ts | named the network step with its internal module name | start lines > start lines use words a person sees, not internal module or file names |
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
-| 261218-x4ge-M1 | src/store/sqlite.ts | started the follow watch even when follow was false | a watch with follow false replays facts without starting a directory watch or poll |
-| 261218-x4ge-M2 | src/chats/recovery.ts | restored per-chat store watches in startup question recovery | review regressions > starting chats with many conversations reads open questions without a store watch for each |
+| 261218-x4ge-M2 | src/store/sqlite.ts | started the follow watch even when follow was false | a watch with follow false replays facts without starting a directory watch or poll |
+| 261218-x4ge-M3 | src/chats/recovery.ts | restored per-chat store watches in startup question recovery | review regressions > starting chats with many conversations reads open questions without a store watch for each |

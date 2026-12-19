@@ -1209,7 +1209,7 @@ describe("review regressions", () => {
     try {
       const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
       const opened = [];
-      for (let index = 0; index < 12; index += 1) {
+      for (let index = 0; index < 300; index += 1) {
         opened.push(chats.open({ agent: "fake", folder: "/work" }));
       }
       const target = opened[0];
