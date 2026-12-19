@@ -27,6 +27,11 @@ the old system, until the switch is complete. The old system keeps its home in
   checks on that worker node; a queue that names none runs on the server's
   machine. This repository does not name one.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
+- `bun scripts/stress.ts <test files or folders...> [--times N] [--parallel P]`
+  repeats test files (20 times by default) with `bun test --rerun-each` and
+  prints each file's runs, failures and each failed test's first error. A test
+  that failed once and passed on rerun is a bug until shown otherwise: run it
+  here 50 times. It is not part of the check.
 - `.operad/brief/work.md` and `.operad/brief/review.md` for this repository:
   the brief the server adds to each task's first message. A project with none
   gets the server's defaults, which are then committed with the project.
