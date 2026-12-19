@@ -1592,3 +1592,6 @@ merge.
 | 261218-fk3v-M2 | src/tasks/chain.ts | stored a chain that is not the generated default | a task's chain is fixed at opening > kind code is accepted, and any other kind is refused |
 | 261218-fk3v-M3 | src/tasks/tasks.ts | gave a bot task a chain | a task's chain is fixed at opening > a bot task and a review task store no chain |
 | 261218-fk3v-M4 | src/tasks/persistence.ts | refused to load a stored task that has no chain | a task's chain is fixed at opening > a stored task with no chain loads and finishes by today's steps |
+| 261218-fk3v-M5 | src/tasks/persistence.ts | dropped a check command's failed-test rerun when storing a chain | a task's chain is fixed at opening > a stored chain keeps a check command's failed-test rerun |
+| 261218-fk3v-M6 | src/connection/tools.ts | ignored the kind the MCP open_task call named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
+| 261218-fk3v-M7 | src/connection/resources.ts | ignored the kind the HTTP open task body named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |

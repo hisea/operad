@@ -12,8 +12,10 @@ import {
   type Task,
   type Tasks,
 } from "../../src/index.ts";
-import { TASK_OBJECT_TYPE, saveTask } from "../../src/tasks/persistence.ts";
+import { TASK_OBJECT_TYPE } from "../../src/tasks/persistence.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { fixture, ok, refused } from "../connection/support.ts";
+import { httpFixture } from "../connection/http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -103,6 +105,59 @@ describe("a task's chain is fixed at opening", () => {
     const { tasks } = await setup();
     expect(open(tasks, { bot: true }).chain).toBeUndefined();
     expect(open(tasks, { review: true }).chain).toBeUndefined();
+  });
+
+  test("a stored chain keeps a check command's failed-test rerun", async () => {
+    const checks = [
+      {
+        run: "bun test",
+        failed: { match: "FAIL (.+)", rerun: "bun test {name}", max: 3 },
+      },
+    ];
+    const settings = { ...SETTINGS, checks };
+    const { tasks } = await setup(settings);
+    const task = open(tasks);
+    expect(task.chain).toEqual(generatedDefaultChain(settings, "q").links);
+    expect(tasks.get(task.id)?.chain).toEqual(task.chain);
+    expect(tasks.get(task.id)?.chain?.[1]?.commands).toEqual(checks);
+  });
+
+  test("open_task takes kind over MCP and HTTP, and refuses the others", async () => {
+    const f = await fixture();
+    const opened = await ok(f, "open_task", {
+      project: "alpha",
+      title: "code",
+      text: "do code",
+      kind: "code",
+    });
+    expect(f.alpha.tasks.get(String(opened.task))?.chain?.map((link) => link.kind)).toEqual([
+      "code",
+      "check",
+    ]);
+    expect(
+      await refused(f, "open_task", {
+        project: "alpha",
+        title: "check",
+        text: "do check",
+        kind: "check",
+      }),
+    ).toContain(KINDS_BEYOND_DEFAULT);
+    await f.stop();
+
+    const h = await httpFixture();
+    const httpOpened = await h.api.openTask("alpha", {
+      title: "code",
+      text: "do code",
+      kind: "code",
+    });
+    expect(h.alpha.tasks.get(httpOpened.id)?.chain?.map((link) => link.kind)).toEqual([
+      "code",
+      "check",
+    ]);
+    await expect(
+      h.api.openTask("alpha", { title: "check", text: "do check", kind: "check" }),
+    ).rejects.toThrow(KINDS_BEYOND_DEFAULT);
+    await h.stop();
   });
 
   test("a stored task with no chain loads and finishes by today's steps", async () => {

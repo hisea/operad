@@ -4,7 +4,7 @@ import type { JsonObject, JsonValue, Store, StoredObject } from "../store/index.
 import { isRecord } from "../platform/support.ts";
 import type { ChainDoer, ChainLink } from "./chain.ts";
 import { TaskRuleError } from "./errors.ts";
-import type { CheckCommand } from "./project-settings.ts";
+import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
   AcceptedBy,
   OpenerKind,
@@ -159,12 +159,30 @@ function decodeWaived(value: unknown): string[] {
   return [];
 }
 
+function decodeFailedRerun(value: unknown): FailedRerun {
+  if (!isRecord(value)) {
+    throw new TaskRuleError("a failed rerun in the stored task is not an object");
+  }
+  const stress = optionalText(value.stress);
+  const rule = optionalText(value.rule);
+  return {
+    match: text(value.match, "failed.match"),
+    rerun: text(value.rerun, "failed.rerun"),
+    max: number(value.max, "failed.max"),
+    ...(stress === undefined ? {} : { stress }),
+    ...(rule === undefined ? {} : { rule }),
+  };
+}
+
 function decodeCommand(value: unknown): CheckCommand {
   if (typeof value === "string" && value.length > 0) return value;
   if (!isRecord(value) || typeof value.run !== "string" || value.run.length === 0) {
     throw new TaskRuleError("a chain command in the stored task is not a command");
   }
-  return { run: value.run };
+  return {
+    run: value.run,
+    ...(value.failed === undefined ? {} : { failed: decodeFailedRerun(value.failed) }),
+  };
 }
 
 function decodeChain(value: unknown): readonly ChainLink[] | undefined {
@@ -198,7 +216,21 @@ function decodeChain(value: unknown): readonly ChainLink[] | undefined {
 }
 
 function encodeCommand(command: CheckCommand): JsonValue {
-  return typeof command === "string" ? command : { run: command.run };
+  if (typeof command === "string") return command;
+  return {
+    run: command.run,
+    ...(command.failed === undefined
+      ? {}
+      : {
+          failed: {
+            match: command.failed.match,
+            rerun: command.failed.rerun,
+            max: command.failed.max,
+            ...(command.failed.stress === undefined ? {} : { stress: command.failed.stress }),
+            ...(command.failed.rule === undefined ? {} : { rule: command.failed.rule }),
+          },
+        }),
+  };
 }
 
 function encodeChain(chain: readonly ChainLink[]): JsonValue {
