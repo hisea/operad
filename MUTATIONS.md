@@ -1850,3 +1850,15 @@ merge.
 | 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-53zg-M1 | desktop/src/logic/language.ts | counted Traditional Chinese (zh-TW, zh-HK, zh-Hant) as Simplified | the system's language > Traditional Chinese and every other language give English |
+| 261219-53zg-M2 | desktop/src/logic/language.ts | took the language from any of the system's languages, not the first | the system's language > the most preferred language decides |
+| 261219-53zg-M3 | desktop/src/logic/settings.ts | wrote the language choice without the file's other keys | the language choice in desktop.json > a write keeps every key it does not know |
+| 261219-53zg-M4 | desktop/src/logic/settings.ts | passed an unknown language value through instead of system | the language choice in desktop.json > reads the three values; a missing, broken or unknown value is system |
+| 261219-53zg-M5 | desktop/src/logic/words.ts | read the English words whatever the language | the words by language > the words follow the language in use, at each read |
+| 261219-53zg-M6 | desktop/src/logic/tray.ts | built the usage line from pieces, without the whole sentence per language | times in the menu and the lists > Chinese is whole sentences with the number and its unit in Chinese |
+| 261219-53zg-M7 | desktop/app/language.ts | did not write the choice to desktop.json | language: the Language section lists three choices, each named in its own language, and the page follows a choice at once |
+| 261219-53zg-M8 | desktop/app/language.ts | wrote the choice to desktop.json but did not change the language at once | language: the Language section lists three choices, each named in its own language, and the page follows a choice at once |
+| 261219-53zg-M9 | desktop/app/menubar.ts | did not draw the menu bar menu again when the language changes | language: the pages, the task actions and the menu bar follow the language |
+| 261219-53zg-M10 | desktop/app/language.ts | ignored the system's languages for `system` | language: the system's Simplified Chinese gives the Chinese words; Traditional Chinese and any other give English |
+| 261219-53zg-M11 | desktop/app/settings.tsx | a language row did nothing when pressed | language: a language row has its name as its accessible name and is chosen from the keyboard |
+| 261219-53zg-M12 | desktop/app/App.tsx | did not read the language choice from desktop.json at start | language: a choice of English or Chinese in desktop.json wins over the system's |
