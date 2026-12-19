@@ -30,7 +30,9 @@ describe("the table of words", () => {
       expect(row.zh).not.toBe("");
     }
     // The Chinese is not the English with a number in it.
-    expect(rows.filter((row) => row.key === "durationUnit").map((row) => row.zh)).toEqual(["8 秒", "3 分 48 秒", "2 小时 5 分"]);
+    expect(rows.filter((row) => row.key === "durationText").map((row) => row.zh)).toEqual(["8 秒", "3 分 48 秒", "2 小时 5 分"]);
+    expect(rows.filter((row) => row.key === "spanText").map((row) => row.zh)).toEqual(["45 分钟", "2 小时 5 分钟", "3 天 4 小时"]);
+    expect(rows.filter((row) => row.key === "questionEnded").map((row) => row.zh)).toEqual(["已回答", "已回答：yes", "已不再等待"]);
     expect(rows.filter((row) => row.key === "tokenCount").map((row) => row.zh)).toEqual(["86k Token", "1 Token"]);
     expect(rows.filter((row) => row.key === "usageLine").map((row) => row.zh)).toEqual(["5h 60% 剩余 · 2 小时 5 分钟后重置", "7d 20% 剩余"]);
     expect(rows.find((row) => row.key === "readAgo")?.zh).toBe("5 分钟前读取");

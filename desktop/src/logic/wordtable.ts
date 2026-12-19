@@ -38,10 +38,9 @@ export const NEW_KEYS: ReadonlySet<string> = new Set([
   "interfaceScale",
   "textAndSpacing",
   "sample",
-  "unpair",
-  "connected",
-  "timeUnit",
-  "durationUnit",
+  "spanText",
+  "durationText",
+  "questionEnded",
   "underSecond",
   "agoLine",
   "notCurrentLine",
@@ -57,23 +56,28 @@ type Table = Readonly<Record<string, unknown>>;
 
 /** The example each line with a number or a name is shown with. */
 function examples(words: Words): Readonly<Record<string, readonly (readonly [string, string])[]>> {
-  const reset = `${words.timeUnit(2, "h")} ${words.timeUnit(5, "m")}`;
+  const reset = words.spanText({ hours: 2, minutes: 5 });
   return {
     usageLine: [
       ["5h 60% with a reset", words.usageLine("5h", 60, reset)],
       ["7d 20% without one", words.usageLine("7d", 20, undefined)],
     ],
-    readAgo: [["5 minutes", words.readAgo(words.timeUnit(5, "m"))]],
-    agoLine: [["5 minutes", words.agoLine(words.timeUnit(5, "m"))]],
-    timeUnit: [
-      ["45 minutes", words.timeUnit(45, "m")],
-      ["2 hours", words.timeUnit(2, "h")],
-      ["3 days", words.timeUnit(3, "d")],
+    readAgo: [["5 minutes", words.readAgo(words.spanText({ minutes: 5 }))]],
+    agoLine: [["5 minutes", words.agoLine(words.spanText({ minutes: 5 }))]],
+    spanText: [
+      ["45 minutes", words.spanText({ minutes: 45 })],
+      ["2 hours 5 minutes", words.spanText({ hours: 2, minutes: 5 })],
+      ["3 days 4 hours", words.spanText({ days: 3, hours: 4 })],
     ],
-    durationUnit: [
-      ["8 seconds", words.durationUnit(8, "s")],
-      ["3 minutes 48 seconds", `${words.durationUnit(3, "m")} ${words.durationUnit(48, "s")}`],
-      ["2 hours 5 minutes", `${words.durationUnit(2, "h")} ${words.durationUnit(5, "m")}`],
+    durationText: [
+      ["8 seconds", words.durationText({ seconds: 8 })],
+      ["3 minutes 48 seconds", words.durationText({ minutes: 3, seconds: 48 })],
+      ["2 hours 5 minutes", words.durationText({ hours: 2, minutes: 5 })],
+    ],
+    questionEnded: [
+      ["answered", words.questionEnded(true, undefined)],
+      ["answered: yes", words.questionEnded(true, "yes")],
+      ["no longer open", words.questionEnded(false, undefined)],
     ],
     tokenCount: [
       ["86k", words.tokenCount("86k", 86_000)],

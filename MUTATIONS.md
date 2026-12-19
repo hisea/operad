@@ -2046,3 +2046,6 @@ merge.
 | 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
+| 261219-53zg-M29 | desktop/src/logic/words.ts | wrote the Chinese ended-question line with an ASCII colon | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
+| 261219-53zg-M30 | desktop/src/logic/words.ts | wrote a Chinese time span with the English minute letter | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
+| 261219-53zg-M31 | desktop/src/logic/words.ts | wrote a Chinese length of time with the English second letter | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |

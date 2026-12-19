@@ -335,10 +335,9 @@ export function formatTook(ms: number): string {
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
-  const unit = WORDS.durationUnit;
-  if (hours > 0) return minutes === 0 ? unit(hours, "h") : `${unit(hours, "h")} ${unit(minutes, "m")}`;
-  if (minutes > 0) return seconds === 0 ? unit(minutes, "m") : `${unit(minutes, "m")} ${unit(seconds, "s")}`;
-  return unit(seconds, "s");
+  if (hours > 0) return WORDS.durationText(minutes === 0 ? { hours } : { hours, minutes });
+  if (minutes > 0) return WORDS.durationText(seconds === 0 ? { minutes } : { minutes, seconds });
+  return WORDS.durationText({ seconds });
 }
 
 // How many tokens a reply used: the count under 1,000, then "1.5k", "86k", "1.2M".

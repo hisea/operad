@@ -831,11 +831,11 @@ export function ChatPage(props: ChatPageProps) {
       );
     }
     const { ended } = item;
-    const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
+    const line = WORDS.questionEnded(ended.reason === "answered", ended.answer);
     return (
       <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
         <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
-        <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
+        <Text class="text-base leading-6 font-semibold text-ink">{line}</Text>
       </View>
     );
   };

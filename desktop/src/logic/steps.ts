@@ -68,10 +68,10 @@ export function tasksTableColumns(availableWidth: number): { readonly showModel:
 /** The time since `then`, short: 2m, 1h, 3d (under a minute is 0m). */
 export function ago(now: number, then: number): string {
   const minutes = Math.max(0, Math.floor((now - then) / 60_000));
-  if (minutes < 60) return WORDS.timeUnit(minutes, "m");
+  if (minutes < 60) return WORDS.spanText({ minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return WORDS.timeUnit(hours, "h");
-  return WORDS.timeUnit(Math.floor(hours / 24), "d");
+  if (hours < 24) return WORDS.spanText({ hours });
+  return WORDS.spanText({ days: Math.floor(hours / 24) });
 }
 
 /** The Tasks table's order of groups. */
@@ -100,11 +100,10 @@ export function groupByState(tasks: readonly TaskSummary[]): { readonly state: T
 /** A length of time, short: 48s, 3m 48s, 1h 2m. */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  const unit = WORDS.durationUnit;
-  if (seconds < 60) return unit(seconds, "s");
+  if (seconds < 60) return WORDS.durationText({ seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${unit(minutes, "m")} ${unit(seconds % 60, "s")}`;
-  return `${unit(Math.floor(minutes / 60), "h")} ${unit(minutes % 60, "m")}`;
+  if (minutes < 60) return WORDS.durationText({ minutes, seconds: seconds % 60 });
+  return WORDS.durationText({ hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 /**

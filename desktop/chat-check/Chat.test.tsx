@@ -515,6 +515,7 @@ test("while a question is open it docks at the chat's foot in place of the messa
   expect(named("answerQuestion")[0]?.args).toEqual(["chat-task-aaaa", "q1", { text: "8080" }]);
   expect(app.shows("id:question-dock")).toBe(false);
   expect(app.shows("id:ended:q1")).toBe(true);
+  expect(app.shows("id:ended:q1 >> text:Answered: 8080")).toBe(true);
   expect(app.shows("id:draft")).toBe(true);
   // A raised card: lift fill with its shadow, radius 20, no outline; the send button is round and grey while the field is empty.
   expect(app.viewStyle("id:message-field")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);

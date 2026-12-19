@@ -18,11 +18,19 @@ import type { TaskState, TaskStep } from "../api/operad-api";
 export type Language = "en" | "zh-Hans";
 export const LANGUAGES: readonly Language[] = ["en", "zh-Hans"];
 
-/** The unit of a short time span ahead or behind: days, hours, minutes. */
-export type TimeUnit = "d" | "h" | "m";
+/** A short time span ahead or behind, by the units it has (a unit left out is not said). */
+export interface SpanParts {
+  readonly days?: number;
+  readonly hours?: number;
+  readonly minutes?: number;
+}
 
-/** The unit of a length of time: hours, minutes, seconds. */
-export type DurationUnit = "h" | "m" | "s";
+/** A length of time, by the units it has (a unit left out is not said). */
+export interface DurationParts {
+  readonly hours?: number;
+  readonly minutes?: number;
+  readonly seconds?: number;
+}
 
 const en = {
   // A task's five states (D2).
@@ -60,8 +68,9 @@ const en = {
   answer: "Answer",
   yes: "Yes",
   no: "No",
-  answered: "Answered",
-  noLongerOpen: "No longer open",
+  /** The line of a question that is over: `Answered: yes`, `Answered`, or `No longer open`. */
+  questionEnded: (answered: boolean, answer: string | undefined): string =>
+    answered ? (answer === undefined ? "Answered" : `Answered: ${answer}`) : "No longer open",
   confirmDone: "Done anyway",
   checks: "Checks",
   passed: "passed",
@@ -85,10 +94,24 @@ const en = {
   readAgo: (span: string): string => `read ${span} ago`,
   /** `5m ago`, in the Tasks list. */
   agoLine: (span: string): string => `${span} ago`,
-  /** One unit of a short time span ahead or behind (`2h 5m` in "resets in 2h 5m"): `5m`, `2h`, `3d`. */
-  timeUnit: (count: number, unit: TimeUnit): string => `${count}${unit}`,
-  /** One unit of a length of time (how long a reply or a check took): `48s`, `3m`, `1h`. */
-  durationUnit: (count: number, unit: DurationUnit): string => `${count}${unit}`,
+  /** A short time span ahead or behind, as one text: `45m`, `2h 5m`, `3d 4h`. */
+  spanText: (parts: SpanParts): string =>
+    [
+      parts.days === undefined ? undefined : `${parts.days}d`,
+      parts.hours === undefined ? undefined : `${parts.hours}h`,
+      parts.minutes === undefined ? undefined : `${parts.minutes}m`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  /** A length of time (how long a reply or a check took), as one text: `48s`, `3m 48s`, `1h 5m`. */
+  durationText: (parts: DurationParts): string =>
+    [
+      parts.hours === undefined ? undefined : `${parts.hours}h`,
+      parts.minutes === undefined ? undefined : `${parts.minutes}m`,
+      parts.seconds === undefined ? undefined : `${parts.seconds}s`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
   /** A length of time under half a second. */
   underSecond: "<1s",
   /** What a reply used: `86k tokens` (`amount` is `86k`, `count` the number). */
@@ -196,10 +219,6 @@ const en = {
   sample: "Sample",
   /** The ring of a chat's message field: `Context used: 38%`. */
   contextUsed: (percent: number): string => `Context used: ${percent}%`,
-
-  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); the desktop does not show them yet.
-  unpair: "Unpair",
-  connected: "Connected",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -237,8 +256,7 @@ const zhHans: Words = {
   answer: "回答",
   yes: "是",
   no: "否",
-  answered: "已回答",
-  noLongerOpen: "已不再等待",
+  questionEnded: (answered, answer) => (answered ? (answer === undefined ? "已回答" : `已回答：${answer}`) : "已不再等待"),
   confirmDone: "仍然完成",
   checks: "检查",
   passed: "通过",
@@ -256,8 +274,22 @@ const zhHans: Words = {
   resetsIn: "后重置",
   readAgo: (span) => `${span}前读取`,
   agoLine: (span) => `${span}前`,
-  timeUnit: (count, unit) => `${count} ${unit === "m" ? "分钟" : unit === "h" ? "小时" : "天"}`,
-  durationUnit: (count, unit) => `${count} ${unit === "s" ? "秒" : unit === "m" ? "分" : "小时"}`,
+  spanText: (parts) =>
+    [
+      parts.days === undefined ? undefined : `${parts.days} 天`,
+      parts.hours === undefined ? undefined : `${parts.hours} 小时`,
+      parts.minutes === undefined ? undefined : `${parts.minutes} 分钟`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  durationText: (parts) =>
+    [
+      parts.hours === undefined ? undefined : `${parts.hours} 小时`,
+      parts.minutes === undefined ? undefined : `${parts.minutes} 分`,
+      parts.seconds === undefined ? undefined : `${parts.seconds} 秒`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
   underSecond: "不到 1 秒",
   tokenCount: (amount) => `${amount} Token`,
   notCurrentLine: (reason) => `不是最新：${reason}`,
@@ -346,9 +378,6 @@ const zhHans: Words = {
   textAndSpacing: "文字和间距一起缩放",
   sample: "示例",
   contextUsed: (percent) => `已用上下文：${percent}%`,
-
-  unpair: "取消配对",
-  connected: "已连接",
 };
 
 /** The words of each language, for a test or a table to read whole. */
