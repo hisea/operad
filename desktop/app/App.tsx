@@ -22,6 +22,7 @@ import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
+import { SettingsPage } from "./settings";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
@@ -301,6 +302,7 @@ function Sidebar() {
                 </View>
               );
             }}
+            <SidebarItem label={WORDS.settings} testID="nav:settings" icon="gear" rail={rail} on={at("settings")} onPress={() => openPage({ page: "settings" })} />
             <BaseButton
               testID="nav:server"
               accessibilityLabel={isConnected() ? WORDS.server : WORDS.reconnecting}
@@ -393,6 +395,7 @@ function Page(props: { readonly client: OperadClient }) {
             </Sheet>
           );
         }
+        if (now.page === "settings") return <SettingsPage reset={pageReset} />;
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {
           return (

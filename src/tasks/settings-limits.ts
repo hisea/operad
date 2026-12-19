@@ -11,6 +11,7 @@ import { chainsOf } from "./settings-chains.ts";
 import {
   PROJECT_SETTINGS_FILE,
   type CheckCommand,
+  type FailedRerun,
   type ProjectAccess,
   type ProjectSettings,
 } from "./project-settings.ts";
@@ -24,10 +25,51 @@ export interface NeverLoosened {
   readonly rule: string;
   /** True when `after` loosens what `before` set. */
   readonly loosens: (before: ProjectSettings, after: ProjectSettings) => boolean;
+  /** The field with no clear tighter direction, when the loosening depends on one. */
+  readonly field?: (before: ProjectSettings, after: ProjectSettings) => string | undefined;
 }
 
-function commandKey(command: CheckCommand): string {
-  return typeof command === "string" ? command : JSON.stringify(command);
+interface CheckLoosening {
+  readonly field?: string | undefined;
+}
+
+function runOf(command: CheckCommand): string {
+  return typeof command === "string" ? command : command.run;
+}
+
+function failedOf(command: CheckCommand): FailedRerun | undefined {
+  return typeof command === "string" ? undefined : command.failed;
+}
+
+function compareFailed(before: FailedRerun, after: FailedRerun): CheckLoosening | undefined {
+  for (const key of ["match", "rerun", "stress", "rule"] as const) {
+    if (before[key] !== after[key]) return { field: `failed.${key}` };
+  }
+  return after.max > before.max ? {} : undefined;
+}
+
+function compareCheckCommand(before: CheckCommand, after: CheckCommand): CheckLoosening | undefined {
+  const oldFailed = failedOf(before);
+  const newFailed = failedOf(after);
+  if (oldFailed === undefined && newFailed === undefined) return undefined;
+  if (oldFailed === undefined || newFailed === undefined) return { field: "failed" };
+  return compareFailed(oldFailed, newFailed);
+}
+
+function checkListLoosening(
+  before: readonly CheckCommand[],
+  after: readonly CheckCommand[],
+): CheckLoosening | undefined {
+  const remaining = [...after];
+  for (const old of before) {
+    const index = remaining.findIndex((item) => runOf(item) === runOf(old));
+    const next = remaining[index];
+    if (index === -1 || next === undefined) return {};
+    remaining.splice(index, 1);
+    const found = compareCheckCommand(old, next);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 function dropped(before: readonly string[], after: readonly string[]): boolean {
@@ -82,19 +124,18 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
   {
     id: "checks",
     setting: "checks",
-    rule: "a check command is removed or changed: only adding commands tightens",
-    loosens: (before, after) =>
-      dropped((before.checks ?? []).map(commandKey), (after.checks ?? []).map(commandKey)),
+    rule: "a check command is removed or changed, or a failed-test rerun limit is raised",
+    loosens: (before, after) => checkListLoosening(before.checks ?? [], after.checks ?? []) !== undefined,
+    field: (before, after) => checkListLoosening(before.checks ?? [], after.checks ?? [])?.field,
   },
   {
     id: "mergedCheck",
     setting: "mergedCheck",
-    rule: "a command of the check of the merged main branch is removed or changed",
+    rule: "a command of the check of the merged main branch is removed or changed, or a limit is raised",
     loosens: (before, after) =>
-      dropped(
-        (before.mergedCheck?.commands ?? []).map(commandKey),
-        (after.mergedCheck?.commands ?? []).map(commandKey),
-      ),
+      checkListLoosening(before.mergedCheck?.commands ?? [], after.mergedCheck?.commands ?? []) !== undefined,
+    field: (before, after) =>
+      checkListLoosening(before.mergedCheck?.commands ?? [], after.mergedCheck?.commands ?? [])?.field,
   },
   {
     id: "check-rerun",
@@ -115,6 +156,13 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
     loosens: (before, after) => before.review !== undefined && after.review === undefined,
   },
   {
+    id: "review-added",
+    setting: "review",
+    rule: "a project whose tasks wait to be accepted gets a review, and a clean review merges by itself",
+    loosens: (before, after) =>
+      before.review === undefined && after.review !== undefined && before.doneBy !== "checks",
+  },
+  {
     id: "review-rounds",
     setting: "review.rounds",
     rule: "the rounds with major findings are raised",
@@ -122,13 +170,6 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
       before.review !== undefined &&
       after.review !== undefined &&
       after.review.rounds > before.review.rounds,
-  },
-  {
-    id: "review-acceptWhenClean",
-    setting: "review.acceptWhenClean",
-    rule: "false or absent becomes true",
-    loosens: (before, after) =>
-      before.review?.acceptWhenClean !== true && after.review?.acceptWhenClean === true,
   },
   {
     id: "chain-person-and-review-links",
@@ -169,5 +210,9 @@ export function refusalLine(entry: NeverLoosened): string {
 /** The first line of refusal when the change loosens something an agent may not, else undefined. */
 export function looseningRefusal(before: ProjectSettings, after: ProjectSettings): string | undefined {
   const found = NEVER_LOOSENED.find((entry) => entry.loosens(before, after));
-  return found === undefined ? undefined : refusalLine(found);
+  if (found === undefined) return undefined;
+  const field = found.field?.(before, after);
+  return field === undefined
+    ? refusalLine(found)
+    : `${found.setting}.${field}: only the person changes that, by editing ${PROJECT_SETTINGS_FILE}`;
 }

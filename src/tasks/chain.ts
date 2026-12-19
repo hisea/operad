@@ -54,7 +54,7 @@ export const KINDS_BEYOND_DEFAULT = "kinds beyond the default are not run yet";
  */
 export const GENERATED_DEFAULT_UNEXPRESSED: readonly string[] = [
   'doneBy: "checks" (a task becomes done by itself once checks pass) and doneBy: "accept" (a task waits for acceptance after the chain)',
-  "review.acceptWhenClean (the server accepts a reviewed task when its review is clean)",
+  "the server accepts a reviewed task when its review is clean",
   "review.rounds (how many rounds with major findings the automatic review sends back before waiting)",
   "review of a task that changed no code is not opened, and a review task itself is not reviewed",
   "only one automatic review per commit, and a new review opens after rework",

@@ -336,8 +336,8 @@ describe("a passing agent failure", () => {
       expect(finished.findings).toEqual([minor]);
       expect(finished.result).toContain("```findings");
       expect(
-        (await w.reach(task.id, (found) => found.state === "pending")).reason,
-      ).toBe("review is clean");
+        (await w.reach(task.id, (found) => found.state === "pending" || found.state === "done")).state,
+      ).toBe("done");
     } finally {
       await w.runner.stop();
       w.store.close();

@@ -92,10 +92,10 @@ const CASES: Record<string, Case> = {
     loosens: { review: { queue: "review", rounds: 5 } },
     tightens: { review: { queue: "review", rounds: 1 } },
   },
-  "review-acceptWhenClean": {
-    before: { review: { queue: "review", rounds: 2, acceptWhenClean: false } },
-    loosens: { review: { queue: "review", rounds: 2, acceptWhenClean: true } },
-    tightens: { review: { queue: "review", rounds: 2 } },
+  "review-added": {
+    before: { doneBy: "accept" },
+    loosens: { doneBy: "accept", review: { queue: "review", rounds: 2 } },
+    tightens: { doneBy: "accept", name: "x" },
   },
   "chain-person-and-review-links": {
     before: CHAINED,
@@ -169,5 +169,62 @@ describe("the list of what cannot be loosened", () => {
       const same = settings(found.before);
       expect(looseningRefusal(same, settings(found.before))).toBeUndefined();
     }
+  });
+
+  test("a check command's failed-test limit may be lowered or kept, and not raised", () => {
+    const failed = (max: number) => ({
+      match: "FAIL (.+)",
+      rerun: "bun test {name}",
+      max,
+    });
+    for (const [field, wrap] of [
+      ["checks", (max: number) => ({ checks: [{ run: "bun test", failed: failed(max) }] })],
+      [
+        "mergedCheck",
+        (max: number) => ({
+          mergedCheck: { commands: [{ run: "bun test", failed: failed(max) }], batch: 1 },
+        }),
+      ],
+    ] as const) {
+      const before = settings(wrap(5));
+      expect(looseningRefusal(before, settings(wrap(3)))).toBeUndefined();
+      expect(looseningRefusal(before, settings(wrap(5)))).toBeUndefined();
+      expect(looseningRefusal(before, settings(wrap(6)))).toBe(
+        `${field}: only the person changes that, by editing .operad/project.json`,
+      );
+    }
+  });
+
+  test("an existing check whose command is not changed is tightened by a lower limit", () => {
+    const before = settings({ checks: [{ run: "bun test", failed: { match: "FAIL (.+)", rerun: "bun test {name}", max: 5 } }] });
+    const after = settings({ checks: [{ run: "bun test", failed: { match: "FAIL (.+)", rerun: "bun test {name}", max: 2 } }] });
+    expect(before.checks).toEqual([{ run: "bun test", failed: { match: "FAIL (.+)", rerun: "bun test {name}", max: 5 } }]);
+    expect(looseningRefusal(before, after)).toBeUndefined();
+  });
+
+  test("a check field whose tighter direction is unclear is refused naming the field", () => {
+    const failed = {
+      match: "FAIL (.+)",
+      rerun: "bun test {name}",
+      max: 5,
+      stress: "bun test {name} --repeat",
+      rule: "docs/flaky.md",
+    };
+    const base = (value: Record<string, unknown>) => settings({ checks: [{ run: "bun test", failed: value }] });
+    const before = base(failed);
+    for (const [key, value] of [
+      ["match", "FAILED (.+)"],
+      ["rerun", "bun test --filter {name}"],
+      ["stress", "bun test {name} --times 5"],
+      ["rule", "docs/other.md"],
+    ] as const) {
+      const after = base({ ...failed, [key]: value });
+      expect(looseningRefusal(before, after)).toBe(
+        `checks.failed.${key}: only the person changes that, by editing .operad/project.json`,
+      );
+    }
+    expect(looseningRefusal(before, settings({ checks: [{ run: "bun test" }] }))).toBe(
+      "checks.failed: only the person changes that, by editing .operad/project.json",
+    );
   });
 });

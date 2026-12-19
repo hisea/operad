@@ -114,6 +114,11 @@ describe("scripts/check.ts path table", () => {
       ["a/b/c.md", "documents"],
       ["desktop/design/tokens.json", "documents"],
       ["desktop/design/sub/board.html", "documents"],
+      ["desktop/design/boards/Main.html", "documents"],
+      ["desktop/design/README.md", "documents"],
+      ["desktop/design/system/tokens.json", "desktop"],
+      ["desktop/design/system/assets/icons/x.svg", "desktop"],
+      ["desktop/design/system/README.md", "desktop"],
       ["desktop/app/notes.md", "documents"],
       ["ios/design/boards/Main.html", "documents"],
       ["ios/README.md", "documents"],
@@ -140,6 +145,15 @@ describe("scripts/check.ts path table", () => {
     for (const [path, part] of cases) {
       expect({ path, part: partOfPath(path) }).toEqual({ path, part });
     }
+  });
+
+  test("a design system change runs the desktop check, while boards and the README stay documents", () => {
+    const system = makeRepo();
+    branchWith(system, { "desktop/design/system/tokens.json": "{}\n" });
+    expect(commandsOf(system)).toEqual([...ALWAYS_COMMANDS, DESKTOP_COMMAND]);
+    const board = makeRepo();
+    branchWith(board, { "desktop/design/boards/Main.html": "<!doctype html>\n" });
+    expect(commandsOf(board)).toEqual([...ALWAYS_COMMANDS]);
   });
 
   test("names the shared and generated files", () => {

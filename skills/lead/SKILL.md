@@ -42,11 +42,11 @@ longer says what the task does, call `rename_task` with the new title.
   queued or working the task is `working` at step `review`: it is not in the
   inbox and holds no place in its queue. Do not call `open_review` for it. When
   the review ends, the task becomes pending only when the person must act: its
-  review was clean but it is not accepted by itself, a changed file matches
+  review was clean but the server could not accept it, a changed file matches
   `acceptByPerson`, the rounds are used up, the review gave no findings, or the
-  review failed or was closed. When `acceptWhenClean` is on, the server accepts
-  a clean review itself unless the task changed a file matching
-  `acceptByPerson`; such a task becomes pending until the person accepts. You
+  review failed or was closed. After a clean review the server accepts and
+  merges the task itself unless it changed a file matching `acceptByPerson`;
+  such a task becomes pending until the person accepts. You
   may still accept, reply or close the task while its review is open under the
   usual rules. Act on what the inbox escalates (such as `review found major
   problems` or `review gave no findings`) and on the minor findings shown in
@@ -56,6 +56,10 @@ longer says what the task does, call `rename_task` with the new title.
   (`pending`, reason `waiting for acceptance`), open a review task with
   `open_review` before you accept it. Give a clear `text`: what to check. The
   review brief is added by the server, so do not repeat it.
+- When a task's chain (shown by `read_task` as `chain`) has a review link and the
+  task waits after it, `open_review` runs one more review as the chain's next
+  link: the server acts on its findings, so do not send them yourself. It is
+  refused while a review of that chain runs.
 - Read the review with `read_task` when it ends. A review is done with its last
   message as the result and records the commit it read. Its `findings` are
   shown on both the review and the reviewed task.

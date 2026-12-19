@@ -97,7 +97,7 @@ describe("the settings as they are read", () => {
     expect(view.generated_default_chain?.links.map((link) => link.kind)).toEqual(["code", "check", "review"]);
     expect(view.generated_default_chain?.sources.some((source) => source.part === "check.commands")).toBe(true);
     expect(view.default_chain.map((link) => link.kind)).toEqual(["code", "check", "review"]);
-    expect(view.review).toEqual({ queue: "review", rounds: 3, accept_when_clean: false });
+    expect(view.review).toEqual({ queue: "review", rounds: 3 });
   });
 
   test("nothing of the home is in it: no tokens, agent settings or worker node files", () => {

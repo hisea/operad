@@ -247,13 +247,35 @@ const FIND_TWO = new Set(["-fprintf"]);
 const FIND_NEWER_XY = /^-newer[A-Za-z]{2}$/;
 
 /** A shell redirection word, with any target glued to the operator. */
-const FIND_REDIRECT = /^(?:\d*|&)(?:>>|>|<)(.*)$/;
+const FIND_REDIRECT = /^(?:\d*|&)(?:<<<|<<-|<<|>>|<>|>\||>&|<&|>|<)(.*)$/;
 
 /** How many words a redirection token takes, or 0 when the word is none. */
 function findRedirection(words: readonly string[], at: number): number {
   const match = FIND_REDIRECT.exec(words[at] ?? "");
   if (match === null) return 0;
   return (match[1] ?? "").length > 0 ? 1 : 2;
+}
+
+/** One find argument word with its position in the part's words. */
+interface FindWord {
+  readonly word: string;
+  readonly index: number;
+}
+
+/** The words after find, with redirections and their separate targets removed. */
+function findWords(words: readonly string[], start: number): FindWord[] {
+  const result: FindWord[] = [];
+  let at = start;
+  while (at < words.length) {
+    const redirection = findRedirection(words, at);
+    if (redirection > 0) {
+      at += redirection;
+      continue;
+    }
+    result.push({ word: words[at] ?? "", index: at });
+    at += 1;
+  }
+  return result;
 }
 
 interface FindExpression {
@@ -289,15 +311,11 @@ function findExpression(words: readonly string[]): FindExpression {
   const execs: Array<readonly [number, number]> = [];
   const start = findStart(words);
   if (start === undefined) return { filters, execs, fallback: false };
-  let at = start;
+  const tokens = findWords(words, start);
+  let at = 0;
   // Global options before the start paths.
-  while (at < words.length) {
-    const redirection = findRedirection(words, at);
-    if (redirection > 0) {
-      at += redirection;
-      continue;
-    }
-    const word = words[at] ?? "";
+  while (at < tokens.length) {
+    const word = tokens[at]?.word ?? "";
     if (word === "-H" || word === "-L" || word === "-P") {
       at += 1;
       continue;
@@ -313,38 +331,32 @@ function findExpression(words: readonly string[]): FindExpression {
     break;
   }
   // Start paths come before the first expression token.
-  while (at < words.length) {
-    const redirection = findRedirection(words, at);
-    if (redirection > 0) {
-      at += redirection;
-      continue;
-    }
-    const word = words[at] ?? "";
+  while (at < tokens.length) {
+    const word = tokens[at]?.word ?? "";
     if (word === "!" || word === "(" || word === ")" || word === "," || word.startsWith("-")) break;
     at += 1;
   }
-  while (at < words.length) {
-    const redirection = findRedirection(words, at);
-    if (redirection > 0) {
-      at += redirection;
-      continue;
-    }
-    const word = words[at] ?? "";
+  while (at < tokens.length) {
+    const word = tokens[at]?.word ?? "";
     if (FIND_EXEC.has(word)) {
-      const argsStart = at + 1;
-      let end = argsStart;
-      while (end < words.length) {
-        const token = words[end] ?? "";
-        const plusTerminator = token === "+" && (words[end - 1] === "{}" || end === words.length - 1);
+      const argsStartToken = at + 1;
+      let endToken = argsStartToken;
+      while (endToken < tokens.length) {
+        const token = tokens[endToken]?.word ?? "";
+        const prev = tokens[endToken - 1]?.word;
+        const plusTerminator = token === "+" && (prev === "{}" || endToken === tokens.length - 1);
         if (token === ";" || plusTerminator) break;
-        end += 1;
+        endToken += 1;
       }
+      const argsStart = tokens[argsStartToken]?.index ?? words.length;
+      const end = tokens[endToken]?.index ?? words.length;
       execs.push([argsStart, end]);
-      at = end < words.length ? end + 1 : end;
+      at = endToken < tokens.length ? endToken + 1 : endToken;
       continue;
     }
     if (FIND_FILTER.has(word)) {
-      if (at + 1 < words.length) filters.add(at + 1);
+      const operand = tokens[at + 1];
+      if (operand !== undefined) filters.add(operand.index);
       at += 2;
       continue;
     }

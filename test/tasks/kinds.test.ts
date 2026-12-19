@@ -401,7 +401,7 @@ describe("the generated default chain", () => {
       from: "no checksQueue (absent: check runs take no queue place)",
     });
     expect(generated.unexpressed.join("\n")).toContain('doneBy: "checks"');
-    expect(generated.unexpressed.join("\n")).toContain("acceptWhenClean");
+    expect(generated.unexpressed.join("\n")).toContain("when its review is clean");
     expect(generated.unexpressed.join("\n")).toContain("openerMayAccept");
     expect(generated.unexpressed.join("\n")).toContain("task's own checks");
     expect(generated.unexpressed.join("\n")).toContain("prepare");
