@@ -10,12 +10,12 @@ import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
 import {
   checkListenAddresses,
   findLibraryPath,
-  libraryMissingMessage,
   NODE_ID,
   NODE_TYPE,
   nodeDataOf,
   readListenSettings,
   readTailnetSettings,
+  tailnetReport,
   telegramStatus,
   type Interfaces,
 } from "../connection/index.ts";
@@ -147,38 +147,9 @@ async function tailnetLine(
   library: () => string | undefined,
 ): Promise<DoctorLine> {
   const read = await readTailnetSettings(home);
-  if (!read.ok) return { ok: false, check: "tailnet", detail: read.message };
-  if (platform !== "darwin" && platform !== "linux") {
-    const name = platform === "win32" ? "Windows" : platform;
-    return {
-      ok: !read.settings.enabled,
-      check: "tailnet",
-      detail:
-        read.settings.enabled
-          ? `on, but not available on ${name} yet; it runs on macOS and Linux`
-          : `not available on ${name} yet; it runs on macOS and Linux`,
-    };
-  }
   const data = nodeDataOf(storedTailnetNode(home));
-  if (data.state === "needs login") {
-    return { ok: true, check: "tailnet", detail: "waiting for login" };
-  }
-  if (data.state === "running") {
-    const address = data.selfAddress ?? data.selfName ?? data.url;
-    return {
-      ok: true,
-      check: "tailnet",
-      detail: address === undefined ? "connected" : `connected, ${address}`,
-    };
-  }
-  if (library() === undefined) {
-    return {
-      ok: true,
-      check: "tailnet",
-      detail: `off; ${libraryMissingMessage()}`,
-    };
-  }
-  return { ok: true, check: "tailnet", detail: "off" };
+  const report = tailnetReport({ read, data, platform, library });
+  return { ok: report.ok, check: "tailnet", detail: report.detail };
 }
 
 
