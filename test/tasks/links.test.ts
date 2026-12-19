@@ -1,6 +1,7 @@
 /** A task's chain is fixed when it is opened, and only the generated default runs. */
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   KINDS_BEYOND_DEFAULT,
@@ -20,6 +21,8 @@ import {
   cleanupTempRoots,
   tempRoot,
   waitForFile,
+  waitForGone,
+  waitForPid,
   waitUntil,
 } from "../support.ts";
 import { fixture, ok, refused } from "../connection/support.ts";
@@ -656,70 +659,94 @@ describe("a killed server and the links it stored", () => {
   test("after the kill and restart there is exactly one open link, the check link", async () => {
     const root = await tempRoot();
     const started = join(root, "check-started");
+    const release = join(root, "check-release");
+    const pidFile = join(root, "check.pid");
     makeProject(join(root, "p"), {
-      checks: [`if [ -f '${started}' ]; then exit 0; fi; touch '${started}'; sleep 5`],
+      checks: [
+        `echo $$ > '${pidFile}'; touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`,
+      ],
       doneBy: "accept",
     });
-    const child = Bun.spawn({
-      cmd: [process.execPath, join(import.meta.dir, "../fixtures/links-child.ts"), root],
-      env: { ...process.env },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    await waitForFile(started);
-    child.kill("SIGKILL");
-    await child.exited;
-
-    const store = openStore({ path: join(root, "store.sqlite") });
-    let stored: Task;
+    let child: ReturnType<typeof Bun.spawn> | undefined;
+    let commandPid: number | undefined;
+    let released = false;
+    const releaseCommand = async (): Promise<void> => {
+      if (!released) {
+        writeFileSync(release, "go\n");
+        released = true;
+      }
+      if (commandPid !== undefined) await waitForGone(commandPid);
+    };
     try {
-      const all = readTasks(store).filter((task) => task.owner.type === "project");
-      expect(all).toHaveLength(1);
-      stored = must(all[0]);
-      const open = links(stored).filter((link) => link.state === "open");
-      expect(open).toHaveLength(1);
-      expect(open[0]).toMatchObject({ kind: "check", number: 2 });
-      expect(links(stored)[0]).toMatchObject({
-        kind: "code",
-        state: "passed",
-        commit: expect.any(String),
+      child = Bun.spawn({
+        cmd: [process.execPath, join(import.meta.dir, "../fixtures/links-child.ts"), root],
+        env: { ...process.env },
+        stdout: "inherit",
+        stderr: "inherit",
       });
-      expect(linkProblem(stored)).toBeUndefined();
-    } finally {
-      store.close();
-    }
+      await waitForFile(started);
+      commandPid = await waitForPid(pidFile);
+      child.kill("SIGKILL");
+      await child.exited;
+      child = undefined;
 
-    const fresh = openWorld({ root });
-    try {
-      const restarted = must(fresh.runner.tasks.get(stored.id));
-      const open = links(restarted).filter((link) => link.state === "open");
-      expect(open).toHaveLength(1);
-      expect(open[0]).toMatchObject({ kind: "check", state: "open" });
-      expect(
-        links(restarted).some(
-          (link) => link.kind === "check" && link.state === "stoppedByRestart",
-        ),
-      ).toBe(true);
-      expect(linkProblem(restarted)).toBeUndefined();
-      await waitUntil(() => fresh.runner.tasks.get(stored.id)?.state === "pending");
-      const finished = must(fresh.runner.tasks.get(stored.id));
-      expect(linkProblem(finished)).toBeUndefined();
-      const branch = git(join(root, "p"), ["rev-parse", `refs/heads/work/${stored.id}`]);
-      const codeLink = links(finished).find(
-        (link) => link.kind === "code" && link.state === "passed",
-      );
-      const checkLink = links(finished)
-        .filter((link) => link.kind === "check" && link.state === "passed")
-        .at(-1);
-      expect(codeLink?.commit).toBe(branch);
-      expect(checkLink?.commit).toBe(branch);
+      const store = openStore({ path: join(root, "store.sqlite") });
+      let stored: Task;
+      try {
+        const all = readTasks(store).filter((task) => task.owner.type === "project");
+        expect(all).toHaveLength(1);
+        stored = must(all[0]);
+        const open = links(stored).filter((link) => link.state === "open");
+        expect(open).toHaveLength(1);
+        expect(open[0]).toMatchObject({ kind: "check", number: 2 });
+        expect(links(stored)[0]).toMatchObject({
+          kind: "code",
+          state: "passed",
+          commit: expect.any(String),
+        });
+        expect(linkProblem(stored)).toBeUndefined();
+      } finally {
+        store.close();
+      }
+      await releaseCommand();
+
+      const fresh = openWorld({ root });
+      try {
+        const restarted = must(fresh.runner.tasks.get(stored.id));
+        const open = links(restarted).filter((link) => link.state === "open");
+        expect(open).toHaveLength(1);
+        expect(open[0]).toMatchObject({ kind: "check", state: "open" });
+        expect(
+          links(restarted).some(
+            (link) => link.kind === "check" && link.state === "stoppedByRestart",
+          ),
+        ).toBe(true);
+        expect(linkProblem(restarted)).toBeUndefined();
+        await waitUntil(() => fresh.runner.tasks.get(stored.id)?.state === "pending");
+        const finished = must(fresh.runner.tasks.get(stored.id));
+        expect(linkProblem(finished)).toBeUndefined();
+        const branch = git(join(root, "p"), ["rev-parse", `refs/heads/work/${stored.id}`]);
+        const codeLink = links(finished).find(
+          (link) => link.kind === "code" && link.state === "passed",
+        );
+        const checkLink = links(finished)
+          .filter((link) => link.kind === "check" && link.state === "passed")
+          .at(-1);
+        expect(codeLink?.commit).toBe(branch);
+        expect(checkLink?.commit).toBe(branch);
+      } finally {
+        await fresh.runner.stop();
+        fresh.store.close();
+      }
     } finally {
-      await fresh.runner.stop();
-      fresh.store.close();
+      if (child !== undefined) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+      await releaseCommand();
     }
   });
 });
-
 
 async function expectOldTaskQuiet(task: Task, home: string): Promise<void> {
   expect(linkProblem(task)).toBeUndefined();
