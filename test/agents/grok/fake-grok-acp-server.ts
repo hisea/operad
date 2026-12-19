@@ -20,6 +20,7 @@
 
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { waitingEnded } from "../../fixtures/waiting.ts";
 
 const argv = process.argv.slice(2);
 const mode = process.env.FAKE_GROK_MODE ?? "done";
@@ -236,7 +237,9 @@ function toolCall(
 
 async function gated(): Promise<void> {
   if (marker !== undefined) writeFileSync(marker, String(process.pid));
+  const parent = process.ppid;
   while (release !== undefined && !existsSync(release)) {
+    if (waitingEnded(release, parent)) process.exit(0);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }

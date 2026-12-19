@@ -28,6 +28,7 @@
  *   timed out while other task checks also ran.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -35,17 +36,22 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
-  readdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
+import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import {
   REAL_TEST_COMMAND,
   REAL_TEST_SKIP_REASON,
   isRealAgentTestFile,
 } from "./test-real.ts";
+
+export { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 
 export type Part = "documents" | "desktop" | "phone" | "server";
 
@@ -478,6 +484,83 @@ function stringEnv(
   return out;
 }
 
+/** Why `cwd` cannot run a check, or undefined while it is a folder. */
+export function workingFolderProblem(cwd: string): string | undefined {
+  if (cwd.length === 0) return "the working folder cannot be read";
+  try {
+    return statSync(cwd).isDirectory() ? undefined : `the working folder is not a folder: ${cwd}`;
+  } catch {
+    return `the working folder does not exist: ${cwd}`;
+  }
+}
+
+export function envValue(text: string, name: string): string | undefined {
+  let found: string | undefined;
+  for (const match of text.matchAll(new RegExp(`(?:^|[\\0\\s])${name}=([^\\0\\s]+)`, "g"))) found = match[1];
+  return found;
+}
+
+async function envOfPid(pid: number): Promise<string | undefined> {
+  if (existsSync("/proc/self/environ")) {
+    return Bun.file(`/proc/${pid}/environ`).text().catch(() => undefined);
+  }
+  const listing = Bun.spawnSync(["ps", "-p", String(pid), "-ww", "-E", "-o", "command="], {
+    stdin: "ignore", stdout: "pipe", stderr: "ignore",
+  });
+  return listing.exitCode === 0 ? listing.stdout.toString() : undefined;
+}
+
+/** One live process a run started that still carries its token. */
+export interface LeftoverProcess {
+  readonly pid: number; readonly command: string; readonly testFile?: string | undefined;
+}
+
+/**
+ * Reports the live processes that still carry this run's environment token.
+ * A process that clears its environment is not found, and on macOS the system
+ * withholds the environment of Apple's own binaries, so those are left out.
+ * It only reports, never signals: each candidate's token is read first and its
+ * start time after it, so a pid reused between those reads is dropped. The
+ * guard only reports, so a remaining window of that size is accepted.
+ */
+export class RunProcessGuard {
+  readonly runId: string;
+
+  constructor(runId: string = randomUUID()) { this.runId = runId; }
+
+  async findLeftovers(): Promise<readonly LeftoverProcess[]> {
+    const carriers = new Set(await listEnvCarriers(CHECK_RUN_ENV, this.runId));
+    const rows = await readProcessTable();
+    const found: LeftoverProcess[] = [];
+    for (const row of rows) {
+      if (!carriers.has(row.pid)) continue;
+      const env = await envOfPid(row.pid);
+      if (env === undefined || envValue(env, CHECK_RUN_ENV) !== this.runId) continue;
+      const fresh = (await readProcessTable()).find((one) => one.pid === row.pid);
+      if (fresh === undefined || fresh.startSec !== row.startSec) continue;
+      const testFile = envValue(env, CHECK_TEST_FILE_ENV);
+      found.push({ pid: fresh.pid, command: fresh.command, ...(testFile === undefined ? {} : { testFile }) });
+    }
+    return found.sort((left, right) => left.pid - right.pid);
+  }
+}
+
+function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
+  if (found.length === 0) return false;
+  for (const one of found) {
+    const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
+    write(`check: process still running after the run: ${one.pid} ${one.command}${where}`);
+  }
+  write(`check: this run left ${found.length} ${found.length === 1 ? "process" : "processes"} alive`);
+  return true;
+}
+
+function folderGone(cwd: string, report: (problem: string) => void): boolean {
+  const problem = workingFolderProblem(cwd);
+  if (problem !== undefined) report(problem);
+  return problem !== undefined;
+}
+
 export interface TestTime {
   readonly file: string;
   readonly name: string;
@@ -548,6 +631,7 @@ export async function runShell(
 export interface ServerSuiteOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
+  readonly folderGone?: boolean | undefined;
 }
 
 export type TestStepName = "light" | "heavy" | "serial";
@@ -772,6 +856,7 @@ export interface RunTestsOptions {
 export interface RunTestsOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
+  readonly folderGone?: boolean | undefined;
 }
 
 /**
@@ -785,6 +870,8 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const write = options.write ?? ((text: string) => void process.stdout.write(text));
   const writeError =
     options.writeError ?? ((text: string) => void process.stderr.write(text));
+  const reportFolder = (problem: string): void => writeError(`check: ${problem}\n`);
+  if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests: [], folderGone: true };
   const lightParallel = parsePositiveCount(
     env,
     LIGHT_PARALLEL_ENV,
@@ -803,6 +890,8 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const scratch = mkdtempSync(join(tmpdir(), "operad-test-run-"));
   const testsRoot = join(scratch, "files");
   mkdirSync(testsRoot, { recursive: true });
+  const runId = randomUUID();
+  const guard = new RunProcessGuard(runId);
   try {
     const serial = new Set(SERIAL_TEST_FILES);
     const light: string[] = [];
@@ -819,6 +908,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       ...env,
       TMPDIR: scratch,
       RUN_TESTS_TMPDIR_ROOT: testsRoot,
+      [CHECK_RUN_ENV]: runId,
     };
     const context: TestStepContext = { cwd: options.cwd, env: childEnv };
     const run = options.runStep ?? spawnTestStep;
@@ -847,6 +937,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     };
     show(lightOutcome);
     show(heavyOutcome);
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     if (alone.length > 0) {
       const serialStep = buildTestStep(
         "serial",
@@ -858,10 +949,14 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       const serialOutcome = await run(serialStep, context);
       show(serialOutcome);
     }
+    if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     const leftovers = leftoverEntries(scratch, testsRoot);
     if (leftovers.total > 0) {
       for (const line of leftovers.lines) writeError(`${line}\n`);
       exitCode = 70;
+    }
+    if (reportLeftovers(await guard.findLeftovers(), (line) => writeError(`${line}\n`))) {
+      exitCode = LEFTOVER_PROCESS_EXIT;
     }
     return { exitCode, tests };
   } finally {
@@ -880,7 +975,11 @@ export async function runServerSuite(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<ServerSuiteOutcome> {
   const outcome = await runTests({ cwd, env });
-  return { exitCode: outcome.exitCode, tests: outcome.tests };
+  return {
+    exitCode: outcome.exitCode,
+    tests: outcome.tests,
+    ...(outcome.folderGone === true ? { folderGone: true } : {}),
+  };
 }
 
 export type ServerSuiteRunner = (
@@ -910,33 +1009,57 @@ export interface RunResult {
 export async function runCheck(options: RunOptions): Promise<RunResult> {
   const started = performance.now();
   const env = options.env ?? process.env;
-  const plan = decideCheck(options);
   const log = options.log ?? ((line: string) => {
     console.log(line);
   });
+  if (folderGone(options.cwd, (problem) => log(`check: ${problem}`))) {
+    const plan: CheckPlan = { counts: emptyCounts(), parts: [], shared: false, sharedFiles: [], changedFiles: [], all: false, commands: [], skipped: [] };
+    return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
+  }
+  const runId = randomUUID();
+  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId };
+  const plan = decideCheck(options);
   for (const line of formatPlan(plan)) log(line);
   const run = options.run;
+  const guard = new RunProcessGuard(runId);
   const commandsRun: string[] = [];
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
   let exitCode = 0;
+  let folderReported = false;
+  const reportFolder = (problem: string): void => { if (!folderReported) log(`check: ${problem}`); };
   for (const planned of plan.commands) {
+    const stop = (): void => { exitCode = 2; failedCommand = planned.command; };
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     log(`check: $ ${planned.command}`);
     commandsRun.push(planned.command);
     let code: number;
-    if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
-      const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, env);
-      serverTests = suite.tests;
-      code = suite.exitCode;
-    } else {
-      code = await (run ?? runShell)(planned.command, options.cwd, env);
+    try {
+      if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
+        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
+        serverTests = suite.tests;
+        code = suite.exitCode;
+        if (suite.folderGone === true) folderReported = true;
+      } else {
+        code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
+      }
+    } catch (error) {
+      if (workingFolderProblem(options.cwd) === undefined) throw error;
+      stop();
+      break;
     }
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     if (code !== 0) {
       exitCode = code;
       failedCommand = planned.command;
       log(`check: failed: ${planned.command} (exit ${code})`);
       break;
     }
+  }
+  if (folderGone(options.cwd, reportFolder)) exitCode = 2;
+  else if (reportLeftovers(await guard.findLeftovers(), log)) {
+    exitCode = LEFTOVER_PROCESS_EXIT;
+    failedCommand = failedCommand ?? "processes started by this run";
   }
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {
@@ -955,7 +1078,13 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
 }
 
 async function main(): Promise<void> {
-  const result = await runCheck({ cwd: process.cwd(), env: process.env });
+  let cwd = "";
+  try {
+    cwd = process.cwd();
+  } catch {
+    cwd = "";
+  }
+  const result = await runCheck({ cwd, env: process.env });
   process.exitCode = result.exitCode;
 }
 

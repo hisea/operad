@@ -1,10 +1,12 @@
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
+  forgetJobTree,
+  killProcessGroup,
   reapStep,
   shellCandidates,
   spawnPty,
@@ -15,16 +17,43 @@ import {
   type Pty,
 } from "../../src/platform/index.ts";
 import { manualClock } from "../manual-clock.ts";
+import { alive, checkedPid, waitForFile, waitForGone } from "../support.ts";
 
 const directories: string[] = [];
 const started: Pty[] = [];
 
-afterAll(async () => {
-  for (const pty of started.splice(0)) {
-    await pty.hangUp();
-    await pty.exited;
-  }
+afterAll(() => {
   for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+async function stopPty(pty: Pty): Promise<void> {
+  const at = started.indexOf(pty);
+  if (at >= 0) started.splice(at, 1);
+  const pid = pty.pid;
+  if (alive(pid)) {
+    try {
+      killProcessGroup(pid, "SIGKILL");
+    } catch {
+      // The group already ended.
+    }
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // The launcher already ended.
+    }
+  }
+  try {
+    await pty.hangUp();
+  } catch {
+    // The terminal's table may be gone; the group was still stopped.
+  }
+  await pty.exited;
+  if (alive(pid)) await waitForGone(pid);
+  if (!alive(pid)) forgetJobTree(pid);
+}
+
+afterEach(async () => {
+  for (const pty of [...started]) await stopPty(pty);
 });
 
 const FAKE_LAUNCHER = fileURLToPath(
@@ -100,12 +129,12 @@ function plain(text: string): string {
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 }
 
-function start(kernel: PtyJobKernel, line: string, shell?: string) {
+function start(kernel: PtyJobKernel, line: string, shell?: string, cwd = directory()) {
   let output = "";
   const decoder = new TextDecoder();
   const pty = spawnPty({
     argv: ["/bin/sh", "-c", line],
-    cwd: directory(),
+    cwd,
     cols: 80,
     rows: 24,
     platform: "win32",
@@ -423,4 +452,26 @@ describe("a terminal on Windows", () => {
     expect(await pty.exited).toEqual({ code: 0, signal: null });
     expect(plain(output)).toBe("fallback");
   });
+});
+
+test("stopping a terminal ends its fake launcher's whole group", async () => {
+  const root = directory();
+  const marker = join(root, "line.pid");
+  const kernel = new PtyJobKernel();
+  const run = start(kernel, `trap '' HUP; echo $$ > '${marker}'; exec sleep 30`, undefined, root);
+  await waitForFile(marker);
+  const linePid = checkedPid(readFileSync(marker, "utf8").trim(), "the terminal line pid");
+  try {
+    await stopPty(run.pty);
+    await waitForGone(run.pty.pid);
+    await waitForGone(linePid);
+  } finally {
+    if (alive(linePid)) {
+      try {
+        process.kill(linePid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
 });

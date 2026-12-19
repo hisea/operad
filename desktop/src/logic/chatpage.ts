@@ -4,7 +4,7 @@
 // blocks are diagrams.
 import type { Message, TaskDetail } from "../api/operad-api";
 import type { ChatView, EndedQuestion } from "./chatstate";
-import { livePieces, type Piece } from "./transcript";
+import { livePieces, reusePieces, type Piece } from "./transcript";
 import { WORDS } from "./words";
 
 /** One finding a review reports in its fenced findings block (ADR 0002 D6). */
@@ -87,7 +87,11 @@ export function speakerKindOf(message: Message): MessageSpeakerKind {
 }
 
 /** The heading shown above a message: none for the person or a note, "operad" for server, project name for session, agent name for agent. */
-export function senderLabel(message: Message, view: ChatView, ownerName?: string): string | undefined {
+export function senderLabel(
+  message: Message,
+  view: Pick<ChatView, "owner" | "agent"> & { readonly task?: { readonly owner: { readonly id: string } } },
+  ownerName?: string,
+): string | undefined {
   const kind = speakerKindOf(message);
   if (kind === "note" || kind === "person") return undefined;
   if (kind === "server") return "operad";
@@ -303,6 +307,28 @@ export function chatRows(view: ChatView): readonly ChatRow[] {
   }
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
   return rows.reverse();
+}
+
+/**
+ * The rows again after the chat changed: a row that shows what it showed is the same object as before, and the
+ * reply being written keeps each piece that did not change, so the view of a row or piece that did not change stays.
+ */
+export function reuseRows(previous: readonly ChatRow[], next: readonly ChatRow[]): readonly ChatRow[] {
+  const before = new Map(previous.map((row) => [row.key, row]));
+  const rows = next.map((row): ChatRow => {
+    const old = before.get(row.key);
+    if (old === undefined) return row;
+    if (old.kind === "message" && row.kind === "message") {
+      return old.message === row.message && old.index === row.index && old.continued === row.continued && old.first === row.first ? old : row;
+    }
+    if (old.kind === "output" && row.kind === "output") {
+      const pieces = reusePieces(old.pieces, row.pieces);
+      return old.text === row.text && old.index === row.index && pieces === old.pieces ? old : { ...row, pieces };
+    }
+    if (old.kind === "ended" && row.kind === "ended") return old.ended === row.ended ? old : row;
+    return row;
+  });
+  return rows.length === previous.length && rows.every((row, index) => row === previous[index]) ? previous : rows;
 }
 
 /** The reply this window sent, added once: the stream may have brought it already. */

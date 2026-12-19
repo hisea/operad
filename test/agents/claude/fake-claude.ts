@@ -18,6 +18,7 @@ import { PassThrough } from "node:stream";
 import type { SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../../src/platform/support.ts";
 import { waitForChange } from "../../../src/platform/index.ts";
+import { waitingEnded } from "../../fixtures/waiting.ts";
 
 export type HookName = "PreToolUse" | "PostToolUse" | "PostToolUseFailure";
 
@@ -227,7 +228,12 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
         });
         record(this.recordFile, { askReply: step.ask.toolName, answer: reply["response"] ?? reply["error"] ?? null });
       } else if ("wait" in step) {
+        const parent = process.ppid;
         while (!existsSync(step.wait)) {
+          if (waitingEnded(step.wait, parent)) {
+            this.#end(0, null);
+            return;
+          }
           await waitForChange(dirname(step.wait), basename(step.wait), 100);
         }
       } else if ("hang" in step) {
