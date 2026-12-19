@@ -65,6 +65,7 @@ import {
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { TaskId } from "./taskid";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -1222,11 +1223,16 @@ export function ChatPage(props: ChatPageProps) {
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
-              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
+              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5 overflow-hidden">
+                <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
-                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />}
+                {task === undefined ? null : <TaskId id={task.id} />}
+                {task === undefined ? null : (
+                  <View class="min-w-0 shrink overflow-hidden">
+                    <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />
+                  </View>
+                )}
                 {task === undefined ? null : (
                   <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}

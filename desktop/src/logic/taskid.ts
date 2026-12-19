@@ -1,0 +1,85 @@
+// A task's id outside a chat is a small pill that copies it (owner, 2026-12-19,
+// boards TaskId and TaskIdDark). What is not drawing: the second the check mark
+// stands (on a clock handed in, so a test moves it), whether a failed copy shows
+// it, and where an id stands in a line of text.
+
+/** How long the check mark stands before the id after a copy. */
+export const COPIED_MS = 1000;
+
+/** What a clipboard write came to (nsh's `ClipboardWrite`): `requested` is a platform that does not say. */
+export type CopyResult = "written" | "failed" | "requested";
+
+/** The clock the mark runs on: the app's timers, or a test's. */
+export interface Timers {
+  readonly set: (run: () => void, ms: number) => unknown;
+  readonly clear: (handle: unknown) => void;
+}
+
+export interface CopyMark {
+  /** Shows the mark for a second; shown already, the second starts again. */
+  readonly show: () => void;
+  /** Takes the mark away at once (the pill is gone). */
+  readonly hide: () => void;
+}
+
+/** The check mark's second: `onChange(true)` when it shows, `onChange(false)` a second after the last `show`. */
+export function copyMark(timers: Timers, onChange: (shown: boolean) => void, ms: number = COPIED_MS): CopyMark {
+  let handle: unknown;
+  let pending = false;
+  const stop = (): void => {
+    if (pending) timers.clear(handle);
+    pending = false;
+  };
+  return {
+    show: () => {
+      stop();
+      onChange(true);
+      pending = true;
+      handle = timers.set(() => {
+        pending = false;
+        onChange(false);
+      }, ms);
+    },
+    hide: () => {
+      stop();
+      onChange(false);
+    },
+  };
+}
+
+/** Copies the full id and shows the mark; when the copy fails (the clipboard says so or throws) the mark is not shown. */
+export async function copyId(id: string, write: (text: string) => Promise<CopyResult>, mark: CopyMark): Promise<boolean> {
+  let result: CopyResult;
+  try {
+    result = await write(id);
+  } catch {
+    return false;
+  }
+  if (result === "failed") return false;
+  mark.show();
+  return true;
+}
+
+/** The screen reader's label of a pill: the word Copy and the id. */
+export function copyLabel(copy: string, id: string): string {
+  return `${copy} ${id}`;
+}
+
+/** A task's id (261217-xpwm) or a link of a chain (261217-xpwm-3). */
+const ID = /\b\d{6}-[a-z0-9]{4}(?:-\d+)?\b/g;
+
+export type LinePart = { readonly text: string } | { readonly id: string };
+
+/** A line of text cut where it names a task by its id: the words, and each id for a pill. */
+export function lineParts(line: string): readonly LinePart[] {
+  const parts: LinePart[] = [];
+  let from = 0;
+  for (const found of line.matchAll(ID)) {
+    const at = found.index ?? 0;
+    if (at > from) parts.push({ text: line.slice(from, at) });
+    parts.push({ id: found[0] });
+    from = at + found[0].length;
+  }
+  if (from < line.length) parts.push({ text: line.slice(from) });
+  return parts;
+}

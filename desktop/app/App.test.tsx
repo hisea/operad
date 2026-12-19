@@ -3827,3 +3827,179 @@ test("a refused answer keeps the question in the held inbox", async () => {
   await app.waitFor("id:question-card:q1");
   expect(w.trays.at(-1)).toBe("1");
 });
+
+// --- A task's id is a small pill that copies it (261219-q4hg) -----------------------
+
+const LONG_TITLE = "Stop tests wait for the process to be gone and get their bound back; the real serve stop is tested again and again and once more";
+
+function pillWorld(): World {
+  const w = running();
+  const opened = task("261217-xpwm", "pending", { title: LONG_TITLE, reason: "waiting for 261217-ndk3" });
+  w.tasks = [opened];
+  w.inbox = [{ kind: "task", task: opened }];
+  return w;
+}
+
+test("Tasks table: a click on the id column copies the id and does not open the task; a click elsewhere in the row opens it", async () => {
+  const app = await openApp(pillWorld());
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:col-id:261217-xpwm");
+  expect(app.layout("id:col-id:261217-xpwm")?.height).toBe(20);
+  await app.press("id:col-id:261217-xpwm");
+  expect(app.clipboard()).toBe("261217-xpwm");
+  expect(app.count("id:copied:261217-xpwm")).toBe(1);
+  expect(app.shows("id:toolbar")).toBe(false);
+  expect(app.shows("id:open:261217-xpwm")).toBe(true);
+  expect(app.accessibility("id:col-id:261217-xpwm")?.label).toBe("Copy 261217-xpwm");
+  await app.press("id:open:261217-xpwm", { position: { x: 20, y: 10 } });
+  await app.waitFor("id:toolbar");
+});
+
+test("language: the pill's label is the word Copy and the id, in Chinese too", async () => {
+  const w = pillWorld();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  const app = await openApp(w, { languages: ["zh-Hans"] });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:col-id:261217-xpwm");
+  expect(app.accessibility("id:col-id:261217-xpwm")?.label).toBe("复制 261217-xpwm");
+});
+
+test("Tasks table: the check mark moves nothing in the row, and the row's second line shows the id it waits for as a pill that copies it", async () => {
+  const app = await openApp(pillWorld());
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:col-id:261217-xpwm");
+  const model = app.layout("id:col-model:261217-xpwm");
+  const column = app.layout("id:col-id:261217-xpwm");
+  await app.press("id:col-id:261217-xpwm");
+  expect(app.layout("id:col-model:261217-xpwm")).toEqual(model);
+  expect(app.layout("id:col-id:261217-xpwm")?.x).toBe(column?.x);
+  const line = "id:open:261217-xpwm >> id:id:261217-ndk3";
+  expect(app.layout(line)?.height).toBe(18);
+  await app.press(line);
+  expect(app.clipboard()).toBe("261217-ndk3");
+  expect(app.shows("id:toolbar")).toBe(false);
+});
+
+test("Inbox: the id a row waits for is a pill that copies and does not open the row; the sheet's toolbar has the task's own pill", async () => {
+  const w = pillWorld();
+  w.inbox = [{ kind: "task", task: task("261217-xpwm", "pending", { title: "First", reason: "waiting for 261217-ndk3" }) }, { kind: "task", task: task("261217-r7hb", "pending", { title: "Second", reason: "waiting for 261217-ndk3" }) }];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:261217-r7hb");
+  expect(app.layout("id:row:task:261217-r7hb")?.height).toBe(88);
+  await app.press("id:row:task:261217-r7hb >> id:id:261217-ndk3");
+  expect(app.clipboard()).toBe("261217-ndk3");
+  expect(app.accessibility("id:row:task:261217-r7hb")?.selected).toBe(false);
+  expect(app.layout("id:row:task:261217-r7hb")?.height).toBe(88);
+  expect(app.shows("id:toolbar >> id:id:261217-r7hb")).toBe(false);
+  await app.press("id:row:task:261217-r7hb", { position: { x: 10, y: 10 } });
+  await app.waitFor("id:id:261217-r7hb");
+  await app.press("id:id:261217-r7hb");
+  expect(app.clipboard()).toBe("261217-r7hb");
+  expect(app.accessibility("id:id:261217-r7hb")?.label).toBe("Copy 261217-r7hb");
+});
+
+function scrolledWorld(): World {
+  const w = pillWorld();
+  const opened = task("261217-xpwm", "pending", { title: LONG_TITLE });
+  w.tasks = [opened];
+  w.chats.set("chat-261217-xpwm", {
+    id: "chat-261217-xpwm",
+    kind: "task",
+    owner: "261217-xpwm",
+    agent: "claude",
+    task: opened,
+    messages: Array.from({ length: 20 }, (_, index) => ({
+      id: `m${index + 1}`,
+      from: index % 2 === 0 ? "person" : "agent",
+      text: `Message ${index + 1}: a long task chat.`,
+      attachments: [],
+      time: 1_000_000 + index * 60_000,
+    })),
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  return w;
+}
+
+const BAR_PARTS = ["back", "toolbar-title", "id:261217-xpwm", "steps:261217-xpwm", "toolbar-state", "runChecksAgain:261217-xpwm", "done:261217-xpwm"] as const;
+
+async function openScrolled(width: number) {
+  const app = await openApp(scrolledWorld(), { width });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:261217-xpwm", { position: { x: 20, y: 10 } });
+  await app.waitFor("id:toolbar-task");
+  const at = (part: (typeof BAR_PARTS)[number]) => app.layout(`id:toolbar >> id:${part}`);
+  return { app, at };
+}
+
+test("the scrolled top bar: back, the title, the id pill, the steps, the state, then the actions; the project's name is gone", async () => {
+  const { app, at } = await openScrolled(1280);
+  const parts = BAR_PARTS.map((part) => at(part));
+  for (const [index, box] of parts.entries()) {
+    expect(`${BAR_PARTS[index]} ${box === null}`).toBe(`${BAR_PARTS[index]} false`);
+  }
+  const boxes = parts.flatMap((box) => (box === null ? [] : [box]));
+  // From left to right and none over another.
+  for (let index = 1; index < boxes.length; index += 1) {
+    const before = boxes[index - 1];
+    const box = boxes[index];
+    expect(before !== undefined && box !== undefined && before.x + before.width <= box.x).toBe(true);
+  }
+  expect(app.shows("id:toolbar >> text:Alpha")).toBe(false);
+  expect(app.layout("id:toolbar >> id:id:261217-xpwm")).toMatchObject({ width: 85, height: 20, clipped: false });
+  await app.press("id:toolbar >> id:id:261217-xpwm");
+  expect(app.clipboard()).toBe("261217-xpwm");
+  // Back at the top the project's name and the id stand as before, with no steps in the bar.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:toolbar-title"));
+  expect(app.shows("id:toolbar >> text:Alpha")).toBe(true);
+  expect(app.shows("id:toolbar >> id:id:261217-xpwm")).toBe(true);
+});
+
+test("the scrolled top bar: only the title is cut, with an ellipsis; the id keeps its width", async () => {
+  const { app, at } = await openScrolled(700);
+  const title = at("toolbar-title");
+  const id = at("id:261217-xpwm");
+  const steps = at("steps:261217-xpwm");
+  expect(title !== null && title.width < 200).toBe(true);
+  expect(app.spanStyle(`id:toolbar-title >> text:${LONG_TITLE}`).fontSize).toBe(14);
+  expect(id?.width).toBe(85);
+  expect(steps?.width).toBe(96);
+  expect(at("toolbar-state")?.width).toBe(51);
+  const wide = await openScrolled(1280);
+  expect((wide.at("toolbar-title")?.width ?? 0) > (title?.width ?? 0)).toBe(true);
+});
+
+test("the scrolled top bar in a narrow window: the title gives way to nothing; the id, the state and the actions stay whole and apart", async () => {
+  const { at } = await openScrolled(600);
+  expect(at("toolbar-title")).toBeNull();
+  const id = at("id:261217-xpwm");
+  const state = at("toolbar-state");
+  const run = at("runChecksAgain:261217-xpwm");
+  const done = at("done:261217-xpwm");
+  expect(id).toMatchObject({ width: 85, clipped: false });
+  expect(state).toMatchObject({ width: 51, clipped: false });
+  expect(run).toMatchObject({ width: 143, clipped: false });
+  expect(done).toMatchObject({ width: 57, clipped: false });
+  const edge = (box: { x: number; width: number } | null): number => (box === null ? NaN : box.x + box.width);
+  expect(edge(id)).toBeLessThanOrEqual(state?.x ?? 0);
+  expect(edge(state)).toBeLessThanOrEqual(run?.x ?? 0);
+  expect(edge(run)).toBeLessThanOrEqual(done?.x ?? 0);
+});
+
+test("the scrolled top bar: the id is a Tab stop and Return copies it", async () => {
+  const { app } = await openScrolled(1280);
+  let reached = false;
+  for (let tabs = 0; tabs < 40 && !reached; tabs += 1) {
+    await app.keyboard.press("tab");
+    reached = (app.viewStyle("id:toolbar >> id:id:261217-xpwm")?.boxShadow?.length ?? 0) > 0;
+  }
+  expect(reached).toBe(true);
+  await app.keyboard.press("enter");
+  expect(app.clipboard()).toBe("261217-xpwm");
+});

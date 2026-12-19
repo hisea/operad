@@ -13,6 +13,7 @@ import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { IdLine } from "./taskid";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
@@ -175,7 +176,7 @@ export function Row(props: {
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
       <View testID="row-line" class="mt-0.5 h-[18px] w-full">
-        {props.line === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
+        {props.line === undefined ? null : <IdLine line={props.line} class="text-[13px] leading-[18px] text-mid line-clamp-1" inRow />}
       </View>
       <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
     </BaseButton>
@@ -416,7 +417,7 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
       class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-1 pr-[13px] pl-[26px] ${props.line === true ? "border-b border-edge" : ""}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-1">{props.children}</View>
-      {props.actions}
+      {props.actions === undefined ? null : <View class="shrink-0">{props.actions}</View>}
     </View>
   );
 }

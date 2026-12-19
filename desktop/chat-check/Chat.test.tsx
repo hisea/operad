@@ -1030,7 +1030,7 @@ test("an opened run shows failed calls with their error line, folds calls of one
   expect(app.shows("text:nsh: no display to draw on")).toBe(true);
 });
 
-test("the header scrolls with the page under the fixed top bar; once the title leaves view the top bar shows it with steps, state and an edge line, and restores on return", async () => {
+test("the header scrolls with the page under the fixed top bar; once the title leaves view the top bar shows it with the id, steps, state and an edge line, and restores on return", async () => {
   const messages = Array.from({ length: 20 }, (_, index) =>
     message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }),
   );
@@ -1042,7 +1042,7 @@ test("the header scrolls with the page under the fixed top bar; once the title l
   expect(app.shows("id:toolbar-task >> text:Fix the login page")).toBe(true);
   expect(app.shows("id:toolbar-task >> text:Pending")).toBe(true);
   expect(app.shows("id:toolbar >> id:steps:t9")).toBe(true);
-  expect(app.shows("id:id:t9")).toBe(false);
+  expect(app.shows("id:toolbar-task >> id:id:t9")).toBe(true);
   expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
   expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e6e6eaff");
   const field = app.layout("id:message-field");
