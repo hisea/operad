@@ -1801,3 +1801,21 @@ merge.
 | 261219-am3t-M3 | src/projects/check-queue.ts | took the capacity from each waiting run's old size, widening a smaller size set while runs waited | the checks queue capacity > a new run with an old queue size does not widen a smaller size while runs wait |
 | 261219-am3t-M4 | src/connection/tools.ts | left the working task's waiting reason out of list_tasks' description | tools > list_tasks' description names the waiting reason on a working task |
 | 261219-am3t-M5 | src/projects/flaky.ts | compared the flaky record load with twice the cores instead of the configured flaky load limit | isFlaky > uses the configured flaky load limit, counting only loads below it |
+| 261219-nxuz-M1 | desktop/themes/light.tokens.json | gave light's color.lift the old surface description | built-in themes > hold the design system's colors and usages, in the DTCG format |
+| 261219-nxuz-M2 | desktop/src/logic/theme.ts | moved lift and well after scrim in COLOR_TOKENS | built-in themes > hold the design system's colors and usages, in the DTCG format |
+| 261219-nxuz-M3 | desktop/theme.schema.json | left lift out of the schema's color tokens | the schema > names exactly the contract's tokens |
+| 261219-nxuz-M4 | desktop/themes/light.tokens.json | removed light's color.lift so an extending file could not inherit it | a person's theme > extends a built-in theme without naming lift or well and gets them from it |
+| 261219-nxuz-M5 | desktop/src/logic/theme.ts | stopped mirroring color lift and well into surface | a person's theme > extends a built-in theme without naming lift or well and gets them from it |
+| 261219-nxuz-M6 | desktop/src/logic/theme.ts | left the lift and well pairs out of CONTRAST_PAIRS | the contrast table > holds every pair the design's usages name |
+| 261219-nxuz-M7 | desktop/src/logic/theme.ts | lowered the lift pairs' minimum to 4 | the contrast table > holds every pair the design's usages name |
+| 261219-nxuz-M8 | desktop/themes/dark.tokens.json | gave shadow.lift the old description | the raised look's tokens > the shadows, radii and titles equal the design system's |
+| 261219-nxuz-M9 | desktop/themes/light.tokens.json | gave radius.pill the wrong description | the raised look's tokens > the shadows, radii and titles equal the design system's |
+| 261219-nxuz-M10 | desktop/theme.schema.json | left pill out of the schema's radius tokens | the schema > names exactly the contract's tokens |
+| 261219-nxuz-M11 | desktop/themes/light.tokens.json | added the old line-height note to size.title's description | the raised look's tokens > the shadows, radii and titles equal the design system's |
+| 261219-nxuz-M12 | scripts/check.ts | sent desktop/design/system/** back to documents | scripts/check.ts path table > a design system change runs the desktop check, while boards and the README stay documents |
+| 261219-nxuz-M13 | scripts/check.ts | made the whole desktop/design/ desktop instead of keeping boards and README documents | scripts/check.ts path table > a design system change runs the desktop check, while boards and the README stay documents |
+| 261219-nxuz-M14 | desktop/src/logic/theme.ts | left radius-pill out of nsh's tokens | the raised look's tokens > nsh gets lift and well as colors and the shadows as shadow-lift and shadow-pri |
+| 261219-nxuz-M15 | desktop/src/logic/theme.ts | refused the shipped dark theme when a contrast pair awaits the owner's ruling | built-in themes > paper themes set titles, questions and chat text in Newsreader with Songti SC, one size larger |
+| 261219-nxuz-M16 | desktop/src/logic/theme.ts | rechecked contrast pairs unchanged from the built-in theme a person extends | a person's theme > extends a built-in theme and overrides some tokens; an alias follows the override |
+| 261219-nxuz-M17 | desktop/themes/dark.tokens.json | kept dark's old weak value #92929D | built-in themes > load, and every contrast pair passes in all four |
+| 261219-nxuz-M18 | desktop/themes/paper-dark.tokens.json | kept paper-dark's old weak value #A89A88 | built-in themes > load, and every contrast pair passes in all four |
