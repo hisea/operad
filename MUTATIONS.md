@@ -691,7 +691,6 @@ merge.
 | 261217-wzxp-M13 | src/chats/persistence.ts | read a malformed stored sender as the server instead of leaving it a person | who sent a task's chat messages > a malformed stored sender reads as a person message |
 | 261217-vfrf-M7 | src/projects/merge.ts | left recording the merge until after the gate was removed | project merge > a reply during the gate's removal sees a merged task and opens a follow-up |
 | 261217-vfrf-M8 | src/tasks/tasks.ts | dropped the prepare step when a reply requeued a merging task with prepareAgain | a task's merge takes no queue place or agent > a reply to a merging task with prepareAgain returns queued with step prepare |
-| 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
 | 261217-wzxp-M14 | src/connection/tools.ts | dropped added from each read_task instruction entry | who sent a task's chat messages > open_task's first message reads from the opener, with the server's line added |
 | 261217-wzxp-M15 | src/tasks/runner.ts | did not record the server-added text on the task's message | who sent a task's chat messages > instructions keep server-added failure text out of the chat slice |
 | 261217-wzxp-M16 | src/connection/tools.ts | showed the brief in an instruction's text instead of the opener text and brief name | the brief in a task's first message > open_task adds the project's work brief after the opener's text; read_task names it |
@@ -706,10 +705,6 @@ merge.
 | 261217-s76j-M35 | src/connection/resources.ts | opened a person's task with the project's chat as opener without opening that chat | tasks > opens a task from a project and lists and reads it |
 | 261217-s76j-M36 | src/connection/server.ts | served MCP to a client token | client tokens > a client token is refused on MCP, for a call and for the event stream |
 | 261217-s76j-M37 | src/connection/resources.ts | showed a task's first instruction with the brief added to it | tasks > opens a task from a project and lists and reads it |
-| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
-| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
-| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
-| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
 | 261217-p6rj-M1 | src/tasks/runner.ts | project settings reload updated the projects view but not the tasks queue settings | live settings changes > raising a queue's places lets a queued task start without a restart |
 | 261217-p6rj-M2 | src/tasks/runner.ts | project settings reload updated the tasks queue settings but not the project settings view | live settings changes > lowering a queue's places stops no running task |
 | 261217-p6rj-M3 | src/tasks/runner.ts | agents settings reload cleared the adapters' models instead of applying the new one | live settings changes > a changed model is used by the next session started |
@@ -730,8 +725,6 @@ merge.
 | 261217-p6rj-M18 | src/platform/watch.ts | watchFile's fallback reported on every tick instead of only when the file stat changed | watchFile reports nothing on a quiet fallback tick |
 | 261217-p6rj-M19 | src/tasks/runner.ts | did not pass an injected clock with timers to the watches | live settings changes > projects.json re-reads on the injected clock when no directory event arrives |
 | 261217-p6rj-M20 | src/platform/watch.ts | watchFile waited for the file stat to differ before reporting a directory change | watchFile reports an in-place edit that keeps size and mtime from the directory event |
-| 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
-| 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
 | 261217-g9ut-M1 | src/agents/claude/worker.ts | treated a later status or init with no mode as a reported mode and lowered the task | claude background runs > a later status or init with no mode or default leaves a default task asking |
 | 261217-g9ut-M2 | src/agents/claude/worker.ts | treated a later auto report as no change instead of lowering the task | claude background runs > a later auto report makes the next profile ask refused |
 | 261217-84te-M1 | test/support.ts | waited only for the directory event and never checked again when the watch missed the change or the folder was absent | pids in tests are checked > waiting for a pid file checks again when its folder was not there to watch |
@@ -1652,3 +1645,10 @@ merge.
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
 | 261219-am3t-M1 | src/connection/stream.ts | closed a stream as soon as the unread backlog passed the limit, even with a large output event in flight | a chat's stream > a large reply stays open for a slower reader across a heartbeat |
+| 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
+| 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
+| 261217-x2fz-M3 | src/projects/log.ts | kept leading dots in project log folder names instead of encoding them | project log folders > every project name stays one folder inside the home logs |
+| 261217-x2fz-M4 | src/cli/doctor.ts | named the old project .operad/logs folder instead of the home logs folder in doctor | doctor > the logs line names the home folder and old logs that can be removed by hand |
+| 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
+| 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
+| 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
