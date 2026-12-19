@@ -19,24 +19,12 @@ afterAll(() => {
 async function listening(port: number): Promise<boolean> {
   return await new Promise<boolean>((resolve) => {
     const socket = connect({ host: "127.0.0.1", port });
-    socket.setTimeout(250);
     socket.once("connect", () => {
       socket.destroy();
       resolve(true);
     });
-    socket.once("timeout", () => {
-      socket.destroy();
-      resolve(false);
-    });
     socket.once("error", () => resolve(false));
   });
-}
-
-async function gone(port: number, deadline: number): Promise<void> {
-  while (await listening(port)) {
-    if (Date.now() > deadline) throw new Error(`port ${port} still listens after the child was killed`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 test("a killed child leaves no proxy listener or running source behind", async () => {
@@ -56,7 +44,7 @@ test("a killed child leaves no proxy listener or running source behind", async (
 
   child.kill("SIGKILL");
   await child.exited;
-  await gone(port, Date.now() + 5_000);
+  expect(await listening(port)).toBe(false);
   expect(runtimeIsLive(home)).toBe(false);
 
   let alive = true;
