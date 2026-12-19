@@ -16,7 +16,11 @@
       "event",
       "go",
       "left",
-      "refusal"
+      "refusal",
+      "selected",
+      "ask-selection",
+      "ask-builds",
+      "builds"
     ],
     "windows": {
       "kinds": [

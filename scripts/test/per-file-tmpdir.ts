@@ -2,6 +2,7 @@
 // run's scratch, named after the file, so a leftover names the test that made it.
 import { mkdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
+import { CHECK_TEST_FILE_ENV } from "../check-env.ts";
 
 const root = process.env.RUN_TESTS_TMPDIR_ROOT;
 if (root !== undefined && root !== "") {
@@ -11,4 +12,5 @@ if (root !== undefined && root !== "") {
   const directory = join(root, named.replaceAll("\\", "__").replaceAll("/", "__"));
   mkdirSync(directory, { recursive: true });
   process.env.TMPDIR = directory;
+  process.env[CHECK_TEST_FILE_ENV] = named;
 }
