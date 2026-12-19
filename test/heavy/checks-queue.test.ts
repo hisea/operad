@@ -356,7 +356,7 @@ describe("the project's checks queue", () => {
           expect(projects.tasks.get("b")?.checked).toBe(1);
         } finally {
           projects.tasks.stopActive();
-          await Promise.allSettled(runs);
+          await at("cleanup: the runs end after stopActive", Promise.allSettled(runs));
           if (projects.tasks.get("a")?.state !== "closed") {
             projects.tasks.close("a");
           }
