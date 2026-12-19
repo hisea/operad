@@ -256,7 +256,13 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
 
 async function openApp(
   w: World,
-  options: { readonly width?: number; readonly colorScheme?: "light" | "dark"; readonly time?: number; readonly platform?: "macos" | "linux" | "windows" } = {},
+  options: {
+    readonly width?: number;
+    readonly colorScheme?: "light" | "dark";
+    readonly time?: number;
+    readonly platform?: "macos" | "linux" | "windows";
+    readonly reducedMotion?: boolean;
+  } = {},
 ) {
   const app = await open("./App.tsx", {
     platform: options.platform ?? "macos",
@@ -264,6 +270,7 @@ async function openApp(
     width: options.width ?? 1280,
     height: 800,
     colorScheme: options.colorScheme ?? "light",
+    ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
     modules: {
@@ -3339,4 +3346,51 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   await app.press("id:nav:inbox");
   await app.waitFor("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(316);
+});
+
+const PAST_HEX = { light: "#7e7e88ff", dark: "#85858fff", paper: "#2b2722ff", "paper-dark": "#e8e0d4ff" } as const;
+const STEP_HEX = { light: "#35569eff", dark: "#8faef0ff", paper: "#aa7520ff", "paper-dark": "#e3b34fff" } as const;
+
+for (const theme of FOUR) {
+  test(`${theme.id}: finished bars are past, and a done task is four past bars`, async () => {
+    const w = themed(theme.choice);
+    w.tasks = [task("w1", "working", { title: "Working one", step: "work" }), task("d1", "done", { title: "Done one" })];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:group:working");
+    expect(app.count("id:bar:done")).toBe(1);
+    expect(app.viewStyle("id:bar:done")?.backgroundColor).toBe(PAST_HEX[theme.id]);
+    expect(app.viewStyle("id:bar:now")?.backgroundColor).toBe(STEP_HEX[theme.id]);
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:d1");
+    expect(app.count("id:task:d1 >> id:bar:done")).toBe(4);
+  });
+}
+
+test("ten pulsing rows run their pulse natively without view commits, and reduced motion draws them still", async () => {
+  const tasks = Array.from({ length: 10 }, (_, index) => task(`p${index + 1}`, "working", { title: `Working ${index + 1}`, step: "work" }));
+  const w = running();
+  w.tasks = tasks;
+  const app = await openApp(w, { time: 0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:p10");
+  expect(app.count("id:bar:now")).toBe(10);
+  const before = app.workCounts();
+  await app.clock?.runFor(1600);
+  const after = app.workCounts();
+  expect(after.commits).toBe(before.commits);
+  expect(after.ops).toBe(before.ops);
+  expect(app.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
+
+  const calmWorld = running();
+  calmWorld.tasks = tasks;
+  const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
+  await calm.press("id:nav:tasks");
+  await calm.waitFor("id:task:p10");
+  const calmBefore = calm.workCounts();
+  await calm.clock?.runFor(1600);
+  const calmAfter = calm.workCounts();
+  expect(calmAfter.commits).toBe(calmBefore.commits);
+  expect(calm.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
 });

@@ -88,12 +88,19 @@ describe("the raised look's tokens", () => {
     "paper-dark": { lift: "#3D352D", well: "#15110E", liftsh: "inset 0 1px 0 rgba(255,240,220,.08),0 0 0 1px rgba(255,240,220,.07),0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4)" },
   } as const;
 
-  test("every theme has lift, well, both shadows and the 20 radius, with the boards' values", () => {
+  test("every theme has lift, well, all shadows and the 20 radius, with the boards' values", () => {
     const { themes } = only({});
+    const design = read("design/system/tokens.json") as DesignTokens;
+    const pops = new Map(design.shadow.tokens.map((token) => [token.name, token]));
     for (const id of BUILT_IN_IDS) {
       const theme = themes.get(id);
       expect(theme?.surface).toEqual({ lift: BOARD[id].lift, well: BOARD[id].well });
-      expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish, soft: `${BOARD[id].liftsh},0 6px 20px rgba(20,20,30,.05)` });
+      expect(theme?.shadow).toEqual({
+        lift: BOARD[id].liftsh,
+        pri: BOARD[id].prish,
+        soft: `${BOARD[id].liftsh},0 6px 20px rgba(20,20,30,.05)`,
+        pop: pops.get("pop")?.value[id] ?? "",
+      });
       expect(theme?.radius["20"]).toBe(20);
       expect([theme?.radius["12"], theme?.radius["16"]]).toEqual([12, 16]);
     }
@@ -111,7 +118,7 @@ describe("the raised look's tokens", () => {
         radius: Record<string, { $value: { value: number; unit: string }; $description: string }>;
         size: Record<string, { $value: { value: number; unit: string }; $description: string }>;
       };
-      for (const [app, designed] of [["lift", "lift-shadow"], ["pri", "pri-shadow"]] as const) {
+      for (const [app, designed] of [["lift", "lift-shadow"], ["pri", "pri-shadow"], ["soft", "soft-shadow"], ["pop", "pop"]] as const) {
         const token = shadows.get(designed);
         if (token === undefined) throw new Error(`no ${designed}`);
         const value = token.value[id];
@@ -170,6 +177,7 @@ describe("the raised look's tokens", () => {
     const tokens = nshTokens(dark);
     expect([tokens.lift, tokens.well]).toEqual(["#34343cff", "#111114ff"]);
     expect([tokens["shadow-lift"], tokens["shadow-pri"]]).toEqual([BOARD.dark.liftsh, BOARD.dark.prish]);
+    expect(tokens["shadow-pop"]).toBe((only({}).themes.get("dark")?.shadow.pop) ?? "");
     expect(tokens["radius-20"]).toBe("20px");
     expect(tokens["radius-pill"]).toBe("999px");
   });
@@ -208,6 +216,11 @@ describe("the contrast table", () => {
     expect(CONTRAST_PAIRS.filter((pair) => pair.min === 3)).toEqual([
       { text: "step", on: "ground", min: 3 },
       { text: "step", on: "sheet", min: 3 },
+      { text: "past", on: "ground", min: 3 },
+      { text: "past", on: "sheet", min: 3 },
+      { text: "past", on: "fill", min: 3 },
+      { text: "past", on: "lift", min: 3 },
+      { text: "past", on: "well", min: 3 },
     ]);
     expect(CONTRAST_PAIRS.filter((pair) => pair.min !== 3).every((pair) => pair.min === 4.5)).toBe(true);
   });

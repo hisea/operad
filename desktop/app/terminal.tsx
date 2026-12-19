@@ -179,7 +179,8 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
           onOpenChange={({ open: next }) => open.set(next)}
           onOpen={() => firstStop?.focus()}
           onClose={() => trigger?.focus()}
-          popupClass="w-72 rounded-(--radius-16) bg-sheet p-2.5 shadow-lg"
+          popupClass="w-72 rounded-(--radius-16) bg-sheet p-2.5"
+          popupStyle={{ boxShadow: shadow("pop") }}
           trigger={
             <BaseButton
               testID="new-terminal"

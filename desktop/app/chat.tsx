@@ -37,10 +37,11 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { workingLine } from "../src/logic/working";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { waitingForTask } from "../src/logic/tasks";
-import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
+import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
@@ -59,6 +60,7 @@ import {
   type Route,
 } from "./pages";
 import { FindingsList } from "./findings";
+import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
@@ -514,6 +516,69 @@ function MessageRow(props: {
 }
 
 /**
+ * The working line of an opened running task: a pulsing `step` dot, the action
+ * in `mid`, its object in code in `weak`, and the current step's time in
+ * `weak`, in the reading column above the message field. Hidden while words
+ * arrive (the caret stands for it) and when the task is not working.
+ */
+function WorkingLineView(props: {
+  readonly task: TaskSummary;
+  readonly steps: readonly LiveStep[];
+  readonly output: string;
+  readonly detail?: Pick<TaskDetail, "links">;
+  readonly asking: boolean;
+}) {
+  const tick = signal(Date.now());
+  const timer = setInterval(() => tick.set(Date.now()), 1000);
+  cleanup(() => clearInterval(timer));
+  const pulse = pulseOpacity(() => props.task.state === "working" && props.output === "" && barPulses(props.task, { asking: props.asking }));
+  const current = () => {
+    if (props.task.state !== "working" || props.output !== "") return undefined;
+    return workingLine({
+      task: props.task,
+      steps: props.steps,
+      output: props.output,
+      ...(props.detail === undefined ? {} : { detail: props.detail }),
+      now: tick(),
+    });
+  };
+  return (
+    <View testID="working-line-wrap" class="shrink-0 px-8 pt-2">
+      <View class="w-full max-w-(--size-chat-column) self-center">
+        {() => {
+          const line = current();
+          if (line === undefined) return null;
+          return (
+            <View
+              testID="working-line"
+              role="status"
+              accessible
+              accessibilityLabel={line.announce}
+              class="h-5 flex-row items-center gap-2 text-[13px] leading-5 text-weak"
+            >
+              <View testID="working-dot" style={{ opacity: pulse }} class="mx-px size-1.5 shrink-0 rounded-[3px] bg-step" />
+              <Text testID="working-word" class="shrink-0 text-mid">
+                {line.word}
+              </Text>
+              {line.object === undefined ? null : (
+                <Text testID="working-object" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
+                  {line.object}
+                </Text>
+              )}
+              {line.time === undefined ? null : (
+                <Text testID="working-time" class="shrink-0 tabular-nums text-weak">
+                  {line.time}
+                </Text>
+              )}
+            </View>
+          );
+        }}
+      </View>
+    </View>
+  );
+}
+
+/**
  * The chat foot slot (one place for message composer or future docked question):
  * a raised card (`lift` with its shadow, radius 20); clicking anywhere focuses
  * the input; the send button is round, grey while the field is empty and quiet
@@ -862,7 +927,7 @@ export function ChatPage(props: ChatPageProps) {
                 <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
-                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} />}
+                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} asking={now !== undefined && now.questions.length > 0} />}
                 {task === undefined ? null : (
                   <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}
@@ -929,7 +994,7 @@ export function ChatPage(props: ChatPageProps) {
                     </View>
                     {task === undefined ? null : (
                       <View testID="task">
-                        <StateLine task={task} {...(check === undefined ? {} : { check })} />
+                        <StateLine task={task} {...(check === undefined ? {} : { check })} asking={now.questions.length > 0} />
                         {() => {
                           const note = controls.noticeContent();
                           return note === null ? null : <View class="mt-[26px]">{note}</View>;
@@ -976,6 +1041,22 @@ export function ChatPage(props: ChatPageProps) {
           );
         }}
       </View>
+      {() => {
+        const now = view();
+        if (now === undefined || failure() !== undefined) return null;
+        if (now.task !== undefined && now.task.state === "working") {
+          return (
+            <WorkingLineView
+              task={now.task}
+              steps={now.steps}
+              output={now.output}
+              {...(detail() === undefined ? {} : { detail: detail() })}
+              asking={now.questions.length > 0}
+            />
+          );
+        }
+        return null;
+      }}
       {() => {
         const now = view();
         if (now === undefined || failure() !== undefined) return null;

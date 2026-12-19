@@ -130,6 +130,12 @@ export const WORDS = {
   refused: "refused",
   thinking: "Thinking",
 
+  // ADR 0002 D2: the working line's action words (owner, 2026-12-19).
+  reading: "Reading",
+  searching: "Searching",
+  editing: "Editing",
+  running: "Running",
+
   // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
   theme: "Theme",

@@ -45,6 +45,15 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
   return ORDER.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
 }
 
+/**
+ * Whether the current step bar pulses: a task that is working and not waiting
+ * for the person (an open question). Queued, pending, failed, done and closed
+ * tasks do not move.
+ */
+export function barPulses(task: Pick<TaskSummary, "state" | "step">, options: { readonly asking?: boolean } = {}): boolean {
+  return task.state === "working" && options.asking !== true;
+}
+
 /** The model's short name: the part after its last slash, or empty when absent. */
 export function shortModel(model: string | undefined): string {
   if (model === undefined || model === "") return "";

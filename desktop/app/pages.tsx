@@ -255,7 +255,8 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-16) border border-edge bg-sheet p-1.5 shadow-lg"
+      popupClass="w-[176px] rounded-(--radius-16) bg-sheet p-1.5"
+      popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
@@ -474,11 +475,11 @@ export function useTaskControls(options: {
 }
 
 /** The line under a task title: step bars, state said once, and model at the right end. No id, no elapsed time. */
-export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult }) {
+export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
   const model = shortModel(props.task.model);
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
-      <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} />
+      <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
       <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-[13px] leading-[18px] text-weak line-clamp-1">
         {taskStateLine(props.task)}
       </Text>
@@ -991,7 +992,7 @@ function InboxTaskSheet(props: {
                 <View>
                   {() => {
                     const check = props.checkOf(task);
-                    return <StateLine task={task} {...(check === undefined ? {} : { check })} />;
+                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={item.kind === "question"} />;
                   }}
                 </View>
               )}
@@ -1174,7 +1175,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                                   const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
                                   return (
                                     <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                      <Steps task={task} {...(check === undefined ? {} : { check })} />
+                                      <Steps task={task} {...(check === undefined ? {} : { check })} asking={item.kind === "question"} />
                                       {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                                     </View>
                                   );
