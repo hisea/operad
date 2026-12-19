@@ -114,11 +114,11 @@ export function itemEntry(item: InboxItem): TrayEntry {
 /** A time span the way the menu says it: `45m`, `2h 5m`, `3d 4h`. */
 export function span(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return WORDS.timeUnit(minutes, "m");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
+  if (hours < 24) return minutes % 60 === 0 ? WORDS.timeUnit(hours, "h") : `${WORDS.timeUnit(hours, "h")} ${WORDS.timeUnit(minutes % 60, "m")}`;
   const days = Math.floor(hours / 24);
-  return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
+  return hours % 24 === 0 ? WORDS.timeUnit(days, "d") : `${WORDS.timeUnit(days, "d")} ${WORDS.timeUnit(hours % 24, "h")}`;
 }
 
 function percent(window: UsageWindow): number {
@@ -142,8 +142,7 @@ export function tightestOf(row: Usage): UsageWindow | undefined {
 /** One window in a line: `5h 60% left · resets in 2h 5m`. */
 export function windowLine(window: UsageWindow, now: number): string {
   const name = window.group === undefined ? window.label : `${window.label} ${window.group}`;
-  const reset = window.resetsAt === undefined ? "" : ` · ${WORDS.resetsIn} ${span(window.resetsAt - now)}`;
-  return `${name} ${percent(window)}% ${WORDS.left}${reset}`;
+  return WORDS.usageLine(name, percent(window), window.resetsAt === undefined ? undefined : span(window.resetsAt - now));
 }
 
 /** Why a row's numbers are not current, or undefined when they are. */
@@ -162,7 +161,7 @@ export function usageEntries(row: Usage, now: number): TrayEntry[] {
   const reason = staleLine(row);
   const details: TrayEntry[] = row.windows.map((window) => ({ type: "normal", label: windowLine(window, now), enabled: false }));
   if (row.checkedAt !== undefined) {
-    details.push({ type: "normal", label: `${WORDS.lastRead} ${span(now - row.checkedAt)} ${WORDS.ago}`, enabled: false });
+    details.push({ type: "normal", label: WORDS.readAgo(span(now - row.checkedAt)), enabled: false });
   }
   if (reason !== undefined) details.push({ type: "normal", label: reason, enabled: false });
   const entries: TrayEntry[] = [{ type: "normal", label: cut(label), ...(details.length === 0 ? { enabled: false } : { submenu: details }) }];
@@ -313,7 +312,8 @@ export class MenuBar {
     (this.options.log ?? console.log)(`menu bar: ${line}`);
   }
 
-  private show(): void {
+  /** Draws the menu again, as when the language changes. */
+  show(): void {
     const items = this.inbox === undefined ? [] : withoutReviews(this.inbox).items;
     const now = this.clock.now();
     this.options.port.setTitle(barTitle(items.length, this.usage));

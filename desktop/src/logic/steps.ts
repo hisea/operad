@@ -4,6 +4,7 @@
  * model's short name, the Tasks table's columns, and its groups by state.
  */
 import type { CheckResult, TaskState, TaskSummary } from "../api/operad-api";
+import { WORDS } from "./words";
 
 export type Bar = "done" | "now" | "todo" | "bad";
 
@@ -67,10 +68,10 @@ export function tasksTableColumns(availableWidth: number): { readonly showModel:
 /** The time since `then`, short: 2m, 1h, 3d (under a minute is 0m). */
 export function ago(now: number, then: number): string {
   const minutes = Math.max(0, Math.floor((now - then) / 60_000));
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return WORDS.timeUnit(minutes, "m");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return WORDS.timeUnit(hours, "h");
+  return WORDS.timeUnit(Math.floor(hours / 24), "d");
 }
 
 /** The Tasks table's order of groups. */

@@ -4,10 +4,17 @@ import { hexOf, type ResolvedTheme } from "./theme";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["theme"] as const;
+export const SECTIONS = ["language", "theme"] as const;
 export type Section = (typeof SECTIONS)[number];
 
-export const SECTION_WORDS: Readonly<Record<Section, string>> = { theme: WORDS.theme };
+export const SECTION_WORDS: Readonly<Record<Section, string>> = {
+  get language() {
+    return WORDS.language;
+  },
+  get theme() {
+    return WORDS.theme;
+  },
+};
 
 /** What a swatch draws, in its own theme's colours: its sheet, its ink and its accent. */
 export interface Swatch {

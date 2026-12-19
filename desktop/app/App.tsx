@@ -24,6 +24,7 @@ import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route 
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { TerminalPage } from "./terminal";
+import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
 
@@ -170,9 +171,9 @@ function ServerPage(props: { readonly alone?: boolean }) {
             </View>
             <Title text="operad" />
             <Text class="text-[15px] leading-6 text-mid">
-              {`${WORDS.pairRun} `}
-              <Text class="font-mono text-[13px] text-ink">{WORDS.pairCommand}</Text>
-              {` ${WORDS.pairHint}`}
+              {() =>
+                WORDS.pairLine.split("`").map((part, at) => (at % 2 === 1 ? <Text class="font-mono text-[13px] text-ink">{part}</Text> : part))
+              }
             </Text>
           </View>
           <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} placeholder="operad://pair?url=…" />
@@ -412,6 +413,7 @@ function Page(props: { readonly client: OperadClient }) {
 
 function Main() {
   void loadTheme();
+  void loadLanguage();
   applyTheme();
   void loadSidebar();
   void connect(async () => session.start(await mayAsk()));

@@ -222,10 +222,18 @@ function ListAndSheet(props: {
 }
 
 const ACTION_WORDS: Readonly<Record<TaskAction, string>> = {
-  done: WORDS.done,
-  runChecksAgain: WORDS.runChecksAgain,
-  moveToFront: WORDS.moveToFront,
-  close: WORDS.close,
+  get done() {
+    return WORDS.done;
+  },
+  get runChecksAgain() {
+    return WORDS.runChecksAgain;
+  },
+  get moveToFront() {
+    return WORDS.moveToFront;
+  },
+  get close() {
+    return WORDS.close;
+  },
 };
 
 /** The three-dot More menu (`⋯`) for secondary/destructive task actions. */
@@ -814,7 +822,7 @@ function TableRow(props: {
     onOpenRisk: (risk) => open(risk),
   });
   const subline = (): string | undefined => {
-    if (task.state === "done" || task.state === "closed") return `${ago(Date.now(), task.updatedAt)} ${WORDS.ago}`;
+    if (task.state === "done" || task.state === "closed") return WORDS.agoLine(ago(Date.now(), task.updatedAt));
     const note = taskNote(task);
     if (props.waitingText !== undefined) {
       return note === undefined || note === "" ? props.waitingText : `${note}, ${props.waitingText}`;

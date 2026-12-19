@@ -256,7 +256,14 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
 
 async function openApp(
   w: World,
-  options: { readonly width?: number; readonly colorScheme?: "light" | "dark"; readonly time?: number; readonly platform?: "macos" | "linux" | "windows" } = {},
+  options: {
+    readonly width?: number;
+    readonly colorScheme?: "light" | "dark";
+    readonly time?: number;
+    readonly platform?: "macos" | "linux" | "windows";
+    // The system's preferred languages, most preferred first.
+    readonly languages?: string[];
+  } = {},
 ) {
   const app = await open("./App.tsx", {
     platform: options.platform ?? "macos",
@@ -265,6 +272,7 @@ async function openApp(
     height: 800,
     colorScheme: options.colorScheme ?? "light",
     clock: options.time === undefined ? {} : { time: options.time },
+    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
     modules: {
       os: { homedir: () => HOME },
@@ -2608,8 +2616,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 8 sidebar buttons and the Theme item to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 12; i += 1) await app.keyboard.press("tab");
+  // Tab past the 8 sidebar buttons and the Language and Theme items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 13; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.selected).toBe(true);
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -2628,4 +2636,130 @@ test("a chosen theme that is missing or refused: the built-in one shows in use, 
   expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
   expect(app.shows("id:swatch:light:dim")).toBe(false);
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
+});
+
+function speaking(language: unknown): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...(language === undefined ? {} : { language }) }));
+  return w;
+}
+
+test("language: the system's Simplified Chinese gives the Chinese words; Traditional Chinese and any other give English", async () => {
+  for (const [languages, nav] of [
+    [["zh-CN"], "收件箱"],
+    [["zh-Hans-SG", "en-US"], "收件箱"],
+    [["zh"], "收件箱"],
+    [["zh-TW"], "Inbox"],
+    [["zh-Hant-HK"], "Inbox"],
+    [["fr-FR", "zh-CN"], "Inbox"],
+    [["en-US"], "Inbox"],
+  ] as const) {
+    const app = await openApp(speaking(undefined), { languages: [...languages] });
+    await app.waitFor("id:nav:inbox");
+    expect(app.shows(`id:nav:inbox >> text:${nav}`)).toBe(true);
+  }
+});
+
+test("language: a choice of English or Chinese in desktop.json wins over the system's", async () => {
+  const zh = await openApp(speaking("zh-Hans"), { languages: ["en-US"] });
+  await zh.waitFor("id:nav:inbox");
+  expect(zh.shows("id:nav:inbox >> text:收件箱")).toBe(true);
+  const en = await openApp(speaking("en"), { languages: ["zh-CN"] });
+  await en.waitFor("id:nav:inbox");
+  expect(en.shows("id:nav:inbox >> text:Inbox")).toBe(true);
+});
+
+test("language: a broken or unknown value falls back to following the system and the app starts", async () => {
+  for (const value of ["klingon", 3, null, ["en"]]) {
+    const app = await openApp(speaking(value), { languages: ["zh-CN"] });
+    await app.waitFor("id:nav:inbox");
+    expect(app.shows("id:nav:inbox >> text:收件箱")).toBe(true);
+  }
+  const w = running();
+  w.files.set(SETTINGS, "{not json");
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.waitFor("id:nav:inbox");
+  expect(app.shows("id:nav:inbox >> text:Inbox")).toBe(true);
+});
+
+test("language: the Language section lists three choices, each named in its own language, and the page follows a choice at once", async () => {
+  const w = speaking(undefined);
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.press("id:nav:settings");
+  await app.press("id:section:language:item");
+  await app.waitFor("id:language:zh-Hans");
+  expect(app.shows("text:Follow the system")).toBe(true);
+  expect(app.shows("text:English")).toBe(true);
+  expect(app.shows("text:简体中文")).toBe(true);
+  expect(app.accessibility("id:language:system")?.selected).toBe(true);
+  await app.press("id:language:zh-Hans");
+  await app.waitFor("text:跟随系统");
+  expect(app.shows("text:English")).toBe(true);
+  expect(app.shows("text:简体中文")).toBe(true);
+  expect(app.shows("text:设置")).toBe(true);
+  expect(app.shows("text:收件箱")).toBe(true);
+  expect(app.shows("text:Settings")).toBe(false);
+  expect(app.accessibility("id:language:zh-Hans")?.selected).toBe(true);
+  expect(app.accessibility("id:language:system")?.selected).toBe(false);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], language: "zh-Hans" });
+  await app.press("id:language:en");
+  await app.waitFor("text:Follow the system");
+  expect(app.shows("text:Inbox")).toBe(true);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "en");
+  await app.press("id:language:system");
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "system");
+  expect(app.shows("text:Follow the system")).toBe(true);
+  // The system's language changes while the app follows it.
+  await app.setLocaleSettings({ languages: ["zh-CN"] });
+  await app.waitFor("text:跟随系统");
+});
+
+test("language: a language row has its name as its accessible name and is chosen from the keyboard", async () => {
+  const w = speaking(undefined);
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.press("id:nav:settings");
+  await app.press("id:section:language:item");
+  await app.waitFor("id:language:system");
+  expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
+  expect(app.accessibility("id:language:en")?.label).toBe("English");
+  expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
+  // Tab past the 8 sidebar buttons and the two list items to the first row (the 11th stop), then two on to Chinese.
+  for (let i = 0; i < 13; i += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.accessibility("id:language:zh-Hans")?.selected).toBe(true);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
+});
+
+test("language: the pages, the task actions and the menu bar follow the language", async () => {
+  const w = speaking("zh-Hans");
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { reason: "Waiting for acceptance" }) }];
+  w.usage = [CLAUDE];
+  const app = await openApp(w);
+  await app.waitFor("id:done:t1");
+  expect(app.shows("id:done:t1 >> text:完成")).toBe(true);
+  await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("打开 operad"));
+  const menu = labels(w.menus.at(-1) ?? []);
+  expect(menu).toContain("收件箱 (1)");
+  expect(menu).toContain("退出 operad");
+  expect(menu).toContain("Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 20% 剩余");
+  // A change of language draws the menu again.
+  await app.press("id:nav:settings");
+  await app.press("id:section:language:item");
+  await app.press("id:language:en");
+  await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("Open operad"));
+  expect(labels(w.menus.at(-1) ?? [])).toContain("Inbox (1)");
+});
+
+test("language: the pairing line is one sentence in each language", async () => {
+  for (const [languages, line] of [
+    [["en-US"], "Run operad pair on the computer with the server, then paste its link here."],
+    [["zh-CN"], "在运行服务器的电脑上执行 operad pair，然后把链接粘贴到这里。"],
+  ] as const) {
+    const w = world();
+    w.answer = "no";
+    const app = await openApp(w, { languages: [...languages] });
+    await app.waitFor("id:pair-link");
+    expect(app.shows(`text:${line}`)).toBe(true);
+  }
 });

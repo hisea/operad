@@ -9,16 +9,19 @@ import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
 import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { Choice } from "../src/logic/host";
+import type { LanguageChoice } from "../src/logic/language";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import {
   askedOf,
   choiceOf,
+  languageChoiceOf,
   settingsFileIn,
   settingsFolderOf,
   sidebarClosedOf,
   withAsked,
   withChoice,
+  withLanguageChoice,
   withSidebarClosed,
   withThemeChoice,
 } from "../src/logic/settings";
@@ -144,3 +147,13 @@ export const sessionPorts: SessionPorts = {
   local,
   fetch: (url, init) => fetch(url, init),
 };
+
+/** The language chosen in `desktop.json`; `system` when it holds none. */
+export async function readLanguageChoice(): Promise<LanguageChoice> {
+  return languageChoiceOf(await readSettings());
+}
+
+/** Persists the language choice in `desktop.json`, keeping every other key. */
+export async function writeLanguageChoice(choice: LanguageChoice): Promise<void> {
+  await updateSettings((current) => withLanguageChoice(current, choice));
+}

@@ -3,16 +3,18 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
+import type { LanguageChoice } from "../src/logic/language";
 import { notUsedLine, SECTION_WORDS, SECTIONS, type Section, type Swatch } from "../src/logic/settingspage";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
+import { chooseLanguage, languageChoice } from "./language";
 import { BackButton, isNarrow } from "./pages";
 import { shadow } from "./raised";
 import { chooseTheme, currentTheme, themeRow, themeSwatches } from "./theme";
-import { Sheet, Toolbar } from "./ui";
+import { Icon, Sheet, Toolbar } from "./ui";
 
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
@@ -100,8 +102,51 @@ function ThemeSection() {
   );
 }
 
+/** A language's name is written in itself, in both languages. */
+function languageName(choice: LanguageChoice): string {
+  if (choice === "system") return WORDS.followSystem;
+  return choice === "en" ? WORDS.english : WORDS.simplifiedChinese;
+}
+
+const LANGUAGE_ROWS: readonly LanguageChoice[] = ["system", "en", "zh-Hans"];
+
+/** The Language section: three rows, one chosen, as radios of one group. */
+function LanguageSection() {
+  return (
+    <View testID="section:language">
+      <Heading text={WORDS.language} />
+      <View
+        role="radiogroup"
+        accessibilityLabel={WORDS.language}
+        testID="language-rows"
+        style={{ boxShadow: shadow("lift") }}
+        class="rounded-(--radius-16) bg-lift px-4 py-0.5"
+      >
+        {() =>
+          LANGUAGE_ROWS.map((choice, at) => {
+            const on = languageChoice() === choice;
+            return (
+          <BaseButton
+            testID={`language:${choice}`}
+            role="radio"
+            selected={on}
+            accessibilityLabel={languageName(choice)}
+            onPress={() => void chooseLanguage(choice)}
+            class={`min-h-11 w-full flex-row items-center gap-3 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
+          >
+            <Text class="flex-1 text-[14.5px] leading-5 text-ink">{languageName(choice)}</Text>
+            {on ? <Icon name="check" color={token("now")} /> : null}
+          </BaseButton>
+            );
+          })
+        }
+      </View>
+    </View>
+  );
+}
+
 function SectionBody(props: { readonly section: Section }) {
-  return <SectionColumn>{props.section === "theme" ? <ThemeSection /> : null}</SectionColumn>;
+  return <SectionColumn>{props.section === "theme" ? <ThemeSection /> : <LanguageSection />}</SectionColumn>;
 }
 
 /** The list of sections: the chosen one is a raised pill. */
