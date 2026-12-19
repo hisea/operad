@@ -1,6 +1,7 @@
 /** Person links of a chain: it waits for the person, holding no place, with real git. */
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   chainWorld,
@@ -266,6 +267,37 @@ describe("an approval no longer holds", () => {
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
       w.accept(task.id);
       await w.done(task.id);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+describe("a server killed while the chain waits for the person", () => {
+  test("still waits after the restart, and nothing runs", async () => {
+    const root = await tempRoot();
+    makeChainProject(root, { chain: ["code", "look", "check"], person: ["look"] });
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "..", "fixtures", "chain-person-child.ts"), root],
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    try {
+      await waitForFile(join(root, "reached"));
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
+    }
+    const id = readFileSync(join(root, "reached"), "utf8");
+    const w = openChainWorld(root);
+    try {
+      await w.runner.sweepEnded();
+      expect(w.task(id)).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(w.links(id)).toEqual(["1 code passed", "2 look open"]);
+      expect(w.adapter.sessions).toHaveLength(0);
+      w.accept(id);
+      await w.reach(id, (item) => item.state === "pending" && item.links?.length === 3);
+      expect(w.links(id)).toEqual(["1 code passed", "2 look passed", "3 check passed"]);
     } finally {
       await w.close();
     }
