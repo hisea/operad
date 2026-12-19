@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { builtInThemes } from "../../src/logic/builtin-themes";
 import { withThemeChoice } from "../../src/logic/settings";
 import { notUsedLine, swatchesOf } from "../../src/logic/settingspage";
@@ -38,5 +40,26 @@ describe("notUsedLine", () => {
   test("drops the file name and keeps the reason", () => {
     expect(notUsedLine("dim.tokens: weak on ground is 2.10:1, below 4.5:1")).toBe("Not used: weak on ground is 2.10:1, below 4.5:1");
     expect(notUsedLine("x.tokens: there is no such theme")).toBe("Not used: there is no such theme");
+  });
+});
+
+describe("the swatches against the boards", () => {
+  // The Settings board draws one swatch for each built-in theme: its sheet, its ink bar and its accent bar.
+  const board = readFileSync(join(import.meta.dir, "..", "..", "design", "boards", "Settings.dc.html"), "utf8");
+  const drawn = [...board.matchAll(/<span style="width:100%;height:52px;border-radius:8px;background:(#[0-9A-Fa-f]{6});[^>]*><span style="[^"]*background:(#[0-9A-Fa-f]{6})"><\/span><span style="[^"]*background:(#[0-9A-Fa-f]{6})"><\/span><\/span>([^<]*)</g)].map((match) => ({
+    sheet: `${(match[1] ?? "").toLowerCase()}ff`,
+    ink: `${(match[2] ?? "").toLowerCase()}ff`,
+    accent: `${(match[3] ?? "").toLowerCase()}ff`,
+    name: match[4] ?? "",
+  }));
+
+  test("each of the four built-in swatches has the board's sheet, ink and accent (the theme's step colour)", () => {
+    const swatches = swatchesOf(loadThemes(builtInThemes(), new Map()).themes);
+    expect(swatches.map((swatch) => swatch.name)).toEqual(["Light", "Dark", "Paper", "Paper dark"]);
+    for (const swatch of swatches) {
+      const same = drawn.find((item) => item.name === swatch.name);
+      expect(same, swatch.name).toBeDefined();
+      expect([swatch.sheet, swatch.ink, swatch.step], swatch.name).toEqual([same?.sheet ?? "", same?.ink ?? "", same?.accent ?? ""]);
+    }
   });
 });

@@ -93,7 +93,7 @@ describe("the raised look's tokens", () => {
     for (const id of BUILT_IN_IDS) {
       const theme = themes.get(id);
       expect(theme?.surface).toEqual({ lift: BOARD[id].lift, well: BOARD[id].well });
-      expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish });
+      expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish, soft: `${BOARD[id].liftsh},0 6px 20px rgba(20,20,30,.05)` });
       expect(theme?.radius["20"]).toBe(20);
       expect([theme?.radius["12"], theme?.radius["16"]]).toEqual([12, 16]);
     }

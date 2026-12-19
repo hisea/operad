@@ -37,3 +37,39 @@ export function readPairing(input: PairInput): Pairing {
   if (token === "") throw new Error("pairing needs a token");
   return { url: normalizeAddress(input.address ?? ""), token };
 }
+
+/** What the Pair page's three fields hold. */
+export interface PairFields {
+  readonly link: string;
+  readonly address: string;
+  readonly token: string;
+}
+
+/**
+ * What the one Pair button sends: with text in the pairing link field, the link, whatever
+ * else is filled; with that field empty, the address and the token when both have text;
+ * otherwise nothing, and the button cannot be pressed.
+ */
+export function pairInputOf(fields: PairFields): PairInput | undefined {
+  if (fields.link.trim() !== "") return { link: fields.link };
+  if (fields.address.trim() !== "" && fields.token.trim() !== "") return { address: fields.address, token: fields.token };
+  return undefined;
+}
+
+/** The tokens an input holds: the token field's, and the link's own. */
+export function tokensOf(input: PairInput): readonly string[] {
+  const found: string[] = [];
+  const token = input.token?.trim() ?? "";
+  if (token !== "") found.push(token);
+  const link = input.link?.trim() ?? "";
+  if (link.startsWith("operad://pair?")) {
+    const inLink = new URLSearchParams(link.slice("operad://pair?".length)).get("token")?.trim() ?? "";
+    if (inLink !== "") found.push(inLink);
+  }
+  return found;
+}
+
+/** A message with every one of the tokens left out of it: an error line never carries a token. */
+export function withoutTokens(message: string, tokens: readonly string[]): string {
+  return tokens.reduce((line, token) => line.split(token).join("…"), message);
+}

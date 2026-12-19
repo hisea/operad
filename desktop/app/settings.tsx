@@ -55,7 +55,7 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
         class="h-[52px] w-full flex-row items-end gap-1 rounded-(--radius-8) p-2"
       >
         <View style={{ backgroundColor: swatch.ink }} class="h-1 w-[18px] rounded-(--radius-2)" />
-        <View style={{ backgroundColor: swatch.now }} class="h-1 w-[18px] rounded-(--radius-2)" />
+        <View style={{ backgroundColor: swatch.step }} class="h-1 w-[18px] rounded-(--radius-2)" />
       </View>
       <Text class={`text-xs leading-4 ${on ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
     </BaseButton>

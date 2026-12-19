@@ -91,8 +91,37 @@ export function senderLabel(message: Message, view: ChatView, ownerName?: string
   const kind = speakerKindOf(message);
   if (kind === "note" || kind === "person") return undefined;
   if (kind === "server") return "operad";
-  if (kind === "session") return ownerName ?? view.task?.owner.id ?? view.owner;
+  if (kind === "session") return message.sender?.id === undefined ? undefined : (ownerName ?? view.task?.owner.id ?? view.owner);
   return view.agent ?? WORDS.agent;
+}
+
+/**
+ * The messages a task shows before it has a chat of its own: its instructions as the chat
+ * will hold them once the task starts, each with its sender, so a queued task looks as it
+ * will after it starts. A server that does not send who wrote them (an older one) gives a
+ * session message without a name: the person's bubble is only for what the person wrote.
+ */
+export function instructionMessages(detail: Pick<TaskDetail, "instructions" | "instructionMessages" | "createdAt">): readonly Message[] {
+  const given = detail.instructionMessages;
+  if (given !== undefined) {
+    return given.map((item, index) => ({
+      id: `instruction:${index}`,
+      from: item.from,
+      text: item.text,
+      ...(item.added === undefined ? {} : { added: item.added }),
+      ...(item.sender === undefined ? {} : { sender: item.sender }),
+      attachments: [],
+      time: item.time,
+    }));
+  }
+  return detail.instructions.map((text, index) => ({
+    id: `instruction:${index}`,
+    from: "person",
+    text,
+    sender: { type: "session" },
+    attachments: [],
+    time: detail.createdAt,
+  }));
 }
 
 /** The single-letter mark shown in the circle before an agent's name. */

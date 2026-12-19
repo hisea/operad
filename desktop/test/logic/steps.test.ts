@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, checksFailed, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
+import { ago, checkDuration, checksFailed, formatDuration, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -92,4 +92,32 @@ test("Tasks filters put Active first and exclude Done and Closed from Active", (
   expect(filterTasks(all, "done").map((one) => one.id)).toEqual(["d"]);
   expect(filterTasks(all, "closed").map((one) => one.id)).toEqual(["c"]);
   expect(filterTasks([task("d", "done"), task("c", "closed")], "active")).toEqual([]);
+});
+
+test("formatDuration is short: seconds, minutes and seconds, hours and minutes", () => {
+  expect(formatDuration(0)).toBe("0s");
+  expect(formatDuration(48_000)).toBe("48s");
+  expect(formatDuration(228_000)).toBe("3m 48s");
+  expect(formatDuration(3_720_000)).toBe("1h 2m");
+});
+
+test("checkDuration is the latest finished check link's length, and nothing when the detail cannot say", () => {
+  const link = (number: number, kind: string, startedAt: number, endedAt?: number) => ({
+    number,
+    kind,
+    state: "passed",
+    startedAt,
+    ...(endedAt === undefined ? {} : { endedAt }),
+  });
+  const links = [link(1, "code", 0, 10_000), link(2, "check", 20_000, 80_000), link(3, "code", 90_000, 100_000), link(4, "check", 110_000, 338_000), link(5, "check", 400_000)];
+  // The latest check that ended is link 4 (3m 48s); link 5 is still running.
+  expect(checkDuration({ links })).toBe("3m 48s");
+  // A task opened before links existed: nothing is guessed.
+  expect(checkDuration({})).toBeUndefined();
+  expect(checkDuration(undefined)).toBeUndefined();
+  expect(checkDuration({ links: [link(1, "code", 0, 10_000)] })).toBeUndefined();
+  expect(checkDuration({ links: [link(1, "check", 50, 10)] })).toBeUndefined();
+  // The check link's kind is the chain's command link.
+  const chain = [{ kind: "tests", doer: "exec", changes: false, reviews: false }];
+  expect(checkDuration({ chain, links: [link(1, "tests", 0, 5_000), link(2, "check", 0, 9_000)] })).toBe("5s");
 });
