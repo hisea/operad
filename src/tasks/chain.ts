@@ -363,8 +363,3 @@ export function openingChain(
   if (!chainEqual(expanded, generated)) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
   return expanded;
 }
-
-/** Aliases for the chain expansion. */
-export const taskChain = expandChain;
-export const expandTaskChain = expandChain;
-export const chainForTask = expandChain;

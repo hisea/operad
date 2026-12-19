@@ -263,9 +263,3 @@ export function personLinkApprovesMerge(
   const link = chain[position];
   return link !== undefined && link.doer === "person" && position === chain.length - 1;
 }
-
-/** Aliases for the pure chain rules. */
-export const returnTargetForFailure = failureReturnTarget;
-export const returnTargetForPersonReply = personReplyReturnTarget;
-export const linksRunAgain = linksRunAgainAfterReturn;
-export const isPersonLinkLast = personLinkApprovesMerge;
