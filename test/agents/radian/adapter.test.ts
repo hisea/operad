@@ -19,7 +19,6 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
-  waitUntil,
   type ManualClock,
 } from "../support.ts";
 
@@ -504,7 +503,7 @@ describe("the radian adapter", () => {
     const running = runSession(session);
     await waitForFile(env.marker);
     expect(await session.sendMessage("change direction")).toBe(true);
-    await waitUntil(() => env.recordOf().steers.length === 1);
+    expect(env.recordOf().steers).toHaveLength(1);
     writeFileSync(env.release, "go");
     const { end } = await running;
     expect(end.reason).toBe("done");
