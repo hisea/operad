@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
-import { WINDOWS_NO_JOB_NOTICE, type JobHandle, type JobKernel } from "../../src/platform/index.ts";
+import { listEnvCarriers, WINDOWS_NO_JOB_NOTICE, type JobHandle, type JobKernel } from "../../src/platform/index.ts";
 import { createWorkerProcessSession, type WorkerProcessProgram } from "../../src/agents/worker/process-session.ts";
-import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForPid } from "../support.ts";
+import { alive, checkedPid, cleanupTempRoots, endEnvCarriers, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -82,6 +82,22 @@ async function runCollect(session: AgentSession): Promise<{
   return { events, end };
 }
 
+async function stopWorkerSession(
+  session: AgentSession,
+  running: Promise<unknown>,
+  workerPid?: number,
+): Promise<void> {
+  await session.stop();
+  await running;
+  if (workerPid !== undefined && alive(workerPid)) {
+    try {
+      process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
 describe("the Windows worker process path", () => {
   test("runs the worker in a job and stops it after the stop line and grace period", async () => {
     const root = await tempRoot();
@@ -110,8 +126,7 @@ describe("the Windows worker process path", () => {
       expect(job?.terminated).toBe(true);
       expect(job?.closed).toBe(true);
     } finally {
-      await session.stop();
-      await running;
+      await stopWorkerSession(session, running);
     }
   }, 20_000);
 
@@ -133,12 +148,13 @@ describe("the Windows worker process path", () => {
         jobKernel: kernel,
         launcherPath: FAKE_LAUNCHER,
       });
+      const running = runCollect(session);
       try {
-        const { end } = await runCollect(session);
+        const { end } = await running;
         expect(end.reason).toBe("done");
         expect(messages).toContain(WINDOWS_NO_JOB_NOTICE);
       } finally {
-        await session.stop();
+        await stopWorkerSession(session, running);
       }
     } finally {
       console.error = previous;
@@ -173,15 +189,43 @@ describe("the Windows worker process path", () => {
       expect(job?.terminated).toBe(true);
       expect(job?.closed).toBe(true);
     } finally {
-      await session.stop();
-      await running;
-      if (workerPid !== undefined) {
-        try {
-          process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await stopWorkerSession(session, running, workerPid);
     }
   }, 20_000);
 });
+
+test("stopping a worker session from a failed test ends its worker and launcher", async () => {
+  const root = await tempRoot();
+  const marker = join(root, "worker.pid");
+  const kernel = new FakeKernel();
+  const session = createWorkerProcessSession({
+    agent: "pi",
+    input: { cwd: process.cwd(), prompt: "hello", access: {} },
+    cwd: process.cwd(),
+    env: { OPERAD_TEST_ROOT: root },
+    workerProgram: program("win-ignore", marker),
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    warn: () => undefined,
+  });
+  const running = runCollect(session);
+  let workerPid: number | undefined;
+  try {
+    workerPid = await waitForPid(marker);
+    expect(await listEnvCarriers("OPERAD_TEST_ROOT", root)).not.toEqual([]);
+    await stopWorkerSession(session, running, workerPid);
+    await waitForGone(workerPid, 3_000);
+    expect(await listEnvCarriers("OPERAD_TEST_ROOT", root)).toEqual([]);
+  } finally {
+    await stopWorkerSession(session, running, workerPid).catch(() => undefined);
+    if (workerPid !== undefined && alive(workerPid)) {
+      try {
+        process.kill(workerPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    await endEnvCarriers("OPERAD_TEST_ROOT", root);
+  }
+}, 20_000);

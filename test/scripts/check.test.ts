@@ -845,6 +845,37 @@ describe("the run's leftover processes", () => {
     }
   });
 
+  test("ignores a row whose pid was reused with another start time", async () => {
+    const root = tempRootSync();
+    const marker = join(root, "child");
+    const child = waiter(marker, {});
+    const pid = checkedPid(child.pid, "the child pid");
+    const reusedStart = Math.floor(Date.now() / 1000) + 100;
+    const guard = new RunProcessGuard(undefined, {
+      table: async () => [
+        {
+          pid,
+          ppid: 1,
+          pgid: pid,
+          startSec: reusedStart,
+          command: "reused process",
+        },
+      ],
+    });
+    try {
+      await waitForFile(marker);
+      guard.track(pid);
+      const found = await guard.findLeftovers();
+      expect(found).toEqual([]);
+    } finally {
+      guard.finish();
+      if (alive(pid)) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
   test("follows a shell whose environment macOS withholds", async () => {
     const root = tempRootSync();
     const guard = new RunProcessGuard();

@@ -43,8 +43,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readProcessTable, StepTracker, type ProcessRow } from "../src/platform/index.ts";
-import { createProcessWatch } from "../src/platform/process-watch.ts";
+import { parseStart, readProcessTable, type ProcessRow } from "../src/platform/index.ts";
+import {
+  createProcessWatch,
+  type ProcessWatch,
+} from "../src/platform/process-watch.ts";
 import {
   CHECK_RUN_ENV,
   CHECK_TEST_FILE_ENV,
@@ -587,42 +590,251 @@ function protectedPids(rows: readonly ProcessRow[]): Set<number> {
   return kept;
 }
 
+/** A root's full identity: its pid and the second it started. */
+interface RootRecord {
+  readonly startSec: number;
+  goneSec: number | undefined;
+}
+
+interface LeaderRecord {
+  readonly startSec: number;
+  goneSec: number | undefined;
+}
+
+const TRACK_MS = 200;
+const WATCH_MS = 2;
+
+function unrefTimer(timer: unknown): void {
+  if (typeof timer === "object" && timer !== null && "unref" in timer) {
+    (timer as { unref(): void }).unref();
+  }
+}
+
+function processStartSec(pid: number): number | undefined {
+  try {
+    const result = Bun.spawnSync(["ps", "-ww", "-o", "lstart=", "-p", String(pid)], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
+    });
+    if (result.exitCode !== 0) return undefined;
+    const text = result.stdout.toString().trim();
+    if (text.length === 0) return undefined;
+    const value = parseStart(text);
+    return Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Follows the descendants of roots this run started. A root is kept by its
+ * full identity (pid and start time), never by a bare pid: a row with the same
+ * pid but another start time is someone else after a pid reuse, and is ignored.
+ */
+class IdentityTracker {
+  private readonly roots = new Map<number, RootRecord>();
+  private readonly seen = new Map<string, ProcessRow>();
+  private readonly leaders = new Map<number, LeaderRecord>();
+  private readonly watcher: ProcessWatch | undefined;
+  private readonly now = (): number => Math.floor(Date.now() / 1000);
+  private readonly uid: number | undefined = process.getuid?.();
+  private timer: unknown;
+  private quick: unknown;
+  private stopped = false;
+  private polling: Promise<void> = Promise.resolve();
+
+  constructor() {
+    this.watcher = createProcessWatch();
+  }
+
+  addRoot(pid: number): void {
+    const info = this.watcher?.info(pid);
+    const startSec =
+      info !== undefined && info.uid === this.uid ? info.startSec : processStartSec(pid);
+    if (startSec === undefined) {
+      // The child was gone before its identity could be read: never accept a
+      // later process that gets its pid.
+      this.roots.set(pid, { startSec: Number.NaN, goneSec: this.now() });
+      return;
+    }
+    this.roots.set(pid, { startSec, goneSec: undefined });
+    if (info !== undefined) this.remember(info);
+    this.follow(pid);
+  }
+
+  has(row: ProcessRow): boolean {
+    if (this.seen.has(identityOf(row))) return true;
+    const leader = this.leaders.get(row.pgid);
+    if (leader === undefined || row.pgid <= 1) return false;
+    return (
+      row.startSec >= leader.startSec &&
+      (leader.goneSec === undefined || row.startSec <= leader.goneSec)
+    );
+  }
+
+  private rootMatches(row: ProcessRow): boolean {
+    const root = this.roots.get(row.pid);
+    if (root === undefined || !Number.isFinite(root.startSec)) return false;
+    if (root.goneSec !== undefined) return false;
+    return row.startSec === root.startSec;
+  }
+
+  private remember(row: {
+    readonly pid: number;
+    readonly ppid: number;
+    readonly pgid: number;
+    readonly startSec: number;
+    readonly command?: string | undefined;
+  }): boolean {
+    const id = identityOf(row);
+    if (this.seen.has(id)) return false;
+    this.seen.set(id, {
+      pid: row.pid,
+      ppid: row.ppid,
+      pgid: row.pgid,
+      startSec: row.startSec,
+      command: row.command ?? "",
+    });
+    if (row.pid === row.pgid && !this.leaders.has(row.pgid)) {
+      this.leaders.set(row.pgid, { startSec: row.startSec, goneSec: undefined });
+    }
+    return true;
+  }
+
+  private follow(pid: number): void {
+    const watcher = this.watcher;
+    if (watcher === undefined) return;
+    if (!watcher.watch(pid)) return;
+    const own = watcher.info(pid);
+    if (own !== undefined && own.uid === this.uid) this.remember(own);
+    for (const kid of watcher.children(pid)) {
+      const info = watcher.info(kid);
+      if (info === undefined || info.uid !== this.uid) continue;
+      if (this.remember(info)) this.follow(kid);
+    }
+  }
+
+  tick(): void {
+    const watcher = this.watcher;
+    if (watcher === undefined) return;
+    const { forked, exited } = watcher.drain();
+    for (const pid of forked) this.follow(pid);
+    for (const pid of exited) {
+      const leader = this.leaders.get(pid);
+      if (leader !== undefined && leader.goneSec === undefined) leader.goneSec = this.now();
+      const root = this.roots.get(pid);
+      if (root !== undefined && root.goneSec === undefined) root.goneSec = this.now();
+    }
+  }
+
+  observe(rows: readonly ProcessRow[]): void {
+    const present = new Set(rows.map(identityOf));
+    for (const [pgid, leader] of this.leaders) {
+      const alive = present.has(`${pgid}@${leader.startSec}`);
+      if (!alive && leader.goneSec === undefined) leader.goneSec = this.now();
+    }
+    for (const [pid, root] of this.roots) {
+      if (!Number.isFinite(root.startSec)) continue;
+      const alive = present.has(`${pid}@${root.startSec}`);
+      if (!alive && root.goneSec === undefined) root.goneSec = this.now();
+    }
+    const byPid = new Map(rows.map((row) => [row.pid, row]));
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const row of rows) {
+        if (this.seen.has(identityOf(row)) || row.pid === process.pid) continue;
+        const parent = byPid.get(row.ppid);
+        const below =
+          this.rootMatches(row) ||
+          (parent !== undefined && this.seen.has(identityOf(parent)));
+        if (below && this.remember(row)) grew = true;
+      }
+    }
+  }
+
+  poll(table: () => Promise<readonly ProcessRow[]>): Promise<void> {
+    this.polling = this.polling.then(async () => {
+      this.observe(await table());
+    });
+    return this.polling;
+  }
+
+  start(table: () => Promise<readonly ProcessRow[]>): void {
+    const again = (): void => {
+      if (this.stopped) return;
+      this.timer = globalThis.setTimeout(() => {
+        void this.poll(table).then(again, again);
+      }, TRACK_MS);
+      unrefTimer(this.timer);
+    };
+    if (this.watcher !== undefined) {
+      const quick = (): void => {
+        if (this.stopped) return;
+        this.tick();
+        this.quick = globalThis.setTimeout(quick, WATCH_MS);
+        unrefTimer(this.quick);
+      };
+      quick();
+    }
+    void this.poll(table);
+    again();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== undefined) globalThis.clearTimeout(this.timer as ReturnType<typeof setTimeout>);
+    if (this.quick !== undefined) globalThis.clearTimeout(this.quick as ReturnType<typeof setTimeout>);
+  }
+
+  finish(): void {
+    this.tick();
+    this.watcher?.close();
+  }
+}
+
+function identityOf(row: { readonly pid: number; readonly startSec: number }): string {
+  return `${row.pid}@${row.startSec}`;
+}
+
 /**
  * Follows the processes one run of the check started and proves which are its
  * own: its unique environment token, and the process trees and groups of the
  * children it started, which also covers Apple shells whose environment macOS
  * withholds. It never matches a process by name.
  */
+export interface RunProcessGuardOptions {
+  /** Replaces the process table, for a test. */
+  readonly table?: (() => Promise<readonly ProcessRow[]>) | undefined;
+}
+
 export class RunProcessGuard {
   readonly runId: string;
-  private readonly tracker: StepTracker;
+  private readonly tracker: IdentityTracker;
+  private readonly table: () => Promise<readonly ProcessRow[]>;
   private finished = false;
-  private sawChild = false;
 
-  constructor(runId: string = randomUUID()) {
+  constructor(runId: string = randomUUID(), options: RunProcessGuardOptions = {}) {
     this.runId = runId;
-    this.tracker = new StepTracker({ watcher: createProcessWatch() });
-    this.tracker.start();
+    this.table = options.table ?? readProcessTable;
+    this.tracker = new IdentityTracker();
+    this.tracker.start(this.table);
   }
 
-  /** Follows one child this run started. */
+  /** Follows one child this run started, by its pid and start time. */
   track(pid: number | undefined): void {
     if (pid === undefined || !Number.isInteger(pid) || pid <= 1) return;
-    this.sawChild = true;
     this.tracker.addRoot(pid);
-    void this.tracker.poll();
-  }
-
-  /** True once this run started a child. */
-  get started(): boolean {
-    return this.sawChild;
+    void this.tracker.poll(this.table);
   }
 
   /** The live processes this run can prove it started. */
   async findLeftovers(): Promise<readonly LeftoverProcess[]> {
     this.tracker.tick();
-    await this.tracker.poll();
-    const rows = await readProcessTable();
+    await this.tracker.poll(this.table);
+    const rows = await this.table();
     const carriers = await envCarriers(this.runId);
     const protectedSet = protectedPids(rows);
     const byPid = new Map(rows.map((row) => [row.pid, row]));
