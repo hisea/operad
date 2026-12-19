@@ -35,6 +35,7 @@ import type { Tasks } from "../tasks/types.ts";
 import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { lockPath, runFilePath, storePath } from "./home.ts";
+import { noteStartStep, startTotalLine, timeStartStep } from "./start-time.ts";
 
 /** How often the runner is asked to open due repeat runs. */
 const TICK_MS = 60_000;
@@ -194,6 +195,16 @@ function tickTimer(clock: ServeOptions["clock"], callback: () => void): () => vo
 export async function startServe(options: ServeOptions): Promise<RunningServe> {
   const { home } = options;
   const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
+  const now = clockFunction(options.clock) ?? Date.now;
+  const begun = now();
+  let reported = false;
+  const reportTotal = (): void => {
+    if (reported) return;
+    reported = true;
+    log(startTotalLine(now() - begun));
+  };
+  const time = <T>(name: string, run: () => T): T => timeStartStep(now, log, name, run);
+  const lockStarted = now();
   mkdirSync(home, { recursive: true });
 
   const held = Promise.withResolvers<void>();
@@ -222,7 +233,14 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         : new ServeAlreadyRunning(home),
     );
   });
-  await acquired.promise;
+  try {
+    await acquired.promise;
+  } catch (error) {
+    noteStartStep(log, "lock", now() - lockStarted);
+    reportTotal();
+    throw error;
+  }
+  noteStartStep(log, "lock", now() - lockStarted);
 
   const undo: (() => void | Promise<void>)[] = [];
   const unwind = async (): Promise<void> => {
@@ -241,19 +259,22 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
   };
 
   try {
-    const agents = await readAgentsSettings(home);
-    if (!agents.ok) throw new Error(agents.message);
-    const projects = await readHomeProjects(home);
-    if (!projects.ok) throw new Error(projects.message);
-    const homeBots = await readHomeBots(home);
-    if (!homeBots.ok) throw new Error(homeBots.message);
-    const tailnetSettings = await readTailnetSettings(home, options.tailnet?.machine);
-    if (!tailnetSettings.ok) throw new Error(tailnetSettings.message);
-
-    const listenSettings = await readListenSettings(home);
-    if (!listenSettings.ok) throw new Error(listenSettings.message);
-    const listening = checkListenAddresses(listenSettings.addresses, options.interfaces);
-    if (!listening.ok) throw new Error(listening.message);
+    const read = await time("settings files", async () => {
+      const agents = await readAgentsSettings(home);
+      if (!agents.ok) throw new Error(agents.message);
+      const projects = await readHomeProjects(home);
+      if (!projects.ok) throw new Error(projects.message);
+      const homeBots = await readHomeBots(home);
+      if (!homeBots.ok) throw new Error(homeBots.message);
+      const tailnetSettings = await readTailnetSettings(home, options.tailnet?.machine);
+      if (!tailnetSettings.ok) throw new Error(tailnetSettings.message);
+      const listenSettings = await readListenSettings(home);
+      if (!listenSettings.ok) throw new Error(listenSettings.message);
+      const listening = checkListenAddresses(listenSettings.addresses, options.interfaces);
+      if (!listening.ok) throw new Error(listening.message);
+      return { agents, projects, homeBots, tailnetSettings, listening };
+    });
+    const { agents, projects, homeBots, tailnetSettings, listening } = read;
 
     const ensureBriefs = (paths: readonly string[]): void => {
       for (const path of paths) {
@@ -264,116 +285,138 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         }
       }
     };
-    ensureBriefs(projects.projects.map((project) => project.path));
-
-    const store = openStore({ path: storePath(home) });
-    undo.push(() => store.close());
-    const bots = openBots({
-      store,
-      home,
-      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
+    time("briefs", () => {
+      ensureBriefs(projects.projects.map((project) => project.path));
     });
-    for (const bot of homeBots.bots) {
-      bots.apply({
-        name: bot.name,
-        folder: bot.folder,
-        agent: bot.agent,
-        ...(bot.model === undefined ? {} : { model: bot.model }),
-        ...(bot.effort === undefined ? {} : { effort: bot.effort }),
-        skillPaths: bot.skillPaths,
+
+    const store = time("store", () => openStore({ path: storePath(home) }));
+    undo.push(() => store.close());
+    const bots = time("bots", () => {
+      const opened = openBots({
+        store,
+        home,
+        ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
       });
-    }
+      for (const bot of homeBots.bots) {
+        opened.apply({
+          name: bot.name,
+          folder: bot.folder,
+          agent: bot.agent,
+          ...(bot.model === undefined ? {} : { model: bot.model }),
+          ...(bot.effort === undefined ? {} : { effort: bot.effort }),
+          skillPaths: bot.skillPaths,
+        });
+      }
+      return opened;
+    });
     const adaptersFor = (names: readonly string[], settings: typeof agents.settings) =>
       makeHomeAdapters(names, settings, home);
-    const adapters = adaptersFor(defaultAgentNames(agents.settings), agents.settings);
-    const runner = openRunner({
-      store,
-      adapters,
-      adaptersFor,
-      agents: agents.settings,
-      projects: projects.projects,
-      bots,
-      home,
-      attachmentsDir: join(home, "attachments"),
-      ...(options.clock === undefined ? {} : { clock: options.clock }),
-      log,
-    });
+    const adapters = time("agents", () =>
+      adaptersFor(defaultAgentNames(agents.settings), agents.settings),
+    );
+    const runner = time("tasks", () =>
+      openRunner({
+        store,
+        adapters,
+        adaptersFor,
+        agents: agents.settings,
+        projects: projects.projects,
+        bots,
+        home,
+        attachmentsDir: join(home, "attachments"),
+        ...(options.clock === undefined ? {} : { clock: options.clock }),
+        log,
+        timeStep: time,
+      }),
+    );
     undo.push(() => runner.stop());
-    undo.push(tickTimer(options.clock, () => runner.tick()));
-    const terminals = new Terminals({
-      projectFolder: (id) => runner.served.find((project) => project.id === id)?.projects.projectPath,
-      log,
-    });
+    undo.push(time("timers", () => tickTimer(options.clock, () => runner.tick())));
+    const terminals = time(
+      "terminals",
+      () =>
+        new Terminals({
+          projectFolder: (id) => runner.served.find((project) => project.id === id)?.projects.projectPath,
+          log,
+        }),
+    );
     undo.push(() => terminals.stop());
     const liveAgents = {
       get agents() {
         return runner.currentAgentsSettings().agents;
       },
     };
-    const mcp = startMcpServer({
-      store,
-      chats: runner.chats,
-      projects: runner.served,
-      port: options.port,
-      alsoListenOn: listening.addresses.slice(1),
-      ...(options.listen === undefined ? {} : { listen: options.listen }),
-      log,
-      resources: {
-        tasks: runner.tasks,
-        bots,
-        agents: liveAgents,
-        agentNames: defaultAgentNames(agents.settings),
-        readUsage: () =>
-          readAgentUsage({
-            settings: runner.currentAgentsSettings(),
-            home,
-            projects: runner.served.map((served) => served.projects),
-          }),
-        terminals,
-      },
-    });
+    const mcp = time("listen", () =>
+      startMcpServer({
+        store,
+        chats: runner.chats,
+        projects: runner.served,
+        port: options.port,
+        alsoListenOn: listening.addresses.slice(1),
+        ...(options.listen === undefined ? {} : { listen: options.listen }),
+        log,
+        resources: {
+          tasks: runner.tasks,
+          bots,
+          agents: liveAgents,
+          agentNames: defaultAgentNames(agents.settings),
+          readUsage: () =>
+            readAgentUsage({
+              settings: runner.currentAgentsSettings(),
+              home,
+              projects: runner.served.map((served) => served.projects),
+            }),
+          terminals,
+        },
+      }),
+    );
     undo.push(() => mcp.stop());
-    const telegram = await startTelegram({
-      home,
-      store,
-      chats: runner.chats,
-      tasks: runner.tasks,
-      log,
-      ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),
-      ...(options.telegram?.clock !== undefined
-        ? { clock: options.telegram.clock }
-        : clockFunction(options.clock) !== undefined
-          ? { clock: clockFunction(options.clock) }
-          : {}),
-      ...(options.telegram?.wait === undefined ? {} : { wait: options.telegram.wait }),
-      ...(options.telegram?.retry === undefined ? {} : { retry: options.telegram.retry }),
-    });
+    const telegram = await time("Telegram", () =>
+      startTelegram({
+        home,
+        store,
+        chats: runner.chats,
+        tasks: runner.tasks,
+        log,
+        ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),
+        ...(options.telegram?.clock !== undefined
+          ? { clock: options.telegram.clock }
+          : clockFunction(options.clock) !== undefined
+            ? { clock: clockFunction(options.clock) }
+            : {}),
+        ...(options.telegram?.wait === undefined ? {} : { wait: options.telegram.wait }),
+        ...(options.telegram?.retry === undefined ? {} : { retry: options.telegram.retry }),
+      }),
+    );
     undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
     const injected = options.tailnet;
-    const tailnet = await startTailnet({
-      home,
-      store,
-      settings: tailnetSettings.settings,
-      logger: {
-        write: async (text) => {
-          log(text.trimEnd());
-          return text;
+    const tailnet = await time("tailnet", () =>
+      startTailnet({
+        home,
+        store,
+        settings: tailnetSettings.settings,
+        logger: {
+          write: async (text) => {
+            log(text.trimEnd());
+            return text;
+          },
         },
-      },
-      target: async () => ({ target: { host: "127.0.0.1", port } }),
-      ...(injected?.binding === undefined ? {} : { binding: injected.binding }),
-      ...(injected?.clock === undefined ? {} : { clock: injected.clock }),
-      ...(injected?.machine === undefined ? {} : { machine: injected.machine }),
-      ...(injected?.readAuthKey === undefined ? {} : { readAuthKey: injected.readAuthKey }),
-      ...(injected?.watchOptions === undefined ? {} : { watchOptions: injected.watchOptions }),
-    });
+        target: async () => ({ target: { host: "127.0.0.1", port } }),
+        ...(injected?.binding === undefined ? {} : { binding: injected.binding }),
+        ...(injected?.clock === undefined ? {} : { clock: injected.clock }),
+        ...(injected?.machine === undefined ? {} : { machine: injected.machine }),
+        ...(injected?.readAuthKey === undefined ? {} : { readAuthKey: injected.readAuthKey }),
+        ...(injected?.watchOptions === undefined ? {} : { watchOptions: injected.watchOptions }),
+      }),
+    );
     undo.push(() => tailnet.stop());
-    const run: RunFile = { pid: process.pid, port, url: mcp.url };
-    writeJsonAtomicSync(runFilePath(home), run);
+    time("run file", () => {
+      const run: RunFile = { pid: process.pid, port, url: mcp.url };
+      writeJsonAtomicSync(runFilePath(home), run);
+    });
 
     let stopping: Promise<void> | undefined;
-    return {
+    const running: RunningServe = {
       url: mcp.url,
       port,
       origins: mcp.origins,
@@ -393,7 +436,10 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           }
         })()),
     };
+    reportTotal();
+    return running;
   } catch (error) {
+    reportTotal();
     await unwind();
     throw error;
   }
