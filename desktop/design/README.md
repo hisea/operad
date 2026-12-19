@@ -134,6 +134,10 @@ The owner's decisions after the raised look, each on the boards named.
   what it does it to, and the time. The words are approved: Thinking,
   Reading, Searching, Editing, Running, and Working when the agent does
   not say.
+- A task's id outside a chat is a small pill (`TaskId`): mono, radius 5,
+  a 6% `ink` tint, no steps. A click copies it and a check mark stands
+  before it for a second. In a chat the id chip keeps its steps and opens
+  the task.
 
 Copied from design system version 1797665664-8583 on 2026-12-19, with
 the column width at 760px as in version 1797699191-5f1b. On 2026-12-19
