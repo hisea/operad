@@ -33,6 +33,7 @@ import {
   checksWorkerNode,
   releaseCheckPlace,
 } from "./check-queue.ts";
+import { checksAddedSince, ranWhatIsAsked } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
@@ -248,21 +249,40 @@ function checkFailureText(reason: string, log: string): string {
 }
 
 /**
- * Whether the check link of a task's chain passed on just what the gate holds,
- * so the merge need not run it again. The fixed steps always run it again.
+ * Whether the check link of a task's chain passed on just what the gate holds
+ * and ran all that the settings ask for now, so the merge need not run it
+ * again. The fixed steps always run it again.
  */
-function passedOnThis(task: Task, context: MergeContext, gate: string): boolean {
+function passedOnThis(
+  task: Task,
+  context: MergeContext,
+  settings: ResolvedProjectSettings,
+  gate: string,
+): boolean {
   if (task.chainRun === undefined || task.checked !== task.head || context.store === undefined) {
     return false;
   }
   const record = readCheckRecord(context.store, context.projectPath, task.id);
   if (record?.passed !== true || record.revision !== task.head) return false;
+  if (!ranWhatIsAsked(record.plan, task, settings)) return false;
   const tree = treeOf(context.projectPath, record.commit);
   return tree !== undefined && tree === treeOf(gate, "HEAD");
 }
 
+/** The project's checks that a chain never ran, because they were added after its first check. */
+function addedChecks(
+  task: Task,
+  context: MergeContext,
+  settings: ResolvedProjectSettings,
+): readonly CheckCommand[] {
+  if (task.chainRun === undefined || context.store === undefined) return [];
+  const record = readCheckRecord(context.store, context.projectPath, task.id);
+  return checksAddedSince(record?.plan, task, settings);
+}
+
 function mergeCommands(
   entries: readonly MergeEntry[],
+  context: MergeContext,
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
   const commands: CheckCommand[] = [];
@@ -275,6 +295,7 @@ function mergeCommands(
   };
   for (const entry of entries) {
     for (const command of taskCheckDefinitions(entry.task, settings)) add(command);
+    for (const command of addedChecks(entry.task, context, settings)) add(command);
   }
   for (const command of settings.mergedCheck.commands) add(command);
   return commands;
@@ -511,8 +532,8 @@ async function attemptLand(
 
       // A task accepted past its checks is always alone and runs none.
       const unchecked = entries.some((entry) => skipsChecks(entry.task));
-      const unproven = entries.filter((entry) => !passedOnThis(entry.task, context, gate));
-      const checkCommands = unchecked ? [] : mergeCommands(unproven, resolved);
+      const unproven = entries.filter((entry) => !passedOnThis(entry.task, context, resolved, gate));
+      const checkCommands = unchecked ? [] : mergeCommands(unproven, context, resolved);
       // With every check already passed on this content, nothing is left to prepare for.
       const proven = unproven.length === 0 && checkCommands.length === 0;
       const prepareCommands = unchecked || proven ? [] : resolved.prepare;

@@ -5,6 +5,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { killProcessGroup, readProcessTable, type Clock } from "../platform/index.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { git, type GitResult } from "./git.ts";
@@ -146,6 +148,18 @@ export function filesExecMade(
   return new Set(
     store === undefined ? [] : readExecRun(store, projectPath, taskId)?.made,
   );
+}
+
+/**
+ * Removes the files exec runs made that are still not committed, so that git
+ * removes the work tree without being forced and still refuses anything else.
+ */
+export function removeFilesExecMade(tree: string, made: ReadonlySet<string>): void {
+  if (made.size === 0) return;
+  for (const file of untrackedFiles(tree)) {
+    // A name ending in a slash is a repository of its own, whose content git does not list.
+    if (made.has(file) && !file.endsWith("/")) rmSync(join(tree, file), { force: true });
+  }
 }
 
 /** Git's short status of a work tree: empty when all that is there was made by exec runs. */

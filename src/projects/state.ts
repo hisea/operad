@@ -2,6 +2,7 @@
 
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
+import { readCheckPlan, type CheckPlan } from "./check-plan.ts";
 
 /** The store object kind for the result of checking one task revision. */
 export const CHECK_RECORD_TYPE = "project-check";
@@ -30,6 +31,8 @@ export interface CheckRecord {
   readonly changedTree: boolean;
   readonly reason?: string | undefined;
   readonly log?: string | undefined;
+  /** What the check ran; a record from before this was kept has none. */
+  readonly plan?: CheckPlan | undefined;
   readonly at: number;
 }
 
@@ -81,6 +84,9 @@ export function saveCheckRecord(
     at: record.at,
     ...(record.reason === undefined ? {} : { reason: record.reason }),
     ...(record.log === undefined ? {} : { log: record.log }),
+    ...(record.plan === undefined
+      ? {}
+      : { plan: { ran: record.plan.ran, known: [...record.plan.known] } }),
   };
   store.put(
     CHECK_RECORD_TYPE,
@@ -119,6 +125,7 @@ export function readCheckRecord(
   if (typeof data["reason"] === "string") reason = data["reason"];
   let log: string | undefined;
   if (typeof data["log"] === "string") log = data["log"];
+  const plan = readCheckPlan(data["plan"]);
   const stored = isRecord(data) ? data : {};
   return {
     taskId: typeof stored["taskId"] === "string" ? stored["taskId"] : taskId,
@@ -130,6 +137,7 @@ export function readCheckRecord(
     changedTree,
     ...(reason === undefined ? {} : { reason }),
     ...(log === undefined ? {} : { log }),
+    ...(plan === undefined ? {} : { plan }),
     at,
   };
 }

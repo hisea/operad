@@ -67,6 +67,7 @@ import {
 } from "./check-queue.ts";
 import { execLogName, runExecLink } from "./exec-link.ts";
 import { linkOutput } from "./work.ts";
+import { checkPlanOf, type CheckPlan } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
@@ -89,6 +90,7 @@ import {
 import {
   claimCheckRun,
   isLatestCheckRun,
+  readCheckRecord,
   saveCheckRecord,
 } from "./state.ts";
 import {
@@ -236,6 +238,7 @@ export async function runProjectChecks(
     readonly changedTree?: boolean | undefined;
     readonly reason?: string | undefined;
     readonly log?: string | undefined;
+    readonly plan?: CheckPlan | undefined;
   }): void => {
     if (options.signal?.aborted === true) return;
     if (
@@ -254,6 +257,7 @@ export async function runProjectChecks(
       changedTree: record.changedTree === true,
       ...(record.reason === undefined ? {} : { reason: record.reason }),
       ...(record.log === undefined ? {} : { log: record.log }),
+      ...(record.plan === undefined ? {} : { plan: record.plan }),
       at: now(),
     });
   };
@@ -570,6 +574,11 @@ export async function runProjectChecks(
       changedTree,
       ...(outcome.passed ? {} : { reason: outcome.reason }),
       log: outcome.log,
+      plan: checkPlanOf(
+        task,
+        settings,
+        store === undefined ? undefined : readCheckRecord(store, options.projectPath, task.id)?.plan,
+      ),
     });
     return changedNothing ? { ...outcome, changed: false } : outcome;
   } finally {
