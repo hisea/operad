@@ -1594,3 +1594,5 @@ merge.
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
 | 261218-x4ge-M2 | src/store/sqlite.ts | started the follow watch even when follow was false | a watch with follow false replays facts without starting a directory watch or poll |
 | 261218-x4ge-M3 | src/chats/recovery.ts | restored per-chat store watches in startup question recovery | review regressions > starting chats with many conversations reads open questions without a store watch for each |
+| 261218-x4ge-M4 | src/cli/start-time.ts | wrote the total start line with zero duration | start lines > a slow start step is named and a fast one is not |
+| 261218-x4ge-M5 | src/cli/start-time.ts | finished a promise step before its promise settled | start lines > a pending promise step names its time only after it settles |

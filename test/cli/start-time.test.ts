@@ -51,6 +51,47 @@ describe("start lines", () => {
     expect(lines).toEqual(["start: restoring tasks 41.2 s"]);
   });
 
+  test("a pending promise step names its time only after it settles", async () => {
+    let now = 0;
+    const lines: string[] = [];
+    const log = (line: string): void => {
+      lines.push(line);
+    };
+    const step = Promise.withResolvers<string>();
+    const pending = timeStartStep(
+      () => now,
+      log,
+      "reading chats",
+      () => step.promise,
+    );
+    now += 41_200;
+    expect(lines).toEqual([]);
+    step.resolve("done");
+    await expect(pending).resolves.toBe("done");
+    expect(lines).toEqual(["start: reading chats 41.2 s"]);
+  });
+
+  test("a rejected promise step names its time and throws the same error", async () => {
+    let now = 0;
+    const lines: string[] = [];
+    const log = (line: string): void => {
+      lines.push(line);
+    };
+    const step = Promise.withResolvers<string>();
+    const pending = timeStartStep(
+      () => now,
+      log,
+      "reading chats",
+      () => step.promise,
+    );
+    now += 1_200;
+    expect(lines).toEqual([]);
+    const failure = new Error("chat read failed");
+    step.reject(failure);
+    await expect(pending).rejects.toBe(failure);
+    expect(lines).toEqual(["start: reading chats 1.2 s"]);
+  });
+
   test("a slow start step is named and a fast one is not", async () => {
     const home = await tempRoot();
     let now = 0;
