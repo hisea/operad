@@ -91,7 +91,7 @@ as two steps started together: the light tests (`test/` without
 `test/heavy/` in `OPERAD_TEST_HEAVY_PARALLEL` worker processes (default 8).
 Tests that cannot run in parallel (`SERIAL_TEST_FILES`: `test/heavy/serve-launchd.test.ts` installs and unloads a real LaunchAgent) run in a third, serial step after them. `test/agents/*/real-*.test.ts` drive the machine's real agent programs and their providers' network; the check never runs them, including with `OPERAD_CHECK_ALL=1`. Run them by hand with `bun run test:real`. A change under `src/agents/<agent>/` should be followed by `bun run test:real` by the person or the lead, by hand. Every test file gets its
 own temporary folder through `scripts/test/per-file-tmpdir.ts`, and an entry
-left in one fails the check. Both steps' output is printed whole so every
+left in one fails the check. Each step's output is printed whole so every
 `(fail) …` line stays readable, and a failed step fails the check. A desktop
 change runs `bash scripts/verify-desktop.sh`; a phone change runs
 `bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
