@@ -1722,3 +1722,5 @@ merge.
 | 261219-z7wk-M14 | desktop/app/App.tsx | the Pair page's sheet had no left margin when no sidebar is beside it | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
 | 261219-z7wk-M15 | desktop/app/App.tsx | This computer on the Pair page was a plain ghost button | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
 | 261219-z7wk-M16 | desktop/app/App.tsx | the Pair form was 400px wide | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M17 | desktop/app/terminal.tsx | a terminal tab's close button was radius 6, not round | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
+| 261219-z7wk-M18 | desktop/app/terminal.tsx | a terminal tab was 26px tall, not 30 | the Terminal page: a tab is 30px tall with radius 8 and a round close button |

@@ -630,6 +630,20 @@ test("the Terminal page shows the output, and Esc, Ctrl+C, Shift+Tab, a paste an
   expect(sizes[0]?.cols === 80 && sizes[0]?.rows === 24).toBe(false);
 });
 
+test("the Terminal page: a tab is 30px tall with radius 8 and a round close button", async () => {
+  const w = running();
+  w.terminals = [terminal("x1", { project: "p1", command: "bash" })];
+  w.streams.set("x1", { body: sse({ type: "output", data: "ready$ " }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:tabcell:x1");
+  expect(app.layout("id:tabcell:x1")?.height).toBe(30);
+  expect(app.viewStyle("id:tabcell:x1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:tabcell:x1")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:close:x1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.layout("id:close:x1")?.width).toBe(24);
+});
+
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
   const w = running();
   w.terminals = [terminal("x1")];
