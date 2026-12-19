@@ -27,6 +27,7 @@ import {
   type WorkerNodeSession,
 } from "../../src/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot, waitUntil } from "../support.ts";
+import { NODE_PUSH_TIMEOUT_MS, sshNodeHost } from "../../src/projects/node-session.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -242,6 +243,72 @@ describe("worker node settings", () => {
 });
 
 describe("a check on a worker node", () => {
+  test("a failed bring reports the reason and gives the place back without running locally", async () => {
+    const { root, repo, home } = await makeRepo({ checksQueue: "checks", queues: queues(1, "linux") });
+    const marker = join(root, "local-ran");
+    writeNode(home, linuxNode());
+    const fake = new FakeNodes();
+    let fail = true;
+    const host: WorkerNodeHost = { open: (node) => {
+      const session = fake.open(node);
+      return { ...session, bring: (request) => fail
+        ? Promise.resolve({ ok: false, kind: "failed", detail: "push failed" })
+        : session.bring(request) };
+    } };
+    const { store, projects } = openRepo(root, repo, home, host);
+    try {
+      prepare(projects, "a", `touch '${marker}'`);
+      const task = await projects.runChecks("a");
+      expect(task.lastFailure).toBe('worker node "linux" could not take the content');
+      expect(existsSync(marker)).toBe(false);
+      expect(fake.runs).toHaveLength(0);
+      fail = false;
+      prepare(projects, "b", "echo next");
+      await projects.runChecks("b");
+      expect(fake.brings.map((bring) => bring.place)).toEqual([0]);
+      expect(fake.runs.map((run) => run.line)).toEqual(["echo next"]);
+    } finally { store.close(); }
+  });
+
+  test("aborting a push ends it and gives the place back", async () => {
+    const { root, repo, home } = await makeRepo({ checksQueue: "checks", queues: queues(1, "linux") });
+    writeNode(home, linuxNode());
+    const clock = manualClock();
+    let pushing = false;
+    let aborted = false;
+    const lines: string[] = [];
+    const host = sshNodeHost(async (options) => {
+      lines.push(options.line);
+      if (options.timeoutMs === NODE_PUSH_TIMEOUT_MS && !pushing) {
+        pushing = true;
+        return new Promise((resolve) => {
+          const timer = clock.setTimeout(() => resolve({ exitCode: null, signal: null, dropped: false }), options.timeoutMs ?? 0);
+          options.signal.addEventListener("abort", () => {
+            aborted = true;
+            clock.clearTimeout(timer);
+            resolve({ exitCode: null, signal: "SIGTERM", dropped: false });
+          }, { once: true });
+        });
+      }
+      options.onOutput("ok ready\n");
+      return { exitCode: 0, signal: null, dropped: false };
+    });
+    const { store, projects } = openRepo(root, repo, home, host, clock);
+    try {
+      prepare(projects, "a", "echo first");
+      const running = projects.runChecks("a");
+      await waitUntil(() => pushing);
+      projects.tasks.close("a");
+      clock.fireTimeoutsOf(NODE_PUSH_TIMEOUT_MS);
+      await running;
+      expect(aborted).toBe(true);
+      expect(clock.timers.some((timer) => timer.live && timer.ms === NODE_PUSH_TIMEOUT_MS)).toBe(false);
+      prepare(projects, "b", "echo next");
+      const next = await projects.runChecks("b");
+      expect(next.lastFailure).toBeUndefined();
+      expect(lines.filter((line) => line.includes("'push'")).length).toBe(2);
+    } finally { store.close(); }
+  });
   test("output and the exit code come back, and the failed-test rerun runs on the node", async () => {
     const local = await tempRoot();
     const marker = join(local, "ran-locally");
