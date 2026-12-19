@@ -69,7 +69,7 @@ export interface DirectoryWatchOptions {
   readonly clock?: Clock | undefined;
   /** Parent mode only: the fallback period; defaults to DEFAULT_POLL_MS. */
   readonly pollMs?: number | undefined;
-  /** Parent mode only: replaces the platform watch in a test. */
+  /** Replaces the platform watch in a test, in either mode. */
   readonly watch?:
     | ((
         directory: string,

@@ -10,12 +10,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - minor `desktop/native/src/lib.rs:27` The `Keychain` wrappers (the `SystemKeychain` wiring, the fallback when the blocking task fails, and `String` mapping) are never tested for real. The nsh test fakes `Keychain` entirely, and the cargo tests call `keychain::*` directly. Only `Mermaid.render` has a mutation (M11) at this layer. Fix: Add a test that goes through the module's real `Keychain.get/set/delete` exports, for example a macOS-only round trip, and a mutation row for the wrapper.
 - minor `desktop/native/src/mermaid.rs:60` When a drawing times out, its thread is left running with no bound on CPU or memory use. Repeated slow or hostile sources (up to 64 KiB each) can pile up threads that never stop. Fix: Cap the number of drawings in flight, for example by refusing a new one with `TOO_SLOW` while a timed-out thread is still alive, or run the drawing in a killable child process. Record the limit for a later task.
 
-## 261218-wh54 Minor findings in files the person accepts (review 261218-6ye4)
-- minor `src/platform/watch.ts` The `watch` option's doc comment now says "Parent mode only", but the option replaces the platform watch in either mode; only `clock` and `pollMs` are parent-mode only.
-  Waits for a task that may change `src/platform/`.
-- minor `src/agents/access/command.ts:346` A redirection between a find primary and its operand (`find . -path 2>/dev/null '*/node_modules/*'`) is taken as the operand, so the pattern is judged as a path and the command is refused though it is harmless; `<<< word` is read as a glued redirection. Parse find positions over the words with redirections and their targets removed.
-  Waits for a task that may change `src/agents/access/`.
-
 ## Checks queue (reviews 261218-7g6p of task 261218-3rkr, 2026-12-18)
 
 - ADR 0002 D3 wording about a check waiting for a place.
