@@ -28,3 +28,9 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 - `src/tasks/links.ts:149`: a check link ended by the person or by a restart carries no commit; pass the work link's commit on.
 - `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.
+
+## 261219-fucu (nsh-tailnet as a package)
+
+- minor `scripts/verify-ios-nsh.sh:32` The phone check runs the probe but never the package's own `check/` app (`cd ios/native/nsh-tailnet/check && nsh check && nsh test`), so the example can break unnoticed.
+- minor `ios/native/nsh-tailnet/tests/build_rs.rs` No test covers the `nsh-source-dir` layout, where the manifest lies elsewhere than the package (a module installed from GitHub).
+- before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.

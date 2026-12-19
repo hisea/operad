@@ -42,12 +42,14 @@ interface World {
   readonly routes: unknown[];
   /** The refusal lines the page reported after a send was refused. */
   readonly refusals: string[];
+  /** What the page says is selected in its messages, each time the test asks. */
+  readonly selected: (readonly string[])[];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
-  return { read, calls: [], routes: [], refusals: [], answers: {} };
+  return { read, calls: [], routes: [], refusals: [], selected: [], answers: {} };
 }
 
 /** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
@@ -85,6 +87,7 @@ async function openChat(w: World, drawing?: Drawing, viewport?: { readonly width
         go: (route: unknown) => void w.routes.push(route),
         left: () => markLeft(),
         refusal: (message: unknown) => void w.refusals.push(String(message)),
+        selected: (texts: unknown) => void w.selected.push(Array.isArray(texts) ? texts.map(String) : []),
       },
     },
   });
@@ -1262,6 +1265,26 @@ test("busy chat: a reader who scrolled up stays where they are, and one at the e
   expect(app.layout("text:Question 38")?.y).toBe(mark?.y);
 });
 
+test("busy chat: text selected in a finished message stays selected while events arrive", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const asked = async (): Promise<readonly string[]> => {
+    const before = w.selected.length;
+    await app.host.send("ask-selection", null);
+    await app.waitUntil(() => w.selected.length > before);
+    return w.selected.at(-1) ?? [];
+  };
+  await app.drag("id:message:b39 >> text:Answer 39", "id:message:b39 >> text:two");
+  const chosen = await asked();
+  expect(chosen).toHaveLength(1);
+  expect(chosen[0]).toContain("A paragraph with bold text and code.");
+  for (let n = 0; n < 6; n += 1) await push(1, busyEvent(n));
+  await push(1, { type: "task", task: task("pending", { reason: "waits" }) });
+  await app.waitFor("id:run:40:0 >> text:302 steps");
+  // The message was not made again: its selection is as it was.
+  expect(await asked()).toEqual(chosen);
+});
+
 test("busy chat: the last event of a burst is shown, and events that arrive together are one update", async () => {
   const w = world(chat({ messages: BUSY_MESSAGES }));
   const { app, push } = await startBusyReply(w);
@@ -1282,4 +1305,43 @@ test("busy chat: the last event of a burst is shown, and events that arrive toge
   // The last event of one more burst is shown too, after a pause.
   await push(1, { type: "output", from: 9, text: " the end" });
   await app.waitFor("text:the end");
+});
+
+test("the message field shows the model's name and a ring that says how much context is used", async () => {
+  const w = world(chat({ model: "anthropic/opus", context: { used: 38_000, window: 100_000 } }));
+  const { app, push } = await openChat(w);
+  await app.waitFor("id:message-field");
+  expect(app.texts()).toContain("opus");
+  expect(app.accessibility("id:context-ring")?.label).toBe("Context used: 38%");
+  // The ring sits after the model's name and before the send button, in the field's last row.
+  const name = app.layout("id:model-name");
+  const ring = app.layout("id:context-ring");
+  const send = app.layout("id:send");
+  expect(name !== null && ring !== null && send !== null).toBe(true);
+  if (name !== null && ring !== null && send !== null) {
+    expect(ring.width).toBe(14);
+    expect(name.x + name.width).toBeLessThanOrEqual(ring.x);
+    expect(ring.x + ring.width).toBeLessThanOrEqual(send.x);
+  }
+  // Nothing of the bot chat's field is drawn: no file, no menu, no waiting strip.
+  expect(app.shows("id:attach")).toBe(false);
+  expect(app.shows("id:model-menu")).toBe(false);
+
+  // A reply that comes with new numbers moves the ring; one with none takes it away, never to 0%.
+  await push(1, { type: "message", message: message("m2", "ok", { context: { used: 90_000, window: 100_000 } }) }, "6");
+  await app.waitUntil(() => app.accessibility("id:context-ring")?.label === "Context used: 90%");
+  await push(1, { type: "message", message: message("m3", "again") }, "7");
+  await app.waitUntil(() => !app.shows("id:context-ring"));
+  expect(app.texts()).toContain("opus");
+});
+
+test("without numbers the field has no ring, and over the window the ring shows as full", async () => {
+  const none = await openChat(world(chat({ model: "opus" })));
+  await none.app.waitFor("id:message-field");
+  expect(none.app.shows("id:context-ring")).toBe(false);
+  expect(none.app.texts().some((line) => line.includes("%"))).toBe(false);
+
+  const over = await openChat(world(chat({ model: "opus", context: { used: 130_000, window: 100_000 } })));
+  await over.app.waitFor("id:context-ring");
+  expect(over.app.accessibility("id:context-ring")?.label).toBe("Context used: 100%");
 });

@@ -899,6 +899,8 @@ describe("TailnetNodeManager", () => {
 
 describe("createTailnetFetch", () => {
   test("routes tailnet URLs through loopback proxy with secret and target, passes LAN directly", async () => {
+    expect(TAILNET_SECRET_HEADER).toBe("x-nsh-tailnet-secret");
+    expect(TAILNET_TARGET_HEADER).toBe("x-nsh-tailnet-target");
     const h = makeHarness();
     await h.manager.setEnabled(true);
 

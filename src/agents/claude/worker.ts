@@ -1109,7 +1109,7 @@ class ClaudeSession {
       this.costBaseMicros = totalMicros;
       this.costBaseKnown = true;
     }
-    const window = claudeContextWindow(turn.input.model ?? names[0]);
+    const window = claudeContextWindow(final.modelUsage, [this.initLine?.model, turn.input.model]);
     const context =
       turn.lastUsage === undefined
         ? undefined

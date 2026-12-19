@@ -4,8 +4,17 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Embedded Tailscale userspace node (libtailscale) and authenticated loopback HTTP/SSE forwarder for Native Shell iOS apps."
+repository = "https://github.com/hisea/nsh-tailnet"
 keywords = ["nshm"]
 build = "build.rs"
+exclude = [
+  "/target",
+  "/check/.nsh",
+  "/check/target",
+  "/vendor/*.a",
+  "/vendor/*.h",
+  "/vendor/build.json",
+]
 
 # A crate of its own, not part of a parent workspace.
 [workspace]

@@ -10,10 +10,10 @@
 // While a question is open, it docks at the chat's foot in place of the message field.
 import { cleanup, Clipboard, computed, effect, Image, keymap, List, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
-import type { TextViewCodeBlock } from "nsh/base";
+import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { ChatEvent, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskSummary } from "../src/api/operad-api";
+import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
   agentMark,
   chatFootKind,
@@ -40,7 +40,8 @@ import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { checkDuration, visibleCheck } from "../src/logic/steps";
+import { checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -118,6 +119,14 @@ function Diagram(props: { readonly block: TextViewCodeBlock }) {
   );
 }
 
+const shownTexts = new Set<TextViewRef>();
+
+/** What is selected now in the chat's messages, each selection that is not empty (a check of the chat page asks; the app does not). */
+export async function selectedTexts(): Promise<readonly string[]> {
+  const all = await Promise.all([...shownTexts].map((text) => text.selectedText()));
+  return all.filter((text) => text !== "");
+}
+
 /** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
 function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
   const rootClass =
@@ -130,6 +139,10 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
       options={{ streaming: props.streaming === true }}
       links="report"
       selectable
+      ref={(text) => {
+        shownTexts.add(text);
+        cleanup(() => shownTexts.delete(text));
+      }}
       contextMenu={[{ id: "copy" }]}
       classes={{
         root: rootClass,
@@ -508,12 +521,14 @@ const sameContext = (a: RowContext | undefined, b: RowContext | undefined): bool
 interface FootState {
   readonly kind: ChatFootKind;
   readonly agent?: string;
+  readonly model?: string;
+  readonly context?: Context;
   readonly questions: readonly Question[];
   readonly hasTask: boolean;
 }
 
 const sameFoot = (a: FootState | undefined, b: FootState | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.questions === b.questions && a.hasTask === b.hasTask);
+  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask);
 
 const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
   owner: context.owner,
@@ -627,6 +642,8 @@ function MessageRow(props: {
  */
 function ChatFoot(props: {
   readonly agent?: string;
+  readonly model?: string;
+  readonly context?: Context;
   readonly draft: () => string;
   readonly onChange: (value: string) => void;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -661,7 +678,13 @@ function ChatFoot(props: {
             onSubmit={props.onSend}
             class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          <View class="mt-2 flex-row items-center gap-2">
+          <View class="mt-3 flex-row items-center gap-1">
+            {shortModel(props.model) === "" ? null : (
+              <Text testID="model-name" class="mr-1.5 text-[13px] text-weak">
+                {shortModel(props.model)}
+              </Text>
+            )}
+            <ContextRing context={props.context} />
             <View class="flex-1" />
             {() => {
               const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
@@ -675,6 +698,28 @@ function ChatFoot(props: {
         }}
       </View>
     </View>
+  );
+}
+
+/**
+ * How much of the model's context is used: a 14px ring, `faint` with the used
+ * share over it in `weak`, in `warn` when nearly used up. Its tooltip and its
+ * accessible name say "Context used" and the percentage. Without numbers
+ * there is no ring at all.
+ */
+function ContextRing(props: { readonly context: Context | undefined }) {
+  const ring = contextRing(props.context);
+  if (ring === undefined) return null;
+  const colors = ringTokens(ring);
+  return (
+    <Image
+      testID="context-ring"
+      role="image"
+      accessibilityLabel={ring.label}
+      tooltip={<Text class="text-xs text-ink">{ring.label}</Text>}
+      src={contextRingSource(ring.fraction, token(colors.track), token(colors.arc))}
+      class="size-3.5"
+    />
   );
 }
 
@@ -909,7 +954,7 @@ export function ChatPage(props: ChatPageProps) {
     (): FootState | undefined => {
       const now = view();
       if (now === undefined) return undefined;
-      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, ...(now.agent === undefined ? {} : { agent: now.agent }) };
+      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
     },
     { equals: sameFoot },
   );
@@ -1149,6 +1194,8 @@ export function ChatPage(props: ChatPageProps) {
         return (
           <ChatFoot
             {...(now.agent === undefined ? {} : { agent: now.agent })}
+            {...(now.model === undefined ? {} : { model: now.model })}
+            {...(now.context === undefined ? {} : { context: now.context })}
             draft={draft}
             onChange={(value) => draft.set(value)}
             onCompositionChange={(state) => composing.set(state)}

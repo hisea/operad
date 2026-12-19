@@ -18,6 +18,7 @@ import {
   type AnsweredQuestion,
   type Chat,
   type ChatEvent,
+  type ChatContext,
   type ChatMessage,
   type ChatMessageItem,
   type ChatMessageRole,
@@ -139,6 +140,7 @@ function encodeMessagePayload(message: {
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
+  readonly context?: ChatContext | undefined;
   readonly items?: readonly ChatMessageItem[] | undefined;
   readonly itemsOmitted?: number | undefined;
 }): JsonObject {
@@ -165,6 +167,7 @@ function encodeMessagePayload(message: {
   if (message.newSession === true) data.newSession = true;
   if (message.tookMs !== undefined) data.tookMs = message.tookMs;
   if (message.tokens !== undefined) data.tokens = message.tokens;
+  if (message.context !== undefined) data.context = { used: message.context.used, window: message.context.window };
   if (message.items !== undefined) data.items = message.items.map(encodeItem);
   if (message.itemsOmitted !== undefined) data.itemsOmitted = message.itemsOmitted;
   return data;
@@ -187,6 +190,7 @@ export function messageFactPayload(message: {
   readonly newSession?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
+  readonly context?: ChatContext | undefined;
   readonly items?: readonly ChatMessageItem[] | undefined;
   readonly itemsOmitted?: number | undefined;
 }): JsonObject {
@@ -246,6 +250,13 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+function decodeContext(value: unknown): ChatContext | undefined {
+  if (!isRecord(value)) return undefined;
+  const used = count(value.used);
+  const window = count(value.window);
+  return used === undefined || window === undefined || window === 0 ? undefined : { used, window };
+}
+
 function decodeMessage(fact: Fact): ChatMessage | undefined {
   if (fact.kind !== MESSAGE_FACT || !isRecord(fact.payload)) return undefined;
   const data = fact.payload;
@@ -266,6 +277,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
       : undefined;
   const tookMs = count(data.tookMs);
   const tokens = count(data.tokens);
+  const context = decodeContext(data.context);
   const items = decodeItems(data.items);
   const itemsOmitted = count(data.itemsOmitted);
   return {
@@ -284,6 +296,7 @@ function decodeMessage(fact: Fact): ChatMessage | undefined {
     ...(data.newSession === true ? { newSession: true } : {}),
     ...(tookMs === undefined ? {} : { tookMs }),
     ...(tokens === undefined ? {} : { tokens }),
+    ...(context === undefined ? {} : { context }),
     ...(items === undefined || items.length === 0 ? {} : { items }),
     ...(itemsOmitted === undefined || itemsOmitted === 0 ? {} : { itemsOmitted }),
     time: fact.time,

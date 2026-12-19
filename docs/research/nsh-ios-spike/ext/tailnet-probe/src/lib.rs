@@ -5,7 +5,7 @@
 
 use nsh_core::prelude::*;
 
-#[native_module("operad-tailnet-probe")]
+#[native_module("nsh-tailnet-probe")]
 fn native(registry: &mut Registry) {
     registry.module::<TailnetProbe>();
 }

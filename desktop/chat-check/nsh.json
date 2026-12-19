@@ -16,7 +16,9 @@
       "event",
       "go",
       "left",
-      "refusal"
+      "refusal",
+      "selected",
+      "ask-selection"
     ],
     "windows": {
       "kinds": [

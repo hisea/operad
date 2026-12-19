@@ -2,10 +2,10 @@
 //!
 //! Native Shell's iOS `fetch` (`NSURLSession`) has no SOCKS proxy hook, so the
 //! module binds an ephemeral listener on `127.0.0.1:0` guarded by a fresh
-//! 256-bit per-node secret (`X-Operad-Tailnet-Secret`). Every request without
+//! 256-bit per-node secret (`X-Nsh-Tailnet-Secret`). Every request without
 //! the exact secret (checked in constant time) receives `403 Forbidden` before
 //! any dial happens. Valid requests have the proxy headers stripped, `Host`
-//! rewritten to `X-Operad-Tailnet-Target`, and are forwarded through
+//! rewritten to `X-Nsh-Tailnet-Target`, and are forwarded through
 //! `tailscale_dial` (with TLS via `rustls` + `webpki-roots` for `https://`),
 //! streaming response bytes back immediately so server-sent events work with
 //! zero buffering.
@@ -19,8 +19,8 @@ use std::thread::{self, JoinHandle};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
-pub const SECRET_HEADER: &str = "x-operad-tailnet-secret";
-pub const TARGET_HEADER: &str = "x-operad-tailnet-target";
+pub const SECRET_HEADER: &str = "x-nsh-tailnet-secret";
+pub const TARGET_HEADER: &str = "x-nsh-tailnet-target";
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HEADERS: usize = 128;
@@ -41,7 +41,7 @@ pub trait UpstreamDialer: Send + Sync {
     fn dial(&self, host: &str, port: u16) -> io::Result<DialedUpstream>;
 }
 
-/// Parsed upstream origin from `X-Operad-Tailnet-Target`.
+/// Parsed upstream origin from `X-Nsh-Tailnet-Target`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardTarget {
     pub https: bool,
@@ -151,7 +151,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Whether a request is an SSE chat/terminal stream (`Accept: text/event-stream` or `/events` path).
+/// Whether a request is an SSE stream (`Accept: text/event-stream` or `/events` path).
 pub fn is_stream_request(path: &str, headers: &[(String, String)]) -> bool {
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("accept")
@@ -479,8 +479,7 @@ fn handle_connection(mut local: TcpStream, shared: Arc<ProxyShared>) {
     let initial_body = &buf[parsed_len..];
 
     // 5. Dial upstream over tailnet. Any dial or TLS error closes the local
-    // socket without an HTTP response so fetch() sees a transport error and
-    // triggers network-change recovery.
+    // socket without an HTTP response so the client sees a transport error.
     let dialed = match shared.dialer.dial(&target.host, target.port) {
         Ok(d) => d,
         Err(_) => {
@@ -764,14 +763,20 @@ mod tests {
     }
 
     #[test]
+    fn proxy_headers_use_the_nsh_names() {
+        assert_eq!(SECRET_HEADER, "x-nsh-tailnet-secret");
+        assert_eq!(TARGET_HEADER, "x-nsh-tailnet-target");
+    }
+
+    #[test]
     fn target_parser_validates_http_https_and_ipv6() {
         assert_eq!(
-            parse_target("https://mac.example.ts.net"),
+            parse_target("https://node.example.ts.net"),
             Ok(ForwardTarget {
                 https: true,
-                host: "mac.example.ts.net".into(),
+                host: "node.example.ts.net".into(),
                 port: 443,
-                host_header: "mac.example.ts.net".into(),
+                host_header: "node.example.ts.net".into(),
             })
         );
         assert_eq!(
@@ -792,10 +797,10 @@ mod tests {
                 host_header: "[fd7a:115c:a1e0::1]:8766".into(),
             })
         );
-        assert!(parse_target("ftp://mac.example.ts.net").is_err());
-        assert!(parse_target("https://mac.example.ts.net/v1/inbox").is_err());
-        assert!(parse_target("https://user@mac.example.ts.net").is_err());
-        assert!(parse_target("https://mac.example.ts.net\r\nX-Injected: 1").is_err());
+        assert!(parse_target("ftp://node.example.ts.net").is_err());
+        assert!(parse_target("https://node.example.ts.net/api/status").is_err());
+        assert!(parse_target("https://user@node.example.ts.net").is_err());
+        assert!(parse_target("https://node.example.ts.net\r\nX-Injected: 1").is_err());
     }
 
     #[test]
@@ -813,13 +818,13 @@ mod tests {
 
         let no_secret = send_raw_http(
             proxy.addr(),
-            "GET /v1/inbox HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n",
+            "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n",
         );
         assert!(no_secret.starts_with("HTTP/1.1 403 Forbidden"));
 
         let wrong_secret = send_raw_http(
             proxy.addr(),
-            "GET /v1/inbox HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Operad-Tailnet-Secret: wrong\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n",
+            "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Nsh-Tailnet-Secret: wrong\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n",
         );
         assert!(wrong_secret.starts_with("HTTP/1.1 403 Forbidden"));
         assert!(
@@ -857,7 +862,7 @@ mod tests {
 
         let body = "{\"text\":\"hi\"}";
         let request = format!(
-            "POST /v1/chats/c1/messages HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer tok123\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net:8766\r\n\r\n{body}",
+            "POST /api/items HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer tok123\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net:8766\r\n\r\n{body}",
             proxy.addr(),
             body.len(),
             proxy.secret(),
@@ -867,15 +872,15 @@ mod tests {
         assert!(response.ends_with("{\"items\":[]}\n"));
 
         let seen = rx.recv().expect("received upstream request");
-        assert!(seen.starts_with("POST /v1/chats/c1/messages HTTP/1.1\r\n"));
-        assert!(seen.contains("Host: mac.example.ts.net:8766\r\n"));
+        assert!(seen.starts_with("POST /api/items HTTP/1.1\r\n"));
+        assert!(seen.contains("Host: node.example.ts.net:8766\r\n"));
         assert!(seen.contains("Authorization: Bearer tok123\r\n"));
         assert!(!seen.to_ascii_lowercase().contains(SECRET_HEADER));
         assert!(!seen.to_ascii_lowercase().contains(TARGET_HEADER));
         assert!(!seen.contains(proxy.secret()));
         assert_eq!(
             *dialer.dialed.lock().unwrap(),
-            vec![("mac.example.ts.net".to_string(), 8766)]
+            vec![("node.example.ts.net".to_string(), 8766)]
         );
 
         server_thread.join().unwrap();
@@ -926,7 +931,7 @@ mod tests {
 
         let mut client = TcpStream::connect(proxy.addr()).expect("connect sse");
         let request = format!(
-            "GET /v1/chats/c1/events HTTP/1.1\r\nHost: {}\r\nAccept: text/event-stream\r\nLast-Event-ID: 0\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n",
+            "GET /api/events HTTP/1.1\r\nHost: {}\r\nAccept: text/event-stream\r\nLast-Event-ID: 0\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
@@ -963,10 +968,10 @@ mod tests {
     }
 
     #[test]
-    fn dial_failure_closes_connection_without_http_status_so_fetch_recovers() {
+    fn dial_failure_closes_connection_without_http_status() {
         let proxy = LoopbackProxy::start(Arc::new(FailingDialer)).expect("start proxy");
         let request = format!(
-            "GET /v1/inbox HTTP/1.1\r\nHost: {}\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n",
+            "GET /api/status HTTP/1.1\r\nHost: {}\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
@@ -982,7 +987,7 @@ mod tests {
     fn rejects_invalid_target_with_400() {
         let proxy = LoopbackProxy::start(Arc::new(FailingDialer)).expect("start proxy");
         let request = format!(
-            "GET /v1/inbox HTTP/1.1\r\nHost: {}\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: ftp://mac.example.ts.net\r\n\r\n",
+            "GET /api/status HTTP/1.1\r\nHost: {}\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: ftp://node.example.ts.net\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
@@ -1025,7 +1030,7 @@ mod tests {
             send_raw_http(
                 addr,
                 &format!(
-                    "POST /v1/tasks/t1/done HTTP/1.1\r\nHost: {addr}\r\nX-Operad-Tailnet-Secret: {secret}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n"
+                    "POST /api/items/1 HTTP/1.1\r\nHost: {addr}\r\nX-Nsh-Tailnet-Secret: {secret}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n"
                 ),
             )
         });
@@ -1075,7 +1080,7 @@ mod tests {
 
         let mut client = TcpStream::connect(proxy.addr()).expect("connect sse");
         let request = format!(
-            "GET /v1/chats/c1/events HTTP/1.1\r\nHost: {}\r\nAccept: text/event-stream\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n",
+            "GET /api/events HTTP/1.1\r\nHost: {}\r\nAccept: text/event-stream\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
@@ -1118,7 +1123,7 @@ mod tests {
         let proxy = LoopbackProxy::start(dialer).expect("start proxy");
 
         let request = format!(
-            "GET /v1/inbox HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer secret-token\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: https://mac.example.ts.net\r\n\r\n",
+            "GET /api/status HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer secret-token\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: https://node.example.ts.net\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
@@ -1162,7 +1167,7 @@ mod tests {
         let proxy = LoopbackProxy::start(dialer).expect("start proxy");
 
         let request = format!(
-            "POST /v1/chats/c1/messages HTTP/1.1\r\nHost: {}\r\nTransfer-Encoding: chunked\r\nX-Operad-Tailnet-Secret: {}\r\nX-Operad-Tailnet-Target: http://mac.example.ts.net\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+            "POST /api/items HTTP/1.1\r\nHost: {}\r\nTransfer-Encoding: chunked\r\nX-Nsh-Tailnet-Secret: {}\r\nX-Nsh-Tailnet-Target: http://node.example.ts.net\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
             proxy.addr(),
             proxy.secret(),
         );
