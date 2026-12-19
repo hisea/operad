@@ -1655,3 +1655,4 @@ merge.
 | 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
 | 261219-am3t-M3 | src/projects/check-queue.ts | took the capacity from each waiting run's old size, widening a smaller size set while runs waited | the checks queue capacity > a new run with an old queue size does not widen a smaller size while runs wait |
 | 261219-am3t-M4 | src/connection/tools.ts | left the working task's waiting reason out of list_tasks' description | tools > list_tasks' description names the waiting reason on a working task |
+| 261219-am3t-M5 | src/projects/flaky.ts | compared the flaky record load with twice the cores instead of the configured flaky load limit | isFlaky > uses the configured flaky load limit, counting only loads below it |
