@@ -1679,3 +1679,7 @@ merge.
 | 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
 | 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
+| 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
