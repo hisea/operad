@@ -54,6 +54,7 @@ import {
   type Chat,
   type ChatEvent,
   type ChatEventStream,
+  type ChatLiveItem,
   type ChatMessage,
   type ChatMessageItem,
   type ChatOutput,
@@ -123,7 +124,7 @@ class EventStream implements ChatEventStream {
     store: Store,
     chatId: string,
     options: ChatStreamOptions,
-    watchItems?: (listener: (item: ChatMessageItem) => void) => () => void,
+    watchItems?: (listener: (item: ChatLiveItem) => void) => () => void,
   ) {
     this.stopWatch = store.watch(
       (fact) => {
@@ -135,7 +136,10 @@ class EventStream implements ChatEventStream {
         ...(options.after === undefined ? {} : { after: options.after }),
       },
     );
-    this.stopItems = watchItems?.((item) => this.push({ type: "item", item })) ?? (() => undefined);
+    this.stopItems =
+      watchItems?.((item) =>
+        this.push({ type: "item", index: item.index, at: item.at, item: item.item }),
+      ) ?? (() => undefined);
   }
 
   private push(event: ChatEvent): void {
@@ -197,10 +201,10 @@ class ChatService implements Chats {
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
-  /** The steps of the running reply sent so far, by chat; cleared when the reply is stored. */
-  private readonly liveItems = new Map<string, ChatMessageItem[]>();
+  /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
+  private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
-  private readonly itemListeners = new Map<string, Set<(item: ChatMessageItem) => void>>();
+  private readonly itemListeners = new Map<string, Set<(item: ChatLiveItem) => void>>();
   private readonly secrets: readonly string[];
 
   constructor(options: ChatsOptions) {
@@ -584,7 +588,7 @@ class ChatService implements Chats {
     }
   }
 
-  watchItems(id: string, listener: (item: ChatMessageItem) => void): () => void {
+  watchItems(id: string, listener: (item: ChatLiveItem) => void): () => void {
     const chatId = requireText(id, "chat id");
     let listeners = this.itemListeners.get(chatId);
     if (listeners === undefined) {
@@ -593,7 +597,11 @@ class ChatService implements Chats {
     }
     listeners.add(listener);
     const sofar = this.liveItems.get(chatId);
-    if (sofar !== undefined) for (const item of [...sofar]) listener(item);
+    if (sofar !== undefined) {
+      for (const item of [...sofar.values()].sort((left, right) => left.index - right.index)) {
+        listener(item);
+      }
+    }
     return () => {
       const current = this.itemListeners.get(chatId);
       current?.delete(listener);
@@ -601,10 +609,21 @@ class ChatService implements Chats {
     };
   }
 
-  private emitItem(chatId: string, item: ChatMessageItem): void {
-    const sofar = this.liveItems.get(chatId) ?? [];
-    sofar.push(item);
-    this.liveItems.set(chatId, sofar);
+  private emitItem(chatId: string, item: ChatLiveItem): void {
+    let sofar = this.liveItems.get(chatId);
+    if (sofar === undefined) {
+      sofar = new Map();
+      this.liveItems.set(chatId, sofar);
+    }
+    const previous = sofar.get(item.index);
+    if (
+      previous !== undefined &&
+      previous.at === item.at &&
+      JSON.stringify(previous.item) === JSON.stringify(item.item)
+    ) {
+      return;
+    }
+    sofar.set(item.index, item);
     for (const listener of [...(this.itemListeners.get(chatId) ?? [])]) {
       listener(item);
     }
@@ -804,6 +823,9 @@ class ChatService implements Chats {
       ended: false,
     };
     this.active.set(chatId, active);
+    // A new reply starts from no live words or steps.
+    this.outputs.delete(chatId);
+    this.liveItems.delete(chatId);
     if (this.stopping.has(chatId)) active.abort.abort();
     let replyText = "";
     let afterTool = false;
@@ -827,6 +849,7 @@ class ChatService implements Chats {
         profile: meta.access,
         cwd: meta.folder,
         ...(this.secrets.length === 0 ? {} : { secrets: this.secrets }),
+        at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });
       const sessionId = pending.some((message) => message.newSession === true)

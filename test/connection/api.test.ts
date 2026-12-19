@@ -72,6 +72,9 @@ describe("the description", () => {
     expect(schemaProblem(API, schema, { title: "a", text: "b", colour: "red" })).toBe('the body has an unknown field "colour"');
     const event = { $ref: "#/components/schemas/ChatEvent" } as const;
     expect(schemaProblem(API, event, { type: "output", from: 0, text: "x" })).toBeUndefined();
+    expect(schemaProblem(API, event, { type: "item", index: 0, at: 0, item: { kind: "thinking", text: "x" } })).toBeUndefined();
+    expect(schemaProblem(API, event, { type: "item", index: 0, item: { kind: "thinking", text: "x" } })).toBe('the body needs "at"');
+    expect(schemaProblem(API, event, { type: "item", at: 0, item: { kind: "thinking", text: "x" } })).toBe('the body needs "index"');
     expect(schemaProblem(API, event, { type: "noise" })).toBe('the body: type "noise" is not one of the kinds');
   });
 });

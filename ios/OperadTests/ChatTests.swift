@@ -161,11 +161,13 @@ final class ChatTests: XCTestCase {
         let json = """
         {
           "type": "item",
+          "index": 0,
+          "at": 0,
           "item": { "kind": "thinking", "text": "weigh it" }
         }
         """
         let decoded = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
-        XCTAssertEqual(decoded, .item(ItemEvent(item: .thinking(MessageThinkingItem(text: "weigh it")))))
+        XCTAssertEqual(decoded, .item(ItemEvent(index: 0, at: 0, item: .thinking(MessageThinkingItem(text: "weigh it")))))
         let model = ChatModel(server: FakeServer(), id: "c1")
         model.apply(ChatStreamEvent(id: nil, event: decoded))
         XCTAssertTrue(model.messages.isEmpty)

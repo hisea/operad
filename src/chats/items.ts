@@ -8,7 +8,7 @@ import {
   summarizeCall,
   type AccessProfile,
 } from "../agents/index.ts";
-import type { ChatMessageItem, ChatMessageToolResult } from "./types.ts";
+import type { ChatLiveItem, ChatMessageItem, ChatMessageToolResult } from "./types.ts";
 
 /** The most items one message keeps; anything past it is only counted. */
 export const MESSAGE_ITEM_LIMIT = 500;
@@ -75,8 +75,18 @@ type RawItem =
       reason?: string | undefined;
     };
 
+interface Entry {
+  readonly item: RawItem;
+  readonly at: number;
+  /** The step's place among the reply's live steps; absent when it is past the item limit. */
+  index?: number;
+  /** The stored form last sent, to skip a publish that changed nothing. */
+  published?: string;
+}
+
 interface OpenTool {
   readonly item: Extract<RawItem, { kind: "tool" }>;
+  readonly entry: Entry;
 }
 
 export interface BuiltItems {
@@ -86,32 +96,37 @@ export interface BuiltItems {
 
 /** Builds one message's items, keeping their order and the limits. */
 export class MessageItemBuilder {
-  private readonly items: RawItem[] = [];
+  private readonly items: Entry[] = [];
   private readonly open = new Map<string, OpenTool>();
   private total = 0;
+  private tail: Entry | undefined;
+  private nextIndex = 0;
   private readonly secrets: readonly string[] | undefined;
   private readonly profile: AccessProfile;
   private readonly cwd: string;
-  private readonly emit: ((item: ChatMessageItem) => void) | undefined;
+  private readonly emit: ((item: ChatLiveItem) => void) | undefined;
+  private readonly at: () => number;
 
   constructor(options: {
     readonly profile: AccessProfile;
     readonly cwd: string;
     readonly secrets?: readonly string[] | undefined;
-    readonly emit?: ((item: ChatMessageItem) => void) | undefined;
+    readonly emit?: ((item: ChatLiveItem) => void) | undefined;
+    readonly at?: (() => number) | undefined;
   }) {
     this.profile = options.profile;
     this.cwd = options.cwd;
     this.secrets = options.secrets;
     this.emit = options.emit;
+    this.at = options.at ?? (() => 0);
   }
 
   /** Adds a piece of the reply's text, joining it to the text item before it. */
   text(text: string): void {
     if (text.length === 0) return;
-    const last = this.items.at(-1);
-    if (last?.kind === "text" && this.total === this.items.length) {
-      last.text += text;
+    const last = this.tail;
+    if (last?.item.kind === "text") {
+      last.item.text += text;
       return;
     }
     this.add({ kind: "text", text });
@@ -120,15 +135,14 @@ export class MessageItemBuilder {
   /** Records a thinking piece, joining it to the thinking item before it, and sends it on the live stream. */
   thinking(text: string): void {
     if (text.length === 0) return;
-    const last = this.items.at(-1);
-    if (last?.kind === "thinking" && this.total === this.items.length) {
-      last.text += text;
+    const last = this.tail;
+    if (last?.item.kind === "thinking") {
+      last.item.text += text;
       this.publish(last);
       return;
     }
-    const item: RawItem = { kind: "thinking", text };
-    this.add(item);
-    this.publish(item);
+    const entry = this.add({ kind: "thinking", text });
+    this.publish(entry);
   }
 
   /** Records a tool call at its place, with its summary when one is known. */
@@ -146,13 +160,14 @@ export class MessageItemBuilder {
       kind: "tool",
       name: event.name,
       ...(summary === undefined ? {} : { summary }),
-      result: "ok",
+      result: "running",
     };
-    this.add(item);
-    this.open.set(event.id, { item });
+    const entry = this.add(item);
+    this.open.set(event.id, { item, entry });
+    this.publish(entry);
   }
 
-  /** Records how a tool call ended and sends the finished item on the live stream. */
+  /** Records how a tool call ended and sends it again at the same index on the live stream. */
   toolEnd(event: {
     readonly id: string;
     readonly name?: string | undefined;
@@ -160,6 +175,7 @@ export class MessageItemBuilder {
   }): void {
     const opened = this.open.get(event.id);
     this.open.delete(event.id);
+    let entry: Entry;
     let item: Extract<RawItem, { kind: "tool" }>;
     if (opened === undefined) {
       item = {
@@ -167,9 +183,10 @@ export class MessageItemBuilder {
         name: event.name ?? "tool",
         result: "ok",
       };
-      this.add(item);
+      entry = this.add(item);
     } else {
       item = opened.item;
+      entry = opened.entry;
     }
     const error = event.error;
     const refused =
@@ -189,12 +206,12 @@ export class MessageItemBuilder {
       delete item.error;
       delete item.reason;
     }
-    this.publish(item);
+    this.publish(entry);
   }
 
   /** The stored items and the count left out past the limit. */
   build(): BuiltItems {
-    // A call with no end yet still shows how it started.
+    // A call with no end yet is stored as before: ok, or refused by its access summary.
     for (const opened of this.open.values()) {
       opened.item.result = deniedSummary(opened.item.summary) ? "refused" : "ok";
       if (opened.item.result === "refused") {
@@ -203,21 +220,29 @@ export class MessageItemBuilder {
     }
     this.open.clear();
     return {
-      items: this.items.map((item) => this.stored(item)),
+      items: this.items.map((entry) => this.stored(entry.item)),
       omitted: Math.max(0, this.total - this.items.length),
     };
   }
 
-  private add(item: RawItem): boolean {
+  private add(item: RawItem): Entry {
     this.total += 1;
-    if (this.items.length >= MESSAGE_ITEM_LIMIT) return false;
-    this.items.push(item);
-    return true;
+    const entry: Entry = { item, at: this.at() };
+    if (this.items.length < MESSAGE_ITEM_LIMIT) {
+      if (item.kind !== "text") entry.index = this.nextIndex++;
+      this.items.push(entry);
+    }
+    this.tail = entry;
+    return entry;
   }
 
-  private publish(raw: RawItem): void {
-    if (raw.kind === "text") return;
-    this.emit?.(this.stored(raw));
+  private publish(entry: Entry): void {
+    if (entry.item.kind === "text" || entry.index === undefined) return;
+    const item = this.stored(entry.item);
+    const key = JSON.stringify(item);
+    if (entry.published === key) return;
+    entry.published = key;
+    this.emit?.({ index: entry.index, at: entry.at, item });
   }
 
   private stored(raw: RawItem): ChatMessageItem {

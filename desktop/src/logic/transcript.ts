@@ -62,8 +62,6 @@ export interface LiveStep {
   readonly at: number;
 }
 
-const ELLIPSIS = "…";
-
 /** The latest step as a line: the call's tool and summary, or the word for thinking. */
 function latestOf(step: Step): string {
   if (step.kind === "thinking") return WORDS.thinking;
@@ -189,19 +187,21 @@ export function livePieces(steps: readonly LiveStep[], output: string): readonly
 }
 
 /**
- * One step of the stream added to the steps so far. Thinking grows in place:
- * the server sends the whole piece again each time it grows, so a thinking
- * step that continues the last one, with no words written between, replaces
- * it. Any other step is a new one.
+ * One step of the stream put at its place in the reply, replacing the step
+ * already there. The server keeps a step's index while it grows or ends, so
+ * the same step replaces itself and a replay after a reconnect changes nothing.
  */
-export function withStep(steps: readonly LiveStep[], step: Step, at: number): readonly LiveStep[] {
-  const last = steps.at(-1);
-  if (last !== undefined && step.kind === "thinking" && last.step.kind === "thinking" && last.at === at) {
-    // The server cuts a long thinking with an ellipsis; what grows from there continues it.
-    const before = last.step.text.endsWith(ELLIPSIS) ? last.step.text.slice(0, -1) : last.step.text;
-    if (step.text.startsWith(before)) return [...steps.slice(0, -1), { step, at }];
-  }
-  return [...steps, { step, at }];
+export function withStep(
+  steps: readonly LiveStep[],
+  index: number,
+  step: Step,
+  at: number,
+): readonly LiveStep[] {
+  // The server publishes every step when it starts, so indexes arrive in order with no gap.
+  if (index < 0 || index > steps.length) return steps;
+  const next = [...steps];
+  next[index] = { step, at };
+  return next;
 }
 
 /** The count and what went wrong, as words: "31 steps", then "1 failed" and "1 refused" when there were any. */

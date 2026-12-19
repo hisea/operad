@@ -1712,8 +1712,8 @@ test("an opened Brief stays open across live events and stays closed after it is
     reports: [],
   });
   const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
-  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
-  const laterCall = { type: "item", item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
+  const liveCall = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  const laterCall = { type: "item", index: 1, at: 0, item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
   w.chatStreams.set("chat-t-live", {
     body: "",
     open: true,
@@ -1769,7 +1769,7 @@ test("a docked question keeps its typed answer and pick across live events, then
     lastEventId: "1",
   });
   const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
-  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  const liveCall = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
   w.chatStreams.set("chat-t-ask", {
     body: "",
     open: true,
