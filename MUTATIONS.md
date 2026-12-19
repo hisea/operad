@@ -1797,3 +1797,4 @@ merge.
 | 261219-nfre-M17 | scripts/stress.ts | dropped the first failure's error lines (replaces M4's old test name) | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M18 | scripts/stress.ts | left out the indented error line after a `(fail)` line (replaces M13's old test name) | scripts/stress.ts report > reads a real timeout failure's line with rerun-each 2 and once |
 | 261219-wadz-M1 | src/agents/claude/worker.ts | logged the raw first-init reported mode without dropping control characters or capping it | claude background runs > a first-init reported mode is capped at 40 characters and control characters are dropped from the log |
+| 261219-wadz-M2 | src/agents/access/command.ts | left redirections and their targets in the find expression instead of parsing over the cleaned token list | match.test.ts › a find redirection is skipped while its target stays judged as a path |
