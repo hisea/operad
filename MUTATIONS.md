@@ -2044,3 +2044,14 @@ merge.
 | 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
+| 261219-6xbr-M1 | scripts/rerun-test.ts | passed when no test ran and passed | scripts/rerun-test.ts > a pattern that matches no test fails |
+| 261219-6xbr-M2 | scripts/rerun-test.ts | counted a skipped test as a pass | scripts/rerun-test.ts > a test that is only skipped, or only planned, fails |
+| 261219-6xbr-M3 | scripts/rerun-test.ts | ignored the failed tests of the report | scripts/rerun-test.ts > the verdict reads the report, not the text or the exit status |
+| 261219-6xbr-M4 | scripts/rerun-test.ts | did not fail on entries a test left in its temporary folder | scripts/rerun-test.ts > a test that leaves a file in its temporary folder fails with the leftover status |
+| 261219-6xbr-M5 | scripts/check.ts | stopped after a suite that failed by named tests | a check passes only when everything it planned ran and passed > an unsteady test alone passes, and the desktop and phone checks ran |
+| 261219-6xbr-M6 | scripts/check.ts | printed no line of its own when a command failed | a check passes only when everything it planned ran and passed > the suite is green and the desktop check fails: the check fails |
+| 261219-6xbr-M7 | scripts/check.ts | called every failed suite a failure by named tests | runTests says whether the suite failed by named tests only > a failed step that names no test is not |
+| 261219-6xbr-M8 | scripts/check.ts | did not count files left behind against a failure by named tests | runTests says whether the suite failed by named tests only > a step that left files behind is not, even when it names a test |
+| 261219-6xbr-M9 | scripts/check.ts | did not count a process left alive against a failure by named tests | runTests says whether the suite failed by named tests only > a step that left a process alive is not, even when it names a test |
+| 261219-6xbr-M10 | scripts/check.ts | printed no line of its own for a process left alive | the line a failure that is not a test prints > a process left alive by the run prints one |
+| 261219-6xbr-M11 | scripts/check.ts | printed the real suite runner's output instead of handing it to the caller | scripts/check.ts changed files > the real server-suite runner carries a failed light or heavy step's exit code |
