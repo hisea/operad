@@ -3298,3 +3298,45 @@ test("in a narrow window there is no edge, and the saved width stays as it is", 
   await app.waitFor("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(400);
 });
+
+// The edge's keys go with the edge (261219-fbvj).
+test("the edge's keys go when the edge goes: a narrow window and another page leave the width, the file and the focused control's keys alone", async () => {
+  const w = rowsWorld();
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t4");
+  const focusEdge = async (): Promise<void> => {
+    // Tab past the sidebar's 8 buttons and the 4 rows: the next stop is the edge.
+    for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+    await app.keyboard.press("right");
+    expect(app.layout("id:list")?.width).toBe(332);
+  };
+  await focusEdge();
+  const written = w.files.get(SETTINGS);
+  await app.setViewport(700, 800);
+  await app.waitFor("id:list-edge", { state: "gone" });
+  await app.keyboard.press("left");
+  expect(w.files.get(SETTINGS)).toBe(written);
+  // The control that has the focus now takes Return: the sidebar's button opens it.
+  await app.keyboard.press("tab");
+  const rail = app.layout("id:sidebar")?.width;
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width !== rail);
+  expect(w.files.get(SETTINGS)).toBe(written);
+  await app.setViewport(1500, 800);
+  await app.waitFor("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(332);
+  // Another page while the edge has the focus.
+  await app.keyboard.press("shift+tab");
+  for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("left");
+  expect(app.layout("id:list")?.width).toBe(316);
+  const second = w.files.get(SETTINGS);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:group:pending");
+  await app.keyboard.press("left");
+  await app.keyboard.press("enter");
+  expect(w.files.get(SETTINGS)).toBe(second);
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(316);
+});

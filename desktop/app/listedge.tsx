@@ -4,7 +4,7 @@
 // side where the rows leave a gap, so it takes no click from a row or the
 // sheet. The drag is nsh's touch responder: it goes on when the pointer
 // leaves the 8px. The logic (limits, steps) is ../src/logic/listwidth.ts.
-import { keymap, signal, View } from "nsh";
+import { cleanup, keymap, signal, View } from "nsh";
 import { clampListWidth, draggedWidth, keyedWidth, LIST_DEFAULT, LIST_MIN } from "../src/logic/listwidth";
 
 /** The list's width the person chose, for every page with a list; the window may show less (`listMax`). */
@@ -46,6 +46,8 @@ export function ListEdge(props: {
   // The keys are the app's while the edge has the focus: the platform gives
   // a view that is no input its arrows only through a binding.
   let unbind = (): void => undefined;
+  // The keys go with the view: a window made narrow or another page removes the edge while it has the focus.
+  cleanup(() => unbind());
   return (
     <View
       testID="list-edge"
