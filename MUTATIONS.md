@@ -1524,3 +1524,5 @@ merge.
 | 261218-744y-M7 | desktop/src/logic/tray.ts | showed only the first usage row | desktop/test/logic/tray.test.ts › the menu bar > a subscription added through a project queue shows as its own row |
 | 261218-744y-M8 | src/connection/resources.ts | left project queue models out of an agent's settings usage ids | the agents' settings > a project queue's model adds its usage row to the agent's settings row |
 | 261218-744y-M9 | src/connection/api.json | changed an agent's usage ids back to one string without regenerating the clients | the generated files > are up to date with the description |
+| 261218-r7wg-M26 | src/agents/grok/index.ts | mapped a turn Grok cancelled after its own deny rule as failed instead of done | the grok adapter > a turn Grok cancels after its own deny rule ends done without a client refusal |
+| 261218-r7wg-M27 | src/agents/acp/session.ts | stopped recording that the ACP client refused a permission request, hiding the failure | the grok adapter > a denied command is refused and ends failed naming the call |

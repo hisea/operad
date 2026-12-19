@@ -269,6 +269,16 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     error(id, -32000, "ECONNRESET: The socket connection was closed unexpectedly");
     return;
   }
+  if (mode === "own-deny-cancel") {
+    finish(id, "cancelled", {
+      cancellationCategory: "PermissionRejected",
+      cancellationContext: {
+        tool_name: "run_terminal_command",
+        reason: "User rejected the execution",
+      },
+    });
+    return;
+  }
 
   update({ sessionUpdate: "session_info_update", title: "A fake Grok turn" });
   update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking about it" } });

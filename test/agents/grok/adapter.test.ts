@@ -242,6 +242,16 @@ describe("the grok adapter", () => {
     expect(env.decisions()).toEqual(["reject-once"]);
   });
 
+  test("a turn Grok cancels after its own deny rule ends done without a client refusal", async () => {
+    const env = await setup("own-deny-cancel");
+    const { end } = await runSession(
+      await env.adapter.start(request(env, { denyPaths: ["/w/secret.txt"] })),
+    );
+    expect(end.reason).toBe("done");
+    expect(end.message).toBeUndefined();
+    expect(env.decisions()).toEqual([]);
+  });
+
   test("a write under a denied path is refused", async () => {
     const env = await setup("write-permission", { vars: { FAKE_GROK_PATH: "/w/secret.txt" } });
     const { end } = await runSession(await env.adapter.start(request(env, { denyPaths: ["/w/secret.txt"] })));
