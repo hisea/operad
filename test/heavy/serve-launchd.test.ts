@@ -33,14 +33,6 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-/** Asks again until the server answers; the timer only bounds the wait. */
-async function waitForAnswer(url: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while (!(await answers(url))) {
-    if (Date.now() > deadline) throw new Error("the server did not answer");
-  }
-}
-
 /** Reads the address a serve bound on port 0 after it wrote its run file. */
 async function waitForServeUrl(home: string): Promise<string> {
   const path = join(home, "serve.json");
@@ -72,7 +64,7 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
       expect(installed.code).toBe(0);
       expect(existsSync(plist)).toBe(true);
       const url = await waitForServeUrl(home);
-      await waitForAnswer(url);
+      expect(await answers(url)).toBe(true);
 
       const doctor = await operad(["doctor"], env);
       expect(doctor.out).toContain("ok   service: installed, running");
@@ -85,7 +77,7 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
       const restarted = await operad(["serve", "restart"], env);
       expect(restarted.code).toBe(0);
       const restartedUrl = await waitForServeUrl(home);
-      await waitForAnswer(restartedUrl);
+      expect(await answers(restartedUrl)).toBe(true);
       expect(await answers(url)).toBe(false);
     } finally {
       const removed = await operad(["serve", "uninstall"], env);
