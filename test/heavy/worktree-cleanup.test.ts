@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
 import { holdFolder } from "../../src/platform/index.ts";
@@ -94,6 +94,22 @@ test("removes a merged branch from the remote but keeps a closed branch", async 
   git(second.root, ["push", "-q", "-u", "origin", "main", "work/task"]);
   expect(removeTaskWorktree(options(second.root, false))).toBe("removed");
   expect(git(second.root, ["ls-remote", "--heads", "origin", "work/task"])).toContain("refs/heads/work/task");
+});
+
+test("retries a remote branch deletion when its work tree is already gone", async () => {
+  const { root, tree } = await repo();
+  const remote = join(root, "remote.git");
+  const hidden = join(root, "remote-hidden.git");
+  git(root, ["init", "-q", "--bare", remote]);
+  git(root, ["remote", "add", "origin", remote]);
+  git(root, ["push", "-q", "-u", "origin", "main", "work/task"]);
+  renameSync(remote, hidden);
+  expect(removeTaskWorktree(options(root, true))).toBe("branch-failed");
+  expect(existsSync(tree)).toBe(false);
+  expect(git(root, ["branch", "--list", "work/task"])).toBe("");
+  renameSync(hidden, remote);
+  expect(removeTaskWorktree(options(root, true))).toBe("absent");
+  expect(git(root, ["ls-remote", "--heads", "origin", "work/task"])).toBe("");
 });
 
 
