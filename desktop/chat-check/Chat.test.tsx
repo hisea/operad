@@ -40,12 +40,14 @@ interface World {
   read: unknown;
   readonly calls: Call[];
   readonly routes: unknown[];
+  /** The refusal lines the page reported after a send was refused. */
+  readonly refusals: string[];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
-  return { read, calls: [], routes: [], answers: {} };
+  return { read, calls: [], routes: [], refusals: [], answers: {} };
 }
 
 /** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
@@ -81,15 +83,21 @@ async function openChat(w: World, drawing?: Drawing, viewport?: { readonly width
           return w.answers[call.name]?.(call.args) ?? { value: {} };
         },
         go: (route: unknown) => void w.routes.push(route),
+        left: () => markLeft(),
+        refusal: (message: unknown) => void w.refusals.push(String(message)),
       },
     },
   });
   const named = (name: string): Call[] => w.calls.filter((call) => call.name === name);
+  let markLeft: () => void = () => undefined;
+  const left = new Promise<void>((resolve) => {
+    markLeft = resolve;
+  });
   /** Sends one event on the n-th stream (from 1). */
   const push = (connect: number, data: unknown, id?: string): Promise<void> =>
     app.host.send("event", { connect, text: `${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n` });
   const end = (connect: number): Promise<void> => app.host.send("event", { connect, end: true });
-  return { app, named, push, end };
+  return { app, named, push, end, left };
 }
 
 test("reads the chat, follows from its last event id and applies the events in order", async () => {
@@ -365,6 +373,24 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
   expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
+});
+
+test("a page left before the server refuses the reply shows no refusal", async () => {
+  const w = world();
+  const { app, named, left } = await openChat(w);
+  w.answers["sendMessage"] = async () => {
+    await app.host.send("leave");
+    await left;
+    return { refusal: { status: 409, message: "the chat is stopped" } };
+  };
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Go on");
+  await app.press("id:send");
+  await app.waitFor("id:draft", { state: "gone" });
+  await app.wait(60_000);
+  expect(named("sendMessage").length).toBe(1);
+  expect(app.shows("text:the chat is stopped")).toBe(false);
+  expect(w.refusals).toEqual([]);
 });
 
 test("the brief embedded in the first task message folds into one Brief line and opens as Markdown", async () => {

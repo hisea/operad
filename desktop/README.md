@@ -115,7 +115,6 @@ folder as a write root to run `operad` there), running `operad` with
 
 ```sh
 cd app && nsh check && nsh test   # verify-desktop.sh runs both, chat-check and operad-path-check
-cd app && nsh run App.tsx         # the app, in a development host
 ```
 
 ## Requests and pairing

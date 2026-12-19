@@ -7,6 +7,7 @@ import {
   railItemLabel,
   sidebarClosed,
   sidebarToggleLabel,
+  SidebarLoad,
   toggleSidebar,
 } from "../../src/logic/sidebar";
 
@@ -44,6 +45,40 @@ describe("sidebar state", () => {
     // Leaving narrow keeps the saved wide-window choice intact.
     expect(sidebarClosed(initialSidebarState(true), false)).toBe(true);
     expect(sidebarClosed(initialSidebarState(false), false)).toBe(false);
+  });
+
+  test("a late settings read keeps the saved choice after a temporary narrow toggle, not after a saved toggle", async () => {
+    const narrowLoad = new SidebarLoad();
+    let finishNarrowRead: (closed: boolean) => void = () => undefined;
+    const narrowRead = new Promise<boolean>((resolve) => {
+      finishNarrowRead = resolve;
+    });
+    let narrowLoaded: boolean | undefined;
+    const narrowLoading = (async () => {
+      narrowLoaded = narrowLoad.loaded(await narrowRead);
+    })();
+    const temporary = toggleSidebar(initialSidebarState(false), true);
+    expect(temporary.persist).toBeUndefined();
+    narrowLoad.toggle(temporary);
+    finishNarrowRead(true);
+    await narrowLoading;
+    expect(narrowLoaded).toBe(true);
+
+    const savedLoad = new SidebarLoad();
+    let finishSavedRead: (closed: boolean) => void = () => undefined;
+    const savedRead = new Promise<boolean>((resolve) => {
+      finishSavedRead = resolve;
+    });
+    let savedLoaded: boolean | undefined;
+    const savedLoading = (async () => {
+      savedLoaded = savedLoad.loaded(await savedRead);
+    })();
+    const saved = toggleSidebar(initialSidebarState(false), false);
+    expect(saved.persist).toBe(true);
+    savedLoad.toggle(saved);
+    finishSavedRead(false);
+    await savedLoading;
+    expect(savedLoaded).toBeUndefined();
   });
 
   test("extracts a single uppercase initial for projects on the rail", () => {

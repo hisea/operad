@@ -38,6 +38,24 @@ export function toggleSidebar(
   return { state: { savedClosed, narrowOpen: false }, persist: savedClosed };
 }
 
+/**
+ * Applies a saved choice read from `desktop.json` against toggles made before
+ * the read resolved: a saved toggle wins, a temporary narrow toggle does not.
+ */
+export class SidebarLoad {
+  private touched = false;
+
+  /** The saved choice to apply, or undefined when a saved toggle already won. */
+  loaded(savedClosed: boolean): boolean | undefined {
+    return this.touched ? undefined : savedClosed;
+  }
+
+  /** Records a toggle; only a saved toggle marks the sidebar touched. */
+  toggle(next: { readonly persist?: boolean }): void {
+    if (next.persist !== undefined) this.touched = true;
+  }
+}
+
 /** The single uppercase initial shown in a project's square on the rail. */
 export function projectInitial(name: string): string {
   const first = Array.from(name.trim())[0];

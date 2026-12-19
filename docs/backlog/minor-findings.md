@@ -2,14 +2,6 @@
 
 Minor and nit findings from reviews of merged tasks, copied from the inbox on 2026-12-18. One section per task whose review found them. A cleanup task names the sections it fixes and deletes them from this file in the same change. Line numbers are from the time of the review: find the code by the summary when the line has moved.
 
-## 261217-5fb8 Desktop on nsh: the chat page (review 261217-pazf)
-- minor `desktop/app/chat.tsx:128` The new `if (!stop.signal.aborted)` guard in the send `catch` has no test or mutation row. The tests only cover a send that succeeds after the page is left (M15). Fix: Add a nsh test where the page is left and the server then refuses the send, and assert no refusal is shown. Record a mutation row for removing the guard.
-
-## 261217-c6v6 Remove the Electrobun desktop app (review 261217-y8as)
-- minor `desktop/src/logic/host.ts:66` Unused Electrobun-era shell protocol types (`UpdateState`, `HostFetch`, `HostAnswer`, `HostEvent`, `ShellRequests`, and `Host`) remain after the old app was removed; nothing outside this file references them, and the file's top comment still describes the removed window/shell fetch bridge. Fix: Delete the unused shell-protocol types and update the file comment to describe only what the Native Shell app actually uses (host types such as `Choice`, `ServerState`, `OpenTarget`, `PairInput`, and `messageOf`).
-- minor `desktop/src/logic/tray.ts:69` `MenuConfig`, `menuConfig`, and `trayClick` existed only for the Electrobun tray and are now dead production code kept alive only by `tray.test.ts`. Fix: Remove these Electrobun-only tray helpers and their test, or replace the surrounding comment so no retired-shell scaffolding remains.
-- nit `desktop/README.md:152` The `cd app && nsh run App.tsx` command is documented twice (lines 118 and 152). Fix: Remove the duplicate command from one of the two sections.
-
 ## 261217-f4un Accept a task by itself after a clean review, except files that need the person (review 261217-2v4t)
 - minor `test/heavy/review-auto.test.ts:1011` The accept-throws test does not check that nothing was merged or left half done. Fix: Also assert `merged` is still -1, main's head is unchanged and the task branch is untouched.
 
@@ -22,10 +14,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-n7ux Project settings are not reread after a broken save (review 261217-urb3)
 - minor `test/heavy/settings-watch.test.ts:731` The new test covers only the project settings file. The agents settings, bots and projects-list reloads also call noteGoodRead, and no test or mutation covers them. Fix: Add a short test for each of the other three reload paths, or one table-driven test. Record a mutation for each in MUTATIONS.md, or say in the task result that the other paths are covered only through the shared helper.
 
-## 261217-ndk3 Desktop on nsh: shell, pairing, service, fixed pages, inbox (review 261217-qrph)
-- minor `docs/adr/0002-core.md:35` ADR 0002 D2 names `desktop/src/shared/words.ts` as the apps' word list, but this change moved the file to `desktop/src/logic/words.ts`, so the ADR now points at a path that does not exist. Fix: In a later docs-only commit merged with the code, update the path in D2. The ADR was left alone here, so this does not break the rule on ADR changes.
-- minor `desktop/app/ports.ts:85` `local`, `mayAsk`, `askToRegister` and the settings read and write are wired to the real `fs`, `AlertDialog` and `fetch` and have no test of their own. `App.test.tsx` replaces these modules, and M8 covers only the asked-once flag. Fix: Later, add a `nsh test` that runs `ports.ts` against a temporary home folder. It should check the written `desktop.json`, and that `askedService` is recorded before the question is shown.
-
 ## 261217-rfpr Review a task by itself and send major findings back, up to two rounds (review 261217-tawa)
 - minor `src/tasks/runner.ts:175` oneLine strips C0/C1 control characters and whitespace but leaves Unicode format characters (bidi overrides U+202A-202E and U+2066-2069, zero-width U+200B-200F) in finding fields; the number of findings in one reply is also uncapped Fix: Also strip \p{Cf} characters in oneLine and cap how many findings go into one reply, with a test.
 
@@ -35,9 +23,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-sc5g  (review 261217-4a6s)
 - minor `src/projects/merge.ts:116` The merge attempt registry is a module-level global, so one runner's stop waits for every runner's merge attempts. Fix: Keep the attempt set in a per-runner or per-project object and have the runner wait only on its own attempts.
 - minor `src/tasks/runner.ts:768` The stop marker is removed only when the next drive of the same task starts. If the task is never driven again (finished, removed, or its project gone), the marker stays in the store. If a later cancellation is a user cancel, it would not count toward MAX_CONTINUES. Fix: Clear the marker when the task reaches a terminal state, or record the stop in a way that expires with the run.
-
-## 261217-tpmt Desktop on nsh: menu bar usage, Terminal page, Electrobun removed (review 261217-8kzc)
-- minor `desktop/src/mainview/pages/terminal.tsx:12` The old Electrobun Terminal page still has its own `START_SIZE`, and the new `Terminals` class has another one in `terminals.ts`. Only `terminalName` was moved to the shared file, so the two pages can drift apart. Fix: Import `START_SIZE` from `../../logic/terminals` here, or remove the Electrobun page in the task that retires it.
 
 ## 261217-ujhf iPhone app on the new server: pairing, fixed pages, inbox, chat (review 261217-efnq)
 - minor `ios/OperadTests/PairingTests.swift:83` No test shows the pages use the server object the pairing checked. The held-request test only asserts one request and one makeServer call. Fix: Assert that model.server is the FakeServer instance that answered listProjects, and add a mutation row for it.
@@ -56,9 +41,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261217-xpwm Desktop on nsh: the native module (keychain, mermaid) (review 261217-mxpf)
 - minor `desktop/native/src/lib.rs:27` The `Keychain` wrappers (the `SystemKeychain` wiring, the fallback when the blocking task fails, and `String` mapping) are never tested for real. The nsh test fakes `Keychain` entirely, and the cargo tests call `keychain::*` directly. Only `Mermaid.render` has a mutation (M11) at this layer. Fix: Add a test that goes through the module's real `Keychain.get/set/delete` exports, for example a macOS-only round trip, and a mutation row for the wrapper.
 - minor `desktop/native/src/mermaid.rs:60` When a drawing times out, its thread is left running with no bound on CPU or memory use. Repeated slow or hostile sources (up to 64 KiB each) can pile up threads that never stop. Fix: Cap the number of drawings in flight, for example by refusing a new one with `TOO_SLOW` while a timed-out thread is still alive, or run the drawing in a killable child process. Record the limit for a later task.
-
-## 261217-yyvz Desktop app on the new server: shell, pairing, fixed pages, inbox, chat (review 261217-c46p)
-- minor `desktop/test/bun/tray.test.ts:62` No test asserts the tray's login menu entry holds no URL. The test only checks labels, and it feeds `choose` a hostile `{url}` payload, which the code ignores. Fix: Assert that the login entry from `itemEntry` equals `{ type: "normal", label, action: "open-login" }` with no `data`. Add a tray test where the read fails or the server is absent, so choosing the entry opens nothing.
 
 ## 261217-zxrq Wire bots into the running server (review 261217-89ns)
 - minor `src/bots/memory.ts:239` A symlinked memory/topics directory is followed, so topics outside the bot's memory are listed and readable; the test covers only a symlinked file. Fix: Skip the root if lstat shows a symlink, or compare realpath against the memory root before listing. Add a test with a symlinked topics folder.

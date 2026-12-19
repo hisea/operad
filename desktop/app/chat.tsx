@@ -67,6 +67,7 @@ export interface ChatPageProps {
   readonly onBack?: () => void;
   readonly initialRisk?: RiskKind;
   readonly onConnectionChange?: (state: FollowState) => void;
+  readonly onRefusal?: (message: string) => void;
   readonly besideList?: boolean;
 }
 
@@ -683,7 +684,11 @@ export function ChatPage(props: ChatPageProps) {
       if (sent !== undefined) change((now) => withSent(now, sent));
       if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
     } catch (error) {
-      if (!stop.signal.aborted) refusal.set(messageOf(error));
+      if (!stop.signal.aborted) {
+        const line = messageOf(error);
+        refusal.set(line);
+        props.onRefusal?.(line);
+      }
     } finally {
       sending.set(false);
     }

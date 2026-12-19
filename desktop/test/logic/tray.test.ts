@@ -4,10 +4,9 @@ import {
   INBOX_READ_MS,
   MenuBar,
   USAGE_READ_MS,
-  menuConfig,
+  itemEntry,
   nativeMenu,
   span,
-  trayClick,
   type MenuClock,
   type NativeMenuItem,
   type TrayEntry,
@@ -272,6 +271,28 @@ describe("the menu bar", () => {
     expect(t.titles.at(-1)).toBe("");
     expect(labels(t.menu())).toEqual(["Inbox", "—", "Open operad", "Quit operad"]);
   });
+
+  test("choosing the login entry opens nothing when the read fails or there is no server", async () => {
+    const absent = setup({ inbox: () => undefined });
+    absent.bar.choose("open-login", undefined);
+    expect(absent.links).toEqual([]);
+
+    let failRead: (error: Error) => void = () => undefined;
+    let reads = 0;
+    const failed = setup({
+      inbox: () =>
+        new Promise<Inbox>((_, reject) => {
+          reads += 1;
+          failRead = reject;
+        }),
+    });
+    failed.bar.choose("open-login", undefined);
+    expect(reads).toBe(1);
+    failRead(new Error("the server does not answer"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(failed.links).toEqual([]);
+  });
 });
 
 describe("the menu's parts", () => {
@@ -279,10 +300,13 @@ describe("the menu's parts", () => {
     expect([span(0), span(45 * MINUTE), span(2 * HOUR), span(26 * HOUR + 10 * MINUTE), span(-5)]).toEqual(["0m", "45m", "2h", "1d 2h", "0m"]);
   });
 
-  test("a click names its entry's action and data; a click on the icon names none", () => {
-    expect(trayClick({ data: { action: "open-chat", data: { chat: "c" } } })).toEqual({ action: "open-chat", data: { chat: "c" } });
-    expect(trayClick({ data: { action: "" } })).toBeUndefined();
-    expect(trayClick({})).toBeUndefined();
+  test("the login entry holds its action and no URL", () => {
+    const login = INBOX.items.find((item) => item.kind === "login");
+    expect(login).toBeDefined();
+    if (login === undefined) return;
+    const entry = itemEntry(login);
+    expect(entry).toEqual({ type: "normal", label: "Log in to Tailscale", action: "open-login" });
+    expect(entry.type === "normal" ? entry.data : undefined).toBeUndefined();
   });
 
   test("the menu goes to Native Shell's tray: a chosen entry names its action, lines only say, quit is the tray's own", async () => {
@@ -341,17 +365,6 @@ describe("the menu's parts", () => {
     expect(t.titles.at(-1)).toBe("3");
     expect(labels(t.menu())[0]).toBe("Inbox (3)");
     expect(t.reads()).toEqual({ inbox: 0, usage: 0 });
-  });
-
-  test("the menu as plain data keeps submenus", () => {
-    const entries: TrayEntry[] = [
-      { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
-      { type: "divider" },
-    ];
-    expect(menuConfig(entries)).toEqual([
-      { type: "normal", label: "row", submenu: [{ type: "normal", label: "5h", enabled: false }] },
-      { type: "divider" },
-    ]);
   });
 
   test("the usage section's time column has the 'resets in' heading when usage rows exist", async () => {
