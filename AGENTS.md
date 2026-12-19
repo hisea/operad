@@ -92,7 +92,17 @@ as two steps started together: the light tests (`test/` without
 Tests that cannot run in parallel (`SERIAL_TEST_FILES`: `test/heavy/serve-launchd.test.ts` installs and unloads a real LaunchAgent) run in a third, serial step after them. `test/agents/*/real-*.test.ts` drive the machine's real agent programs and their providers' network; the check never runs them, including with `OPERAD_CHECK_ALL=1`. Run them by hand with `bun run test:real`. A change under `src/agents/<agent>/` should be followed by `bun run test:real` by the person or the lead, by hand. Every test file gets its
 own temporary folder through `scripts/test/per-file-tmpdir.ts`, and an entry
 left in one fails the check. Each step's output is printed whole so every
-`(fail) …` line stays readable, and a failed step fails the check. A desktop
+`(fail) …` line stays readable, and a failed step fails the check, but a suite
+that fails only by named tests does not stop the desktop and phone checks: they
+still run. A check passes only when every command it planned ran and passed, or
+when the only failures are tests of the server suite, each of which then ran
+alone and passed (`bun scripts/rerun-test.ts <pattern>`, which passes only when
+a test ran and passed in bun's junit report; a pattern that matches nothing, or
+a skipped test, fails). When anything but a failed test fails (a command, files
+or processes left behind, a step that died without naming a test),
+`scripts/check.ts` prints one `(fail) <command> [0.00ms]` line of its own, so
+the rerun of that name finds no test and fails. No test prints such a line
+unless it failed. A desktop
 change runs `bash scripts/verify-desktop.sh`; a phone change runs
 `bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
 a documents-only change runs no suite. When the base or difference cannot be
