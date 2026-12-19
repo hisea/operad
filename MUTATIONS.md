@@ -1868,3 +1868,7 @@ merge.
 | 261219-drtm-M16 | desktop/app/pages.tsx | drew the notice's place with its gap while there was no notice | there is one 26px between the state line and the card, and none for a notice or a status line that is not there |
 | 261219-drtm-M17 | desktop/app/pages.tsx | the findings in the Review row started 8 higher than its label | in the card the label Review and the first finding's severity start on the same line, as the other rows' labels do |
 | 261219-drtm-M18 | desktop/src/logic/theme.ts | refused a person's theme file that still names text-column | a person's theme file that still names text-column loads, with it ignored |
+| 261219-drtm-M19 | desktop/src/logic/settingspage.ts | drew a swatch's accent bar in the theme's now colour | the swatches against the boards > each of the four built-in swatches has the board's sheet, ink and accent (the theme's step colour) |
+| 261219-drtm-M20 | desktop/app/App.tsx | the Settings entry of the sidebar opened another page | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
+| 261219-drtm-M21 | desktop/app/settings.tsx | made the settings column 720 wide instead of 680 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
+| 261219-drtm-M22 | desktop/app/settings.tsx | made the list of sections 220 wide instead of 200 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
