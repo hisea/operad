@@ -3,6 +3,7 @@
  * settings folder: which server the app uses. The token is not here (it is in
  * the keychain). Other keys in the file are kept as they are.
  */
+import { FONT_PARTS, fontChoiceFrom, isScale, type FontChoice, type Scale } from "./fonts";
 import type { Choice } from "./host";
 import { isLanguageChoice, type LanguageChoice } from "./language";
 
@@ -70,6 +71,48 @@ export function languageChoiceOf(text: string | undefined): LanguageChoice {
 /** The file's text with the language choice in it, every other key kept. */
 export function withLanguageChoice(text: string | undefined, choice: LanguageChoice): string {
   return `${JSON.stringify({ ...parsed(text), language: choice }, null, 2)}\n`;
+}
+
+/** The fonts the person chose, as `desktop.json`'s `fonts` holds them; a missing, broken or unknown field is left out. */
+export function fontChoiceOf(text: string | undefined): FontChoice {
+  return fontChoiceFrom(parsed(text).fonts);
+}
+
+const KNOWN_FIELDS = ["family", "size", "weight"];
+
+function recordOf(value: unknown): SettingsFile {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as SettingsFile) : {};
+}
+
+/**
+ * The file's text with the fonts chosen in it. Every other key is kept, and
+ * so is any key of `fonts` that is not a part's family, size or weight.
+ */
+export function withFontChoice(text: string | undefined, choice: FontChoice): string {
+  const file = parsed(text);
+  const fonts: SettingsFile = { ...recordOf(file.fonts) };
+  for (const part of FONT_PARTS) {
+    const kept: SettingsFile = {};
+    for (const [key, value] of Object.entries(recordOf(fonts[part]))) if (!KNOWN_FIELDS.includes(key)) kept[key] = value;
+    const one = choice[part];
+    const next = one === undefined ? kept : { ...kept, ...one };
+    if (Object.keys(next).length === 0) delete fonts[part];
+    else fonts[part] = next;
+  }
+  const { fonts: _old, ...others } = file;
+  const out = Object.keys(fonts).length === 0 ? others : { ...others, fonts };
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/** The interface scale in the file, in percent; a missing, broken or unknown value is 100. */
+export function scaleOf(text: string | undefined): Scale {
+  const value = parsed(text).scale;
+  return isScale(value) ? value : 100;
+}
+
+/** The file's text with the interface scale in it, every other key kept. */
+export function withScale(text: string | undefined, scale: Scale): string {
+  return `${JSON.stringify({ ...parsed(text), scale }, null, 2)}\n`;
 }
 
 /**

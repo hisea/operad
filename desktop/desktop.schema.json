@@ -11,6 +11,39 @@
     "sidebarClosed": { "type": "boolean", "default": false, "description": "Whether the sidebar is closed to the 72px icon rail." },
     "language": { "enum": ["system", "en", "zh-Hans"], "default": "system", "description": "The language of the app: the system's (Simplified Chinese gives zh-Hans, anything else English), English, or Simplified Chinese. A missing or unknown value is system." },
     "listWidth": { "type": "integer", "minimum": 260, "maximum": 420, "default": 316, "description": "The width in points of the list beside the sheet (the Inbox, a project's or a bot's tasks), one for every page with a list. A value out of range is brought into it; a missing or broken one is 316." },
+    "fonts": {
+      "type": "object",
+      "description": "The person's fonts for the three parts of the app. A part left out follows the theme's fonts. A field that is missing, broken or unknown is left out; a size out of its range is brought into it. Where the system lacks a family, the theme's font is used.",
+      "properties": {
+        "interface": {
+          "type": "object",
+          "description": "Lists, buttons and menus.",
+          "properties": {
+            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "size": { "type": "integer", "minimum": 12, "maximum": 16, "description": "In points; 13 when not given." }
+          }
+        },
+        "reading": {
+          "type": "object",
+          "description": "Titles, questions and chat text. The size is the chat text's; titles and questions grow with it.",
+          "properties": {
+            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "size": { "type": "integer", "minimum": 13, "maximum": 20, "description": "In points; the theme's reading size when not given." },
+            "weight": { "enum": [300, 400, 500, 600], "description": "Light, Regular, Medium or Semibold; only a weight the family has is used." }
+          }
+        },
+        "code": {
+          "type": "object",
+          "description": "Code, commands and the terminal.",
+          "properties": {
+            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "size": { "type": "integer", "minimum": 12, "maximum": 16, "description": "In points; 13 when not given." },
+            "weight": { "enum": [300, 400, 500, 600], "description": "Light, Regular, Medium or Semibold; only a weight the family has is used." }
+          }
+        }
+      }
+    },
+    "scale": { "enum": [90, 100, 110, 125], "default": 100, "description": "The interface scale in percent: text, and the sizes of controls, steps, rows, radii and spaces. The title bar, the sidebar, the toolbar and the columns keep their size. A missing or unknown value is 100." },
     "theme": {
       "type": "object",
       "description": "The theme for each appearance of the system: a built-in theme (light, dark, paper, paper-dark) or the id of a <id>.tokens file in the themes folder beside this file. A missing or refused theme falls back to the built-in light or dark.",

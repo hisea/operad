@@ -63,6 +63,7 @@ import {
 } from "./pages";
 import { FindingsList } from "./findings";
 import { shadow } from "./raised";
+import { codeStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -95,8 +96,9 @@ function Code(props: { readonly block: TextViewCodeBlock }) {
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{
-          codeBlock: "font-mono text-[13px] leading-[21px] text-ink",
+          codeBlock: "font-mono text-(length:--fs-code-13) leading-[21px] text-ink",
         }}
+        styles={{ codeBlock: codeStyle() }}
       />
     </View>
   );
@@ -134,7 +136,7 @@ export async function selectedTexts(): Promise<readonly string[]> {
 function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
   const rootClass =
     props.quiet === true
-      ? "text-[13px] leading-[19px] text-mid"
+      ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   return (
     <TextView
@@ -151,8 +153,9 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
         root: rootClass,
         paragraph: rootClass,
         heading: "font-(family-name:--font-read) font-semibold text-ink",
-        code: "font-mono text-[13px]",
+        code: "font-mono text-(length:--fs-code-13)",
       }}
+      styles={props.quiet === true ? undefined : { root: readStyle(), paragraph: readStyle(), code: codeStyle() }}
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
@@ -182,8 +185,8 @@ function BriefFold(props: {
         class="-mx-2.5 h-(--size-control) flex-row items-center gap-2 rounded-(--radius-8) px-2.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name={props.open(key) ? "down" : "right"} color={token("weak")} size={14} />
-        <Text class="text-[13px] font-medium text-mid">{WORDS.brief}</Text>
-        {props.file === undefined || props.file === "" ? null : <Text class="font-mono text-xs text-weak">{props.file}</Text>}
+        <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.brief}</Text>
+        {props.file === undefined || props.file === "" ? null : <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{props.file}</Text>}
       </BaseButton>
       {() =>
         props.open(key) ? (
@@ -207,9 +210,9 @@ function AgentWho(props: { readonly id?: string; readonly name: string; readonly
       >
         <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
       </View>
-      <Text class="text-[13px] leading-[18px] font-semibold text-ink">{props.name}</Text>
+      <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{props.name}</Text>
       {props.time === undefined ? null : (
-        <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
+        <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
       )}
     </View>
   );
@@ -224,7 +227,7 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
         return (
           <View testID={props.testID} class="flex-row items-baseline gap-2.5 py-[3px]">
             <Text class="w-[92px] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
-            <Text class={`min-w-0 flex-1 font-mono text-xs leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
+            <Text style={codeStyle()} class={`min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
             {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
           </View>
         );
@@ -232,7 +235,7 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
       {() => {
         const call = props.call();
         return call.failed && call.error !== "" ? (
-          <Text testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-xs leading-[17px] text-err">
+          <Text style={codeStyle()} testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-(length:--fs-code-12) leading-[17px] text-err">
             {call.error}
           </Text>
         ) : null;
@@ -266,7 +269,7 @@ function CallsRow(props: {
         class="w-full flex-row items-baseline gap-2.5 rounded-(--radius-6) py-[3px] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Text class="w-[92px] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
-        {() => <Text class="min-w-0 flex-1 text-left font-mono text-xs leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
+        {() => <Text style={codeStyle()} class="min-w-0 flex-1 text-left font-mono text-(length:--fs-code-12) leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
         {() => <Text class="shrink-0 text-xs leading-[18px] tabular-nums text-weak">{`×${props.line().count}`}</Text>}
       </BaseButton>
       {() =>
@@ -301,7 +304,7 @@ function ThinkingRow(props: {
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
-        <Text class={`text-left font-(family-name:--font-read) text-[13px] leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
+        <Text style={readStyle()} class={`text-left font-(family-name:--font-read) text-(length:--fs-read-13) leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
       )}
     </BaseButton>
   );
@@ -354,9 +357,9 @@ function RefusedBlock(props: {
             <View class="flex-row items-baseline gap-2.5">
               <Text class="shrink-0 text-xs leading-[18px] font-semibold text-err">{WORDS.refused}</Text>
               <Text class="shrink-0 text-xs leading-[18px] text-weak">{refusal.name}</Text>
-              <Text class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
+              <Text style={codeStyle()} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
             </View>
-            <Text class="mt-0.5 text-[13px] leading-[19px] text-ink">{refusal.reason}</Text>
+            <Text class="mt-0.5 text-(length:--fs-ui-13) leading-[19px] text-ink">{refusal.reason}</Text>
           </View>
         );
       }}
@@ -393,19 +396,19 @@ function RunBlock(props: {
         class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) bg-sheet pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Icon name={isOpen() ? "down" : "right"} color={token("weak")} size={14} />}
-        {() => <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words().count}</Text>}
+        {() => <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-mid">{words().count}</Text>}
         {() =>
           words().problems.map((problem) => (
             <View class="flex-row items-center gap-1.5">
-              <Text class="text-[13px] leading-[18px] text-weak">·</Text>
-              <Text class="text-[13px] leading-[18px] tabular-nums text-err">{problem}</Text>
+              <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">·</Text>
+              <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-err">{problem}</Text>
             </View>
           ))
         }
         {() => {
           const text = latest();
           return text === undefined ? null : (
-            <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-mid line-clamp-1">
+            <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">
               {text}
             </Text>
           );
@@ -595,8 +598,8 @@ function MessageRow(props: {
         {brief}
         <View testID={`message:${message.id}`} class="w-full gap-[7px]">
           <View class="flex-row items-center gap-2">
-            {label === "" ? null : <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>}
-            <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
+            {label === "" ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{label}</Text>}
+            <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
           <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
             <View class="min-w-0 flex-1 gap-1.5">
@@ -679,11 +682,11 @@ function ChatFoot(props: {
             onChange={({ value }) => props.onChange(value)}
             onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
             onSubmit={props.onSend}
-            class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
+            class="w-full text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <View class="mt-3 flex-row items-center gap-1">
             {shortModel(props.model) === "" ? null : (
-              <Text testID="model-name" class="mr-1.5 text-[13px] text-weak">
+              <Text testID="model-name" class="mr-1.5 text-(length:--fs-ui-13) text-weak">
                 {shortModel(props.model)}
               </Text>
             )}
@@ -1117,12 +1120,12 @@ export function ChatPage(props: ChatPageProps) {
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
               <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
+                <Text testID="toolbar-title" class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
                 {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} />}
                 {task === undefined ? null : (
-                  <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
+                  <Text testID="toolbar-state" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}
                   </Text>
                 )}

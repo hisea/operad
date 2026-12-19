@@ -13,6 +13,7 @@ import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 import { currentTheme } from "./theme";
+import { terminalFont } from "./typeface";
 import { Button, Icon, LoadFailed, Problem as Refusal, Weak as Muted } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
@@ -20,12 +21,16 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   const { terminals, id } = props;
   let detach: (() => void) | undefined;
   cleanup(() => detach?.());
+  // The Code font and size the person chose (and the scale): its columns and rows follow them, and `onResize` tells the server.
+  const font = () => terminalFont(currentTheme().font.mono);
   return (
     <Terminal
       testID={`screen:${id}`}
       class="flex-1 bg-sheet"
       palette={terminalPalette(currentTheme())}
-      fontFamily={currentTheme().font.mono}
+      fontFamily={font().family}
+      fontSize={font().size}
+      lineHeight={font().lineHeight}
       accessibilityLabel={WORDS.terminal}
       ref={(screen) => {
         detach?.();
@@ -86,7 +91,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             onPress={() => mode.set(kind)}
             class={`h-7 flex-1 items-center justify-center rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now ${mode() === kind ? "bg-sheet" : ""}`}
           >
-            <Text class={mode() === kind ? "text-[13px] font-medium text-ink" : "text-[13px] text-weak"}>{kind === "shell" ? WORDS.shell : WORDS.command}</Text>
+            <Text class={mode() === kind ? "text-(length:--fs-ui-13) font-medium text-ink" : "text-(length:--fs-ui-13) text-weak"}>{kind === "shell" ? WORDS.shell : WORDS.command}</Text>
           </BaseButton>
         ))}
       </View>
@@ -99,7 +104,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             value={command()}
             onChange={({ value }) => command.set(value)}
             onSubmit={() => void start()}
-            class="h-(--size-control) rounded-(--radius-8) bg-fill px-3 font-mono text-[13px] text-ink placeholder:text-weak"
+            class="h-(--size-control) rounded-(--radius-8) bg-fill px-3 font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
           />
         ) : null
       }
@@ -114,7 +119,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               class={`h-8 w-full flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? "bg-tint" : ""}`}
             >
               <Icon name="folder" color={token("weak")} size={16} />
-              <Text class="line-clamp-1 min-w-0 flex-1 text-[13px] text-ink">{place.name}</Text>
+              <Text class="line-clamp-1 min-w-0 flex-1 text-(length:--fs-ui-13) text-ink">{place.name}</Text>
               {where() === place.id ? <Icon name="check" color={token("now")} size={16} /> : null}
             </BaseButton>
           ))
@@ -151,7 +156,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                       onPress={() => chosen.set(terminal.id)}
                       class="min-w-0 shrink px-3"
                     >
-                      <Text class={selected ? "line-clamp-1 text-[13px] font-medium text-ink" : "line-clamp-1 text-[13px] text-weak"}>
+                      <Text class={selected ? "line-clamp-1 text-(length:--fs-ui-13) font-medium text-ink" : "line-clamp-1 text-(length:--fs-ui-13) text-weak"}>
                         {name}
                       </Text>
                     </View>
@@ -189,7 +194,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               style={{ boxShadow: shadow("lift") }}
               class="h-(--size-control) shrink-0 items-center justify-center rounded-full bg-lift px-3.5 focus-visible:ring-2 focus-visible:ring-now"
             >
-              <Text class="text-[13px] font-medium text-ink">{WORDS.newTerminal}</Text>
+              <Text class="text-(length:--fs-ui-13) font-medium text-ink">{WORDS.newTerminal}</Text>
             </BaseButton>
           }
         >

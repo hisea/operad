@@ -68,7 +68,7 @@ export function Button(props: {
       style={shadowOf(kind)}
       class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
-      <Text class={`${props.sm === true ? "text-xs" : "text-[13px]"} font-medium ${kind.text}`}>{props.label}</Text>
+      <Text class={`${props.sm === true ? "text-xs" : "text-(length:--fs-ui-13)"} font-medium ${kind.text}`}>{props.label}</Text>
     </BaseButton>
   );
 }
@@ -162,7 +162,7 @@ export function Row(props: {
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
       <View testID="row-line" class="mt-0.5 h-[18px] w-full">
-        {props.line === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
+        {props.line === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
       </View>
       <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
     </BaseButton>
@@ -230,7 +230,7 @@ export function SidebarItem(props: {
             class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
-            <Text class={`line-clamp-1 flex-1 text-[13px] ${props.on ? "font-medium text-ink" : "text-weak"}`}>
+            <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${props.on ? "font-medium text-ink" : "text-weak"}`}>
               {props.label}
             </Text>
             {hasCount ? <Text class="text-xs font-medium tabular-nums text-ink">{String(props.count)}</Text> : null}
@@ -315,7 +315,7 @@ export function FormField(props: {
 }) {
   return (
     <View class="gap-[7px]">
-      <Text class="text-[13px] font-medium text-ink">{props.label}</Text>
+      <Text class="text-(length:--fs-ui-13) font-medium text-ink">{props.label}</Text>
       <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[13px] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
         <Input
           testID={props.testID}
@@ -324,7 +324,7 @@ export function FormField(props: {
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
           onSubmit={() => props.onSubmit?.()}
-          class="font-mono text-[13px] text-ink placeholder:text-weak"
+          class="font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
         />
       </View>
     </View>
@@ -334,7 +334,7 @@ export function FormField(props: {
 /** A line in err: a failure in words. */
 export function Problem(props: { readonly text: string }) {
   return (
-    <Text role="alert" class="text-[13px] text-err">
+    <Text role="alert" class="text-(length:--fs-ui-13) text-err">
       {props.text}
     </Text>
   );
@@ -364,7 +364,7 @@ export function LoadFailed(props: {
 
 /** A quiet line in weak. */
 export function Weak(props: { readonly text: string }) {
-  return <Text class="text-[13px] text-weak">{props.text}</Text>;
+  return <Text class="text-(length:--fs-ui-13) text-weak">{props.text}</Text>;
 }
 
 /** The title of the open thing: one per view, in the theme's reading face, at most two lines with an ellipsis. */

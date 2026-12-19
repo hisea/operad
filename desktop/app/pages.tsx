@@ -21,6 +21,7 @@ import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { shadow } from "./raised";
+import { codeStyle } from "./typeface";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
@@ -123,7 +124,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
       class="-ml-[13px] h-(--size-control) flex-row items-center gap-1 rounded-(--radius-8) pr-2.5 pl-1.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
     >
       <Icon name="left" color={token("mid")} />
-      <Text class="text-[13px] font-medium text-mid">{props.label}</Text>
+      <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
     </BaseButton>
   );
 }
@@ -132,9 +133,9 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
 export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
   return (
     <View class="min-w-0 flex-row items-center gap-1">
-      <Text class="text-[13px] text-weak line-clamp-1">{props.owner}</Text>
-      <Text class="px-1 text-[13px] text-faint">/</Text>
-      <Text testID={`id:${props.id}`} class="font-mono text-xs text-weak">{props.id}</Text>
+      <Text class="text-(length:--fs-ui-13) text-weak line-clamp-1">{props.owner}</Text>
+      <Text class="px-1 text-(length:--fs-ui-13) text-faint">/</Text>
+      <Text style={codeStyle()} testID={`id:${props.id}`} class="font-mono text-(length:--fs-code-12) text-weak">{props.id}</Text>
     </View>
   );
 }
@@ -183,11 +184,11 @@ function ListColumn(props: {
       style={isNarrow() ? undefined : { width: width() }}
     >
       <View class="h-[52px] shrink-0 flex-row items-baseline gap-2 px-5 pt-[19px]">
-        <Text role="header" class="text-[15px] leading-5 font-semibold text-ink">
+        <Text role="header" class="text-(length:--fs-ui-15) leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
         {props.count === undefined || props.count === 0 ? null : (
-          <Text testID="list-count" class="text-[13px] font-normal tabular-nums text-weak">{String(props.count)}</Text>
+          <Text testID="list-count" class="text-(length:--fs-ui-13) font-normal tabular-nums text-weak">{String(props.count)}</Text>
         )}
         <View class="flex-1" />
         {props.action}
@@ -280,7 +281,7 @@ export function MoreMenu(props: {
           onSelect={item.onSelect}
           class="w-full rounded-(--radius-8) px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
         >
-          <Text class="text-[13px] leading-[18px] text-ink">{item.label}</Text>
+          <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
       ))}
     </Menu>
@@ -306,7 +307,8 @@ export function useTaskControls(options: {
 }) {
   const refusal = signal<string | undefined>(undefined);
   const status = signal<string | undefined>(undefined);
-  const confirmDone = signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
+  // `reason` is what the server or the check said; without one the notice says "Checks failed" in the language it is drawn in.
+  const confirmDone = signal<{ readonly reason: string | undefined; readonly body: Done } | undefined>(undefined);
   const confirmClose = signal(false);
 
   if (options.initialRisk === "close") {
@@ -314,7 +316,7 @@ export function useTaskControls(options: {
   } else if (options.initialRisk === "failedChecks") {
     const check = options.check?.();
     confirmDone.set({
-      text: check?.reason ?? WORDS.checksFailed,
+      reason: check?.reason,
       body: { pastFailedChecks: true },
     });
   }
@@ -342,7 +344,7 @@ export function useTaskControls(options: {
       if (sent !== undefined && error instanceof OperadApiError) {
         const next = confirmationFor(message, sent);
         if (next !== undefined) {
-          confirmDone.set({ text: message, body: next });
+          confirmDone.set({ reason: message, body: next });
           return;
         }
       }
@@ -361,7 +363,7 @@ export function useTaskControls(options: {
       refusal.set(undefined);
       confirmClose.set(false);
       confirmDone.set({
-        text: check?.reason ?? WORDS.checksFailed,
+        reason: check?.reason,
         body: { pastFailedChecks: true },
       });
       return;
@@ -453,7 +455,7 @@ export function useTaskControls(options: {
         }
         const pendingDone = confirmDone();
         if (pendingDone !== undefined) {
-          const reason = pendingDone.text === WORDS.checksFailed ? (options.check?.()?.reason ?? pendingDone.text) : pendingDone.text;
+          const reason = pendingDone.reason ?? options.check?.()?.reason ?? WORDS.checksFailed;
           return (
             <Notice text={reason} risk testID={`risk-done:${task.id}`}>
               <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
@@ -487,10 +489,10 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} />
-      <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-[13px] leading-[18px] text-weak line-clamp-1">
+      <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1">
         {taskStateLine(props.task)}
       </Text>
-      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-[13px] leading-[18px] text-weak">{model}</Text>}
+      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{model}</Text>}
     </View>
   );
 }
@@ -514,7 +516,7 @@ function CheckLog(props: { readonly logTail: string }) {
       contentClass="pl-[22px]"
     >
       <View onLayout={scrollToBottom}>
-        <Text testID="check-log" class="font-mono text-[13px] leading-5 text-mid">
+        <Text style={codeStyle()} testID="check-log" class="font-mono text-(length:--fs-code-13) leading-5 text-mid">
           {props.logTail}
         </Text>
         <View testID="check-log-end" class="h-px" />
@@ -525,7 +527,7 @@ function CheckLog(props: { readonly logTail: string }) {
 
 // The raised card's rows: 44px tall, a 64px label, a hairline (9% ink) between rows.
 const CARD_ROW = "min-h-11 flex-row gap-5";
-const CARD_LABEL = "w-16 shrink-0 text-[14.5px] leading-5 text-weak";
+const CARD_LABEL = "w-16 shrink-0 text-(length:--fs-ui-145) leading-5 text-weak";
 const CARD_HAIRLINE = "border-t border-ink/9";
 
 /**
@@ -560,11 +562,11 @@ export function TaskMetadata(props: {
         {hasChecks ? (
           <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.checks}</Text>
-            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
             {props.checkTook === undefined ? null : (
-              <Text testID="check-took" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">
+              <Text testID="check-took" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">
                 {props.checkTook}
               </Text>
             )}
@@ -579,7 +581,7 @@ export function TaskMetadata(props: {
           >
             <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-3"}`}>{WORDS.review}</Text>
             {reviewIsOpen(review) ? (
-              <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
+              <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
             ) : (
               <View class="min-w-0 flex-1 pt-2">
                 <FindingsList findings={orderFindings(review.findings ?? [])} />
@@ -590,7 +592,7 @@ export function TaskMetadata(props: {
         {hasAfter ? (
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
-            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1">
               {WORDS.joined(dependents.map((task) => task.title ?? task.id))}
             </Text>
           </View>
@@ -711,10 +713,10 @@ export function QuestionCard(props: {
                 }}
                 class={`w-full flex-row items-center gap-3.5 rounded-(--radius-12) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
-                <Text class={`w-3.5 text-[13px] font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
+                <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
                   <Text class="text-sm leading-5 font-medium text-ink">{choice.label}</Text>
-                  {choice.description === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid">{choice.description}</Text>}
+                  {choice.description === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid">{choice.description}</Text>}
                 </View>
                 {on() ? <Icon name="check" color={token("now")} /> : null}
               </BaseButton>
@@ -738,7 +740,7 @@ export function QuestionCard(props: {
             value={props.text()}
             onChange={({ value }) => props.onText(value)}
             onSubmit={() => void send({ choices: props.picked(), text: props.text() })}
-            class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
+            class="flex-1 text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
@@ -880,13 +882,13 @@ function TableRow(props: {
             {/* A task summary does not say whether a question is open, so a task list never draws state-asking: a working task shows its step's icon. */}
             {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) })} />}
             <View class="min-w-0 flex-1">
-              <Text testID={`title:${task.id}`} class="text-[15px] leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
+              <Text testID={`title:${task.id}`} class="text-(length:--fs-ui-15) leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
                 {task.title ?? task.id}
               </Text>
               {(() => {
                 const line = subline();
                 return line === undefined ? null : (
-                  <Text class="text-[13px] leading-[18px] tabular-nums text-weak line-clamp-1">
+                  <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1">
                     {line}
                   </Text>
                 );
@@ -900,12 +902,12 @@ function TableRow(props: {
             }}
           </View>
           {props.cols.showId ? (
-            <Text testID={`col-id:${task.id}`} class="w-[108px] shrink-0 font-mono text-xs text-weak line-clamp-1">
+            <Text style={codeStyle()} testID={`col-id:${task.id}`} class="w-[108px] shrink-0 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
               {task.id}
             </Text>
           ) : null}
           {props.cols.showModel ? (
-            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-[13px] text-mid line-clamp-1">
+            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-(length:--fs-ui-13) text-mid line-clamp-1">
               {model}
             </Text>
           ) : null}
@@ -1264,7 +1266,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-10 pt-[26px] pb-8">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
-                  <Text class="mt-2 mb-3 text-[15px] leading-6 text-mid">{WORDS.empty}</Text>
+                  <Text class="mt-2 mb-3 text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.empty}</Text>
                   {() => {
                     const current = statusBanner();
                     return current === undefined ? null : (
@@ -1553,7 +1555,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       >
         {backButton}
         {backButton !== null ? <View class="w-2.5" /> : null}
-        <Text class="text-[13px] text-weak">{props.name}</Text>
+        <Text class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
       </Toolbar>
       <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
     </View>

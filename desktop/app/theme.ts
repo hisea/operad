@@ -6,13 +6,16 @@
 import process from "process";
 import { readdir, readFile } from "fs/promises";
 import { homedir } from "os";
-import { colorScheme, effect, setTheme, signal } from "nsh";
+import { colorScheme, effect, setFontScale, setTheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
+import { applyFonts, fontTokens, scaleTokens, textScale, type AppliedFonts } from "../src/logic/fonts";
 import { swatchesOf, type Swatch } from "../src/logic/settingspage";
 import { settingsFileIn, settingsFolderOf } from "../src/logic/settings";
 import { loadThemes, nshTokens, themeChoiceOf, themeFor, THEME_FILE_SUFFIX, type ResolvedTheme, type ThemeChoice, type ThemeSet } from "../src/logic/theme";
+import { fontChoice, interfaceScale } from "./fontchoice";
 import { writeThemeChoice } from "./ports";
 import { showTheme } from "./raised";
+import { showFonts } from "./typeface";
 import "./fonts/Geist-Regular.ttf";
 import "./fonts/Geist-Medium.ttf";
 import "./fonts/Geist-SemiBold.ttf";
@@ -75,14 +78,29 @@ export function chooseTheme(scheme: "light" | "dark", id: string): void {
   void writeThemeChoice(scheme, id);
 }
 
-/** Makes the chosen theme nsh's, again whenever the appearance or the files change. */
+/** The fonts in use: the person's choice over the theme's, for the part each has set. */
+export const appliedFonts = (): AppliedFonts => applyFonts(currentTheme(), fontChoice());
+
+/**
+ * Makes the chosen theme nsh's, the person's fonts over it and its sizes
+ * multiplied by the interface scale, again whenever the appearance, the files
+ * or a choice change. Text follows the scale by nsh's font scale; at 100% the
+ * app follows the system's text size as it did before.
+ */
 export function applyTheme(): void {
   effect(() => {
     try {
-      showTheme(currentTheme());
-      setTheme({ cssVars: { theme: nshTokens(currentTheme()) } });
+      const theme = currentTheme();
+      const fonts = appliedFonts();
+      showTheme(theme);
+      showFonts(fonts, interfaceScale());
+      setTheme({ cssVars: { theme: scaleTokens({ ...nshTokens(theme), ...fontTokens(fonts) }, interfaceScale()) } });
     } catch (error) {
       console.error(String(error));
     }
+  });
+  effect(() => {
+    const scale = interfaceScale();
+    setFontScale(scale === 100 ? "system" : textScale(scale));
   });
 }
