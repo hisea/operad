@@ -34,7 +34,7 @@ function changedNames(folder: string, range: readonly string[]): readonly string
  * The files a branch changed up to a commit, since an earlier commit of it or
  * since it left main. What a merge of main brought in is not the branch's.
  */
-function filesCommitted(
+export function filesCommitted(
   projectPath: string,
   base: string,
   commit: string,

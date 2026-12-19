@@ -55,6 +55,7 @@ export function taskLinksView(
       ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
       ...(link.commit === undefined ? {} : { commit: link.commit }),
       ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
+      ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
       ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
       ...(findings === undefined ? {} : { findings }),
       ...(logTail === undefined ? {} : { log_tail: logTail }),

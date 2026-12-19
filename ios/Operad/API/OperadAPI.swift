@@ -113,10 +113,13 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var model: String?
     /// The id of the task's chat.
     public var chat: String
+    /// The links of the task's chain in order and how each stands. Absent for a task with no
+    /// chain.
+    public var progress: [LinkProgress]?
     public var createdAt: Int
     public var updatedAt: Int
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -126,6 +129,7 @@ public struct TaskSummary: Codable, Sendable, Equatable {
         self.queue = queue
         self.model = model
         self.chat = chat
+        self.progress = progress
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -238,10 +242,13 @@ public struct TaskLink: Codable, Sendable, Equatable {
     public var commit: String?
     /// The id of the review task this review link belongs to.
     public var reviewTaskId: String?
+    /// The id of the task that runs this agent link in a chat of its own. Absent for the link
+    /// that runs in the chain's own chat.
+    public var taskId: String?
     public var reenteredAt: [Int]?
     public var asks: ApprovalAsked?
 
-    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, reenteredAt: [Int]? = nil, asks: ApprovalAsked? = nil) {
+    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, taskId: String? = nil, reenteredAt: [Int]? = nil, asks: ApprovalAsked? = nil) {
         self.number = number
         self.kind = kind
         self.state = state
@@ -249,6 +256,7 @@ public struct TaskLink: Codable, Sendable, Equatable {
         self.endedAt = endedAt
         self.commit = commit
         self.reviewTaskId = reviewTaskId
+        self.taskId = taskId
         self.reenteredAt = reenteredAt
         self.asks = asks
     }
@@ -282,6 +290,66 @@ public struct LinkOutput: Codable, Sendable, Equatable {
         self.kind = kind
         self.state = state
         self.output = output
+    }
+}
+
+/// The commit a link ended on and the names of the files it changed.
+public struct LinkFiles: Codable, Sendable, Equatable {
+    public var commit: String?
+    public var files: [String]
+
+    public init(commit: String? = nil, files: [String]) {
+        self.commit = commit
+        self.files = files
+    }
+}
+
+/// One file of a chain's branch at a commit.
+public struct TaskFile: Codable, Sendable, Equatable {
+    public var path: String
+    public var commit: String
+    /// The file's bytes as base64.
+    public var data: String
+
+    public init(path: String, commit: String, data: String) {
+        self.path = path
+        self.commit = commit
+        self.data = data
+    }
+}
+
+public enum LinkProgressState: String, Codable, Sendable, Equatable, CaseIterable {
+    case passed
+    case running
+    case waiting
+    case failed
+    case later
+}
+
+/// How one link of a chain stands. later is a link that has not begun or that waits for a
+/// place, and waiting one that waits for the person.
+public struct LinkProgress: Codable, Sendable, Equatable {
+    public var kind: String
+    /// agent, exec or person.
+    public var doer: String
+    public var state: LinkProgressState
+    /// How many times it ran, the running one included.
+    public var runs: Int
+    /// How many of its runs failed.
+    public var failures: Int
+    /// When its last run began.
+    public var startedAt: Int?
+    /// When its last run ended.
+    public var endedAt: Int?
+
+    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, startedAt: Int? = nil, endedAt: Int? = nil) {
+        self.kind = kind
+        self.doer = doer
+        self.state = state
+        self.runs = runs
+        self.failures = failures
+        self.startedAt = startedAt
+        self.endedAt = endedAt
     }
 }
 
@@ -331,14 +399,20 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var brief: String?
     /// The chain fixed when a project task was opened.
     public var chain: [ChainLink]?
+    /// The links of the task's chain in order and how each stands. Absent for a task with no
+    /// chain.
+    public var progress: [LinkProgress]?
     /// The links the task has run, in the order they were opened.
     public var links: [TaskLink]?
+    /// True while the task works and the person may accept it all the same: its chain stands at a
+    /// link of commands.
+    public var mayAccept: Bool?
     public var reports: [Report]
     public var result: String?
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, links: [TaskLink]? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -358,7 +432,9 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.instructionMessages = instructionMessages
         self.brief = brief
         self.chain = chain
+        self.progress = progress
         self.links = links
+        self.mayAccept = mayAccept
         self.reports = reports
         self.result = result
         self.check = check
@@ -1355,6 +1431,12 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/inbox", query: [], body: Optional<NoBody>.none)
     }
 
+    /// The files an agent link changed, by the link's number, and the commit it ended on. Empty
+    /// while the link is open, and for a link that changes no files.
+    public func readLinkFiles(task: String, link: String) async throws -> LinkFiles {
+        try await send("GET", path: "/v1/tasks/\(Self.segment(task))/links/\(Self.segment(link))/files", query: [], body: Optional<NoBody>.none)
+    }
+
     /// The end of what the commands of one link wrote, by the link's number. It grows while the
     /// link is open, so a reader asks again, and it stays after the link ended.
     public func readLinkOutput(task: String, link: String) async throws -> LinkOutput {
@@ -1376,6 +1458,13 @@ public struct OperadAPI: Sendable {
     /// One task with its rules, chain, links, reports, check and result.
     public func readTask(task: String) async throws -> TaskDetail {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// One file of a chain's branch at a commit: the branch's present commit or one a link of the
+    /// chain recorded. Anything else is refused: another commit, a path that is not a file of
+    /// that commit, and a file larger than 10 MiB.
+    public func readTaskFile(task: String, commit: String? = nil, path: String? = nil) async throws -> TaskFile {
+        try await send("GET", path: "/v1/tasks/\(Self.segment(task))/file", query: Self.query([("commit", commit), ("path", path)]), body: Optional<NoBody>.none)
     }
 
     /// Rename an app's token; the token keeps working.

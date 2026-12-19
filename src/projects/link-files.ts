@@ -1,0 +1,79 @@
+/**
+ * The files of a chain's branch as an app shows them: the names a link changed,
+ * and one file at a commit. Read from git only, never from a folder, so no path
+ * leads out of the branch, and only at a commit the chain itself has.
+ */
+
+import { linkChainOf, taskLinks, type TaskLink } from "../tasks/links.ts";
+import type { ProjectSettings } from "../tasks/project-settings.ts";
+import type { Task } from "../tasks/types.ts";
+import { filesCommitted } from "./approval.ts";
+import { baseRef, blobBytes, commitOf, git } from "./git.ts";
+import { taskCommit } from "./review.ts";
+import { resolveRemote } from "./worktree.ts";
+
+/** The largest file that is served, in bytes. */
+export const MAX_TASK_FILE_BYTES = 10 * 1024 * 1024;
+
+/** The commit a link ended on and the files it changed. */
+export interface LinkFiles {
+  readonly commit?: string | undefined;
+  readonly files: readonly string[];
+}
+
+/** The files an agent link changed, without what a merge of main brought in. */
+export function linkFiles(
+  projectPath: string,
+  settings: ProjectSettings,
+  task: Task,
+  link: TaskLink,
+): LinkFiles {
+  const kind = linkChainOf(task).find((item) => item.kind === link.kind);
+  const commit = link.state === "open" ? undefined : link.commit;
+  if (kind?.doer !== "agent" || !kind.changes || kind.reviews || commit === undefined) return { files: [] };
+  if (commitOf(projectPath, commit) === undefined) return { commit, files: [] };
+  const before = taskLinks(task).findLast(
+    (item) => item.number < link.number && item.commit !== undefined,
+  )?.commit;
+  const base = baseRef(resolveRemote(projectPath, settings));
+  return { commit, files: [...new Set(filesCommitted(projectPath, base, commit, before))].sort() };
+}
+
+/** A file of a chain's branch, or why it is not served. */
+export type TaskFile =
+  | { readonly kind: "file"; readonly data: Uint8Array }
+  | { readonly kind: "path" }
+  | { readonly kind: "commit" }
+  | { readonly kind: "missing" }
+  | { readonly kind: "large" };
+
+/** Whether a path names a file below the top of a tree, written the one way git writes it. */
+function insideTree(path: string): boolean {
+  return (
+    !path.includes("\\") &&
+    !path.includes("\u0000") &&
+    path.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}
+
+/**
+ * One file of a chain's branch at a commit: the branch's present commit, or one
+ * a link of the chain recorded. A link to another place, a folder and a
+ * submodule are not files.
+ */
+export function taskFile(projectPath: string, task: Task, commit: string, path: string): TaskFile {
+  if (!insideTree(path)) return { kind: "path" };
+  const known =
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) &&
+    (taskLinks(task).some((link) => link.commit === commit) || taskCommit(projectPath, task.id) === commit);
+  if (!known) return { kind: "commit" };
+  const args = ["--literal-pathspecs", "ls-tree", "-z", "-l", "--full-tree", commit, "--", path];
+  const listed = git(projectPath, args, true);
+  const [entry = "", ...more] = listed.ok ? listed.out.split("\u0000") : [];
+  const match = /^100(?:644|755) blob ([0-9a-f]+) +(\d+)\t([^]+)$/.exec(entry);
+  const [, blob = "", size = "", name] = match ?? [];
+  if (name !== path || more.length !== 1) return { kind: "missing" };
+  if (Number(size) > MAX_TASK_FILE_BYTES) return { kind: "large" };
+  const data = blobBytes(projectPath, blob);
+  return data === undefined ? { kind: "missing" } : { kind: "file", data };
+}

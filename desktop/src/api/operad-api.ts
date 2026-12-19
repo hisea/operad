@@ -61,6 +61,11 @@ export interface TaskSummary {
   readonly model?: string;
   /** The id of the task's chat. */
   readonly chat: string;
+  /**
+   * The links of the task's chain in order and how each stands. Absent for a task with no
+   * chain.
+   */
+  readonly progress?: readonly LinkProgress[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -133,6 +138,11 @@ export interface TaskLink {
   readonly commit?: string;
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string;
+  /**
+   * The id of the task that runs this agent link in a chat of its own. Absent for the link
+   * that runs in the chain's own chat.
+   */
+  readonly taskId?: string;
   readonly reenteredAt?: readonly number[];
   readonly asks?: ApprovalAsked;
 }
@@ -157,6 +167,41 @@ export interface LinkOutput {
   readonly kind: string;
   readonly state: string;
   readonly output?: string;
+}
+
+/** The commit a link ended on and the names of the files it changed. */
+export interface LinkFiles {
+  readonly commit?: string;
+  readonly files: readonly string[];
+}
+
+/** One file of a chain's branch at a commit. */
+export interface TaskFile {
+  readonly path: string;
+  readonly commit: string;
+  /** The file's bytes as base64. */
+  readonly data: string;
+}
+
+export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "later";
+
+/**
+ * How one link of a chain stands. later is a link that has not begun or that waits for a
+ * place, and waiting one that waits for the person.
+ */
+export interface LinkProgress {
+  readonly kind: string;
+  /** agent, exec or person. */
+  readonly doer: string;
+  readonly state: LinkProgressState;
+  /** How many times it ran, the running one included. */
+  readonly runs: number;
+  /** How many of its runs failed. */
+  readonly failures: number;
+  /** When its last run began. */
+  readonly startedAt?: number;
+  /** When its last run ended. */
+  readonly endedAt?: number;
 }
 
 /**
@@ -203,8 +248,18 @@ export interface TaskDetail {
   readonly brief?: string;
   /** The chain fixed when a project task was opened. */
   readonly chain?: readonly ChainLink[];
+  /**
+   * The links of the task's chain in order and how each stands. Absent for a task with no
+   * chain.
+   */
+  readonly progress?: readonly LinkProgress[];
   /** The links the task has run, in the order they were opened. */
   readonly links?: readonly TaskLink[];
+  /**
+   * True while the task works and the person may accept it all the same: its chain stands at a
+   * link of commands.
+   */
+  readonly mayAccept?: boolean;
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;
@@ -762,6 +817,11 @@ export interface OperadClient {
    */
   readInbox(signal?: AbortSignal): Promise<Inbox>;
   /**
+   * The files an agent link changed, by the link's number, and the commit it ended on. Empty
+   * while the link is open, and for a link that changes no files.
+   */
+  readLinkFiles(task: string, link: string, signal?: AbortSignal): Promise<LinkFiles>;
+  /**
    * The end of what the commands of one link wrote, by the link's number. It grows while the
    * link is open, so a reader asks again, and it stays after the link ended.
    */
@@ -776,6 +836,12 @@ export interface OperadClient {
   readTailnetSettings(signal?: AbortSignal): Promise<TailnetStatus>;
   /** One task with its rules, chain, links, reports, check and result. */
   readTask(task: string, signal?: AbortSignal): Promise<TaskDetail>;
+  /**
+   * One file of a chain's branch at a commit: the branch's present commit or one a link of the
+   * chain recorded. Anything else is refused: another commit, a path that is not a file of
+   * that commit, and a file larger than 10 MiB.
+   */
+  readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
   /**
@@ -899,6 +965,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
     readInbox: (signal) =>
       json<Inbox>(send("GET", "/v1/inbox", undefined, {}, signal)),
+    readLinkFiles: (task, link, signal) =>
+      json<LinkFiles>(send("GET", `/v1/tasks/${segment(task)}/links/${segment(link)}/files`, undefined, {}, signal)),
     readLinkOutput: (task, link, signal) =>
       json<LinkOutput>(send("GET", `/v1/tasks/${segment(task)}/links/${segment(link)}/output`, undefined, {}, signal)),
     readProject: (project, signal) =>
@@ -907,6 +975,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TailnetStatus>(send("GET", "/v1/settings/tailnet", undefined, {}, signal)),
     readTask: (task, signal) =>
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
+    readTaskFile: (task, query, signal) =>
+      json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
