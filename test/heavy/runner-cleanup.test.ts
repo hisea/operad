@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:net";
+import { isAlive } from "../../src/platform/file-lock.ts";
 import { runDoctor } from "../../src/cli/doctor.ts";
 import { countKeptTrees } from "../../src/projects/cleanup.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
@@ -162,4 +164,112 @@ test("a restart sweeps ended tasks and keeps dirty trees", async () => {
   expect(countKeptTrees(join(w.root, "store.sqlite"), "p")).toBe(1);
   await restarted.runner.stop();
   restarted.store.close();
+});
+
+test("a failed removal is attempted once and retried at the next start", async () => {
+  const w = await world({});
+  const task = w.open("locked");
+  const session = await w.adapter.session();
+  const tree = session.request.cwd;
+  git(w.folder, ["worktree", "lock", tree]);
+  const result = cleaned(w.store, task.id);
+  w.runner.tasks.close(task.id);
+  expect(await result).toBe("failed");
+  expect(existsSync(tree)).toBe(true);
+  git(w.folder, ["worktree", "unlock", tree]);
+  const version = w.store.get("task-tree-cleanup", task.id)?.version;
+  await w.runner.sweepEnded();
+  expect(existsSync(tree)).toBe(true);
+  expect(w.store.get("task-tree-cleanup", task.id)?.version).toBe(version);
+  await w.runner.stop();
+  w.store.close();
+  const restarted = openWorld({ root: w.root });
+  await restarted.runner.sweepEnded();
+  expect(existsSync(tree)).toBe(false);
+  expect(restarted.logged).toContain("removed 1, kept with changes 0");
+  await restarted.runner.stop();
+  restarted.store.close();
+});
+
+test("a finished review does not remove the still-open task's tree", async () => {
+  const w = await world({ checks: ["true"] });
+  const task = w.open("work");
+  const worker = await w.adapter.session();
+  const tree = worker.request.cwd;
+  commitFile(tree, "feature");
+  worker.end("done");
+  await w.reach(task.id, (current) => current.state === "pending");
+  const review = w.project().openTask({
+    owner: { type: "project", id: "p" }, opener: { type: "session", id: "lead" },
+    message: "review", review: { of: task.id, commit: git(tree, ["rev-parse", "HEAD"]) }, rules: {},
+  });
+  const reader = await w.adapter.session();
+  reader.text("No findings.");
+  reader.end("done");
+  await w.reach(review.id, (current) => current.state === "done");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(w.runner.tasks.get(task.id)?.state).toBe("pending");
+  expect(existsSync(tree)).toBe(true);
+  await w.runner.stop();
+  w.store.close();
+});
+
+
+test("closing waits for a prepare command to end before removing its tree", async () => {
+  const root = await tempRoot();
+  const folder = join(root, "p");
+  const fifo = join(root, "hold");
+  const made = Bun.spawnSync({ cmd: ["mkfifo", fifo], stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  if (made.exitCode !== 0) throw new Error(made.stderr.toString());
+  const ready = Promise.withResolvers<number>();
+  const server = createServer((socket) => {
+    socket.once("data", (data) => { ready.resolve(Number(data.toString())); socket.end(); });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no listener");
+  const command = `printf '%s' $$ | nc 127.0.0.1 ${address.port}; exec cat '${fifo}'`;
+  makeProject(folder, { prepare: [command] });
+  const w = openWorld({ root });
+  try {
+    const task = w.open("prepare");
+    const pid = await ready.promise;
+    expect(isAlive(pid)).toBe(true);
+    const tree = w.project().worktreePath(task.id);
+    const result = cleaned(w.store, task.id);
+    w.runner.tasks.close(task.id);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(existsSync(tree)).toBe(true);
+    expect(isAlive(pid)).toBe(true);
+    expect(w.store.get("task-tree-cleanup", task.id)).toBeUndefined();
+    const release = Bun.spawn({ cmd: ["sh", "-c", `printf done > '${fifo}'`], stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    expect(await release.exited).toBe(0);
+    expect(await result).toBe("removed");
+    expect(isAlive(pid)).toBe(false);
+    expect(existsSync(tree)).toBe(false);
+  } finally {
+    await w.runner.stop();
+    w.store.close();
+    await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)));
+  }
+});
+
+test("a closed review does not remove a working task's tree", async () => {
+  const w = await world({ checks: ["true"], defaultQueue: "default", queues: { default: { agents: ["fake"], places: 2 } } });
+  const task = w.open("work");
+  const worker = await w.adapter.session();
+  const tree = worker.request.cwd;
+  commitFile(tree, "feature");
+  const review = w.project().openTask({
+    owner: { type: "project", id: "p" }, opener: { type: "session", id: "lead" },
+    message: "review", review: { of: task.id, commit: git(tree, ["rev-parse", "HEAD"]) }, rules: {},
+  });
+  const reader = await w.adapter.session();
+  expect(reader.request.cwd).toBe(tree);
+  w.runner.tasks.close(review.id);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(w.runner.tasks.get(task.id)?.state).toBe("working");
+  expect(existsSync(tree)).toBe(true);
+  await w.runner.stop();
+  w.store.close();
 });

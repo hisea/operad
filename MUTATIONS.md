@@ -1620,3 +1620,11 @@ merge.
 | 261218-x4ge-M5 | src/cli/start-time.ts | finished a promise step before its promise settled | start lines > a pending promise step names its time only after it settles |
 | 261218-x4ge-M6 | src/store/schema.ts | created no facts_by_kind index on fresh or migrated stores | the sqlite file, schema and migration > migrates a version 1 store to the current schema and keeps its data |
 | 261218-x4ge-M7 | src/store/sqlite.ts | readSync ignored the after position | the append-only fact log > appends facts with cause and injected time, and reads them in order |
+| 261218-57mw-M23 | src/projects/worktree.ts | refused force removal and skipped the fallback | explicit removal discards a dirty tree and unmerged branch |
+| 261218-57mw-M24 | src/projects/worktree.ts | left an unregistered folder | explicit removal discards an unregistered folder |
+| 261218-57mw-M25 | src/projects/worktree.ts | refused to delete an unmerged branch | explicit removal discards a dirty tree and unmerged branch |
+| 261218-57mw-M26 | src/projects/worktree.ts | skipped remote branch deletion | explicit removal deletes the remote branch |
+| 261218-57mw-M27 | src/tasks/runner.ts | retried a failed removal during the same run | a failed removal is attempted once and retried at the next start |
+| 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
+| 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
+| 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
