@@ -1290,6 +1290,9 @@ test("busy chat: text selected in a finished message stays selected while events
 
 test("busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once", async () => {
   const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: BUSY_MESSAGES }));
+  // The server's detail of the task changes in what the page does not show with every task event, as it does for real.
+  let reads = 0;
+  w.answers["readTask"] = () => ({ value: { ...task("working"), after: [], checks: [], doneBy: "accept", openerMayAccept: true, instructions: [], reports: [], updatedAt: (reads += 1) } });
   const { app, push } = await startBusyReply(w);
   const built = async (): Promise<Record<string, number>> => {
     const before = w.builds.length;

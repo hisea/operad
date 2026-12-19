@@ -2028,3 +2028,4 @@ merge.
 | 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
+| 261219-9puu-M11 | desktop/app/chat.tsx | compared the whole task detail, not the parts the page shows, before setting a reloaded detail, so a state or time that changed with the task event made the header again | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |

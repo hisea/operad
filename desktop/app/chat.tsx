@@ -726,6 +726,12 @@ function ContextRing(props: { readonly context: Context | undefined }) {
   );
 }
 
+/** The parts of a task's detail the page shows: its check and review, how long the check took, its brief and instructions. */
+function shownOfDetail(detail: TaskDetail): unknown {
+  const { check, review, links, chain, brief, instructions, instructionMessages, createdAt } = detail;
+  return { check, review, links, chain, brief, instructions, instructionMessages, createdAt };
+}
+
 type DetailLoad =
   | { readonly state: "loading" }
   | { readonly state: "loaded"; readonly value: TaskDetail }
@@ -793,9 +799,9 @@ export function ChatPage(props: ChatPageProps) {
     void client.readTask(taskId, stop.signal).then(
       (read) => {
         if (stop.signal.aborted) return;
-        // The same answer again (a task event that left its checks and review as they were) changes nothing shown.
+        // An answer that differs only in what the page does not show (the state, the time of the last change) changes nothing shown.
         const shown = untracked(detailLoad);
-        if (shown.state === "loaded" && JSON.stringify(shown.value) === JSON.stringify(read)) return;
+        if (shown.state === "loaded" && JSON.stringify(shownOfDetail(shown.value)) === JSON.stringify(shownOfDetail(read))) return;
         detailLoad.set({ state: "loaded", value: read });
       },
       (error: unknown) => {
