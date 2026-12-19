@@ -27,6 +27,10 @@ export interface ChainProjectOptions {
   readonly rounds?: number | undefined;
   /** The commands of the exec kinds a test adds; they take the one place of the queue `build`. */
   readonly exec?: Readonly<Record<string, readonly string[]>> | undefined;
+  /** The person kinds a test adds. */
+  readonly person?: readonly string[] | undefined;
+  /** The agent kinds whose work the server commits. */
+  readonly server?: readonly string[] | undefined;
   readonly settings?: Readonly<Record<string, unknown>> | undefined;
 }
 
@@ -35,10 +39,16 @@ export function makeChainProject(root: string, options: ChainProjectOptions): vo
   const check = options.check ?? CHECK;
   const kinds: Record<string, unknown> = {};
   const execs = Object.entries(options.exec ?? {}).map(([name, run]) => [name, { queue: "build", run }] as const);
-  for (const [name, kind] of [...Object.entries(KINDS), ...execs]) {
+  const persons = (options.person ?? []).map((name) => [name, { person: true }] as const);
+  for (const [name, kind] of [...Object.entries(KINDS), ...execs, ...persons]) {
     const at = options.chain.indexOf(name);
     const then = at < 0 ? undefined : options.chain[at + 1];
-    kinds[name] = { ...kind, ...(name === "check" ? { run: [check] } : {}), ...(then === undefined ? {} : { then }) };
+    kinds[name] = {
+      ...kind,
+      ...(name === "check" ? { run: [check] } : {}),
+      ...(options.server?.includes(name) === true ? { commit: "server" } : {}),
+      ...(then === undefined ? {} : { then }),
+    };
   }
   const queue = { agents: ["fake"], places: 1 };
   makeProject(join(root, "p"), {
@@ -81,6 +91,9 @@ export function openChainWorld(root: string, clock?: () => number) {
       (task(id).links ?? []).map((link) => `${link.number} ${link.kind} ${link.state}`),
     /** The task waiting for the person, with no link running. */
     waiting: (id: string) => world.reach(id, (item) => item.state === "pending" && item.reason !== "waiting for acceptance"),
+    /** The task waiting for the person at a person link. */
+    asked: (id: string) =>
+      world.reach(id, (item) => item.state === "pending" && item.links?.at(-1)?.state === "open"),
     done: (id: string) => world.reach(id, (item) => item.state === "done"),
     /** The person accepts the task where it stands. */
     accept: (id: string): void => {
