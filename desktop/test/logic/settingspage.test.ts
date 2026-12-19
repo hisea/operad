@@ -59,7 +59,7 @@ describe("the swatches against the boards", () => {
     for (const swatch of swatches) {
       const same = drawn.find((item) => item.name === swatch.name);
       expect(same, swatch.name).toBeDefined();
-      expect([swatch.sheet, swatch.ink, swatch.step], swatch.name).toEqual([same?.sheet, same?.ink, same?.accent]);
+      expect([swatch.sheet, swatch.ink, swatch.step], swatch.name).toEqual([same?.sheet ?? "", same?.ink ?? "", same?.accent ?? ""]);
     }
   });
 });
