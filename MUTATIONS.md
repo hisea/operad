@@ -1796,3 +1796,4 @@ merge.
 | 261218-9w9c-M22 | src/tasks/links.ts | did not return a review major finding to the same code link | links record what each step ran > a review's major finding returns to the same code link, then new check and review links follow |
 | 261219-nfre-M17 | scripts/stress.ts | dropped the first failure's error lines (replaces M4's old test name) | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M18 | scripts/stress.ts | left out the indented error line after a `(fail)` line (replaces M13's old test name) | scripts/stress.ts report > reads a real timeout failure's line with rerun-each 2 and once |
+| 261219-wadz-M1 | src/agents/claude/worker.ts | logged the raw first-init reported mode without dropping control characters or capping it | claude background runs > a first-init reported mode is capped at 40 characters and control characters are dropped from the log |
