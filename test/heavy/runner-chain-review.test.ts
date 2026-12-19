@@ -341,7 +341,7 @@ describe("a server killed during a chain's review", () => {
     await afterKill(
       (store, chain, review) => {
         store.remove("task", review.id, "test:before-opened");
-        saveTask(store, { ...review, id: "earlier", state: "closed", step: undefined, agent: undefined }, "test:earlier");
+        saveTask(store, { ...review, id: "0-earlier", state: "closed", step: undefined, agent: undefined }, "test:earlier");
         saveTask(store, withoutReview(chain), "test:before-opened");
       },
       async (w, id) => {

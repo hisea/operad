@@ -56,6 +56,10 @@ longer says what the task does, call `rename_task` with the new title.
   (`pending`, reason `waiting for acceptance`), open a review task with
   `open_review` before you accept it. Give a clear `text`: what to check. The
   review brief is added by the server, so do not repeat it.
+- When a task's chain (shown by `read_task` as `chain`) has a review link and the
+  task waits after it, `open_review` runs one more review as the chain's next
+  link: the server acts on its findings, so do not send them yourself. It is
+  refused while a review of that chain runs.
 - Read the review with `read_task` when it ends. A review is done with its last
   message as the result and records the commit it read. Its `findings` are
   shown on both the review and the reviewed task.

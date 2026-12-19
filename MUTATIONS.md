@@ -1739,3 +1739,14 @@ merge.
 | 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
 | 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
 | 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |
+| 261219-u4vf-M1 | src/tasks/chain-run.ts | left the chain pending, waiting for acceptance, when it came to its review | a chain's review link > runs as a task with the link's id, read-only, and the chain never waits for a person before it |
+| 261219-u4vf-M2 | src/tasks/links.ts | let any review task end the chain's open review link | a server killed during a chain's review > an earlier review that ended does not end the link that waits for its own |
+| 261219-u4vf-M3 | src/tasks/tasks.ts | did not stop the running review when the chain was accepted | accepting a chain > a chain accepted during its review stops the review |
+| 261219-u4vf-M4 | src/tasks/links.ts | did not recognise a review task as its chain's link task | accepting a chain > a chain closed during its review stops the review |
+| 261219-u4vf-M5 | src/tasks/links.ts | replaced the open review link at every restart | a server killed during a chain's review > while it runs goes on with the same link and one review |
+| 261219-u4vf-M6 | src/tasks/links.ts | kept a review link whose review has an id of its own | a server killed during a chain's review > a review stored before reviews were links ends its chain by the old path |
+| 261219-u4vf-M7 | src/tasks/tasks.ts | restored a review link with no review task yet as if its review was lost | a server killed during a chain's review > before it was opened goes on with the same link and one review |
+| 261219-u4vf-M8 | src/tasks/chain-run.ts | refused a new review on a chain that had come to its review | open_review on a chain > opens the next review link, whose findings the chain acts on, and read_task shows both |
+| 261219-u4vf-M9 | src/tasks/link-check.ts | did not check review links against the reviews they name | the link check > refuses a review link that disagrees with its review |
+| 261219-u4vf-M10 | src/connection/tools.ts | left the findings off a review link in read_task | open_review on a chain > opens the next review link, whose findings the chain acts on, and read_task shows both |
+| 261219-u4vf-M11 | src/projects/review-link.ts | recorded the merge base as the commit the review reads | a chain's review link > runs as a task with the link's id, read-only, and the chain never waits for a person before it |
