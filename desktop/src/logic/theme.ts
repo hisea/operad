@@ -62,7 +62,6 @@ export const SIZE_TOKENS = [
   "sidebar",
   "sidebar-icon",
   "list-column",
-  "text-column",
   "chat-column",
   "table-row",
   "step-w",
@@ -73,8 +72,11 @@ export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] a
 export const OPACITY_TOKENS = ["disabled"] as const;
 /** The two surfaces of the raised look: a raised thing and the well it sits in. */
 export const SURFACE_TOKENS = ["lift", "well"] as const;
-/** The shadows of the raised look: a raised surface's, and the primary button's highlight. */
-export const SHADOW_TOKENS = ["lift", "pri"] as const;
+/** The shadows of the raised look: a raised surface's, the primary button's highlight, and the larger soft shadow of the message field and the question card. */
+export const SHADOW_TOKENS = ["lift", "pri", "soft"] as const;
+
+/** Tokens an earlier version of the app had, which a person's theme file may still name: they are ignored, not refused. */
+export const RETIRED_TOKENS: readonly string[] = ["size.text-column"];
 
 /** The groups of a theme file, each with its DTCG type and its token names. */
 export const GROUPS = {
@@ -226,6 +228,8 @@ export function parseThemeFile(id: string, text: string): Checked<ThemeFile> {
       }
       if (tokenName === "$description" || tokenName === "$extensions") continue;
       const path = `${group}.${tokenName}`;
+      // A token an earlier version of the app had: a file that still names it loads with it ignored.
+      if (RETIRED_TOKENS.includes(path)) continue;
       if (!(spec.names as readonly string[]).includes(tokenName)) return refuse(THEME_REFUSAL_WORDS.notToken(path));
       if (!isRecord(token) || !("$value" in token)) return refuse(THEME_REFUSAL_WORDS.noValueMarker(path));
       for (const field of Object.keys(token)) {

@@ -181,8 +181,8 @@ describe("the reply being written", () => {
   test("grows: each step sent adds to the count of the last run", () => {
     let steps: readonly LiveStep[] = [];
     const counts: number[] = [];
-    for (const step of [call("a", "1"), call("a", "2"), failed("b", "3", "bad"), thinking("x")]) {
-      steps = withStep(steps, step, 0);
+    for (const [index, step] of [call("a", "1"), call("a", "2"), failed("b", "3", "bad"), thinking("x")].entries()) {
+      steps = withStep(steps, index, step, 0);
       const piece = livePieces(steps, "")[0];
       counts.push(piece?.kind === "run" ? piece.run.steps : -1);
     }
@@ -191,28 +191,35 @@ describe("the reply being written", () => {
 });
 
 describe("a step sent by the stream", () => {
-  test("thinking that grows replaces the last thinking, not adds a step", () => {
-    let steps = withStep([], thinking("The brief"), 0);
-    steps = withStep(steps, thinking("The brief asks for"), 0);
-    steps = withStep(steps, thinking("The brief asks for the diff"), 0);
+  test("thinking that grows replaces its item at the same index, not adds a step", () => {
+    let steps = withStep([], 0, thinking("The brief"), 0);
+    steps = withStep(steps, 0, thinking("The brief asks for"), 0);
+    steps = withStep(steps, 0, thinking("The brief asks for the diff"), 0);
     expect(steps).toHaveLength(1);
     expect(steps[0]?.step).toEqual(thinking("The brief asks for the diff"));
   });
 
-  test("thinking after words, after a call, or of other words is a new step", () => {
-    const first = withStep([], thinking("one"), 0);
-    expect(withStep(first, thinking("one more"), 12)).toHaveLength(2);
-    expect(withStep(withStep(first, call("a", "1"), 0), thinking("one more"), 0)).toHaveLength(3);
-    expect(withStep(first, thinking("other"), 0)).toHaveLength(2);
+  test("steps at later indexes are kept in order, with their words position", () => {
+    let steps = withStep([], 0, thinking("one"), 0);
+    steps = withStep(steps, 1, call("a", "1"), 12);
+    steps = withStep(steps, 2, thinking("one more"), 12);
+    expect(steps).toHaveLength(3);
+    expect(steps.map((step) => step.at)).toEqual([0, 12, 12]);
+    expect(withStep([], 1, call("a", "1"), 0)).toHaveLength(0);
   });
 
-  test("a thinking cut by the server with an ellipsis is continued by the longer text", () => {
-    const cut = withStep([], thinking("abc…"), 0);
-    expect(withStep(cut, thinking("abcdef"), 0)).toHaveLength(1);
+  test("a thought of exactly 4000 characters followed by the same cut at 3999 stays one step", () => {
+    const exact = "a".repeat(4_000);
+    const cut = `${"a".repeat(3_999)}…`;
+    let steps = withStep([], 0, thinking(exact), 0);
+    steps = withStep(steps, 0, thinking(cut), 0);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.step).toEqual(thinking(cut));
   });
 
-  test("a call is always a new step, as the stream sends it once, finished", () => {
-    const one = withStep([], call("a", "1"), 0);
-    expect(withStep(one, call("a", "1"), 0)).toHaveLength(2);
+  test("a call sent once, or replayed after a reconnect, replaces its own step", () => {
+    const one = withStep([], 0, call("a", "1"), 0);
+    expect(withStep(one, 0, call("a", "1"), 0)).toHaveLength(1);
+    expect(withStep(one, 1, call("a", "2"), 0)).toHaveLength(2);
   });
 });

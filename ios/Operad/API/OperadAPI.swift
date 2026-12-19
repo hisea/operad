@@ -252,6 +252,26 @@ public struct TaskLink: Codable, Sendable, Equatable {
     }
 }
 
+/// One of a task's instructions as a chat message: the text as the chat holds it (the first
+/// with its brief), the text the server added, who sent it and when. A session's secret is
+/// never in it.
+public struct InstructionMessage: Codable, Sendable, Equatable {
+    public var from: MessageFrom
+    public var text: String
+    /// Text the server added to the message for the agent, kept apart from its own text.
+    public var added: String?
+    public var sender: Sender?
+    public var time: Int
+
+    public init(from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, time: Int) {
+        self.from = from
+        self.text = text
+        self.added = added
+        self.sender = sender
+        self.time = time
+    }
+}
+
 public struct TaskDetail: Codable, Sendable, Equatable {
     public var id: String
     public var title: String?
@@ -270,6 +290,9 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var openerMayAccept: Bool
     /// The task's messages that say what to do, the first as its opener wrote it.
     public var instructions: [String]
+    /// The same messages as the chat will show them once the task starts, one for each of
+    /// instructions in the same order: who sent each and when. Absent from older servers.
+    public var instructionMessages: [InstructionMessage]?
     /// The project's brief file added to the first message for the agent, relative to the
     /// project.
     public var brief: String?
@@ -282,7 +305,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], brief: String? = nil, chain: [ChainLink]? = nil, links: [TaskLink]? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, links: [TaskLink]? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -299,6 +322,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.doneBy = doneBy
         self.openerMayAccept = openerMayAccept
         self.instructions = instructions
+        self.instructionMessages = instructionMessages
         self.brief = brief
         self.chain = chain
         self.links = links
@@ -401,10 +425,13 @@ public struct Attachment: Codable, Sendable, Equatable {
     }
 }
 
+/// How a tool call stands: running while it is open on the live stream, then how it ended.
+/// Stored messages never have running.
 public enum MessageToolResult: String, Codable, Sendable, Equatable, CaseIterable {
     case ok
     case failed
     case refused
+    case running
 }
 
 public struct MessageTextItem: Codable, Sendable, Equatable {
@@ -798,13 +825,19 @@ public struct OutputEvent: Codable, Sendable, Equatable {
 }
 
 /// One step of the agent's running reply as it happens. It is not stored until the message
-/// ends. Item events have no id.
+/// ends. index is its place among the reply's steps and stays the same while it grows or
+/// ends; at is the length of the reply's words before it. A client puts the step at its
+/// index, replacing what is there. Item events have no id.
 public struct ItemEvent: Codable, Sendable, Equatable {
     public var type: String
+    public var index: Int
+    public var at: Int
     public var item: MessageItem
 
-    public init(type: String = "item", item: MessageItem) {
+    public init(type: String = "item", index: Int, at: Int, item: MessageItem) {
         self.type = type
+        self.index = index
+        self.at = at
         self.item = item
     }
 }
@@ -1124,10 +1157,10 @@ public struct OperadAPI: Sendable {
     }
 
     /// The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
-    /// event but output has an id; send the last one as Last-Event-ID to resume after a
-    /// reconnect. Without it the stream starts at the chat's first event. An output event carries
-    /// the agent's reply as it comes and is sent again from the start of the reply on each
-    /// connect.
+    /// stored event has an id; output and item events have none. Send the last id as
+    /// Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
+    /// first event. Output and item events carry the agent's reply as it comes and are sent again
+    /// from the start of the reply on each connect.
     public func chatEventsRequest(chat: String, lastEventId: String? = nil) -> URLRequest {
         var request = makeRequest("GET", path: "/v1/chats/\(Self.segment(chat))/events", query: [])
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
