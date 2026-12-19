@@ -1747,3 +1747,9 @@ merge.
 | 261219-z7wk-M23 | desktop/app/chat.tsx | the message field kept a 1px edge outline | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
 | 261219-z7wk-M24 | desktop/app/chat.tsx | the message field wore no shadow | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
 | 261219-z7wk-M25 | desktop/app/ui.tsx | the send button was 30px, not 32 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M26 | desktop/app/pages.tsx | the project's chat beside its list kept its own toolbar and large title | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M27 | desktop/app/pages.tsx | the chat beside the project list did not tell the app it was reconnecting | the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does |
+| 261219-z7wk-M28 | desktop/app/App.tsx | the Pair page drew no mark | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M29 | desktop/app/ui.tsx | form fields took the 30px control height, not the 38px field token | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M30 | desktop/app/pages.tsx | the Inbox question dock kept px-8 on the 600px view, making a 536px card | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M31 | desktop/src/logic/icons.ts | the mark kept currentColor instead of the colour given | the operad mark is the Pair board's drawing, in the colour given |

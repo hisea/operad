@@ -363,6 +363,10 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   expect(app.layout("id:sheet")?.x).toBe(8);
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.layout("id:pair")?.width).toBe(360);
+  // The board's 38px fields (the form-field token) and its 44px mark.
+  expect(app.layout("id:field:link")?.height).toBe(38);
+  expect(app.layout("id:field:token")?.height).toBe(38);
+  expect(app.layout("id:mark")?.width).toBe(44);
   expect(app.spanStyle("id:title >> text:operad").fontSize).toBe(26);
   expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
   expect(app.viewStyle("id:this-computer")?.backgroundColor).toBe("#ffffffff");
@@ -546,11 +550,26 @@ test("a page's link to a chat opens the chat page, read and then live", async ()
   // The project's chat is already beside its list (the Project board); its Chat button opens it full width, read again.
   await app.waitFor("text:Plan the release");
   expect(app.shows("id:message-field")).toBe(true);
+  // One header, as the board draws it: the page's own, with no second toolbar and no large title from the chat.
+  expect(app.shows("id:toolbar")).toBe(false);
+  expect(app.shows("id:chat-header")).toBe(false);
+  expect(app.shows("id:title")).toBe(false);
   await app.press("id:chat:p1");
   await app.waitUntil(() => w.lastEventIds.length === 2);
   await app.waitFor("id:message:m2");
   expect(w.lastEventIds).toEqual(["5", "5"]);
   expect(app.shows("text:Project · p1")).toBe(true);
+});
+
+test("the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does", async () => {
+  const w = world();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.items.set(LOCAL, "t-local");
+  w.chatStreams.set("chat-p1", { body: "" });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
 });
 
 const CLAUDE = {
@@ -2150,7 +2169,8 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   expect(app.viewStyle("id:question-card:q1")?.boxShadow?.length).toBeGreaterThan(0);
   expect(app.viewStyle("id:question-card:q1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
   expect(app.shows("id:sheet-scroll >> id:question-card:q1")).toBe(false);
-  expect(app.layout("id:question-dock")?.width).toBeLessThanOrEqual(600);
+  expect(app.layout("id:question-dock")?.width).toBe(600);
+  expect(app.layout("id:question-card:q1")?.width).toBe(600);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([18, 18, 18, 18]);
   expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#f4f4f6ff");
 

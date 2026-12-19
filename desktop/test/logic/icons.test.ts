@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
-import { ICONS, iconSource, iconSvg } from "../../src/logic/icons";
+import { ICONS, iconSource, iconSvg, MARK_SVG, markSource } from "../../src/logic/icons";
 
 const FOLDER = join(import.meta.dir, "..", "..", "design", "system", "assets", "icons");
 
@@ -29,4 +29,12 @@ test("the six sidebar icons have one marked stroke, colored now on the current p
   }
   expect(iconSvg("x", "#65656fff", "#35569eff")).not.toContain("#35569e");
   expect(iconSource("x", "#000000ff").startsWith("data:image/svg+xml,")).toBe(true);
+});
+
+test("the operad mark is the Pair board's drawing, in the colour given", () => {
+  expect(MARK_SVG.match(/<circle/g)?.length).toBe(6);
+  expect(MARK_SVG).toContain('stroke-width="1.5"');
+  const text = decodeURIComponent(markSource("#1a1a1eff").slice("data:image/svg+xml,".length));
+  expect(text).toContain('stroke="#1a1a1e"');
+  expect(text).not.toContain("currentColor");
 });

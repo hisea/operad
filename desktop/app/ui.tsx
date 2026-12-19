@@ -6,7 +6,7 @@ import { Image, Text, token, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
-import { iconSource, type IconName } from "../src/logic/icons";
+import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
 import { stepBars, type Bar } from "../src/logic/steps";
@@ -117,6 +117,11 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
       )}
     </View>
   );
+}
+
+/** The operad mark (the Pair board's), 44px, in `ink`. */
+export function Mark() {
+  return <Image testID="mark" src={markSource(token("ink"))} class="size-11" />;
 }
 
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */

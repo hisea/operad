@@ -16,13 +16,14 @@ import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
+import type { FollowState } from "../src/logic/chatstate";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
-import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title } from "./ui";
+import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -162,6 +163,9 @@ function ServerPage(props: { readonly alone?: boolean }) {
       <View testID="sheet" class={`${FRAME.sheet} items-center justify-center ${props.alone === true ? "ml-2" : ""}`}>
         <View testID="pair" class="w-[360px] gap-5">
           <View class="gap-1.5">
+            <View class="-ml-1">
+              <Mark />
+            </View>
             <Title text="operad" />
             <Text class="text-[15px] leading-6 text-mid">
               {`${WORDS.pairRun} `}
@@ -342,7 +346,14 @@ function Page(props: { readonly client: OperadClient }) {
     <View class="flex-1 flex-row">
       {() => {
         const now = route();
-        const common = { client: props.client, go, ownerName, reset: pageReset, sidebarClosed: isSidebarClosed };
+        const common = {
+          client: props.client,
+          go,
+          ownerName,
+          reset: pageReset,
+          sidebarClosed: isSidebarClosed,
+          onConnectionChange: (state: FollowState) => streamReconnecting.set(state === "reconnecting"),
+        };
         if (now.page === "inbox") {
           return (
             <InboxPage

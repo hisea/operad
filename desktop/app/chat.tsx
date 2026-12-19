@@ -71,6 +71,8 @@ export interface ChatPageProps {
   readonly onConnectionChange?: (state: FollowState) => void;
   readonly onRefusal?: (message: string) => void;
   readonly besideList?: boolean;
+  /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
+  readonly bare?: boolean;
 }
 
 /** A code block as TextView draws it, highlighted by its language. */
@@ -817,7 +819,7 @@ export function ChatPage(props: ChatPageProps) {
       {() => {
         const now = view();
         const task = now?.task;
-        if (props.onBack === undefined && task === undefined) return null;
+        if (props.bare === true || (props.onBack === undefined && task === undefined)) return null;
         const scrolled = now !== undefined && scrollOffset() >= CHAT_HEADER_TOP + titleHeight();
         const title = now === undefined ? "" : chatTitle(now);
         const loadedDetail = detailLoad();
@@ -889,6 +891,7 @@ export function ChatPage(props: ChatPageProps) {
               each={rows}
               keyExtractor={(item) => item.key}
               footer={
+                props.bare === true ? undefined : (
                 <View testID="chat-header" class={`w-full self-center gap-4 ${columnClass}`}>
                   <View class="gap-[11px]">
                     <View class="min-w-0 flex-row items-center gap-2">
@@ -917,6 +920,7 @@ export function ChatPage(props: ChatPageProps) {
                     )}
                   </View>
                 </View>
+                )
               }
             >
               {(item, index) => (

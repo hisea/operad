@@ -16,6 +16,7 @@ import { stateIcon } from "../src/logic/stateicon";
 import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
+import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { shadow } from "./raised";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
@@ -46,6 +47,7 @@ export interface PageProps {
   readonly ownerName?: (owner: Owner) => string;
   readonly reset?: () => number;
   readonly sidebarClosed?: () => boolean;
+  readonly onConnectionChange?: (state: FollowState) => void;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -1001,7 +1003,8 @@ function InboxTaskSheet(props: {
       </Scroll>
       {/* The question waits under the scrolling part, as the board has it. */}
       {item.kind === "question" ? (
-        <View testID="question-dock" class="w-full max-w-(--size-text-column) shrink-0 self-center px-8 pb-5">
+        <View testID="question-dock-pad" class="w-full shrink-0 px-8 pb-5">
+        <View testID="question-dock" class="w-full max-w-(--size-text-column) self-center">
           <QuestionCard
             chat={item.chat}
             question={item.question}
@@ -1025,6 +1028,7 @@ function InboxTaskSheet(props: {
               props.onRemove();
             }}
           />
+          </View>
         </View>
       ) : null}
     </View>
@@ -1497,7 +1501,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} besideList {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} />
+      <ChatPage client={props.client} chat={props.chat} go={props.go} besideList bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
     </View>
   );
 
