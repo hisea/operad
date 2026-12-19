@@ -1,8 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { runProjectChecks } from "../../src/projects/projects.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -39,6 +40,8 @@ test("plan hands its result to work and the chain reaches review", async () => {
     expect(plan.request.cwd).toBe(w.project().worktreePath(task.id));
     expect(plan.request.access.readOnly).toBe(true);
     expect(plan.request.prompt).toContain("Plan carefully.");
+    const linkTask = w.runner.tasks.list().find((item) => item.treeOf === task.id);
+    if (linkTask === undefined) throw new Error("link task missing");
     const running = w.runner.tasks.get(task.id);
     expect(running?.agent).toBeUndefined();
     expect(w.runner.tasks.queuePlacesUsed("plan")).toBe(1);
@@ -46,6 +49,9 @@ test("plan hands its result to work and the chain reaches review", async () => {
     plan.text("A clear plan.");
     plan.end("done");
     const work = await w.adapter.session();
+    expect(existsSync(w.project().worktreePath(linkTask.id))).toBe(false);
+    expect(git(join(w.root, "p"), ["branch", "--list", `work/${linkTask.id}`])).toBe("");
+    expect(existsSync(w.project().worktreePath(task.id))).toBe(true);
     const commit = git(work.request.cwd, ["rev-parse", "HEAD"]);
     expect(work.request.prompt).toBe(`do one\n\n---\n\nWork carefully.\n\n---\n\nplan:\nA clear plan.\n\n---\n\nCommit: ${commit}\n\n---\n\nWork in this folder, and commit your changes before you finish.`);
     commitFile(work.request.cwd, "feature.txt");
@@ -163,6 +169,25 @@ test("a read-only task that commits fails its link", async () => {
     const waiting = await w.reach(task.id, (item) => item.state === "pending" || item.state === "queued");
     expect(waiting.reason).toBe("plan changed files");
     expect(waiting.links?.[0]?.state).toBe("failed");
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("a read-only link with its own changed branch cannot pass checks", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("stray branch");
+    await w.adapter.session();
+    const linkTask = w.runner.tasks.list().find((item) => item.treeOf === task.id);
+    if (linkTask === undefined) throw new Error("link task missing");
+    const tree = w.project().ensureWorktree(linkTask.id);
+    if (tree.kind !== "ready") throw new Error(tree.message);
+    commitFile(tree.path, "stray.txt");
+    const outcome = await runProjectChecks({
+      projectPath: join(w.root, "p"), home: join(w.root, "home"), store: w.store,
+      task: linkTask,
+    });
+    expect(outcome.passed).toBe(false);
+    expect(outcome.reason).toBe("a review changed files; it may only read");
   } finally { await w.runner.stop(); w.store.close(); }
 });
 

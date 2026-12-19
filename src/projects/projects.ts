@@ -205,10 +205,10 @@ export async function runProjectChecks(
   options: ProjectCheckOptions,
 ): Promise<CheckRunOutcome> {
   const task = options.task;
-  // A review works in the reviewed task's worktree: with no branch of its own
-  // there is nothing to check.
+  // A read-only task works in another task's worktree: with no branch of its
+  // own there is nothing to check.
   if (
-    task.review !== undefined &&
+    (task.review !== undefined || task.treeOf !== undefined) &&
     commitOf(options.projectPath, `refs/heads/${workBranch(task.id)}`) === undefined
   ) {
     return passedCheck("", false);
@@ -284,7 +284,7 @@ export async function runProjectChecks(
       saveRecord({ revision: task.head, commit, passed: true });
       return passedCheck("", false);
     }
-    if (task.review !== undefined) {
+    if (task.review !== undefined || task.treeOf !== undefined) {
       const reason = "a review changed files; it may only read";
       saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
       return failedCheck(reason);

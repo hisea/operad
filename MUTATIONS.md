@@ -1674,3 +1674,5 @@ merge.
 | 261219-89vj-M21 | src/projects/projects.ts | ignored the work kind's queue | plan hands its result to work and the chain reaches review |
 | 261219-89vj-M22 | src/projects/projects.ts | ignored the work kind's brief | plan hands its result to work and the chain reaches review |
 | 261219-89vj-M23 | src/tasks/link-check.ts | reported chain order before checking the open link's step | the link check > accepts a good record and names what is broken in a broken one |
+| 261219-89vj-M24 | src/projects/projects.ts | created a separate branch and worktree while checking a read-only link | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M25 | src/projects/projects.ts | allowed a read-only link's changed branch through checks | a read-only link with its own changed branch cannot pass checks |
