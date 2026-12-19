@@ -1694,3 +1694,7 @@ merge.
 | 261219-9u6v-M13 | desktop/app/pages.tsx | the row's icon ignored a failed check | light: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px |
 | 261219-9u6v-M14 | desktop/app/theme.ts | the shown theme was not handed to the shadows | a person's theme file sets lift and its shadow: the chosen filter pill takes both |
 | 261219-9u6v-M15 | desktop/app/App.tsx | the sidebar toggle kept radius 8 | the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20 |
+| 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
+| 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
