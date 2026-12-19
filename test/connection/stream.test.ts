@@ -215,7 +215,7 @@ describe("a chat's stream", () => {
     const decoder = new TextDecoder();
     expect(decoder.decode((await reader.read()).value)).toBe(": open\n\n");
     const round = f.chats.sendMessage("project-alpha", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     f.adapter.lastSession?.text("y".repeat(10_000));
     let sofar = "";
     while (!sofar.includes('"type":"output"')) {
