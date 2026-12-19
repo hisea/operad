@@ -3,6 +3,7 @@
 import type { AgentLimiter, AgentPlace, AgentsSettings } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 import type { ChainLink } from "./chain.ts";
+import type { TaskLink } from "./links.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 
 /** The five user-visible task states of ADR 0002 D3. */
@@ -186,6 +187,8 @@ export interface Task {
    * review task, and a task opened before chains were stored.
    */
   readonly chain?: readonly ChainLink[] | undefined;
+  /** The links this task has run, in the order they were opened. */
+  readonly links?: readonly TaskLink[] | undefined;
   /** The model named when the task was opened, when it named one. */
   readonly model?: string | undefined;
   /** The model the task's agent runs or last ran with, when one was resolved. */
@@ -292,6 +295,8 @@ export interface WorkResult {
   readonly changed?: boolean | undefined;
   /** The last line of the work, used as the result of a task with no merge. */
   readonly result?: string | undefined;
+  /** The commit the work ended on, when it is known. */
+  readonly commit?: string | undefined;
 }
 
 export interface CheckRunResult {
@@ -302,6 +307,8 @@ export interface CheckRunResult {
   readonly reason?: string | undefined;
   /** True when the failure waits for a person and does not count as the task's. */
   readonly waitForPerson?: boolean | undefined;
+  /** The commit the check ran on, when it is known. */
+  readonly commit?: string | undefined;
 }
 
 /** How a check run tells its task that it waits for a place and then starts. */
@@ -510,7 +517,7 @@ export interface Tasks {
   /** Stores a review's parsed findings, or marks an unparsable result handled. */
   reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
   /** Moves a task waiting for acceptance into the review step while its review is open. */
-  reviewStarted(id: string): Task;
+  reviewStarted(id: string, reviewTaskId?: string): Task;
   /** Moves a reviewed task to pending with the one-line reason it waits with. */
   reviewWait(id: string, reason: string): Task;
   /** Dismisses the minor and nit findings of a task or its latest review. */

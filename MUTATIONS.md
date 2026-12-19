@@ -1595,3 +1595,8 @@ merge.
 | 261218-fk3v-M5 | src/tasks/persistence.ts | dropped a check command's failed-test rerun when storing a chain | a task's chain is fixed at opening > a stored chain keeps a check command's failed-test rerun |
 | 261218-fk3v-M6 | src/connection/tools.ts | ignored the kind the MCP open_task call named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
 | 261218-fk3v-M7 | src/connection/resources.ts | ignored the kind the HTTP open task body named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
+| 261218-fk3v-M8 | src/tasks/links.ts | appended a new code link on a return instead of entering the same code link again | links record what each step ran > numbering through a pass, a failed check and its return to the same code link |
+| 261218-fk3v-M9 | src/tasks/links.ts | left a task's open link running after a restart instead of stopping it and opening the next | links record what each step ran > a restart in each step stops the open link and opens the right next one |
+| 261218-fk3v-M10 | src/tasks/tasks.ts | closed a task without ending its open link by the person | links record what each step ran > closing a task stops its open link by the person |
+| 261218-fk3v-M11 | src/tasks/tasks.ts | wrote the end of a link and the start of the next link in two store writes | links record what each step ran > a link ending and the next opening are one store write |
+| 261218-fk3v-M12 | src/tasks/tasks.ts | a person's reply during a check did not end the check link and enter the code link again | links record what each step ran > a person's reply during a check returns to the same code link |

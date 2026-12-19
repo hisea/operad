@@ -432,7 +432,11 @@ class TaskRunner implements Runner {
       checks: {
         run: (task, signal, wait) => {
           if (task.owner.type !== "bot") {
-            return projectOf(task).checkRunner.run(task, signal, wait);
+            const project = projectOf(task);
+            return Promise.resolve(project.checkRunner.run(task, signal, wait)).then((result) => {
+              const commit = taskCommit(project.projectPath, task.id);
+              return commit === undefined ? result : { ...result, commit };
+            });
           }
           const bot = this.botOf(task.owner.id);
           if (bot === undefined) {
@@ -1054,7 +1058,7 @@ class TaskRunner implements Runner {
       rules: { queue: review.queue },
     });
     try {
-      this.tasks.reviewStarted(task.id);
+      this.tasks.reviewStarted(task.id, reviewTask.id);
     } catch (error) {
       try {
         this.tasks.close(reviewTask.id);
@@ -1366,8 +1370,11 @@ class TaskRunner implements Runner {
           });
         }
         this.restarted.delete(id);
+        const doneCommit =
+          site.kind === "project" ? taskCommit(site.projects.projectPath, id) : undefined;
         this.tasks.finishWork(id, {
           result: reply.text.length > 0 ? reply.text : undefined,
+          ...(doneCommit === undefined ? {} : { commit: doneCommit }),
           ...(task.review === undefined ? {} : { changed: false }),
         });
         return;
