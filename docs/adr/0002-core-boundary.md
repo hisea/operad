@@ -85,8 +85,9 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Answer | 回答 |  |
 | Yes | 是 |  |
 | No | 否 |  |
-| Answered | 已回答 |  |
-| No longer open | 已不再等待 |  |
+| Answered (answered) | 已回答 | new |
+| Answered: yes (answered: yes) | 已回答：yes | new |
+| No longer open (no longer open) | 已不再等待 | new |
 | Done anyway | 仍然完成 |  |
 | Checks | 检查 |  |
 | passed | 通过 |  |
@@ -105,8 +106,8 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | read 5m ago (5 minutes) | 5 分钟前读取 |  |
 | 5m ago (5 minutes) | 5 分钟前 | new |
 | 45m (45 minutes) | 45 分钟 | new |
-| 2h (2 hours) | 2 小时 | new |
-| 3d (3 days) | 3 天 | new |
+| 2h 5m (2 hours 5 minutes) | 2 小时 5 分钟 | new |
+| 3d 4h (3 days 4 hours) | 3 天 4 小时 | new |
 | 8s (8 seconds) | 8 秒 | new |
 | 3m 48s (3 minutes 48 seconds) | 3 分 48 秒 | new |
 | 2h 5m (2 hours 5 minutes) | 2 小时 5 分 | new |
@@ -196,8 +197,6 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Text and spacing together | 文字和间距一起缩放 | new |
 | Sample | 示例 | new |
 | Context used: 38% (38%) | 已用上下文：38% |  |
-| Unpair | 取消配对 | new |
-| Connected | 已连接 | new |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 
