@@ -12,12 +12,15 @@ import {
   diffSummary,
   latestCheck,
   latestReview,
+  openReviewLink,
   reviewInstructionsText,
   reviewRangeText,
+  runningReviewId,
   taskReviewRange,
   type Projects,
 } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
+import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
@@ -271,10 +274,11 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const model = project.projects.tasks.modelOf(task);
   const findings = findingsOf(project.projects.tasks, task);
   const review = reviewView(project.projects.tasks, task);
+  const links = taskLinksView(task, (id) => project.projects.tasks.get(id)?.findings);
   return {
     ...summaryOf(project, task),
     ...(taskChainView(task) === undefined ? {} : { chain: taskChainView(task) }),
-    ...(taskLinksView(task) === undefined ? {} : { links: taskLinksView(task) }),
+    ...(links === undefined ? {} : { links }),
     opened_by_you: isOpener(context, task),
     rules: {
       after: task.rules.after,
@@ -367,6 +371,22 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
 
 function openReview(args: Record<string, unknown>, context: ToolContext): unknown {
   const { task, project } = taskNamed(context, text(args.task));
+  const running = runningReviewId(task);
+  if (running !== undefined) throw new ToolRefused(`task "${task.id}" is in review already: ${running}`);
+  // A chain that came to its review runs this one as its next review link.
+  const entered = reviewAgain(task, task.updatedAt);
+  if (entered !== undefined) {
+    const review = openReviewLink(project.projects, entered, (at, now) => reviewAgain(at, now) ?? at, {
+      opener: { type: "session", id: context.grant.session },
+      sender: sessionSender(context),
+      text: text(args.text),
+      title: optionalText(args.title),
+      queue: optionalText(args.queue),
+      model: optionalText(args.model),
+    });
+    startWaiting(context, project);
+    return { ...receipt(project, review.id), reviews: task.id, commit: review.review?.commit };
+  }
   const rangeResult = taskReviewRange(project.projects.projectPath, project.projects.settings(), task.id);
   if (rangeResult.kind === "no-commit") {
     throw new ToolRefused(`task "${task.id}" has no commit to review yet`);
