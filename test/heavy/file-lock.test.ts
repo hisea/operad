@@ -14,6 +14,7 @@ import {
   LockTimeoutError,
   lockTestHooks,
   openWaitHandleCount,
+  parseStart,
   withLockFile,
 } from "../../src/platform/index.ts";
 import { checkedPid, cleanupTempRoots, tempRoot } from "../support.ts";
@@ -42,6 +43,17 @@ async function setup(): Promise<{ readonly root: string; readonly repositoryPath
   const repositoryPath = join(root, "state");
   mkdirSync(repositoryPath, { recursive: true });
   return { root, repositoryPath };
+}
+
+/** This process start time, as `ps` reports it to the lock code. */
+function processStartSec(pid: number): number {
+  const result = Bun.spawnSync({
+    cmd: ["ps", "-p", String(pid), "-o", "lstart="],
+    env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return parseStart(result.stdout.toString().trim());
 }
 
 async function deadPid(): Promise<number> {
@@ -286,7 +298,7 @@ describe("the lock file", () => {
         "utf8",
       );
       if (fromStart !== undefined) {
-        const at = Date.now() / 1000 - process.uptime() + fromStart;
+        const at = processStartSec(process.pid) + fromStart;
         utimesSync(lock, at, at);
       }
       let tick = 0;
