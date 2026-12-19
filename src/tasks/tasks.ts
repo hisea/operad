@@ -679,6 +679,7 @@ class TaskService implements Tasks {
               commit: requireText(input.review.commit, "review.commit"),
             },
           }),
+      ...(input.treeOf === undefined ? {} : { treeOf: requireText(input.treeOf, "treeOf") }),
       ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
       ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
       createdOrder: maxOrder + 1,

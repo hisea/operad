@@ -103,7 +103,7 @@ export function finishAgentLink(task: Task, at: number, state: "passed" | "faile
 
 /** Only a project chain task has links; bot, review and pre-chain records do not. */
 export function hasTaskLinks(task: Task): boolean {
-  return task.owner.type === "project" && task.review === undefined && task.chain !== undefined;
+  return task.owner.type === "project" && task.review === undefined && task.treeOf === undefined && task.chain !== undefined;
 }
 
 /** The chain used to read a task's links: its stored chain, or the default steps. */
@@ -380,7 +380,7 @@ export function chainForNewTask(
   settings: ProjectSettings | undefined,
   rules: TaskRules,
 ): ReturnType<typeof openingChain> | undefined {
-  if (input.owner.type !== "project" || input.review !== undefined) return undefined;
+  if (input.owner.type !== "project" || input.review !== undefined || input.treeOf !== undefined) return undefined;
   const base =
     settings ?? {
       defaultQueue: rules.queue,
@@ -399,6 +399,7 @@ export function restartedTaskLinks(
   const changed: Task[] = [];
   for (const task of tasks.values()) {
     if (!hasTaskLinks(task) || task.state !== "working") continue;
+    if (task.step === "work" && startsWithoutPlace(task)) continue;
     if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
     const review =
       task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;

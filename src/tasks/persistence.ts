@@ -290,6 +290,7 @@ function decodeTask(stored: StoredObject): Task {
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
+  const treeOf = optionalText(data.treeOf);
   const findings = decodeFindings(data.findings);
   const reviewSeries = optionalNumber(data.reviewSeries);
   const createdOrder = optionalNumber(data.createdOrder);
@@ -300,6 +301,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(brief === undefined ? {} : { brief }),
     ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
+    ...(treeOf === undefined ? {} : { treeOf }),
     ...(findings === undefined ? {} : { findings }),
     ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
     ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
@@ -476,6 +478,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.brief !== undefined) data.brief = task.brief;
   if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
+  if (task.treeOf !== undefined) data.treeOf = task.treeOf;
   if (task.findings !== undefined) {
     data.findings = task.findings.map((finding) => ({ ...finding }));
   }

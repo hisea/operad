@@ -123,6 +123,8 @@ export interface Task {
   /** The opener's text of the first message, when a brief was added after it. */
   readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
+  /** A read-only task working in another task's tree. */
+  readonly treeOf?: string | undefined;
   /** Findings parsed from this review's result, once it ended. */
   readonly findings?: readonly TaskFinding[] | undefined;
   /** Internal: the server opened this review itself. */
@@ -247,6 +249,7 @@ export interface OpenTaskInput {
   /** The opener's text before the brief, when a brief was added. */
   readonly openerText?: string | undefined;
   readonly review?: TaskReview | undefined;
+  readonly treeOf?: string | undefined;
   /** Internal: the server opens this review itself. */
   readonly reviewAutomatic?: boolean | undefined;
   /** Internal: the reviewed task's review series when the server opened this review. */
