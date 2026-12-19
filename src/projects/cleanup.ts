@@ -17,8 +17,11 @@ function deleteMergedBranch(options: TaskRemovalOptions): boolean {
   const { projectPath, taskId } = options;
   const settings = resolveRemote(projectPath, options.settings);
   const branch = workBranch(taskId);
-  if (currentBranch(projectPath) === branch || !branchExists(projectPath, branch)) return true;
-  const tip = `refs/heads/${branch}`;
+  const local = branchExists(projectPath, branch);
+  const remote = settings.remote;
+  const remoteExists = remote !== undefined && branchExists(projectPath, branch, remote);
+  if (currentBranch(projectPath) === branch || (!local && !remoteExists)) return true;
+  const tip = local ? `refs/heads/${branch}` : `refs/remotes/${remote}/${branch}`;
   const mains = [`refs/heads/${settings.mainBranch}`, baseRef(settings)].filter(
     (ref) => git(projectPath, ["show-ref", "--verify", "--quiet", ref]).ok,
   );
@@ -26,13 +29,14 @@ function deleteMergedBranch(options: TaskRemovalOptions): boolean {
     options.refused?.(`not merged into ${settings.mainBranch}`);
     return false;
   }
-  const deleted = git(projectPath, ["branch", "-D", branch]);
-  if (!deleted.ok) {
-    options.refused?.(deleted.err || deleted.out || "git failed");
-    return false;
+  if (local) {
+    const deleted = git(projectPath, ["branch", "-D", branch]);
+    if (!deleted.ok) {
+      options.refused?.(deleted.err || deleted.out || "git failed");
+      return false;
+    }
   }
-  const remote = settings.remote;
-  if (remote !== undefined && branchExists(projectPath, branch, remote)) {
+  if (remote !== undefined && remoteExists) {
     const pushed = git(projectPath, ["push", remote, "--delete", branch], {
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });

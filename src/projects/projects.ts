@@ -443,9 +443,6 @@ export async function runProjectChecks(
         changedFiles: changedFiles(),
         root: checkRoot,
         load,
-        ...(settings.check.loadLimit === undefined
-          ? {}
-          : { loadLimit: settings.check.loadLimit }),
         ...(settings.check.flakyLoadLimit === undefined
           ? {}
           : { flakyLoadLimit: settings.check.flakyLoadLimit }),

@@ -13,6 +13,7 @@ import {
   type ChatEvent,
   type ChatEventStream,
   type ChatMessage,
+  type ChatMessageItem,
   type Chats,
   type ChatsOptions,
   type Fact,
@@ -1567,6 +1568,41 @@ describe("a reply's steps", () => {
       session.end("done");
       await sending;
       stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("watchItems replays the steps sent so far while a reply is written", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      const processed = Promise.withResolvers<void>();
+      const stopEvents = f.chats.watchItems(chat.id, (item) => {
+        if (item.kind === "tool") processed.resolve();
+      });
+      session.emit({ type: "thinking", text: "weigh it" });
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      session.emit({ type: "tool-end", id: "t1", name: "bash" });
+      await processed.promise;
+      stopEvents();
+
+      const seen: ChatMessageItem[] = [];
+      const stop = f.chats.watchItems(chat.id, (item) => seen.push(item));
+      stop();
+      expect(seen).toEqual([
+        { kind: "thinking", text: "weigh it" },
+        { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      ]);
+
+      session.end("done");
+      await sending;
+      const later: ChatMessageItem[] = [];
+      const stopLater = f.chats.watchItems(chat.id, (item) => later.push(item));
+      stopLater();
+      expect(later).toEqual([]);
     } finally {
       f.store.close();
     }

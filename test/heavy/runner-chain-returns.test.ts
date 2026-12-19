@@ -397,8 +397,10 @@ describe("a reply", () => {
       expect(clean.reason).toBe("review is clean");
       await w.runner.reply(task.id, "one more file");
       const again = await w.adapter.session();
-      expect(() => w.accept(task.id)).toThrow();
-      commits(again, "b.txt", "Added.");
+      commitFile(again.request.cwd, "b.txt");
+      // The old clean review read the commit before this one, so it cannot accept it.
+      expect(() => w.accept(task.id)).toThrow(/latest review .* read commit/);
+      says(again, "Added.");
       // The older clean review does not answer for the new commit.
       findsNothing(await w.adapter.session());
       const second = await w.waiting(task.id);
