@@ -1679,3 +1679,12 @@ merge.
 | 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
 | 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-tbza-M1 | src/tasks/settings-edit.ts | rewrote the whole file with JSON.stringify after an edit instead of splicing the changed text | applying edits to the file's text > replacing a value changes only that value |
+| 261219-tbza-M2 | src/tasks/settings-change.ts | read the settings before the change as the settings after it, so the reader never checked the result | a change worked out before anyone is asked > an unknown then is refused with the reader's message |
+| 261219-tbza-M3 | src/tasks/settings-limits.ts | let a check command be removed or changed | settings-limits checks: a loosening is refused with one line, a tightening is not; proposing > a loosening is refused with one line and asks nothing |
+| 261219-tbza-M4 | src/projects/settings-changes.ts | wrote the file without comparing it with the file the change was worked out against | the person's answer > a file edited after the proposal is not overwritten: the proposal is out of date |
+| 261219-tbza-M5 | src/chats/chats.ts | let a session relay the answer to a settings question | the person's answer > a session cannot answer it: not by relaying and not with answer_question |
+| 261219-tbza-M6 | src/connection/settings-tools.ts | offered the settings tools to every session | who is offered the tools > a project's chat and a bot's chat are; a lead outside, a task's work agent and a review are not |
+| 261219-tbza-M7 | src/projects/settings-changes.ts | did not finish an approved change when the server started again | a server killed between the answer and the write > starting again finishes the change the person approved, once |
+| 261219-tbza-M8 | src/tasks/settings-view.ts | left the chain out of each kind the read tool returns | the settings as they are read > each kind has its chain with doer, queue, brief, commands and flags |
+| 261219-tbza-M9 | src/connection/settings-tools.ts | applied a change on any answer but a skip, not only on Apply | the person's answer > not applying writes nothing and says so |
