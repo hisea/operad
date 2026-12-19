@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
+import { holdFolder } from "../../src/platform/index.ts";
+import { removeWorktree } from "../../src/projects/worktree.ts";
 import { removeTaskWorktree } from "../../src/projects/cleanup.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -92,4 +94,24 @@ test("removes a merged branch from the remote but keeps a closed branch", async 
   git(second.root, ["push", "-q", "-u", "origin", "main", "work/task"]);
   expect(removeTaskWorktree(options(second.root, false))).toBe("removed");
   expect(git(second.root, ["ls-remote", "--heads", "origin", "work/task"])).toContain("refs/heads/work/task");
+});
+
+
+test("an explicit removal releases a held folder when given a home", async () => {
+  const { root, tree } = await repo();
+  const home = join(root, "home");
+  const child = Bun.spawn({ cmd: ["sh", "-c", "printf ready; exec cat"], cwd: tree, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  const reader = child.stdout.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe("ready");
+  const hold = holdFolder({ home, folder: tree, pid: child.pid });
+  try {
+    await removeWorktree({ ...options(root, false), home });
+    expect(hold.released()).toBe(true);
+    await child.exited;
+    expect(existsSync(tree)).toBe(false);
+  } finally {
+    child.kill();
+    await child.exited;
+    hold.drop();
+  }
 });

@@ -1611,3 +1611,4 @@ merge.
 | 261218-57mw-M19 | src/projects/cleanup.ts | omitted remote branch deletion | removes a merged branch from the remote but keeps a closed branch |
 | 261218-57mw-M20 | src/cli/doctor.ts | omitted kept trees from the project line | a closed task keeps and records uncommitted changes |
 | 261218-57mw-M21 | src/cli/serve.ts | omitted the startup cleanup pass | the listener answers while the cleanup pass is held open |
+| 261218-57mw-M22 | src/projects/worktree.ts | omitted releasing a folder for an explicit removal with a home | an explicit removal releases a held folder when given a home |
