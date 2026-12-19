@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
 import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
-import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { cleanupTempRoots } from "../support.ts";
 import { post, writeSettings } from "./support.ts";
 import { USAGE, chatEvent, follow, outputReaches, httpFixture, raw, toAcceptance, type HttpFixture } from "./http-support.ts";
 
@@ -238,7 +238,7 @@ describe("chats", () => {
     expect(before).toMatchObject({ id: "project-alpha", kind: "project", owner: "alpha", messages: [], questions: [] });
     const receipt = await f.api.sendMessage("project-alpha", { text: "hello" });
     expect(receipt).toMatchObject({ chat: "project-alpha", delivered: false, message: { from: "person", text: "hello" } });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     expect(session?.request.cwd).toBe(f.alpha.projectPath);
     session?.text("hi there");
@@ -259,12 +259,12 @@ describe("chats", () => {
     f.chats.open({ id: task, agent: "fake", folder: f.root });
     f.setChatNow(10_000);
     const round = f.chats.sendMessage(task, { text: "start" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
-    f.setChatNow(10_500);
     session.text("first ");
     await outputReaches(f, task, "first ");
+    f.setChatNow(10_500);
     f.setChatNow(12_250);
     session.text("last");
     await outputReaches(f, task, "first last");
@@ -296,7 +296,7 @@ describe("chats", () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
     const round = f.chats.sendMessage("project-alpha", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.text("First");
@@ -322,9 +322,16 @@ describe("chats", () => {
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
     f.setChatNow(5_000);
     const round = f.chats.sendMessage("project-alpha", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const item = Promise.withResolvers<void>();
+    const stopItems = f.chats.watchItems("project-alpha", () => item.resolve());
+    session.emit({ type: "thinking", text: "ready" });
+    await item.promise;
+    stopItems();
     f.setChatNow(5_400);
-    f.adapter.lastSession?.end("done", { usage: { costMicros: null } });
+    session.end("done", { usage: { costMicros: null } });
     await round;
     const reply = (await f.api.readChat("project-alpha")).messages.at(-1);
     expect(reply?.tokens).toBeUndefined();
@@ -335,7 +342,7 @@ describe("chats", () => {
   test("a reply in a bot's chat runs the bot's agent and model in its folder", async () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     expect(f.adapter.lastSession?.request).toMatchObject({ cwd: f.bots.get("helper").folder, model: "small" });
     f.adapter.lastSession?.end();
     expect((await refusedWith(f.api.readChat("bot-nope"))).status).toBe(404);
@@ -369,7 +376,7 @@ describe("chats", () => {
     const queued = await openOne(f, "two");
     f.chats.open({ id: task, agent: "fake", folder: f.root });
     const round = f.chats.sendMessage(task, { text: "start" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const receipt = await f.api.sendMessage(task, { text: "also this" });
     expect(receipt).toMatchObject({ chat: task, delivered: true, task: { id: task, state: "working" } });
     expect(f.adapter.lastSession?.messages).toEqual(["also this"]);
@@ -392,7 +399,7 @@ describe("the inbox", () => {
     expect(f.alpha.tasks.get(asking)?.state).toBe("working");
     f.chats.open({ id: asking, agent: "fake", folder: f.root });
     const round = f.chats.sendMessage(asking, { text: "start" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.ask({ id: "q1", prompt: "May I delete it?", choices: [{ label: "allow" }, { label: "deny" }] });
@@ -437,7 +444,7 @@ describe("the stream", () => {
     const sent = await stream.next();
     expect(sent?.data).toMatchObject({ type: "message", message: { from: "person", text: "hello" } });
     expect(sent?.id).toMatch(/^\d+$/);
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.text("Hel");
@@ -466,7 +473,7 @@ describe("the stream", () => {
     const stream = await follow(f, "project-alpha");
     await f.api.sendMessage("project-alpha", { text: "hello" });
     expect((await stream.next())?.data).toMatchObject({ type: "message" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.emit({ type: "thinking", text: "weigh it" });
@@ -485,7 +492,7 @@ describe("the stream", () => {
   test("a reconnect during a reply gets the reply so far again", async () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     f.adapter.lastSession?.text("half");
     await outputReaches(f, "bot-helper", "half");
     const chat = await f.api.readChat("bot-helper");
@@ -553,7 +560,7 @@ describe("the order of what came at the same time", () => {
 
     toAcceptance(f, project.id);
     await f.api.sendMessage("bot-helper", { text: "hello" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     f.adapter.lastSession?.ask({ id: "q1", prompt: "Which one?", freeText: true });
     await chatEvent(f, "bot-helper", "question", 1);
     // The bot's chat ("bot-helper") comes before the task ("zzzzzz-0001").
