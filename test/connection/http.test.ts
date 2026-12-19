@@ -503,6 +503,39 @@ describe("the stream", () => {
     await f.stop();
   });
 
+  test("a reconnect during a reply gets the steps sent so far as well", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.emit({ type: "thinking", text: "weigh it" });
+    const toolSeen = Promise.withResolvers<void>();
+    const stop = f.chats.watchItems("bot-helper", (item) => {
+      if (item.kind === "tool") toolSeen.resolve();
+    });
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    await toolSeen.promise;
+    stop();
+    session.text("half");
+    await outputReaches(f, "bot-helper", "half");
+    const chat = await f.api.readChat("bot-helper");
+    const stream = await follow(f, "bot-helper", chat.lastEventId);
+    expect((await stream.next())?.data).toEqual({ type: "output", from: 0, text: "half" });
+    expect((await stream.next())?.data).toEqual({
+      type: "item",
+      item: { kind: "thinking", text: "weigh it" },
+    });
+    expect((await stream.next())?.data).toEqual({
+      type: "item",
+      item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+    });
+    stream.close();
+    session.end();
+    await f.stop();
+  });
+
   test("a task's chat streams its state and step changes", async () => {
     const f = await httpFixture();
     const task = await openOne(f);

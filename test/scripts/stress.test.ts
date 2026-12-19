@@ -153,6 +153,28 @@ describe("scripts/stress.ts report", () => {
     ]);
   });
 
+  test("reads two failed tests and keeps only the first error of each", () => {
+    const report = parseStressReport("test/two-fail.test.ts", fixture("two-fail.rerun.txt"), 1);
+    expect(report.runs).toBe(2);
+    expect(report.failures).toBe(4);
+    expect(report.failedTests.map((test) => ({ name: test.name, failures: test.failures }))).toEqual([
+      { name: "first failure changes each rerun", failures: 2 },
+      { name: "second failure stays the same", failures: 2 },
+    ]);
+    const first = report.failedTests[0]?.firstError.join("\n") ?? "";
+    expect(first).toContain("Expected: 5");
+    expect(first).toContain("Received: 0");
+    expect(first).not.toContain("Received: 1");
+    const second = report.failedTests[1]?.firstError.join("\n") ?? "";
+    expect(second).toContain('Expected: "expected"');
+    expect(second).toContain('Received: "received"');
+    const formatted = formatStressReport(report).join("\n");
+    expect(formatted).toContain("first failure changes each rerun: failed 2 times");
+    expect(formatted).toContain("second failure stays the same: failed 2 times");
+    expect(formatted).toContain("Received: 0");
+    expect(formatted).not.toContain("Received: 1");
+  });
+
   test("reads a real timeout failure's line with rerun-each 2 and once", () => {
     for (const [name, runs, failures] of [
       ["timeout.rerun.txt", 2, 2],
