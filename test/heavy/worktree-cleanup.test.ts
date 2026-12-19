@@ -1,0 +1,66 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
+import { removeTaskWorktree } from "../../src/projects/cleanup.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+function git(cwd: string, args: readonly string[]): string {
+  const result = Bun.spawnSync({ cmd: ["git", "-C", cwd, ...args], stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+async function repo(): Promise<{ root: string; tree: string }> {
+  const root = await tempRoot();
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.name", "test"]);
+  git(root, ["config", "user.email", "test@example.com"]);
+  writeFileSync(join(root, ".gitignore"), ".operad-worktrees/\nignored\n");
+  writeFileSync(join(root, "tracked"), "original\n");
+  git(root, ["add", ".gitignore", "tracked"]);
+  git(root, ["commit", "-qm", "initial"]);
+  const tree = join(root, ".operad-worktrees", "task");
+  git(root, ["worktree", "add", "-qb", "work/task", tree]);
+  return { root, tree };
+}
+
+const options = (root: string, branch: boolean) => ({ projectPath: root, settings: defaultProjectSettings(), taskId: "task", branch });
+
+test("keeps tracked and untracked changes", async () => {
+  const { root, tree } = await repo();
+  writeFileSync(join(tree, "tracked"), "changed\n");
+  expect(removeTaskWorktree(options(root, true))).toBe("changes");
+  git(tree, ["restore", "tracked"]);
+  writeFileSync(join(tree, "new"), "new\n");
+  expect(removeTaskWorktree(options(root, true))).toBe("changes");
+  expect(existsSync(join(tree, "new"))).toBe(true);
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+});
+
+test("removes a clean tree and its merged branch even with ignored files", async () => {
+  const { root, tree } = await repo();
+  writeFileSync(join(tree, "ignored"), "ignored\n");
+  expect(removeTaskWorktree(options(root, true))).toBe("removed");
+  expect(existsSync(tree)).toBe(false);
+  expect(git(root, ["branch", "--list", "work/task"])).toBe("");
+});
+
+test("keeps the branch when removal is requested without branch deletion", async () => {
+  const { root, tree } = await repo();
+  expect(removeTaskWorktree(options(root, false))).toBe("removed");
+  expect(existsSync(tree)).toBe(false);
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+});
+
+test("does not remove an unregistered folder", async () => {
+  const root = await tempRoot();
+  git(root, ["init", "-q", "-b", "main"]);
+  const tree = join(root, ".operad-worktrees", "task");
+  mkdirSync(tree, { recursive: true });
+  writeFileSync(join(tree, "work"), "keep\n");
+  expect(removeTaskWorktree(options(root, true))).toBe("failed");
+  expect(existsSync(join(tree, "work"))).toBe(true);
+});

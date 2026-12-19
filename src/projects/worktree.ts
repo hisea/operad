@@ -5,9 +5,8 @@
  * open so the worker can resolve it, and the caller gets the files.
  */
 
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { releaseFolder } from "../platform/index.ts";
 import {
   assertInsideProject,
   baseName,
@@ -28,6 +27,7 @@ import {
   mergeInProgress,
   pathInside,
 } from "./git.ts";
+import { removeTaskWorktree } from "./cleanup.ts";
 import {
   resolveProjectSettings,
   type ProjectSettings,
@@ -278,10 +278,6 @@ export function ensureWorktree(options: EnsureWorktreeOptions): WorktreeResult {
   return { kind: "ready", path, branch, base: headOf(path) };
 }
 
-function pathPresent(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
-}
-
 export interface RemoveWorktreeOptions {
   readonly projectPath: string;
   readonly settings: ProjectSettings;
@@ -290,34 +286,9 @@ export interface RemoveWorktreeOptions {
   readonly branch?: boolean | undefined;
 }
 
-/** Removes a task's worktree and, when asked, its local and remote branch. */
+/** Removes a clean task worktree and optionally its merged local branch. */
 export async function removeWorktree(options: RemoveWorktreeOptions): Promise<void> {
-  const projectPath = options.projectPath;
-  const settings = resolveRemote(projectPath, options.settings);
-  const path = worktreePath(projectPath, settings, options.taskId);
-  if (options.home !== undefined) await releaseFolder(options.home, path);
-  if (isRegistered(projectPath, path)) {
-    const removed = git(projectPath, ["worktree", "remove", "--force", path]);
-    if (!removed.ok) {
-      rmSync(path, { recursive: true, force: true });
-      git(projectPath, ["worktree", "prune"]);
-    }
-  } else if (pathPresent(path)) {
-    rmSync(path, { recursive: true, force: true });
-    git(projectPath, ["worktree", "prune"]);
-  }
-  if (options.branch !== false) {
-    const branch = workBranch(options.taskId);
-    const current = currentBranch(projectPath);
-    if (current !== branch && branchExists(projectPath, branch)) {
-      git(projectPath, ["branch", "-D", branch]);
-    }
-    if (settings.remote !== undefined && branchExists(projectPath, branch, settings.remote)) {
-      git(projectPath, ["push", settings.remote, "--delete", branch], {
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-      });
-    }
-  }
+  removeTaskWorktree(options);
 }
 
 /** Older name of ensureWorktree, accepting either options or positional arguments. */

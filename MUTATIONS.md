@@ -1590,3 +1590,7 @@ merge.
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
+| 261218-57mw-M1 | src/projects/cleanup.ts | ignored the dirty status | keeps tracked and untracked changes |
+| 261218-57mw-M2 | src/projects/cleanup.ts | skipped deleting the merged branch | removes a clean tree and its merged branch even with ignored files |
+| 261218-57mw-M3 | src/projects/cleanup.ts | deleted the branch when asked to keep it | keeps the branch when removal is requested without branch deletion |
+| 261218-57mw-M4 | src/projects/cleanup.ts | treated an unregistered folder as absent | does not remove an unregistered folder |

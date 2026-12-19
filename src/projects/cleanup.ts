@@ -1,0 +1,26 @@
+/** Safe removal of a task's own worktree. */
+
+import { existsSync } from "node:fs";
+import { branchExists, currentBranch, git, isRegistered } from "./git.ts";
+import { workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
+
+export type RemovalResult = "removed" | "changes" | "failed" | "absent";
+
+/** Remove only a registered, clean worktree; never discard files on failure. */
+export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResult {
+  const { projectPath, settings, taskId } = options;
+  const path = worktreePath(projectPath, settings, taskId);
+  if (!isRegistered(projectPath, path)) return existsSync(path) ? "failed" : "absent";
+  const status = git(path, ["status", "--porcelain", "--untracked-files=normal"]);
+  if (!status.ok) return "failed";
+  if (status.out.length > 0) return "changes";
+  if (!git(projectPath, ["worktree", "remove", path]).ok) return "failed";
+  if (options.branch !== false) {
+    const branch = workBranch(taskId);
+    if (currentBranch(projectPath) !== branch && branchExists(projectPath, branch)) {
+      git(projectPath, ["branch", "-d", branch]);
+    }
+  }
+  git(projectPath, ["worktree", "prune"]);
+  return "removed";
+}
