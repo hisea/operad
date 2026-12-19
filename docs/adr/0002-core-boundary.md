@@ -44,159 +44,159 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "settings ignored in <file>: <setting>", the server's log line for a setting that it no longer reads; owner, 2026-12-19.
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.
 - The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
-- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. 收件箱 for inbox, 待处理 for Pending, and Bot, Agent and Token left in English are the owner's (2026-12-19); the rest is the lead's draft in `docs/backlog/i18n.md`. A line marked `new` is not in that table: it is from the Settings boards or a draft of the task that built it, and waits for the owner. Two earlier words of this list differ from the draft: Brief is 任务说明 and Report is 汇报 above, and 说明 and 报告 below; the owner picks. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
+- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
-| English | 中文 | |
-|---|---|---|
-| Queued (state queued) | 排队中 |  |
-| Working (state working) | 工作中 |  |
-| Pending (state pending) | 待处理 |  |
-| Done (state done) | 完成 |  |
-| Closed (state closed) | 已关闭 |  |
-| Preparing (step prepare) | 准备中 |  |
-| Working (step work) | 工作中 |  |
-| Running checks (step check) | 检查中 |  |
-| Merging (step merge) | 合并中 |  |
-| in review (step review) | 审查中 |  |
-| Bots | Bot |  |
-| Bot | Bot |  |
-| Projects | 项目 |  |
-| Project | 项目 |  |
-| Chat | 聊天 |  |
-| Tasks | 任务 |  |
-| Task | 任务 |  |
-| Queue | 队列 |  |
-| Inbox | 收件箱 |  |
-| Model | 模型 |  |
-| Brief | 说明 |  |
-| Report | 报告 |  |
-| Done | 完成 |  |
-| Close | 关闭 |  |
-| Move to front | 移到最前 |  |
-| Run checks again | 重新检查 |  |
-| Agent | Agent |  |
-| Server | 服务器 |  |
-| This computer | 这台电脑 |  |
-| Pair | 配对 |  |
-| Pairing link | 配对链接 |  |
-| Address | 地址 |  |
-| Token | Token |  |
-| Send | 发送 |  |
-| Answer | 回答 |  |
-| Yes | 是 |  |
-| No | 否 |  |
-| Answered (answered) | 已回答 | new |
-| Answered: yes (answered: yes) | 已回答：yes | new |
-| No longer open (no longer open) | 已不再等待 | new |
-| Done anyway | 仍然完成 |  |
-| Checks | 检查 |  |
-| passed | 通过 |  |
-| failed | 失败 |  |
-| Open operad | 打开 operad |  |
-| Open the link | 打开链接 |  |
-| Quit operad | 退出 operad |  |
-| Restart to update | 重启以更新 |  |
-| Reconnecting… | 正在重新连接… |  |
-| Nothing here | 这里没有内容 |  |
-| Active | 进行中 |  |
-| You | 你 |  |
-| 5h 60% left · resets in 2h 5m (5h 60% with a reset) | 5h 60% 剩余 · 2 小时 5 分钟后重置 |  |
-| 7d 20% left (7d 20% without one) | 7d 20% 剩余 |  |
-| resets in | 后重置 |  |
-| read 5m ago (5 minutes) | 5 分钟前读取 |  |
-| 5m ago (5 minutes) | 5 分钟前 | new |
-| 45m (45 minutes) | 45 分钟 | new |
-| 2h 5m (2 hours 5 minutes) | 2 小时 5 分钟 | new |
-| 3d 4h (3 days 4 hours) | 3 天 4 小时 | new |
-| 8s (8 seconds) | 8 秒 | new |
-| 3m 48s (3 minutes 48 seconds) | 3 分 48 秒 | new |
-| 2h 5m (2 hours 5 minutes) | 2 小时 5 分 | new |
-| <1s | 不到 1 秒 | new |
-| 86k tokens (86k) | 86k Token |  |
-| 1 token (1) | 1 Token |  |
-| Not current: grok is not logged in (a reason) | 不是最新：grok is not logged in | new |
-| no numbers yet | 还没有数据 |  |
-| Inbox (3) (3) | 收件箱（3） | new |
-| Terminal | 终端 |  |
-| New terminal | 新建终端 |  |
-| Command | 命令 |  |
-| Login shell | 登录 shell |  |
-| Home folder | 主目录 |  |
-| Close terminal | 关闭终端 |  |
-| ended (no exit code) | 已结束 | new |
-| ended (exit code 1) (exit code 1) | 已结束（退出码 1） | new |
-| Close terminal main (main) | 关闭终端 main | new |
-| Light | 浅色 |  |
-| Dark | 深色 |  |
-| Paper | 纸张 |  |
-| Paper dark | 纸张深色 |  |
-| Keep operad running on this computer? | 让 operad 在这台电脑上保持运行？ |  |
-| Tasks and bots go on after you close the window, and start again when you log in. You can turn this off in System Settings. | 关闭窗口后任务和 Bot 继续运行，登录时自动启动。可以在系统设置里关闭。 |  |
-| Run `operad pair` on the computer with the server, then paste its link here. | 在运行服务器的电脑上执行 `operad pair`，然后把链接粘贴到这里。 |  |
-| Cancel | 取消 |  |
-| Back | 返回 |  |
-| Back: Inbox (Inbox) | 返回：收件箱 | new |
-| Working, in review (two parts) | 工作中，审查中 | new |
-| Checks failed | 检查失败 | new |
-| A closed task cannot be opened again. | 关闭的任务不能再打开。 |  |
-| critical | 严重 |  |
-| major | 重要 |  |
-| minor | 次要 |  |
-| nit | 细节 |  |
-| 1 task waits for this | 有 1 个任务在等它 |  |
-| 3 tasks wait for this (3) | 有 3 个任务在等它 |  |
-| After it | 之后 |  |
-| Review | 审查 |  |
-| no findings | 没有发现问题 |  |
-| Or write an answer | 或者写一个回答 |  |
-| Hide sidebar | 隐藏侧边栏 |  |
-| Show sidebar | 显示侧边栏 |  |
-| Copy | 复制 |  |
-| Try again | 重试 |  |
-| Message Claude… (Claude) | 给 Claude 发消息… |  |
-| Sent to Claude. The task goes on. (Claude) | 已发给 Claude。任务继续。 |  |
-| Sent to Claude. The task is working again. (Claude) | 已发给 Claude。任务重新开始工作。 |  |
-| Merging. When it is merged, t2 starts. (the next task t2) | 正在合并。合并后 t2 开始。 |  |
-| 1 step (1) | 1 步 |  |
-| 3 steps (3) | 3 步 |  |
-| 2 failed (2) | 2 个失败 |  |
-| 1 refused (1) | 1 个被拒绝 |  |
-| refused | 被拒绝 |  |
-| Thinking | 思考中 |  |
-| Settings | 设置 |  |
-| Language | 语言 |  |
-| Follow the system | 跟随系统 |  |
-| English | English |  |
-| 简体中文 | 简体中文 |  |
-| Theme | 主题 |  |
-| Fonts | 字体 | new |
-| When the system is light | 系统为浅色时 |  |
-| When the system is dark | 系统为深色时 |  |
-| Theme files | 主题文件 | new |
-| Import a theme… | 导入主题… | new |
-| Remove | 移除 | new |
-| Not used: weak on sheet is 3.1:1, below 4.5:1 (a reason) | 未使用：weak on sheet is 3.1:1, below 4.5:1 | new |
-| A .tokens file or a VS Code theme. It is checked before it is used. | .tokens 文件或 VS Code 主题，检查通过后才会使用。 | new |
-| VS Code theme | VS Code 主题 | new |
-| Interface | 界面 | new |
-| Reading | 阅读 | new |
-| Code | 代码 | new |
-| Lists, buttons and menus | 列表、按钮和菜单 | new |
-| Titles, questions and chat text | 标题、问题和聊天文字 | new |
-| Code, commands and the terminal | 代码、命令和终端 | new |
-| Size | 大小 | new |
-| Smaller | 更小 | new |
-| Larger | 更大 | new |
-| Weight | 字重 | new |
-| Light | 细体 | new |
-| Regular | 常规 | new |
-| Medium | 中等 | new |
-| Semibold | 半粗 | new |
-| Use the theme's fonts | 使用主题的字体 | new |
-| Interface scale | 界面缩放 | new |
-| Text and spacing together | 文字和间距一起缩放 | new |
-| Sample | 示例 | new |
-| Context used: 38% (38%) | 已用上下文：38% |  |
+| English | 中文 |
+|---|---|
+| Queued (state queued) | 排队中 |
+| Working (state working) | 工作中 |
+| Pending (state pending) | 待处理 |
+| Done (state done) | 完成 |
+| Closed (state closed) | 已关闭 |
+| Preparing (step prepare) | 准备中 |
+| Working (step work) | 工作中 |
+| Running checks (step check) | 检查中 |
+| Merging (step merge) | 合并中 |
+| in review (step review) | 审查中 |
+| Bots | Bot |
+| Bot | Bot |
+| Projects | 项目 |
+| Project | 项目 |
+| Chat | 聊天 |
+| Tasks | 任务 |
+| Task | 任务 |
+| Queue | 队列 |
+| Inbox | 收件箱 |
+| Model | 模型 |
+| Brief | 说明 |
+| Report | 报告 |
+| Done | 完成 |
+| Close | 关闭 |
+| Move to front | 移到最前 |
+| Run checks again | 重新检查 |
+| Agent | Agent |
+| Server | 服务器 |
+| This computer | 这台电脑 |
+| Pair | 配对 |
+| Pairing link | 配对链接 |
+| Address | 地址 |
+| Token | Token |
+| Send | 发送 |
+| Answer | 回答 |
+| Yes | 是 |
+| No | 否 |
+| Answered (answered) | 已回答 |
+| Answered: yes (answered: yes) | 已回答：yes |
+| No longer open (no longer open) | 已不再等待 |
+| Done anyway | 仍然完成 |
+| Checks | 检查 |
+| passed | 通过 |
+| failed | 失败 |
+| Open operad | 打开 operad |
+| Open the link | 打开链接 |
+| Quit operad | 退出 operad |
+| Restart to update | 重启以更新 |
+| Reconnecting… | 正在重新连接… |
+| Nothing here | 这里没有内容 |
+| Active | 进行中 |
+| You | 你 |
+| 5h 60% left · resets in 2h 5m (5h 60% with a reset) | 5h 剩余 60% · 2 小时 5 分钟后重置 |
+| 7d 20% left (7d 20% without one) | 7d 剩余 20% |
+| resets in | 重置时间 |
+| read 5m ago (5 minutes) | 5 分钟前读取 |
+| 5m ago (5 minutes) | 5 分钟前 |
+| 45m (45 minutes) | 45 分钟 |
+| 2h 5m (2 hours 5 minutes) | 2 小时 5 分钟 |
+| 3d 4h (3 days 4 hours) | 3 天 4 小时 |
+| 8s (8 seconds) | 8 秒 |
+| 3m 48s (3 minutes 48 seconds) | 3 分 48 秒 |
+| 2h 5m (2 hours 5 minutes) | 2 小时 5 分 |
+| <1s | 不到 1 秒 |
+| 86k tokens (86k) | 86k Token |
+| 1 token (1) | 1 Token |
+| Not current: grok is not logged in (a reason) | 数据不是最新：grok is not logged in |
+| no numbers yet | 还没有数据 |
+| Inbox (3) (3) | 收件箱（3） |
+| Terminal | 终端 |
+| New terminal | 新建终端 |
+| Command | 命令 |
+| Login shell | 登录 shell |
+| Home folder | 主目录 |
+| Close terminal | 关闭终端 |
+| ended (no exit code) | 已结束 |
+| ended (exit code 1) (exit code 1) | 已结束（退出码 1） |
+| Close terminal main (main) | 关闭终端 main |
+| Light | 浅色 |
+| Dark | 深色 |
+| Paper | 纸张 |
+| Paper dark | 纸张深色 |
+| Keep operad running on this computer? | 让 operad 在这台电脑上保持运行？ |
+| Tasks and bots go on after you close the window, and start again when you log in. You can turn this off in System Settings. | 关闭窗口后任务和 Bot 继续运行，登录时自动启动。可以在系统设置里关闭。 |
+| Run `operad pair` on the computer with the server, then paste its link here. | 在运行服务器的电脑上执行 `operad pair`，然后把链接粘贴到这里。 |
+| Cancel | 取消 |
+| Back | 返回 |
+| Back: Inbox (Inbox) | 返回：收件箱 |
+| Working, in review (two parts) | 工作中，审查中 |
+| Checks failed | 检查失败 |
+| A closed task cannot be opened again. | 关闭的任务不能再打开。 |
+| critical | 严重 |
+| major | 重要 |
+| minor | 次要 |
+| nit | 细节 |
+| 1 task waits for this | 有 1 个任务在等它 |
+| 3 tasks wait for this (3) | 有 3 个任务在等它 |
+| After it | 之后 |
+| Review | 审查 |
+| no findings | 没有发现问题 |
+| Or write an answer | 或者写一个回答 |
+| Hide sidebar | 隐藏侧边栏 |
+| Show sidebar | 显示侧边栏 |
+| Copy | 复制 |
+| Try again | 重试 |
+| Message Claude… (Claude) | 给 Claude 发消息… |
+| Sent to Claude. The task goes on. (Claude) | 已发给 Claude。任务继续。 |
+| Sent to Claude. The task is working again. (Claude) | 已发给 Claude。任务重新开始工作。 |
+| Merging. When it is merged, t2 starts. (the next task t2) | 正在合并。合并后 t2 开始。 |
+| 1 step (1) | 1 步 |
+| 3 steps (3) | 3 步 |
+| 2 failed (2) | 2 个失败 |
+| 1 refused (1) | 1 个被拒绝 |
+| refused | 被拒绝 |
+| Thinking | 思考中 |
+| Settings | 设置 |
+| Language | 语言 |
+| Follow the system | 跟随系统 |
+| English | English |
+| 简体中文 | 简体中文 |
+| Theme | 主题 |
+| Fonts | 字体 |
+| When the system is light | 系统为浅色时 |
+| When the system is dark | 系统为深色时 |
+| Theme files | 主题文件 |
+| Import a theme… | 导入主题… |
+| Remove | 移除 |
+| Not used: weak on sheet is 3.1:1, below 4.5:1 (a reason) | 未使用：weak on sheet is 3.1:1, below 4.5:1 |
+| A .tokens file or a VS Code theme. It is checked before it is used. | .tokens 文件或 VS Code 主题，检查通过后才会使用。 |
+| VS Code theme | VS Code 主题 |
+| Interface | 界面 |
+| Reading | 阅读 |
+| Code | 代码 |
+| Lists, buttons and menus | 列表、按钮和菜单 |
+| Titles, questions and chat text | 标题、问题和聊天文字 |
+| Code, commands and the terminal | 代码、命令和终端 |
+| Size | 字号 |
+| Smaller | 缩小 |
+| Larger | 放大 |
+| Weight | 字重 |
+| Light | 细体 |
+| Regular | 常规 |
+| Medium | 中等 |
+| Semibold | 半粗 |
+| Use the theme's fonts | 使用主题的字体 |
+| Interface scale | 界面缩放 |
+| Text and spacing together | 文字和间距一起缩放 |
+| Sample | 示例 |
+| Context used: 38% (38%) | 已用上下文：38% |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 
