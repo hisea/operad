@@ -835,7 +835,7 @@
           "wallTimeSecs": { "type": "integer" },
           "stallSecs": { "type": "integer" },
           "model": { "type": "string" },
-          "usage": { "type": "string", "description": "The id of the usage row of this agent's subscription." }
+          "usage": { "type": "array", "items": { "type": "string" }, "description": "The ids of the usage rows of this agent's subscriptions." }
         },
         "required": ["name", "sessions", "wallTimeSecs", "stallSecs", "usage"],
         "additionalProperties": false

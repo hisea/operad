@@ -202,11 +202,31 @@ describe("the agents' settings", () => {
     const f = await httpFixture();
     expect(await f.api.readAgentSettings()).toEqual({
       agents: [
-        { name: "fake", sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small", usage: "fake" },
-        { name: "pi", sessions: 1, wallTimeSecs: 3600, stallSecs: 600, usage: "opencode-go" },
+        { name: "fake", sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small", usage: ["fake"] },
+        { name: "pi", sessions: 1, wallTimeSecs: 3600, stallSecs: 600, usage: ["opencode-go"] },
       ],
     });
     expect((await f.api.readAgentUsage()).usage).toEqual(USAGE.map((row) => ({ ...row })));
+    await f.stop();
+  });
+
+  test("a project queue's model adds its usage row to the agent's settings row", async () => {
+    const f = await httpFixture();
+    writeSettings(f.alpha.projectPath, {
+      queues: { default: { agents: [{ agent: "pi", models: ["xai/grok-4.6"] }], places: 1 } },
+    });
+    await f.alpha.reloadSettings();
+    expect(
+      (await f.api.readAgentSettings()).agents.find((agent) => agent.name === "pi")?.usage,
+    ).toEqual(["opencode-go", "grok"]);
+
+    writeSettings(f.alpha.projectPath, {
+      queues: { default: { agents: ["fake"], places: 1 } },
+    });
+    await f.alpha.reloadSettings();
+    expect(
+      (await f.api.readAgentSettings()).agents.find((agent) => agent.name === "pi")?.usage,
+    ).toEqual(["opencode-go"]);
     await f.stop();
   });
 });

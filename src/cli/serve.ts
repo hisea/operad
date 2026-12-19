@@ -305,6 +305,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       log,
     });
     undo.push(() => terminals.stop());
+    const liveAgents = {
+      get agents() {
+        return runner.currentAgentsSettings().agents;
+      },
+    };
     const mcp = startMcpServer({
       store,
       chats: runner.chats,
@@ -316,9 +321,14 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       resources: {
         tasks: runner.tasks,
         bots,
-        agents: agents.settings,
+        agents: liveAgents,
         agentNames: defaultAgentNames(agents.settings),
-        readUsage: () => readAgentUsage({ settings: agents.settings, home }),
+        readUsage: () =>
+          readAgentUsage({
+            settings: runner.currentAgentsSettings(),
+            home,
+            projects: runner.served.map((served) => served.projects),
+          }),
         terminals,
       },
     });

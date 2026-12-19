@@ -165,6 +165,34 @@ describe("the menu bar", () => {
     ]);
   });
 
+  test("a subscription added through a project queue shows as its own row", async () => {
+    const opencodeGo: Usage = {
+      id: "opencode-go",
+      title: "OpenCode Go",
+      windows: [{ label: "5h", leftPercent: 80, resetsAt: T0 + 2 * HOUR }],
+      tightest: { label: "5h", leftPercent: 80, resetsAt: T0 + 2 * HOUR },
+      checkedAt: T0 - MINUTE,
+      stale: false,
+    };
+    const freshGrok: Usage = {
+      id: "grok",
+      title: "Grok",
+      windows: [{ label: "1d", leftPercent: 40, resetsAt: T0 + HOUR }],
+      tightest: { label: "1d", leftPercent: 40, resetsAt: T0 + HOUR },
+      checkedAt: T0 - MINUTE,
+      stale: false,
+    };
+    const t = setup({ usage: () => Promise.resolve({ usage: [opencodeGo, freshGrok] }) });
+    await t.bar.refresh();
+    expect(labels(t.menu())).toContain("OpenCode Go ▰▰▰▰▰▰▰▰▱▱ 5h 80% left · resets in 2h");
+    expect(labels(t.menu())).toContain("Grok ▰▰▰▰▱▱▱▱▱▱ 1d 40% left · resets in 1h");
+    const rows = t.menu().filter((entry) => entry.type === "normal" && entry.submenu !== undefined);
+    expect(rows.map((entry) => (entry.type === "normal" ? entry.label : ""))).toEqual([
+      "OpenCode Go ▰▰▰▰▰▰▰▰▱▱ 5h 80% left · resets in 2h",
+      "Grok ▰▰▰▰▱▱▱▱▱▱ 1d 40% left · resets in 1h",
+    ]);
+  });
+
   test("the bar also says how many things wait, and the inbox opens each", async () => {
     const t = setup({ inbox: () => Promise.resolve(INBOX), usage: () => Promise.resolve({ usage: [CLAUDE] }) });
     await t.bar.refresh();

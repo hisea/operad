@@ -136,6 +136,8 @@ export interface Runner {
   readonly chats: Chats;
   /** The projects as the connection module serves them. */
   readonly served: readonly { readonly id: string; readonly projects: Projects }[];
+  /** The home's agent settings as last read. */
+  currentAgentsSettings(): AgentsSettings;
   /** A reply to a task: to its running session when the agent takes it. */
   reply(taskId: string, text: string): Promise<Task>;
   /** Accept a pending task as done, which merges it. */
@@ -499,6 +501,10 @@ class TaskRunner implements Runner {
       }
     }
     this.schedule();
+  }
+
+  currentAgentsSettings(): AgentsSettings {
+    return this.agentsSettings;
   }
 
   private botsList(): readonly Bot[] {
