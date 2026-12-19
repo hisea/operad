@@ -57,6 +57,7 @@ export function taskLinksView(
       ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
       ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
       ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
+      ...(link.returnedBy === undefined ? {} : { returnedBy: link.returnedBy }),
       ...(findings === undefined ? {} : { findings }),
       ...(logTail === undefined ? {} : { log_tail: logTail }),
       ...(asked === undefined || link !== asking ? {} : { asks: asked }),

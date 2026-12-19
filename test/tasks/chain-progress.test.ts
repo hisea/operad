@@ -51,9 +51,9 @@ describe("the progress of a chain", () => {
   test("says which links passed, which one runs and which are later", () => {
     const given = task({ step: "check" }, [link(1, "code", "passed"), link(2, "check", "open")], 1);
     expect(chainProgress(given)).toEqual([
-      { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, startedAt: 10, endedAt: 15 },
-      { kind: "check", doer: "exec", state: "running", runs: 1, failures: 0, startedAt: 20 },
-      { kind: "look", doer: "person", state: "later", runs: 0, failures: 0 },
+      { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 10, endedAt: 15 },
+      { kind: "check", doer: "exec", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: 20 },
+      { kind: "look", doer: "person", state: "later", runs: 0, failures: 0, sentBack: 0 },
     ]);
   });
 
@@ -65,8 +65,8 @@ describe("the progress of a chain", () => {
       link(4, "check", "open"),
     ], 1);
     expect(chainProgress(given)?.slice(0, 2)).toEqual([
-      { kind: "code", doer: "agent", state: "passed", runs: 2, failures: 0, startedAt: 30, endedAt: 15 },
-      { kind: "check", doer: "exec", state: "running", runs: 2, failures: 1, startedAt: 40 },
+      { kind: "code", doer: "agent", state: "passed", runs: 2, failures: 0, sentBack: 1, startedAt: 30, endedAt: 15 },
+      { kind: "check", doer: "exec", state: "running", runs: 2, failures: 1, sentBack: 0, startedAt: 40 },
     ]);
   });
 

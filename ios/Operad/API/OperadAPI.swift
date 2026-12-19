@@ -246,9 +246,13 @@ public struct TaskLink: Codable, Sendable, Equatable {
     /// that runs in the chain's own chat.
     public var taskId: String?
     public var reenteredAt: [Int]?
+    /// Why a returned link went back to an earlier one: failure or person.
+    public var returnedBy: String?
+    /// What the review of this link found, once it ended.
+    public var findings: [Finding]?
     public var asks: ApprovalAsked?
 
-    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, taskId: String? = nil, reenteredAt: [Int]? = nil, asks: ApprovalAsked? = nil) {
+    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, taskId: String? = nil, reenteredAt: [Int]? = nil, returnedBy: String? = nil, findings: [Finding]? = nil, asks: ApprovalAsked? = nil) {
         self.number = number
         self.kind = kind
         self.state = state
@@ -258,6 +262,8 @@ public struct TaskLink: Codable, Sendable, Equatable {
         self.reviewTaskId = reviewTaskId
         self.taskId = taskId
         self.reenteredAt = reenteredAt
+        self.returnedBy = returnedBy
+        self.findings = findings
         self.asks = asks
     }
 }
@@ -337,17 +343,20 @@ public struct LinkProgress: Codable, Sendable, Equatable {
     public var runs: Int
     /// How many of its runs failed.
     public var failures: Int
+    /// How many times the chain came back to it and it was entered again.
+    public var sentBack: Int
     /// When its last run began.
     public var startedAt: Int?
     /// When its last run ended.
     public var endedAt: Int?
 
-    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, startedAt: Int? = nil, endedAt: Int? = nil) {
+    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, sentBack: Int, startedAt: Int? = nil, endedAt: Int? = nil) {
         self.kind = kind
         self.doer = doer
         self.state = state
         self.runs = runs
         self.failures = failures
+        self.sentBack = sentBack
         self.startedAt = startedAt
         self.endedAt = endedAt
     }

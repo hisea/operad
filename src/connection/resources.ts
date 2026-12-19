@@ -505,7 +505,12 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
     ...optional("chain", taskChainView(task)),
     ...optional(
       "links",
-      taskLinksView(task, undefined, undefined, project === undefined ? undefined : approvalAsked(project.projects, options.store, task)),
+      taskLinksView(
+        task,
+        (id) => tasks.get(id)?.findings,
+        undefined,
+        project === undefined ? undefined : approvalAsked(project.projects, options.store, task),
+      ),
     ),
     ...(execRuns(task) ? { mayAccept: true } : {}),
     after: [...task.rules.after],

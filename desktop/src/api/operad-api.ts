@@ -144,6 +144,10 @@ export interface TaskLink {
    */
   readonly taskId?: string;
   readonly reenteredAt?: readonly number[];
+  /** Why a returned link went back to an earlier one: failure or person. */
+  readonly returnedBy?: string;
+  /** What the review of this link found, once it ended. */
+  readonly findings?: readonly Finding[];
   readonly asks?: ApprovalAsked;
 }
 
@@ -198,6 +202,8 @@ export interface LinkProgress {
   readonly runs: number;
   /** How many of its runs failed. */
   readonly failures: number;
+  /** How many times the chain came back to it and it was entered again. */
+  readonly sentBack: number;
   /** When its last run began. */
   readonly startedAt?: number;
   /** When its last run ended. */

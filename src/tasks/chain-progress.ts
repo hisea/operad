@@ -19,6 +19,8 @@ export interface LinkProgress {
   readonly runs: number;
   /** How many of its runs failed. */
   readonly failures: number;
+  /** How many times the chain came back to it and it was entered again. */
+  readonly sentBack: number;
   /** When its last run began and ended. */
   readonly startedAt?: number | undefined;
   readonly endedAt?: number | undefined;
@@ -67,6 +69,7 @@ export function chainProgress(task: Task): readonly LinkProgress[] | undefined {
       failures: counted.filter(
         (item) => item.state === "failed" || (item.state === "returned" && item.returnedBy === "failure"),
       ).length,
+      sentBack: counted.reduce((sum, item) => sum + (item.reenteredAt?.length ?? 0), 0),
       ...(startedAt === undefined ? {} : { startedAt }),
       ...(last?.endedAt === undefined ? {} : { endedAt: last.endedAt }),
     };

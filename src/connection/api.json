@@ -587,6 +587,8 @@
           "reviewTaskId": { "type": "string", "description": "The id of the review task this review link belongs to." },
           "taskId": { "type": "string", "description": "The id of the task that runs this agent link in a chat of its own. Absent for the link that runs in the chain's own chat." },
           "reenteredAt": { "type": "array", "items": { "type": "integer" } },
+          "returnedBy": { "type": "string", "description": "Why a returned link went back to an earlier one: failure or person." },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" }, "description": "What the review of this link found, once it ended." },
           "asks": { "$ref": "#/components/schemas/ApprovalAsked" }
         },
         "required": ["number", "kind", "state", "startedAt"],
@@ -646,10 +648,11 @@
           "state": { "$ref": "#/components/schemas/LinkProgressState" },
           "runs": { "type": "integer", "description": "How many times it ran, the running one included." },
           "failures": { "type": "integer", "description": "How many of its runs failed." },
+          "sentBack": { "type": "integer", "description": "How many times the chain came back to it and it was entered again." },
           "startedAt": { "type": "integer", "description": "When its last run began." },
           "endedAt": { "type": "integer", "description": "When its last run ended." }
         },
-        "required": ["kind", "doer", "state", "runs", "failures"],
+        "required": ["kind", "doer", "state", "runs", "failures", "sentBack"],
         "additionalProperties": false
       },
       "InstructionMessage": {
