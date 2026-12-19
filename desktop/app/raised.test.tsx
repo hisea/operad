@@ -1,0 +1,23 @@
+// `nsh test`: can nsh draw the raised look? The styles it can assert, on each
+// platform nsh runs the app as (what `viewStyle` reports is what the app set;
+// how a platform paints it is for the owner's eyes).
+import { expect, open, test } from "nsh/test";
+
+for (const platform of ["macos", "windows", "linux"] as const) {
+  test(`${platform}: a pill, a highlight and a raised row keep their shadow layers`, async () => {
+    const app = await open("./raised-check.tsx", { platform, width: 400, height: 300, clock: {}, colorScheme: "light" });
+    const pill = app.viewStyle("id:pill");
+    expect(pill?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+    expect(pill?.boxShadow?.length).toBe(3);
+    expect(pill?.boxShadow?.[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: false });
+    expect(pill?.boxShadow?.[2]).toMatchObject({ x: 0, y: 3, blur: 8, spread: 0, inset: false });
+    const pri = app.viewStyle("id:pri");
+    expect(pri?.boxShadow?.length).toBe(2);
+    expect(pri?.boxShadow?.[0]).toMatchObject({ x: 0, y: 1, blur: 0, inset: true });
+    expect(pri?.boxShadow?.[1]).toMatchObject({ y: 1, blur: 2, inset: false });
+    expect(app.viewStyle("id:row")?.cornerRadii).toEqual([12, 12, 12, 12]);
+    expect(app.viewStyle("id:row")?.boxShadow?.length).toBe(3);
+    expect(app.viewStyle("id:well")?.cornerRadii).toEqual([16, 16, 16, 16]);
+    expect(app.viewStyle("id:well")?.boxShadow).toBeUndefined();
+  });
+}
