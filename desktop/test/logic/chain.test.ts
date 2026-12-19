@@ -17,7 +17,7 @@ import {
   reviewOfLink,
   shownLink,
 } from "../../src/logic/chain";
-import { checksFailed, stepBars } from "../../src/logic/steps";
+import { checksFailed, stepBars, visibleCheck } from "../../src/logic/steps";
 import { itemChat, taskActions, taskIsAsking, taskNote, taskStateLine, underChain, withoutReviews } from "../../src/logic/tasks";
 import { itemEntry } from "../../src/logic/tray";
 import { question, task } from "../fake";
@@ -114,13 +114,13 @@ describe("the bar and the opened row of a chain", () => {
     ];
     const given = task({ reason: "a long report is sent in order", progress: links });
     expect(chainRowLinks(given, 0).map(({ kind, icon, text, failed, later }) => [kind, icon.name, text, failed, later])).toEqual([
-      ["Code", "state-done", "5m, sent back 3 times", false, false],
+      ["Code", "state-done", "5m 0s, sent back 3 times", false, false],
       ["Look", "state-done", "approved by you", false, false],
       ["Test", "state-failed", "a long report is sent in order", true, false],
       ["Review", "state-later", "", false, true],
     ]);
     const running = working([step("Review", "running", { startedAt: 0 })], { step: "review" });
-    expect(chainRowLinks(running, MINUTE)[0]).toMatchObject({ icon: { name: "state-reviewing" }, text: "1m" });
+    expect(chainRowLinks(running, MINUTE)[0]).toMatchObject({ icon: { name: "state-reviewing" }, text: "1m 0s" });
     const tests = working([exec("Test", "running", { startedAt: 0, runs: 3, failures: 2 })], { step: "check" });
     expect(chainRowLinks(tests, 5_000)[0]).toMatchObject({ icon: { name: "state-checking" }, text: "5s, failed 2 times" });
     expect(chainRowLinks(task({}), 0)).toEqual([]);
@@ -135,6 +135,10 @@ describe("the bar and the opened row of a chain", () => {
     expect(checksFailed(stopped)).toBe(true);
     const review = task({ progress: [step("review", "failed")] });
     expect([checksFailed(review), chainFailed(review)]).toEqual([false, true]);
+    // A check of earlier work is not a waiting chain's state; a task with no chain shows it as before.
+    expect(visibleCheck(looking, failed)).toBeUndefined();
+    expect(visibleCheck(looking, { passed: true, current: true })).toBeDefined();
+    expect(visibleCheck(task({}), failed)).toBe(failed);
   });
 
   test("Done is offered while commands run, and the checks again only once the chain came to them", () => {
@@ -162,6 +166,7 @@ describe("the inbox of chains", () => {
     const shown = underChain(asked, [running]);
     expect(shown).toMatchObject({ kind: "question", chat: "261219-cek7-2", task: { id: "261219-cek7", title: "Icon" } });
     expect(shown.kind === "question" ? itemChat(shown) : "").toBe("261219-cek7");
+    expect(itemEntry(shown)).toMatchObject({ label: "Which database?", data: { chat: "261219-cek7" } });
     expect(taskIsAsking(running, { inbox: { items: [asked] } })).toBe(true);
     // With no chain at hand it stays as the server gave it.
     expect(underChain(asked, [])).toBe(asked);
@@ -226,11 +231,13 @@ describe("an opened chain", () => {
     expect(linkCommand(d, link(1, "test"))).toBe("bun install && bun test");
     expect(linkCommand(d, link(1, "code"))).toBeUndefined();
     expect(linkRunTime(d, link(1, "test", "open"), 131_000)).toBe("2m 10s");
-    expect(linkRunTime(d, link(1, "code", "passed", { reenteredAt: [10_000], endedAt: 70_000 }), 0)).toBe("1m");
+    expect(linkRunTime(d, link(1, "code", "passed", { reenteredAt: [10_000], endedAt: 70_000 }), 0)).toBe("1m 0s");
     expect(linkRunTime(d, link(1, "look", "open"), 99_000)).toBeUndefined();
     expect(reviewOfLink(link(2, "review", "open", { reviewTaskId: "t-2" }))).toEqual({ id: "t-2", state: "working", commit: "" });
     expect(reviewOfLink(link(2, "review", "passed", { reviewTaskId: "t-2", commit: "c", findings: [] }))).toEqual({ id: "t-2", state: "done", commit: "c", findings: [] });
     expect(reviewOfLink(link(2, "review"))).toBeUndefined();
+    // One that stopped before it ended found nothing it could say: not "no findings".
+    expect(reviewOfLink(link(2, "review", "failed", { reviewTaskId: "t-2" }))).toBeUndefined();
     expect(askedApproval(d)?.files).toEqual(["a.png"]);
     expect(askedApproval(undefined)).toBeUndefined();
   });

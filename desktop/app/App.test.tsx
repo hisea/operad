@@ -46,6 +46,9 @@ interface World {
   readonly taskDetails: Map<string, unknown>;
   /** Optional custom StubResponse handler for `GET /v1/tasks/<id>` (e.g. delayed or failing reads). */
   readonly taskDetailResponses: Map<string, () => StubResponse>;
+  /** What the server answers for `links/<n>/output`, `links/<n>/files` and `file?…` of a task, by the rest of the path; each read is recorded. */
+  readonly chainReads: Map<string, () => StubResponse>;
+  readonly chainAsked: string[];
   /** Optional chats by id. */
   readonly chats: Map<string, unknown>;
   /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
@@ -89,6 +92,8 @@ function world(): World {
     tasks: undefined,
     taskDetails: new Map(),
     taskDetailResponses: new Map(),
+    chainReads: new Map(),
+    chainAsked: [],
     chats: new Map(),
     chatResponses: new Map(),
     streams: new Map(),
@@ -152,6 +157,16 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/projects`]: guard(() => ({ body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
     [`GET ${origin}/v1/bots`]: guard(() => ({ body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
     [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
+    ...Object.fromEntries(
+      ["links/*/output", "links/*/files", "file?*"].map((path) => [
+        `GET ${origin}/v1/tasks/*/${path}`,
+        guard((request) => {
+          const asked = decodeURIComponent(request.url.slice(`${origin}/v1/tasks/`.length));
+          w.chainAsked.push(asked);
+          return w.chainReads.get(asked)?.() ?? { status: 404, body: { message: `there is no ${asked}` } };
+        }),
+      ]),
+    ),
     [`GET ${origin}/v1/tasks/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const custom = w.taskDetailResponses.get(id);
@@ -3827,3 +3842,300 @@ test("a refused answer keeps the question in the held inbox", async () => {
   await app.waitFor("id:question-card:q1");
   expect(w.trays.at(-1)).toBe("1");
 });
+
+// --- A chain: one row, its links, and what each shows (boards Chain, ChainTask) ---
+
+type Progress = Record<string, unknown>;
+const link = (kind: string, doer: string, state: string, extra: Record<string, unknown> = {}): Progress => ({ kind, doer, state, runs: state === "later" ? 0 : 1, failures: 0, sentBack: 0, ...extra });
+const MINUTE = 60_000;
+/** One pixel, as a PNG. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const CHAIN = [
+  { kind: "Image", doer: "agent", changes: true, reviews: false },
+  { kind: "Look", doer: "person", changes: false, reviews: false },
+  { kind: "Page", doer: "agent", changes: true, reviews: false },
+  { kind: "Test", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
+  { kind: "Review", doer: "agent", changes: false, reviews: true },
+];
+
+/** The task t1 as a chain, with its chat; `links` are its records and `progress` what the list says of it. */
+function chainWorld(state: string, progress: readonly Progress[], links: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
+  const w = running();
+  const t1 = task("t1", state, { title: "Four icons", progress, ...extra });
+  w.tasks = [t1];
+  w.taskDetails.set("t1", { ...detailOf(t1, { check: undefined }), chain: CHAIN, links, ...more });
+  const chat = (id: string, owner: string, text: string, of: unknown, questions: unknown[] = []) =>
+    w.chats.set(id, {
+      id, kind: "task", owner, agent: "claude", task: of, questions, answered: [], lastEventId: "1",
+      messages: [{ id: `m-${owner}`, from: "person", text, attachments: [], time: 1 }],
+    });
+  chat("chat-t1", "t1", "Draw four icons", t1);
+  return { w, t1, chat };
+}
+
+/** Whether the text of a view has these words. */
+const says = (app: { spanStyle(selector: string): unknown }, id: string, text: string): boolean => {
+  try {
+    app.spanStyle(`id:${id} >> text:${text}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("a chain is one row of Tasks with a segment for each link; its links' tasks have none, in no list and in no count", async () => {
+  const now = 1_000 * MINUTE;
+  const t1 = task("t1", "working", {
+    title: "Four icons",
+    step: "check",
+    progress: [link("Code", "agent", "passed", { startedAt: now - 20 * MINUTE, endedAt: now - 8 * MINUTE }), link("Test", "exec", "running", { runs: 2, failures: 1, startedAt: now - 130_000 }), link("Review", "agent", "later")],
+  });
+  const asks = task("t5", "pending", { title: "Icons again", reason: "waiting for acceptance", progress: [link("Image", "agent", "passed", { startedAt: 0, endedAt: 112_000 }), link("Look", "person", "waiting")] });
+  const linkTask = task("t5-1", "pending", { title: "Image of Icons again", reason: "waiting for acceptance" });
+  const w = running();
+  w.tasks = [t1, asks, linkTask, task("t1-3", "working", { title: "Review of Four icons", step: "work" }), task("t2", "working", { step: "work" })];
+  w.inbox = [{ kind: "task", task: linkTask }, { kind: "task", task: asks }];
+  const app = await openApp(w, { time: now });
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  expect(labels(w.menus.at(-1) ?? [])).toContain("Icons again · waiting for you");
+  await app.waitFor("id:row:task:t5");
+  expect(app.count("id:row:task:t5-1")).toBe(0);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(app.count("id:task:t1-3")).toBe(0);
+  expect(app.count("id:task:t5-1")).toBe(0);
+  expect(says(app, "line:t1", "Test · 2m 10s, second time")).toBe(true);
+  expect(says(app, "line:t5", "waiting for you")).toBe(true);
+  const t1Bars = app.count("id:task:t1 >> id:bar:done") + app.count("id:task:t1 >> id:bar:now") + app.count("id:task:t1 >> id:bar:todo");
+  expect(t1Bars).toBe(3);
+  // The task with no chain keeps its four steps.
+  expect(app.count("id:task:t2 >> id:bar:done") + app.count("id:task:t2 >> id:bar:now") + app.count("id:task:t2 >> id:bar:todo")).toBe(4);
+  // A waiting chain is open, the others are folded, and the arrow changes that without opening the task.
+  expect(says(app, "link-text:t5:1", "1m 52s")).toBe(true);
+  expect(says(app, "link-text:t5:2", "waiting for you")).toBe(true);
+  expect(app.count("id:links:t1")).toBe(0);
+  await app.press("id:fold:t1");
+  await app.waitFor("id:links:t1");
+  expect(says(app, "link-text:t1:1", "12m 0s")).toBe(true);
+  await app.press("id:fold:t1");
+  await app.waitFor("id:links:t1", { state: "gone" });
+  expect(app.count("id:task:t2 >> id:fold:t2")).toBe(0);
+});
+
+test("an opened chain lists its links and shows the output of the commands that run, live, until they end", async () => {
+  const progress = [link("Page", "agent", "passed"), link("Test", "exec", "running", { runs: 2, failures: 1, startedAt: 0 }), link("Review", "agent", "later")];
+  const links = [
+    { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
+    { number: 2, kind: "Test", state: "returned", returnedBy: "failure", startedAt: 60_000, endedAt: 70_000 },
+    { number: 3, kind: "Test", state: "open", startedAt: 100_000 },
+  ];
+  const { w, t1 } = chainWorld("working", progress, links, { step: "check" }, { chain: CHAIN.slice(2), mayAccept: true });
+  let written = "first line";
+  let state = "open";
+  w.chainReads.set("t1/links/3/output", () => ({ body: { number: 3, kind: "Test", state, output: written } }));
+  w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "returned", output: "1 test failed" } }));
+  w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
+  const ended = { ...t1, step: "review", progress: [progress[0], link("Test", "exec", "passed"), link("Review", "agent", "running")] };
+  w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 20_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: ended })}\n\n` }] });
+  const app = await openApp(w, { time: 230_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-log");
+  expect(says(app, "state-text:t1", "Working, Test")).toBe(true);
+  // Each run of a link has its number, the kind to come none.
+  expect(app.count("id:link-dot:2:failed")).toBe(1);
+  expect(app.count("id:link-dot:3:now")).toBe(1);
+  expect(app.count("id:link-later:Review")).toBe(1);
+  expect(says(app, "link-id", "t1-3")).toBe(true);
+  expect(says(app, "link-command", "bun test")).toBe(true);
+  await app.waitUntil(() => says(app, "link-log", "first line"));
+  expect(says(app, "link-note", "2m 10s")).toBe(true);
+  expect(says(app, "working-word", "Running") && says(app, "working-object", "bun test")).toBe(true);
+  written = "first line\nsecond line";
+  await app.waitUntil(() => says(app, "link-log", "first line\nsecond line"));
+  // While commands run the person may end the chain: Done, not as the main button.
+  expect(app.count("id:done:t1")).toBe(1);
+  // An earlier run, chosen: its own output, no working line, and it stays when the chain goes on.
+  await app.press("id:link:2");
+  await app.waitUntil(() => says(app, "link-log", "1 test failed"));
+  expect(app.count("id:working-line")).toBe(0);
+  await app.press("id:link:3");
+  await app.waitUntil(() => says(app, "link-log", written));
+  // The commands end while the output is shown: it is read once more, and then no more.
+  written = "all passed";
+  state = "passed";
+  const now = { ...links[2], state: "passed", endedAt: 250_000 };
+  w.taskDetails.set("t1", { ...detailOf(ended, { check: undefined }), chain: CHAIN.slice(2), links: [links[0], links[1], now, { number: 4, kind: "Review", state: "open", startedAt: 250_000, reviewTaskId: "t1-4", commit: "c" }] });
+  await app.clock?.runFor(20_000);
+  await app.waitFor("id:meta-review");
+  await app.press("id:link:3");
+  await app.waitUntil(() => says(app, "link-log", "all passed"));
+  const reads = w.chainAsked.filter((path) => path === "t1/links/3/output").length;
+  await app.clock?.runFor(5_000);
+  expect(w.chainAsked.filter((path) => path === "t1/links/3/output").length).toBe(reads);
+});
+
+test("an agent's link shows its chat: the task's own, and for another link the one of the task that ran it, with its question", async () => {
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "passed"), link("Page", "agent", "running", { startedAt: 0 }), link("Test", "exec", "later")];
+  const links = [
+    { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 60_000, commit: "c1" },
+    { number: 2, kind: "Look", state: "passed", startedAt: 60_000, endedAt: 70_000, commit: "c1" },
+    { number: 3, kind: "Page", state: "open", startedAt: 70_000, taskId: "t1-3" },
+  ];
+  const { w, chat } = chainWorld("working", progress, links, { step: "work" });
+  const page = task("t1-3", "working", { title: "Page of Four icons", step: "work", chat: "t1-3" });
+  chat("t1-3", "t1-3", "Write the page", page, [{ id: "q1", text: "Which layout?", askedAt: 1 }]);
+  w.chainReads.set("t1/links/1/files", () => ({ body: { commit: "c1", files: ["art/icon.png", "notes.txt"] } }));
+  w.chainReads.set("t1/file?commit=c1&path=art/icon.png", () => ({ body: { path: "art/icon.png", commit: "c1", data: PNG } }));
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("text:Write the page");
+  expect(app.count("text:Draw four icons")).toBe(0);
+  expect(app.count("id:chat-header")).toBe(1);
+  // The link's question is answered in the link's chat, in place of the chain's message field.
+  await app.waitFor("id:question-card:q1");
+  expect(app.count("id:message-field")).toBe(0);
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitFor("id:message-field");
+  expect(app.count("id:message-field")).toBe(1);
+  // The first link's chat is the task's own, with the image it made.
+  await app.press("id:link:1");
+  await app.waitFor("text:Draw four icons");
+  expect(app.count("text:Write the page")).toBe(0);
+  await app.waitFor("id:picture:art/icon.png");
+  expect(app.count("id:file:notes.txt")).toBe(0);
+  await app.press("id:link:2");
+  await app.waitUntil(() => says(app, "link-note", "approved by you"));
+});
+
+test("a link that waits for the person shows what it asks: the result, the files and the images in place, with Done and the message field", async () => {
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting"), link("Page", "agent", "later")];
+  const asks = { result: "Two **drafts**.", commit: "c1", files: ["art/icon.png", "art/lost.PNG", "notes.txt"] };
+  const links = [
+    { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 60_000, commit: "c1" },
+    { number: 2, kind: "Look", state: "open", startedAt: 60_000, asks },
+  ];
+  const { w, t1 } = chainWorld("pending", progress, links, { reason: "waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.chainReads.set("t1/file?commit=c1&path=art/icon.png", () => ({ body: { path: "art/icon.png", commit: "c1", data: PNG } }));
+  const app = await openApp(w, { time: 100_000 });
+  // In the Inbox too.
+  await app.waitFor("id:approval");
+  await app.waitFor("id:picture:art/icon.png");
+  expect(app.count("id:runChecksAgain:t1")).toBe(0);
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-panel:person");
+  expect(says(app, "state-text:t1", "Pending, waiting for you")).toBe(true);
+  expect(says(app, "link-note", "waiting for you")).toBe(true);
+  await app.waitFor("id:picture:art/icon.png");
+  // An image that cannot be read is its name alone, and another file is never read.
+  expect(app.count("id:file:art/lost.PNG")).toBe(1);
+  expect(app.count("id:picture:art/lost.PNG")).toBe(0);
+  expect(app.count("id:file:notes.txt")).toBe(1);
+  expect(w.chainAsked.some((path) => path.includes("notes.txt"))).toBe(false);
+  expect(app.count("id:message-field")).toBe(1);
+  await app.press("id:done:t1");
+  await app.waitUntil(() => w.sentDone.length === 1);
+});
+
+test("a review's link shows its findings in place of the Review row, and a chain that failed for good says so", async () => {
+  const findings = [{ severity: "major", file: "src/a.ts", line: 3, summary: "Long lists cut off", fix: "Wrap in Scroll." }];
+  const progress = [link("Page", "agent", "passed", { runs: 3, sentBack: 2 }), link("Test", "exec", "passed"), link("Review", "agent", "failed", { runs: 3, failures: 3 })];
+  const links = [
+    { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
+    { number: 2, kind: "Test", state: "passed", startedAt: 60_000, endedAt: 70_000 },
+    { number: 3, kind: "Review", state: "failed", startedAt: 70_000, endedAt: 80_000, reviewTaskId: "t1-3", commit: "c1", findings },
+  ];
+  const { w } = chainWorld("pending", progress, links, { reason: "the review has findings" }, {
+    chain: CHAIN.slice(2),
+    check: { passed: true, current: true },
+    review: { id: "t1-3", state: "done", commit: "c1", findings },
+  });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(says(app, "line:t1", "failed 3 times")).toBe(true);
+  expect(app.count("id:task:t1 >> id:bar:bad")).toBe(1);
+  await app.press("id:open:t1");
+  await app.waitFor("id:finding:0");
+  expect(app.count("id:finding:0")).toBe(1);
+  expect(app.count("id:meta-review")).toBe(1);
+  // What the links show is not said a second time in a card.
+  expect(app.count("id:meta-checks")).toBe(0);
+  await app.press("id:link:1");
+  await app.waitFor("id:messages");
+  expect(app.count("id:meta-review")).toBe(0);
+});
+
+test("a question of a link's agent is in the Inbox under its chain, and opens the chain", async () => {
+  const progress = [link("Image", "agent", "passed"), link("Page", "agent", "running", { startedAt: 0 })];
+  const links = [{ number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 1 }, { number: 2, kind: "Page", state: "open", startedAt: 2, taskId: "t1-2" }];
+  const { w, t1, chat } = chainWorld("working", progress, links, { step: "work" });
+  const page = task("t1-2", "working", { title: "Page of Four icons", step: "work", chat: "t1-2" });
+  const question = { id: "q1", text: "Which layout?", askedAt: 1 };
+  chat("t1-2", "t1-2", "Write the page", page, [question]);
+  w.tasks = [t1, page];
+  w.inbox = [{ kind: "question", chat: "t1-2", question, task: page }];
+  const app = await openApp(w, { time: 100_000 });
+  await app.waitFor("id:question-card:q1");
+  await app.waitUntil(() => says(app, "title", "Four icons"));
+  expect(app.texts()).not.toContain("Page of Four icons");
+  await app.press("id:title");
+  await app.waitFor("id:links");
+  await app.waitFor("text:Write the page");
+});
+
+for (const theme of [FOUR[0], FOUR[1]]) {
+  if (theme === undefined) continue;
+  test(`${theme.id}: the chain's row and its list of links have the boards' measures`, async () => {
+    const w = themed(theme.choice);
+    const progress = [
+      link("Image", "agent", "passed", { startedAt: 0, endedAt: 112_000 }),
+      link("Look", "person", "passed"),
+      link("Page", "agent", "passed", { runs: 3, sentBack: 2 }),
+      link("Test", "exec", "failed", { runs: 3, failures: 3 }),
+      link("Review", "agent", "later"),
+    ];
+    const t1 = task("t1", "pending", { title: "Four icons", reason: "a report over 4096 characters is sent in order", progress });
+    const other = task("t2", "pending", { title: "Two links", progress: [link("Image", "agent", "passed"), link("Look", "person", "waiting")] });
+    w.tasks = [t1, other];
+    w.taskDetails.set("t1", {
+      ...detailOf(t1, { check: undefined }),
+      chain: CHAIN,
+      links: [
+        { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 112_000 },
+        { number: 2, kind: "Test", state: "failed", startedAt: 112_000, endedAt: 122_000 },
+      ],
+    });
+    w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "failed", output: Array.from({ length: 80 }, (_, at) => `line ${at}`).join("\n") } }));
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:links:t1");
+    // The bar is 100px wide however many links there are, its segments equal with 3px between them.
+    for (const id of ["t1", "t2"]) expect(app.layout(`id:steps:${id}`)?.width).toBe(100);
+    // A segment is drawn on whole pixels: within one of its share.
+    expect(Math.abs((app.layout("id:steps:t1 >> id:bar:bad")?.width ?? 0) - (100 - 4 * 3) / 5)).toBeLessThan(1);
+    expect(Math.abs((app.layout("id:steps:t2 >> id:bar:done")?.width ?? 0) - (100 - 3) / 2)).toBeLessThan(1);
+    expect(app.layout("id:steps:t1 >> id:bar:bad")?.height).toBe(4);
+    const rows = [1, 2, 3, 4, 5].map((at) => app.layout(`id:link-row:t1:${at}`));
+    expect(rows.map((row) => row?.height)).toEqual([30, 30, 30, 30, 30]);
+    // The links' icons start where the row's title does (44px in), and their texts share one edge.
+    expect((rows[0]?.x ?? 0) - (app.layout("id:task:t1")?.x ?? 0)).toBe(44);
+    expect(new Set([1, 2, 3, 4].map((at) => app.layout(`id:link-text:t1:${at}`)?.x)).size).toBe(1);
+    expect(app.spanStyle("id:link-text:t1:4 >> text:a report over 4096 characters is sent in order").color).toBe(theme.err);
+    expect(app.spanStyle("id:link-text:t1:3 >> text:sent back 2 times").color).toBe(theme.weak);
+    await app.press("id:open:t1");
+    await app.waitUntil(() => says(app, "link-log", "line 79"));
+    expect(app.layout("id:link:1")?.height).toBe(28);
+    expect(app.viewStyle("id:link:2")?.boxShadow?.length).toBeGreaterThan(0);
+    expect(app.viewStyle("id:link:1")?.boxShadow).toBeUndefined();
+    expect(app.layout("id:links")?.height).toBe(34);
+    // The log opens at its end.
+    const box = app.layout("id:link-log-scroll");
+    expect((app.layout("id:link-log-end")?.y ?? 0) <= (box?.y ?? 0) + (box?.height ?? 0)).toBe(true);
+    expect(box?.height).toBe(420);
+  });
+}

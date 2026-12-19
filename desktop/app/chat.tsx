@@ -8,6 +8,8 @@
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
 // While a question is open, it docks at the chat's foot in place of the message field.
+// A task with a chain lists its links under its title (./chain.tsx) and shows one of
+// them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";

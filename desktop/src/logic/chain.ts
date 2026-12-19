@@ -57,16 +57,22 @@ function waitsForPlace(reason: string | undefined): boolean {
   return reason !== undefined && /^queue ".*" is full$/.test(reason);
 }
 
-/** A link's time as the boards write it: whole minutes for an agent's, with seconds for the others. */
-function timeText(link: Pick<LinkProgress, "doer">, ms: number): string {
-  return link.doer === "agent" && ms >= 60_000 ? ago(ms, 0) : formatDuration(ms);
-}
-
-/** How long a link ran, or has run until now; undefined when it did not begin or its times do not add up. */
-function linkTime(link: LinkProgress, now: number): string | undefined {
+/** How long a link ran, or has run until now, in milliseconds; undefined when it did not begin or its times do not add up. */
+function ranFor(link: LinkProgress, now: number): number | undefined {
   if (link.startedAt === undefined) return undefined;
   const until = link.state === "running" ? now : link.endedAt;
-  return until === undefined || until < link.startedAt ? undefined : timeText(link, until - link.startedAt);
+  return until === undefined || until < link.startedAt ? undefined : until - link.startedAt;
+}
+
+function linkTime(link: LinkProgress, now: number): string | undefined {
+  const ms = ranFor(link, now);
+  return ms === undefined ? undefined : formatDuration(ms);
+}
+
+/** The time in a chain's row as the board writes it: whole minutes for an agent's link, with seconds for the others. */
+function rowTime(link: LinkProgress, now: number): string | undefined {
+  const ms = ranFor(link, now);
+  return ms !== undefined && link.doer === "agent" && ms >= 60_000 ? ago(ms, 0) : linkTime(link, now);
 }
 
 /** What is said of a link that ran more than once: the number of returns to it, or of its failures. */
@@ -98,7 +104,7 @@ export function chainLine(task: TaskSummary, now: number): string | undefined {
   if (task.step === "prepare" || task.step === "merge" || link === undefined) {
     return task.step === undefined ? undefined : STEP_WORDS[task.step];
   }
-  const time = linkTime(link, now);
+  const time = rowTime(link, now);
   return said([time === undefined ? link.kind : `${link.kind} · ${time}`, againText(link)]);
 }
 
@@ -254,12 +260,13 @@ export function linkRunTime(detail: ChainDetail, link: TaskLink, now: number): s
   const until = link.state === "open" ? now : link.endedAt;
   // What waits for the person has no time worth reading.
   if (doer === "person" || until === undefined || until < startedAt) return undefined;
-  return timeText({ doer }, until - startedAt);
+  return formatDuration(until - startedAt);
 }
 
-/** A link's review as the Review row takes it. */
+/** A link's review as the Review row takes it; undefined for one that stopped before it said what it found. */
 export function reviewOfLink(link: TaskLink): Review | undefined {
   if (link.reviewTaskId === undefined) return undefined;
+  if (link.state !== "open" && link.state !== "passed" && link.findings === undefined) return undefined;
   return {
     id: link.reviewTaskId,
     state: link.state === "open" ? "working" : "done",

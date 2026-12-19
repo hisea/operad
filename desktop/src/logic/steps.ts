@@ -31,10 +31,12 @@ export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
 
 /**
  * The check result shown as a task's present state: omits an earlier failed
- * check while the task is working again (it is already reworking or re-checking).
+ * check while the task is working again (it is already reworking or re-checking),
+ * and a check of earlier work of a chain, which may wait at a link before its next check.
  */
-export function visibleCheck(task: Pick<TaskSummary, "state">, check?: CheckResult): CheckResult | undefined {
+export function visibleCheck(task: Pick<TaskSummary, "state" | "progress">, check?: CheckResult): CheckResult | undefined {
   if (check === undefined) return undefined;
+  if (task.progress !== undefined && !check.current) return undefined;
   if (task.state === "working" && check.passed === false) return undefined;
   return check;
 }

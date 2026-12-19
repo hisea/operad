@@ -2,7 +2,7 @@ import type { Inbox, InboxItem, TaskList, TaskSummary, Usage, UsageList, UsageWi
 import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { chainRows } from "./chain";
-import { isReviewStep, taskNote, withoutReviews } from "./tasks";
+import { isReviewStep, itemChat, taskNote, underChain, withoutReviews } from "./tasks";
 import { STATE_WORDS, WORDS } from "./words";
 
 /** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu. */
@@ -110,7 +110,7 @@ export function itemEntry(item: InboxItem): TrayEntry {
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
   if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-login" };
-  return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: item.chat } };
+  return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: itemChat(item) } };
 }
 
 /** A time span the way the menu says it: `45m`, `2h 5m`, `3d 4h`. */
@@ -316,7 +316,7 @@ export class MenuBar {
 
   /** Draws the menu again, as when the language changes. */
   show(): void {
-    const items = this.inbox === undefined ? [] : withoutReviews(this.inbox).items;
+    const items = this.inbox === undefined ? [] : withoutReviews(this.inbox).items.map((item) => underChain(item, this.working));
     const now = this.clock.now();
     this.options.port.setTitle(barTitle(items.length, this.usage));
     const usage = this.usage.flatMap((row) => usageEntries(row, now));
