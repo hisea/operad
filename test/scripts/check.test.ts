@@ -26,6 +26,10 @@ import {
   type ServerSuiteOutcome,
   type TestTime,
 } from "../../scripts/check.ts";
+import {
+  REAL_TEST_COMMAND,
+  REAL_TEST_SKIP_REASON,
+} from "../../scripts/test-real.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -675,5 +679,26 @@ describe("scripts/check.ts changed files", () => {
       "check: slowest test: 2.50s a.test.ts slow & longer",
       "check: slowest test: 0.01s a.test.ts group > fast",
     ]);
+  });
+
+  test("the printed plan leaves real agent tests out and names bun run test:real", () => {
+    const repo = makeRepo();
+    branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
+    const skipLine = `check: skip: ${REAL_TEST_COMMAND} (${REAL_TEST_SKIP_REASON})`;
+    const server = decideCheck({ cwd: repo, env: {}, phoneNshExists: false });
+    expect(server.commands.map((entry) => entry.command)).toEqual([
+      ...ALWAYS_COMMANDS,
+      SERVER_COMMAND,
+    ]);
+    expect(server.commands.map((entry) => entry.command)).not.toContain(REAL_TEST_COMMAND);
+    expect(formatPlan(server)).toContain(skipLine);
+    const forced = decideCheck({
+      cwd: repo,
+      env: { [CHECK_ALL_ENV]: "1" },
+      phoneNshExists: false,
+    });
+    expect(forced.all).toBe(true);
+    expect(forced.commands.map((entry) => entry.command)).not.toContain(REAL_TEST_COMMAND);
+    expect(formatPlan(forced)).toContain(skipLine);
   });
 });

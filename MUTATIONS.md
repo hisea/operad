@@ -1547,3 +1547,8 @@ merge.
 | 261218-vrrg-M13 | src/projects/node-session.ts | left the place's process file after a clean exit | a finished command removes the place's process file |
 | 261218-vrrg-M14 | src/projects/node-session.ts | always waited a second on reset even when the leftover pid was already gone | a reset does not wait when the leftover pid is already gone |
 | 261218-6jyg-M1 | desktop/app/chat.tsx | kept BriefFold open state in a local `signal(false)` instead of the chat's `open`/`toggle` | App.test.tsx › an opened Brief stays open across live events and stays closed after it is folded |
+| 261218-28pr-M1 | scripts/check.ts | ran real-agent test files in light or serial instead of leaving them out | the test runner > a server suite lists no real-* file in any step, including when everything is forced |
+| 261218-28pr-M2 | scripts/check.ts | omitted bun run test:real from the skipped plan | scripts/check.ts changed files > the printed plan leaves real agent tests out and names bun run test:real |
+| 261218-28pr-M3 | scripts/test-real.ts | listed every test file under test/agents instead of only real-* | the real agent test command > the real command's file list is exactly the real-* files |
+| 261218-28pr-M4 | scripts/test-real.ts | treated a skipped real-agent file as ran | the real agent test command > runs each real-* file one after another and prints ran or skipped |
+| 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |

@@ -10,8 +10,11 @@ the old system, until the switch is complete. The old system keeps its home in
 - `.operad/project.json` on the new format: prepare `bun install`, check
   `bash scripts/verify.sh` (which runs the checks of the parts the change
   touches; a server change runs light and heavy tests in parallel processes,
-  with `test/heavy/serve-launchd.test.ts` in a serial step after them, and
-  `OPERAD_CHECK_ALL=1` runs all of them), a `default` queue with `pi`,
+  with `test/heavy/serve-launchd.test.ts` in a serial step after them;
+  `test/agents/*/real-*.test.ts` are not in the check, including with
+  `OPERAD_CHECK_ALL=1`, and run by hand with `bun run test:real`; a change
+  under `src/agents/<agent>/` should be followed by `bun run test:real` by the
+  person or the lead, by hand), a `default` queue with `pi`,
   a `review` queue with `claude`, and `doneBy: "accept"` with
   `openerMayAccept: true` so a lead may accept after a clean review. `remote:
   null` keeps merges on the local `main`. A project may set `checksQueue` to a

@@ -1,3 +1,4 @@
+// Runs only through bun run test:real; a plain bun test skips this file.
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CodexAdapter } from "../../../src/agents/codex/index.ts";
@@ -6,7 +7,10 @@ import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 const present = Bun.which("codex", { PATH: process.env.PATH ?? "" }) !== null;
-const enabled = process.env.OPERAD_CODEX_ACCEPTANCE !== undefined && present;
+const enabled =
+  process.env.OPERAD_TEST_REAL === "1" &&
+  process.env.OPERAD_CODEX_ACCEPTANCE !== undefined &&
+  present;
 
 describe("the real codex app-server", () => {
   test.skipIf(!enabled)(
