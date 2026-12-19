@@ -28,6 +28,7 @@ import {
   TaskStateError,
 } from "./errors.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
+import { clearCheckWait } from "./check-wait.ts";
 import {
   DEFAULT_MAX_CHECK_FAILURES,
   assertAfterExists,
@@ -861,6 +862,7 @@ class TaskService implements Tasks {
     changed = this.refreshDependencyState(changed, map, now, afterChanged);
     if (checksChanged) {
       if (task.state === "working") this.stopTaskSession(id);
+      clearCheckWait(this.store, id);
       this.abortActive(id);
       const invalidated = changeTask(changed, now, {
         checked: -1,
@@ -1013,6 +1015,7 @@ class TaskService implements Tasks {
     }
     const map = taskMap(this.store);
     const now = this.clock();
+    clearCheckWait(this.store, id);
     this.abortActive(id);
     const invalidated = changeTask(task, now, {
       checked: -1,
@@ -1139,6 +1142,7 @@ class TaskService implements Tasks {
       const taken = [...task.messages, { ...posted, delivered: true }];
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
+    clearCheckWait(this.store, id);
     this.abortActive(id);
     if (task.state === "working" && task.step === "review") {
       // A review holds no place and no agent: a reply returns the task to its queue.
@@ -1226,6 +1230,7 @@ class TaskService implements Tasks {
     if (task.state === "done" || task.state === "closed") {
       throw new TaskStateError(`task "${id}" is already ${task.state}`);
     }
+    clearCheckWait(this.store, id);
     this.abortActive(id);
     const now = this.clock();
     const closed = changeTask(task, now, {
@@ -1807,6 +1812,9 @@ class TaskService implements Tasks {
       return current;
     }
     if (result.passed) return this.applyCheckPassed(current, result.changed);
+    if (result.waitForPerson === true) {
+      return this.applyCheckWaiting(current, result.reason ?? "checks failed");
+    }
     return this.applyCheckFailed(current, result.reason ?? "checks failed");
   }
 
@@ -2175,6 +2183,7 @@ class TaskService implements Tasks {
   }
 
   private applyCheckPassed(task: Task, changedByCheck?: boolean): Task {
+    clearCheckWait(this.store, task.id);
     const now = this.clock();
     const passed = changeTask(task, now, {
       checked: task.head,
@@ -2237,7 +2246,24 @@ class TaskService implements Tasks {
     return saved;
   }
 
+  private applyCheckWaiting(task: Task, reason: string): Task {
+    const failure = requireText(reason, "check failure reason");
+    const now = this.clock();
+    const next = changeTask(task, now, {
+      state: "pending",
+      step: undefined,
+      reason: failure,
+      agent: undefined,
+      mergingRevision: undefined,
+      failedRevision: task.head,
+    });
+    const saved = saveTask(this.store, next, "tasks:check-waiting");
+    this.leaveWorking(task.id);
+    return saved;
+  }
+
   private applyCheckFailed(task: Task, reason: string): Task {
+    clearCheckWait(this.store, task.id);
     const failure = requireText(reason, "check failure reason");
     const now = this.clock();
     const fails = task.fails + 1;
