@@ -1912,6 +1912,10 @@ merge.
 | 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-fucu-M1 | ios/native/nsh-tailnet/src/proxy.rs | changed SECRET_HEADER back to x-operad-tailnet-secret | proxy::tests::proxy_headers_use_the_nsh_names |
+| 261219-fucu-M2 | desktop/src/logic/tailnet.ts | changed TAILNET_SECRET_HEADER back to x-operad-tailnet-secret | createTailnetFetch > routes tailnet URLs through loopback proxy with secret and target, passes LAN directly |
+| 261219-fucu-M3 | scripts/build-libtailscale.sh | changed the pinned libtailscale commit in the server script to a different final digit | scripts/build-libtailscale.sh > the package, the server, the iOS build and the iOS record pin the same libtailscale commit |
+| 261219-fucu-M4 | ios/native/nsh-tailnet/src/storage.rs | changed the fallback folder back to operad-tailnet | storage::tests::resolves_under_the_nsh_tailnet_fallback_and_cleans_up |
 | 261219-drtm-M1 | desktop/src/logic/steps.ts | took the first check link instead of the latest finished one | checkDuration is the latest finished check link's length, and nothing when the detail cannot say |
 | 261219-drtm-M2 | desktop/app/terminal.tsx | sent the typed command although Login shell was chosen | a command typed and then left by choosing Login shell is not sent; Return in the command field starts |
 | 261219-drtm-M3 | desktop/app/terminal.tsx | did not give the focus back to the New terminal button when the popover closed | Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button |
@@ -1970,3 +1974,6 @@ merge.
 | 261219-fbvj-M21 | desktop/app/listedge.tsx | gave the edge the default pointer instead of the resize pointer | the edge shows the resize pointer under the mouse (a source check: the test harness reports no cursor) |
 | 261219-fbvj-M22 | desktop/app/listedge.tsx | drew the dragged line in ink instead of the theme's now colour | the dragged line is the theme's now colour |
 | 261219-fbvj-M23 | desktop/app/listedge.tsx | made the catching area 24px wide so it covered the rows' right ends | the 8px edge takes no press from a row or the sheet beside it |
+| 261219-fucu-M5 | ios/native/nsh-tailnet/build.rs | disabled the cache archive lookup branch | tests/build_rs.rs > cache_archive_is_found_through_nsh_tailnet_cache_for_the_pinned_commit and cache_archive_is_found_under_home_when_the_environment_is_unset |
+| 261219-fucu-M6 | ios/native/nsh-tailnet/build.rs | changed the missing-archive warning's command back to build-libtailscale-ios.sh | tests/build_rs.rs > missing_archive_warns_with_the_package_command_and_links_nothing |
+| 261219-fucu-M7 | ios/native/nsh-tailnet/scripts/build-libtailscale.sh | dropped libtailscale-ios from the cache folder path | ios/native/nsh-tailnet/scripts/build-libtailscale.sh > builds from another cwd with an empty NSH_TAILNET_CACHE and reuses the cache |

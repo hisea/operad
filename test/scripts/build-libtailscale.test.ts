@@ -1,10 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-const script = join(import.meta.dir, "..", "..", "scripts", "build-libtailscale.sh");
-const patch = join(import.meta.dir, "..", "..", "scripts", "libtailscale-userlog.patch");
+const root = join(import.meta.dir, "..", "..");
+const script = join(root, "scripts", "build-libtailscale.sh");
+const patch = join(root, "ios", "native", "nsh-tailnet", "scripts", "libtailscale-userlog.patch");
+const packageScript = join(root, "ios", "native", "nsh-tailnet", "scripts", "build-libtailscale.sh");
+const iosBuildScript = join(root, "ios", "scripts", "build-tailscalekit.sh");
+const iosBuildJson = join(root, "ios", "Vendor", "build.json");
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -17,8 +21,9 @@ function repository(): { root: string; calls: string; bin: string } {
   const root = mkdtempSync(join(tmpdir(), "build-libtailscale-"));
   roots.push(root);
   mkdirSync(join(root, "scripts"));
+  mkdirSync(join(root, "ios", "native", "nsh-tailnet", "scripts"), { recursive: true });
   cpSync(script, join(root, "scripts", "build-libtailscale.sh"));
-  cpSync(patch, join(root, "scripts", "libtailscale-userlog.patch"));
+  cpSync(patch, join(root, "ios", "native", "nsh-tailnet", "scripts", "libtailscale-userlog.patch"));
   const bin = join(root, "bin");
   mkdirSync(bin);
   const calls = join(root, "calls");
@@ -189,10 +194,182 @@ describe("scripts/build-libtailscale.sh", () => {
     expect(readFileSync(calls, "utf8")).toContain("build linux amd64");
   });
 
+  test("the package, the server, the iOS build and the iOS record pin the same libtailscale commit", () => {
+    const commitOf = (path: string): string | undefined => {
+      const text = readFileSync(path, "utf8");
+      const match = /^commit="([0-9a-f]+)"$/m.exec(text)?.[1] ?? /"commit": "([0-9a-f]+)"/.exec(text)?.[1];
+      return match;
+    };
+    const commit = commitOf(packageScript);
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(commitOf(script)).toBe(commit);
+    expect(commitOf(iosBuildScript)).toBe(commit);
+    expect(commitOf(iosBuildJson)).toBe(commit);
+    expect(existsSync(patch)).toBe(true);
+    expect(existsSync(join(root, "scripts", "libtailscale-userlog.patch"))).toBe(false);
+    expect(readFileSync(script, "utf8")).toContain(
+      "ios/native/nsh-tailnet/scripts/libtailscale-userlog.patch",
+    );
+  });
+
   test("a target it does not know is a usage error", () => {
     const { root, calls, bin } = repository();
     const ran = run(root, calls, bin, ["windows-x64"]);
     expect(ran.code).toBe(2);
     expect(ran.out).toContain("usage: build-libtailscale.sh");
+  });
+});
+
+interface PackageFixture {
+  readonly root: string;
+  readonly packageDir: string;
+  readonly scriptPath: string;
+  readonly patchPath: string;
+  readonly cwd: string;
+  readonly bin: string;
+  readonly calls: string;
+}
+
+/** Only the package script and its patch, with fake git/go/make/xcrun tools. */
+function packageFixture(): PackageFixture {
+  const root = mkdtempSync(join(tmpdir(), "package-libtailscale-"));
+  roots.push(root);
+  const packageDir = join(root, "package");
+  mkdirSync(join(packageDir, "scripts"), { recursive: true });
+  const scriptPath = join(packageDir, "scripts", "build-libtailscale.sh");
+  const patchPath = join(packageDir, "scripts", "libtailscale-userlog.patch");
+  cpSync(packageScript, scriptPath);
+  cpSync(patch, patchPath);
+  const cwd = join(root, "elsewhere");
+  mkdirSync(cwd);
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const calls = join(root, "calls");
+  const tools: Record<string, string> = {
+    git: `#!/bin/sh
+printf '%s\\n' "$*" >> "$CALLS"
+if [ "$1" = "init" ]; then
+  for last do :; done
+  mkdir -p "$last"
+elif [ "$1" = "-C" ]; then
+  case "$*" in
+    *apply*)
+      for last do :; done
+      [ -f "$last" ] || exit 9
+      ;;
+  esac
+fi
+exit 0
+`,
+    go: `#!/bin/sh
+if [ "$1" = "version" ]; then printf 'go version go1.26.1 darwin/arm64\\n'; exit 0; fi
+exit 4
+`,
+    make: `#!/bin/sh
+printf 'make %s\\n' "$*" >> "$CALLS"
+for target do
+  case "$target" in
+    libtailscale_ios_sim_arm64.a|libtailscale_ios.a) printf 'fake ios archive\\n' > "$target" ;;
+  esac
+done
+exit 0
+`,
+    xcrun: `#!/bin/sh
+if [ "$1" = "--sdk" ] && [ "$3" = "--show-sdk-path" ]; then printf '/fake/sdk\\n'; exit 0; fi
+exit 1
+`,
+  };
+  for (const [name, text] of Object.entries(tools)) {
+    const path = join(bin, name);
+    writeFileSync(path, text);
+    chmodSync(path, 0o755);
+  }
+  return { root, packageDir, scriptPath, patchPath, cwd, bin, calls };
+}
+
+function runPackage(
+  fixture: PackageFixture,
+  args: string[],
+  env: Record<string, string> = {},
+) {
+  const result = Bun.spawnSync({
+    cmd: ["bash", fixture.scriptPath, ...args],
+    cwd: fixture.cwd,
+    env: {
+      PATH: `${fixture.bin}${delimiter}${process.env.PATH ?? ""}`,
+      CALLS: fixture.calls,
+      HOME: join(fixture.root, "home"),
+      ...env,
+    },
+    stdin: "ignore",
+  });
+  return {
+    code: result.exitCode ?? 1,
+    out: `${result.stdout}${result.stderr}`,
+  };
+}
+
+describe("ios/native/nsh-tailnet/scripts/build-libtailscale.sh", () => {
+  test("builds from another cwd with an empty NSH_TAILNET_CACHE and reuses the cache", () => {
+    const fixture = packageFixture();
+    const cache = join(fixture.root, "empty-cache");
+    expect(existsSync(cache)).toBe(false);
+    const commit = "6e39932dde8ba75d13a79281cb0792d78e74e79f";
+    const ran = runPackage(fixture, ["ios-sim-arm64"], { NSH_TAILNET_CACHE: cache });
+    expect(ran.code).toBe(0);
+    expect(ran.out).toContain("build-libtailscale: building libtailscale_ios_sim_arm64.a");
+
+    const cacheDir = join(cache, "libtailscale-ios", commit);
+    const archive = join(cacheDir, "libtailscale_ios_sim_arm64.a");
+    expect(readFileSync(archive, "utf8")).toBe("fake ios archive\n");
+    expect(existsSync(`${archive}.done`)).toBe(true);
+    const build = JSON.parse(readFileSync(join(cacheDir, "build.json"), "utf8")) as {
+      commit: string;
+      go: string;
+      patches: string[];
+      simulatorArm64: { archive: string; bytes: number };
+      deviceArm64: { archive: string; bytes: number };
+    };
+    expect(build).toMatchObject({
+      commit,
+      go: "go1.26.1",
+      patches: ["libtailscale-userlog.patch"],
+      simulatorArm64: { archive: "libtailscale_ios_sim_arm64.a" },
+      deviceArm64: { archive: "libtailscale_ios.a", bytes: 0 },
+    });
+    expect(build.simulatorArm64.bytes).toBeGreaterThan(0);
+
+    const vendor = join(fixture.packageDir, "vendor");
+    expect(readlinkSync(join(vendor, "libtailscale_ios_sim_arm64.a"))).toBe(archive);
+    expect(readlinkSync(join(vendor, "build.json"))).toBe(join(cacheDir, "build.json"));
+
+    const log = readFileSync(fixture.calls, "utf8");
+    expect(log).toContain(`fetch --quiet --depth 1 origin ${commit}`);
+    expect(log).toContain(`apply --quiet ${fixture.patchPath}`);
+    expect(log).toContain("make libtailscale_ios_sim_arm64.a");
+
+    const again = runPackage(fixture, ["ios-sim-arm64"], {
+      NSH_TAILNET_CACHE: cache,
+      PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    });
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("build-libtailscale: linked vendor/libtailscale_ios_sim_arm64.a");
+    expect(readFileSync(fixture.calls, "utf8")).toBe(log);
+  });
+
+  test("uses the neutral cache under HOME when NSH_TAILNET_CACHE is unset", () => {
+    const fixture = packageFixture();
+    const home = join(fixture.root, "home");
+    const ran = runPackage(fixture, ["ios-arm64"], { HOME: home });
+    expect(ran.code).toBe(0);
+    const commit = "6e39932dde8ba75d13a79281cb0792d78e74e79f";
+    const cacheDir = join(home, "Library", "Caches", "nsh-tailnet", "libtailscale-ios", commit);
+    const archive = join(cacheDir, "libtailscale_ios.a");
+    expect(existsSync(archive)).toBe(true);
+    expect(readlinkSync(join(fixture.packageDir, "vendor", "libtailscale_ios.a"))).toBe(archive);
+    const build = JSON.parse(readFileSync(join(cacheDir, "build.json"), "utf8")) as {
+      deviceArm64: { bytes: number };
+    };
+    expect(build.deviceArm64.bytes).toBeGreaterThan(0);
   });
 });

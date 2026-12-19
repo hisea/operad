@@ -1,5 +1,5 @@
 [package]
-name = "operad-tailnet-probe"
+name = "nsh-tailnet-probe"
 version = "0.0.1"
 edition = "2024"
 description = "A probe: libtailscale linked into a Native Shell app on the iOS simulator."

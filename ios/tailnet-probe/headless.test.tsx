@@ -86,8 +86,8 @@ function makeWorld(options: { readonly startRunning?: boolean } = {}): World {
 
 function routes(w: World): Record<string, (request: StubRequest) => StubResponse> {
   const guard = (answer: (request: StubRequest) => StubResponse) => (request: StubRequest): StubResponse => {
-    const secret = request.headers["x-operad-tailnet-secret"] ?? "";
-    const target = request.headers["x-operad-tailnet-target"] ?? "";
+    const secret = request.headers["x-nsh-tailnet-secret"] ?? "";
+    const target = request.headers["x-nsh-tailnet-target"] ?? "";
     w.proxyHeadersSeen.push({ secret, target });
     if (secret !== PROXY_SECRET) return { status: 403, body: "forbidden" };
     if (target !== TARGET) return { status: 400, body: "invalid target" };
