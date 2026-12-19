@@ -10,7 +10,7 @@ import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
-import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
+import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
 import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
@@ -105,7 +105,8 @@ function useCheckCache(client: OperadClient) {
   const detailOf = (task: TaskSummary): TaskDetail | undefined => details().get(`${task.id}:${task.updatedAt}`);
   const checkOf = (task: TaskSummary): CheckResult | undefined => detailOf(task)?.check;
   const reviewOf = (task: TaskSummary): Review | undefined => detailOf(task)?.review;
-  return { ensure, detailOf, checkOf, reviewOf };
+  const tookOf = (task: TaskSummary): string | undefined => checkDuration(detailOf(task));
+  return { ensure, detailOf, checkOf, reviewOf, tookOf };
 }
 
 /** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
@@ -515,6 +516,8 @@ const CARD_HAIRLINE = "border-t border-ink/9";
  */
 export function TaskMetadata(props: {
   readonly check?: CheckResult;
+  /** How long the latest finished check took; left out when the detail does not say. */
+  readonly checkTook?: string;
   readonly review?: Review;
   readonly onOpenReview?: (review: Review) => void;
   readonly dependents?: readonly TaskSummary[];
@@ -536,6 +539,11 @@ export function TaskMetadata(props: {
             <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
+            {props.checkTook === undefined ? null : (
+              <Text testID="check-took" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">
+                {props.checkTook}
+              </Text>
+            )}
           </View>
         ) : null}
         {review === undefined ? null : (
@@ -897,6 +905,7 @@ function InboxTaskSheet(props: {
   readonly backButton: JSX.Element | null;
   readonly checkOf: (task: TaskSummary) => CheckResult | undefined;
   readonly reviewOf: (task: TaskSummary) => Review | undefined;
+  readonly tookOf: (task: TaskSummary) => string | undefined;
   readonly dependentsOf: (taskId: string) => readonly TaskSummary[];
   readonly nameOf: (owner: Owner) => string;
   readonly client: OperadClient;
@@ -974,10 +983,12 @@ function InboxTaskSheet(props: {
                 {() => {
                   const check = visibleCheck(task, props.checkOf(task));
                   const review = props.reviewOf(task);
+                  const took = props.tookOf(task);
                   const deps = props.dependentsOf(task.id);
                   return (
                     <TaskMetadata
                       {...(check === undefined ? {} : { check })}
+                      {...(took === undefined ? {} : { checkTook: took })}
                       {...(review === undefined
                         ? {}
                         : {
@@ -1185,6 +1196,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             backButton={backButton}
             checkOf={checks.checkOf}
             reviewOf={checks.reviewOf}
+            tookOf={checks.tookOf}
             dependentsOf={dependentsOf}
             nameOf={nameOf}
             client={props.client}

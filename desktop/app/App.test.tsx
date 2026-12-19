@@ -2629,3 +2629,71 @@ test("a chosen theme that is missing or refused: the built-in one shows in use, 
   expect(app.shows("id:swatch:light:dim")).toBe(false);
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
 });
+
+// 261219-drtm part 1: how long the check took, at the right of the Checks row.
+const detailOf = (summary: ReturnType<typeof task>, extra: Record<string, unknown> = {}) => ({
+  ...summary,
+  after: [],
+  checks: ["bun test"],
+  doneBy: "accept",
+  openerMayAccept: false,
+  instructions: [],
+  reports: [],
+  check: { passed: true, current: true },
+  ...extra,
+});
+
+for (const theme of FOUR) {
+  test(`${theme.id}: the Checks row ends with how long the latest finished check took, in the weak colour; the Review row has no value`, async () => {
+    const w = themed(theme.choice);
+    const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
+    w.inbox = [{ kind: "task", task: t1 }];
+    w.tasks = [t1];
+    w.taskDetails.set(
+      "t1",
+      detailOf(t1, {
+        links: [
+          { number: 1, kind: "check", state: "failed", startedAt: 1_000, endedAt: 11_000 },
+          { number: 2, kind: "check", state: "passed", startedAt: 20_000, endedAt: 248_000 },
+        ],
+        review: { id: "r1", state: "done", commit: "abc", findings: [] },
+      }),
+    );
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:meta-checks >> text:3m 48s");
+    expect(app.spanStyle("id:meta-checks >> text:3m 48s").color).toBe(theme.weak);
+    expect(app.spanStyle("id:meta-checks >> text:3m 48s").fontSize).toBe(13);
+    // The review's model is not on the page's reads: the Review row has only its words.
+    expect(app.shows("id:meta-review >> text:no findings")).toBe(true);
+    expect(app.shows("id:meta-review >> text:3m 48s")).toBe(false);
+  });
+}
+
+test("a task whose detail has no links shows Checks without a time, and its opened page too", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Old", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1];
+  w.taskDetails.set("t1", detailOf(t1));
+  const app = await openApp(w);
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:check-took")).toBe(false);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-checks");
+  expect(app.shows("id:check-took")).toBe(false);
+});
+
+test("an opened task's Checks row shows the time from its own detail", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
+  w.tasks = [t1];
+  w.taskDetails.set("t1", detailOf(t1, { links: [{ number: 1, kind: "check", state: "passed", startedAt: 0, endedAt: 48_000 }] }));
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-checks >> text:48s");
+});

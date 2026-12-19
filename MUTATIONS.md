@@ -1850,3 +1850,4 @@ merge.
 | 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-drtm-M1 | desktop/src/logic/steps.ts | took the first check link instead of the latest finished one | checkDuration is the latest finished check link's length, and nothing when the detail cannot say |

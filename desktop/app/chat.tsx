@@ -36,7 +36,7 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { visibleCheck } from "../src/logic/steps";
+import { checkDuration, visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -874,6 +874,7 @@ export function ChatPage(props: ChatPageProps) {
           const loadedDetail = detailLoad();
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
+          const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
           const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
           const deps = dependents();
           const reconnecting = live() === "reconnecting";
@@ -913,6 +914,7 @@ export function ChatPage(props: ChatPageProps) {
                         ) : null}
                         <TaskMetadata
                           {...(shownCheck === undefined ? {} : { check: shownCheck })}
+                          {...(took === undefined ? {} : { checkTook: took })}
                           {...(review === undefined ? {} : { review, onOpenReview: openReview })}
                           dependents={deps}
                         />
