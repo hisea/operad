@@ -35,16 +35,21 @@ import {
   waitForPid,
 } from "../support.ts";
 
-const root = await tempRoot("operad-usage-claude-heavy-");
-const fakeClaude = join(root, "claude");
-writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
-chmodSync(fakeClaude, 0o755);
 const FAKE_LAUNCHER = fileURLToPath(new URL("../fixtures/windows-launcher-fake.ts", import.meta.url));
+
+function fakeClaudeIn(root: string): string {
+  const path = join(root, "claude");
+  writeFileSync(path, "#!/bin/sh\nexit 0\n");
+  chmodSync(path, 0o755);
+  return path;
+}
 
 afterAll(cleanupTempRoots);
 
 describe("the claude usage session", () => {
   test("the home's install is loaded, asks once without a prompt, and leaves no claude behind", async () => {
+    const root = await tempRoot("operad-usage-claude-heavy-");
+    const fakeClaude = fakeClaudeIn(root);
     const home = await tempRoot("operad-usage-sdk-");
     const project = join(home, "plugins");
     const packageDirectory = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk");
@@ -135,7 +140,8 @@ describe("the claude usage session", () => {
   });
 
   test("a claude that outlives its close is stopped, so no reading leaves one", async () => {
-    const marker = `usage-test-${process.pid}-${Date.now()}`;
+    const root = await tempRoot("operad-usage-claude-heavy-");
+    const marker = `usage-test-${process.pid}-${crypto.randomUUID()}`;
     const ready = join(root, "slow-claude.ready");
     const child = Bun.spawn({
       cmd: [
@@ -226,6 +232,7 @@ class FakeKernel implements JobKernel {
 }
 
 test("on Windows the reading starts claude in a job and its close ends that job", async () => {
+  const root = await tempRoot("operad-usage-claude-heavy-");
   const script = join(root, "windows-claude.js");
   const pidFile = join(root, "windows-claude.pid");
   const doneFile = join(root, "windows-claude.done");

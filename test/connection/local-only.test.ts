@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
-  FakeAdapter,
   openChats,
   openStore,
   openTasks,
@@ -10,7 +9,8 @@ import {
 import { QUESTION_FACT } from "../../src/chats/index.ts";
 import { questionFactPayload, readChatFacts, type ChatFactRead } from "../../src/chats/persistence.ts";
 import type { OpenTaskInput, ProjectTaskInput } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { fixture, ok, post } from "./support.ts";
 import { httpFixture, raw } from "./http-support.ts";
 
@@ -157,12 +157,12 @@ describe("localOnly stays off caller-facing inputs", () => {
   test("an agent question carrying localOnly true is stored and read as unmarked", async () => {
     const root = await tempRoot();
     const store = openStore({ path: join(root, "chats.sqlite"), clock: () => 1_000 });
-    const adapter = new FakeAdapter("fake");
+    const adapter = new AwaitedAdapter("fake");
     const chats = openChats({ store, adapters: [adapter], clock: () => 1_000 });
     try {
       chats.open({ id: "c1", agent: "fake", folder: root });
       const round = chats.sendMessage("c1", { text: "start" });
-      await waitUntil(() => adapter.sessions.length === 1);
+      await adapter.session();
       const session = adapter.sessions[0];
       if (session === undefined) throw new Error("no session");
       const stream = chats.stream("c1", { after: store.lastSeq() });

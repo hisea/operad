@@ -1115,16 +1115,16 @@ test("a long task title wraps to two lines inside the 760px column; a short titl
   expect(wrap !== null && wrap.width <= 760).toBe(true);
   expect(title !== null && title.width <= 760).toBe(true);
   expect(wrap !== null && title !== null && title.x >= wrap.x && title.x + title.width <= wrap.x + wrap.width + 1).toBe(true);
-  // Two lines, not one unbroken line: one line is about 31px at 24px/1.3.
-  expect(title !== null && title.height > 40).toBe(true);
-  expect(title !== null && title.height <= 64).toBe(true);
+  // Two lines, not one unbroken line: one line is about 34px at 26px/1.3.
+  expect(title !== null && title.height > 44).toBe(true);
+  expect(title !== null && title.height <= 70).toBe(true);
 
   const shortTask = task("pending", { title: "Short title" });
   const shortWorld = world(chat({ kind: "task", owner: "t9", task: shortTask }));
   const { app: shortApp } = await openChat(shortWorld, undefined, { width: 700, height: 600 });
   await shortApp.waitFor("id:title");
   const shortTitle = shortApp.layout("id:title");
-  expect(shortTitle !== null && shortTitle.height <= 32).toBe(true);
+  expect(shortTitle !== null && shortTitle.height <= 36).toBe(true);
   expect(shortTitle !== null && shortTitle.width <= 760).toBe(true);
 });
 

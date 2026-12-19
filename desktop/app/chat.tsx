@@ -555,7 +555,6 @@ function ChatFoot(props: {
               label={WORDS.send}
               testID="send"
               kind={props.quietSend ? "quiet" : "pri"}
-              nested
               onPress={props.onSend}
             />
           </View>

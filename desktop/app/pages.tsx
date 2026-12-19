@@ -12,10 +12,12 @@ import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
 import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
+import { stateIcon } from "../src/logic/stateicon";
 import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
-import { Button as UiButton, Column, FRAME, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { shadow } from "./raised";
+import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -50,7 +52,7 @@ export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
 /** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
-const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number }>();
+const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number; selected?: string }>();
 
 type Loaded<T> =
   | { readonly state: "loading" }
@@ -235,12 +237,12 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-14) border border-edge bg-sheet p-1.5 shadow-lg"
+      popupClass="w-[176px] rounded-(--radius-16) border border-edge bg-sheet p-1.5 shadow-lg"
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
           accessibilityLabel="…"
-          class={`${size} shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+          class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="more" color={token("weak")} />
         </BaseButton>
@@ -556,7 +558,7 @@ export function TaskMetadata(props: {
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-2 rounded-(--radius-14) bg-fill px-4 py-3.5">
+        <View testID="check-failure" class="gap-2 rounded-(--radius-16) bg-fill px-4 py-3.5">
           {check.reason === undefined ? null : (
             <View testID="check-reason" class="flex-row items-center gap-2">
               <Icon name="x" color={token("err")} size={14} />
@@ -571,8 +573,8 @@ export function TaskMetadata(props: {
 }
 
 /**
- * A question an agent asks, answered in place: outlined with `edge` (radius-14),
- * options `radius-6` (chosen on `fill` with number and check in `now`), and the
+ * A question an agent asks, answered in place: outlined with `edge` (radius-20),
+ * options `radius-12` (chosen on `fill` with number and check in `now`), and the
  * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
  */
 export interface QuestionDrafts {
@@ -638,14 +640,14 @@ export function QuestionCard(props: {
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
   return (
-    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-14) border border-edge px-2 pt-4 pb-2">
+    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-20) border border-edge px-2 pt-4 pb-2">
       <View class="px-2.5 pb-1">
         <QuestionText text={question.text} />
       </View>
       {yesNo ? (
         <View class="flex-row gap-1.5 px-2.5">
-          <UiButton label={WORDS.no} testID={`no:${question.id}`} nested onPress={() => void send({ allow: false })} />
-          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" nested onPress={() => void send({ allow: true })} />
+          <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
+          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
         </View>
       ) : null}
       {choices.length === 0 ? null : (
@@ -664,7 +666,7 @@ export function QuestionCard(props: {
                     props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: props.text() });
                 }}
-                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-6) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-12) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
                 <Text class={`w-3.5 text-[13px] font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
@@ -695,11 +697,11 @@ export function QuestionCard(props: {
             onSubmit={() => void send({ choices: props.picked(), text: props.text() })}
             class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : question.multiple === true ? (
         <View class="flex-row justify-end px-1">
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : null}
       {() => {
@@ -762,10 +764,14 @@ function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => 
 }
 
 /**
- * One task's row in the Tasks table (and in the empty Inbox's working group):
+ * One task's row in the Tasks table (and in the empty Inbox's working group),
+ * as the raised look draws it: 12px radius, at least 58px, the state icon then
+ * the title (15px) with its second line (13px), steps, id and model, and the
+ * actions at the right. The selected row is raised (`lift` and its shadow);
+ * the others take a faint tint under the pointer.
  * - Title takes free width (min 240px), steps 104, id 108, model 140, actions 84, gaps 16.
  * - Drops model first, then id when narrow.
- * - No row lines; hover fill; focusable button opens task on click or Return.
+ * - No row lines; focusable button opens task on click or Return.
  */
 function TableRow(props: {
   readonly task: TaskSummary;
@@ -773,6 +779,8 @@ function TableRow(props: {
   readonly dependents?: () => readonly TaskSummary[];
   readonly waitingText?: string;
   readonly statusText?: string;
+  readonly selected?: boolean;
+  readonly onOpen?: () => void;
   readonly onStatus?: (line: string) => void;
   readonly cols: { readonly showModel: boolean; readonly showId: boolean };
   readonly from: ChatOrigin;
@@ -781,7 +789,10 @@ function TableRow(props: {
   readonly onChange: (task: TaskSummary) => void;
 }) {
   const { task } = props;
-  const open = (risk?: RiskKind): void => props.go({ page: "chat", chat: task.chat, from: props.from, ...(risk === undefined ? {} : { risk }) });
+  const open = (risk?: RiskKind): void => {
+    props.onOpen?.();
+    props.go({ page: "chat", chat: task.chat, from: props.from, ...(risk === undefined ? {} : { risk }) });
+  };
   const controls = useTaskControls({
     task: () => task,
     check: () => props.check?.(),
@@ -800,27 +811,36 @@ function TableRow(props: {
     return note;
   };
   const model = shortModel(task.model);
+  const selected = props.selected === true;
   return (
-    <View testID={`task:${task.id}`} class="-mx-3.5 rounded-(--radius-8) px-3.5 hover:bg-fill">
-      <View class="min-h-(--size-table-row) flex-row items-center gap-4">
+    <View
+      testID={`task:${task.id}`}
+      style={selected ? { boxShadow: shadow("lift") } : undefined}
+      class={`rounded-(--radius-12) pr-2.5 pl-4 ${selected ? "bg-lift" : "hover:bg-ink/3"}`}
+    >
+      <View class="min-h-[58px] flex-row items-center gap-4">
         <BaseButton
           testID={`open:${task.id}`}
           accessibilityLabel={task.title ?? task.id}
+          selected={selected}
           onPress={() => open()}
           class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-8) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
         >
-          <View class="min-w-0 flex-1">
-            <Text testID={`title:${task.id}`} class="text-sm leading-5 font-medium text-ink line-clamp-1">
-              {task.title ?? task.id}
-            </Text>
-            {(() => {
-              const line = subline();
-              return line === undefined ? null : (
-                <Text class="text-xs leading-[17px] tabular-nums text-weak line-clamp-1">
-                  {line}
-                </Text>
-              );
-            })()}
+          <View class="min-w-0 flex-1 flex-row items-center gap-3">
+            {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) })} />}
+            <View class="min-w-0 flex-1">
+              <Text testID={`title:${task.id}`} class="text-[15px] leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
+                {task.title ?? task.id}
+              </Text>
+              {(() => {
+                const line = subline();
+                return line === undefined ? null : (
+                  <Text class="text-[13px] leading-[18px] tabular-nums text-weak line-clamp-1">
+                    {line}
+                  </Text>
+                );
+              })()}
+            </View>
           </View>
           <View class="w-[104px] shrink-0">
             {() => {
@@ -851,7 +871,8 @@ function TableRow(props: {
 
 function tableAvailableWidth(closed: boolean): number {
   const sidebar = FRAME.sidebarWidthPx(closed);
-  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80));
+  // The sheet's margin (8), the page's padding (80), the well's (8) and the row's (26).
+  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80 - 8 - 26));
 }
 
 /**
@@ -1191,11 +1212,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                     const tasks = workState.value.tasks.filter((task) => !isReviewStep(task));
                     if (tasks.length === 0) return null;
                     return (
-                      <View testID="inbox-working">
-                        <View class="flex-row items-center gap-2 pt-5 pb-1.5">
-                          <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS.working}</Text>
-                          <Text class="text-[13px] font-normal tabular-nums text-weak">{String(tasks.length)}</Text>
-                        </View>
+                      <Group testID="inbox-working" title={STATE_WORDS.working} count={tasks.length}>
                         {tasks.map((task) => (
                           <TableRow
                             task={task}
@@ -1206,7 +1223,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                             onChange={(changed) => working.set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })}
                           />
                         ))}
-                      </View>
+                      </Group>
                     );
                   }}
                 </View>
@@ -1225,6 +1242,8 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
   const filter = signal<TasksFilter>(saved?.filter ?? "active");
+  // The row of the task last opened from this page stays raised: the place to return to.
+  let selectedId = saved?.selected;
   const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
   const checks = useCheckCache(props.client);
   let scrollRef: ScrollRef | undefined;
@@ -1266,6 +1285,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       filter.set("active");
       statusNotice.set(undefined);
       tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
+      selectedId = undefined;
       scrollRef?.scrollTo({ y: 0, animated: false });
       reload();
       queued.reload();
@@ -1290,7 +1310,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
         contentClass="w-full px-10 pt-[26px] pb-8"
         onScroll={({ offset }) => {
           const prev = tasksMemory.get(scopeKey);
-          tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: offset.y });
+          tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: offset.y, ...(prev?.selected === undefined ? {} : { selected: prev.selected }) });
         }}
       >
         <View class="w-full max-w-[1120px] self-center">
@@ -1306,6 +1326,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               onChoose={(state) => {
                 filter.set(state);
                 statusNotice.set(undefined);
+                selectedId = undefined;
                 tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
                 reload();
                 queued.reload();
@@ -1328,11 +1349,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               return (
                 <View>
                   {groupByState(visible).map((group) => (
-                    <View testID={`group:${group.state}`}>
-                      <View class="flex-row items-center gap-2 pt-5 pb-1.5">
-                        <Text class="text-[13px] leading-[18px] font-semibold text-ink">{STATE_WORDS[group.state]}</Text>
-                        <Text class="text-[13px] font-normal tabular-nums text-weak">{String(group.tasks.length)}</Text>
-                      </View>
+                    <Group testID={`group:${group.state}`} title={STATE_WORDS[group.state]} count={group.tasks.length}>
                       {group.tasks.map((task) => {
                         const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, waitingPool).length) : undefined;
                         return (
@@ -1343,6 +1360,11 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                             onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
                             {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
                             {...(waitText === undefined ? {} : { waitingText: waitText })}
+                            selected={selectedId === task.id}
+                            onOpen={() => {
+                              const prev = tasksMemory.get(scopeKey);
+                              tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
+                            }}
                             cols={cols}
                             from={from}
                             client={props.client}
@@ -1354,7 +1376,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                           />
                         );
                       })}
-                    </View>
+                    </Group>
                   ))}
                 </View>
               );

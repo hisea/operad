@@ -4,7 +4,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ChatReplyFailedError,
-  FakeAdapter,
   FakeSession,
   QUESTION_END_FACT,
   QUESTION_FACT,
@@ -19,14 +18,15 @@ import {
   type Fact,
   type Store,
 } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
 interface Fixture {
   readonly chats: Chats;
   readonly store: Store;
-  readonly adapter: FakeAdapter;
+  readonly adapter: AwaitedAdapter;
   readonly root: string;
   readonly attachmentsDir: string;
   readonly path: string;
@@ -35,7 +35,7 @@ interface Fixture {
 
 async function setup(
   options: {
-    readonly adapter?: FakeAdapter;
+    readonly adapter?: AwaitedAdapter;
     readonly chats?: Partial<ChatsOptions>;
   } = {},
 ): Promise<Fixture> {
@@ -44,7 +44,7 @@ async function setup(
   const attachmentsDir = join(root, "attachments");
   let now = 1_000;
   const store = openStore({ path, clock: () => now });
-  const adapter = options.adapter ?? new FakeAdapter("fake");
+  const adapter = options.adapter ?? new AwaitedAdapter("fake");
   let chatSeq = 1;
   let messageSeq = 1;
   const chats = openChats({
@@ -69,11 +69,45 @@ async function setup(
   };
 }
 
-async function waitForSession(adapter: FakeAdapter, count: number): Promise<FakeSession> {
-  await waitUntil(() => adapter.sessions.length >= count);
-  const session = adapter.sessions[count - 1];
-  if (session === undefined) throw new Error(`no session ${count}`);
-  return session;
+function sessionStart(adapter: AwaitedAdapter): {
+  readonly promise: Promise<FakeSession>;
+  stop(): void;
+} {
+  const started = Promise.withResolvers<FakeSession>();
+  const start = adapter.start;
+  const resume = adapter.resume;
+  adapter.start = async (request) => {
+    const session = await start.call(adapter, request);
+    if (session instanceof FakeSession) started.resolve(session);
+    return session;
+  };
+  adapter.resume = async (request) => {
+    const session = await resume.call(adapter, request);
+    if (session instanceof FakeSession) started.resolve(session);
+    return session;
+  };
+  return {
+    promise: started.promise,
+    stop: () => {
+      adapter.start = start;
+      adapter.resume = resume;
+    },
+  };
+}
+
+const awaitedSessions = new WeakMap<AwaitedAdapter, number>();
+
+async function waitForSession(adapter: AwaitedAdapter, count: number): Promise<FakeSession> {
+  let have = awaitedSessions.get(adapter) ?? 0;
+  let session: FakeSession | undefined;
+  while (have < count) {
+    session = await adapter.session();
+    have += 1;
+  }
+  awaitedSessions.set(adapter, have);
+  const found = session ?? adapter.sessions[count - 1];
+  if (found === undefined) throw new Error(`no session ${count}`);
+  return found;
 }
 
 async function nextEvent(stream: ChatEventStream): Promise<ChatEvent> {
@@ -84,7 +118,7 @@ async function nextEvent(stream: ChatEventStream): Promise<ChatEvent> {
 }
 
 async function letTurn(): Promise<void> {
-  await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 async function chatFacts(store: Store, chatId: string): Promise<readonly Fact[]> {
@@ -178,8 +212,15 @@ describe("chats and their messages", () => {
       const chat = f.chats.open({ agent: "fake", folder: "/work" });
       const first = f.chats.sendMessage(chat.id, { text: "first" });
       const session = await waitForSession(f.adapter, 1);
+      const delivered = Promise.withResolvers<void>();
+      const send = session.sendMessage.bind(session);
+      session.sendMessage = async (text: string): Promise<boolean> => {
+        const accepted = await send(text);
+        if (text === "second") delivered.resolve();
+        return accepted;
+      };
       const second = f.chats.sendMessage(chat.id, { text: "second" });
-      await waitUntil(() => session.messages.length === 1);
+      await delivered.promise;
       expect(session.messages).toEqual(["second"]);
 
       session.text("one reply for both");
@@ -201,7 +242,7 @@ describe("chats and their messages", () => {
   });
 
   test("a message arriving during a reply waits for the next round when the agent takes no mid-run messages", async () => {
-    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const adapter = new AwaitedAdapter({ name: "quiet", supportsMessages: false });
     const f = await setup({ adapter });
     try {
       const chat = f.chats.open({ agent: "quiet", folder: "/work" });
@@ -252,7 +293,7 @@ describe("chats and their messages", () => {
       delete crashedData.sessionId;
       f.store.put("chat", chat.id, crashedData, "test:crash");
 
-      const restartedAdapter = new FakeAdapter("fake");
+      const restartedAdapter = new AwaitedAdapter("fake");
       let messageSeq = 10;
       const restarted = openChats({
         store: f.store,
@@ -261,12 +302,14 @@ describe("chats and their messages", () => {
         clock: () => 5_000,
         newMessageId: () => `m${messageSeq++}`,
       });
-      let runDone = false;
-      const running = restarted.run(chat.id).then(() => {
-        runDone = true;
-      });
-      await waitUntil(() => runDone || restartedAdapter.sessions.length > 0);
-      if (!runDone) {
+      const running = restarted.run(chat.id);
+      const firstSession = sessionStart(restartedAdapter);
+      const outcome = await Promise.race([
+        running.then(() => "done" as const),
+        firstSession.promise.then(() => "session" as const),
+      ]);
+      firstSession.stop();
+      if (outcome === "session") {
         await Promise.all(restartedAdapter.sessions.map((extra) => extra.stop()));
         await running;
       }
@@ -434,7 +477,7 @@ describe("a question asked in the middle", () => {
 
 describe("review regressions", () => {
   test("a failed round still lets a message queued during it start its own round", async () => {
-    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const adapter = new AwaitedAdapter({ name: "quiet", supportsMessages: false });
     const f = await setup({ adapter });
     try {
       const chat = f.chats.open({ agent: "quiet", folder: "/work" });
@@ -588,31 +631,31 @@ describe("review regressions", () => {
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
+      const delivered = Promise.withResolvers<void>();
       session.sendMessage = async (text: string): Promise<boolean> => {
         const accepted = await originalSend(text);
+        if (text === "second") delivered.resolve();
         await gate;
         return accepted;
       };
 
       const second = f.chats.sendMessage(chat.id, { text: "second" });
-      await waitUntil(() => session.messages.length === 1);
+      await delivered.promise;
       session.text("one reply");
       session.end("done");
       await letTurn();
       release();
 
-      let settled = false;
-      void Promise.allSettled([first, second]).then(() => {
-        settled = true;
-      });
-      await waitUntil(() => settled || f.adapter.sessions.length >= 2);
-      if (!settled) {
-        const extra = f.adapter.sessions[1];
-        if (extra !== undefined) {
-          extra.text("duplicate answer");
-          extra.end("done");
-        }
-        await waitUntil(() => settled);
+      const extraSession = sessionStart(f.adapter);
+      const outcome = await Promise.race([
+        Promise.allSettled([first, second]).then(() => ({ kind: "settled" as const })),
+        extraSession.promise.then((extra) => ({ kind: "extra" as const, extra })),
+      ]);
+      extraSession.stop();
+      if (outcome.kind === "extra") {
+        outcome.extra.text("duplicate answer");
+        outcome.extra.end("done");
+        await Promise.allSettled([first, second]);
       }
       expect(f.adapter.resumes).toHaveLength(0);
       const messages = await f.chats.messages(chat.id);
@@ -626,13 +669,12 @@ describe("review regressions", () => {
   });
 
   test("a follow-up sent from a watch listener on the reply is still answered", async () => {
-    const adapter = new FakeAdapter({ name: "quiet", supportsMessages: false });
+    const adapter = new AwaitedAdapter({ name: "quiet", supportsMessages: false });
     const f = await setup({ adapter });
     try {
       const chat = f.chats.open({ agent: "quiet", folder: "/work" });
       let followUp: Promise<ChatMessage> | undefined;
-      let followUpDone = false;
-      let followUpOk = false;
+      const followUpSettled = Promise.withResolvers<boolean>();
       const stopWatch = f.store.watch(
         (fact) => {
           if (followUp !== undefined || fact.kind !== "chat.message") return;
@@ -642,13 +684,8 @@ describe("review regressions", () => {
           const sending = f.chats.sendMessage(chat.id, { text: "follow-up" });
           followUp = sending;
           void sending.then(
-            () => {
-              followUpDone = true;
-              followUpOk = true;
-            },
-            () => {
-              followUpDone = true;
-            },
+            () => followUpSettled.resolve(true),
+            () => followUpSettled.resolve(false),
           );
         },
         { object: { type: "chat", id: chat.id } },
@@ -660,17 +697,22 @@ describe("review regressions", () => {
       session.end("done");
       await first;
 
-      await waitUntil(() => adapter.sessions.length >= 2 || followUpDone);
-      if (adapter.sessions.length < 2) {
+      const nextSession = sessionStart(adapter);
+      const outcome = await Promise.race([
+        nextSession.promise.then((session) => ({ kind: "session" as const, session })),
+        followUpSettled.promise.then((ok) => ({ kind: "followUp" as const, ok })),
+      ]);
+      nextSession.stop();
+      if (outcome.kind === "followUp") {
         throw new Error("the follow-up send resolved without a new round");
       }
-      const next = await waitForSession(adapter, 2);
+      const next = outcome.session;
+      expect(adapter.sessions.length).toBeGreaterThanOrEqual(2);
       expect(adapter.resumes).toHaveLength(1);
       expect(adapter.resumes[0]?.prompt).toBe("follow-up");
       next.text("follow-up reply");
       next.end("done");
-      await waitUntil(() => followUpDone);
-      expect(followUpOk).toBe(true);
+      expect(await followUpSettled.promise).toBe(true);
       if (followUp === undefined) throw new Error("no follow-up was sent");
       await followUp;
       const messages = await f.chats.messages(chat.id);
@@ -726,7 +768,7 @@ describe("review regressions", () => {
   });
 
   test("a round that throws rejects only its own senders and the queued message gets its own round", async () => {
-    const adapter = new FakeAdapter("flaky");
+    const adapter = new AwaitedAdapter("flaky");
     const f = await setup({ adapter });
     try {
       const chat = f.chats.open({ agent: "flaky", folder: "/work" });
@@ -819,14 +861,16 @@ describe("review regressions", () => {
         release = resolve;
       });
       let calls = 0;
+      const entered = Promise.withResolvers<void>();
       session.answerQuestion = async (questionId, answer) => {
         calls += 1;
+        entered.resolve();
         const accepted = await originalAnswer(questionId, answer);
         await gate;
         return accepted;
       };
       const first = f.chats.answerQuestion(chat.id, "q1", { text: "first" });
-      await waitUntil(() => calls === 1);
+      await entered.promise;
       expect(await f.chats.answerQuestion(chat.id, "q1", { text: "second" })).toBe(false);
       expect(calls).toBe(1);
       expect(session.answers).toEqual([
@@ -890,26 +934,18 @@ describe("review regressions", () => {
     const f = await setup();
     try {
       const chat = f.chats.open({ agent: "fake", folder: "/work" });
-      const other = new FakeAdapter("other");
+      const other = new AwaitedAdapter("other");
       const restarted = openChats({
         store: f.store,
         adapters: [other],
         attachmentsDir: f.attachmentsDir,
         clock: () => 2_000,
       });
-      let settled = false;
       const sending = restarted.sendMessage(chat.id, { text: "hello" });
       const outcome = sending.then(
-        () => {
-          settled = true;
-          return "ok";
-        },
-        (error: unknown) => {
-          settled = true;
-          return error;
-        },
+        () => "ok",
+        (error: unknown) => error,
       );
-      await waitUntil(() => settled, 1_000);
       const failed = await outcome;
       expect(failed).toBeInstanceOf(Error);
       if (failed instanceof Error) expect(failed.message).toContain("there is no agent");
@@ -1063,7 +1099,7 @@ describe("review regressions", () => {
           if (fact.kind !== "trigger" || restarted !== undefined) return;
           restarted = openChats({
             store: f.store,
-            adapters: [new FakeAdapter("fake")],
+            adapters: [new AwaitedAdapter("fake")],
             attachmentsDir: f.attachmentsDir,
             clock: () => 2_000,
           });
@@ -1092,7 +1128,7 @@ describe("review regressions", () => {
   });
 
   test("a message sent while the session is starting is delivered once the session opens", async () => {
-    const adapter = new FakeAdapter("slow");
+    const adapter = new AwaitedAdapter("slow");
     const f = await setup({ adapter });
     try {
       const chat = f.chats.open({ agent: "slow", folder: "/work" });
@@ -1105,10 +1141,20 @@ describe("review regressions", () => {
       const entered = new Promise<void>((resolve) => {
         enteredStart = resolve;
       });
+      const delivered = Promise.withResolvers<void>();
       adapter.start = async (request) => {
         enteredStart();
         await gate;
-        return originalStart(request);
+        const session = await originalStart(request);
+        if (session instanceof FakeSession) {
+          const send = session.sendMessage.bind(session);
+          session.sendMessage = async (text: string): Promise<boolean> => {
+            const accepted = await send(text);
+            if (text === "two" && accepted) delivered.resolve();
+            return accepted;
+          };
+        }
+        return session;
       };
       const stream = f.chats.stream(chat.id);
       const personOne = nextEvent(stream);
@@ -1129,7 +1175,7 @@ describe("review regressions", () => {
       releaseStart();
 
       const session = await waitForSession(adapter, 1);
-      await waitUntil(() => session.messages.length === 1, 1_000);
+      await delivered.promise;
       expect(session.messages).toEqual(["two"]);
       session.text("one reply");
       session.end("done");
@@ -1178,7 +1224,7 @@ describe("review regressions", () => {
 
       const restarted = openChats({
         store: f.store,
-        adapters: [new FakeAdapter("fake")],
+        adapters: [new AwaitedAdapter("fake")],
         attachmentsDir: f.attachmentsDir,
       });
       const afterStart = f.store.lastSeq();
@@ -1188,7 +1234,7 @@ describe("review regressions", () => {
       expect(f.store.lastSeq()).toBe(afterStart);
       openChats({
         store: f.store,
-        adapters: [new FakeAdapter("fake")],
+        adapters: [new AwaitedAdapter("fake")],
         attachmentsDir: f.attachmentsDir,
       });
       expect(f.store.lastSeq()).toBe(afterStart);
@@ -1202,7 +1248,7 @@ describe("review regressions", () => {
     const path = join(root, "store.sqlite");
     const store = openStore({ path });
     try {
-      const seed = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      const seed = openChats({ store, adapters: [new AwaitedAdapter("fake")] });
       const opened = [];
       const text = "history ".repeat(200);
       for (let index = 0; index < 300; index += 1) {
@@ -1280,7 +1326,7 @@ describe("review regressions", () => {
         close: () => store.close(),
       };
 
-      const restarted = openChats({ store: counted, adapters: [new FakeAdapter("fake")] });
+      const restarted = openChats({ store: counted, adapters: [new AwaitedAdapter("fake")] });
       const startupKinds = [...kindsRead];
       expect(factsRead).toBe(2);
       expect(startupKinds).toHaveLength(factsRead);
@@ -1313,7 +1359,7 @@ describe("review regressions", () => {
       stream = undefined;
       f.store.close();
 
-      const adapter = new FakeAdapter("fake");
+      const adapter = new AwaitedAdapter("fake");
       store2 = openStore({ path: f.path, clock: () => 2_000 });
       const restarted = openChats({
         store: store2,

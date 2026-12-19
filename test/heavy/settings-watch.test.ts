@@ -2,7 +2,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   agentsSettingsPath,
   botsSettingsPath,
@@ -70,6 +70,29 @@ function writeProjectSettings(
     join(folder, ".operad", "project.json"),
     JSON.stringify({ remote: null, ...value }),
   );
+}
+
+function injectedWatch() {
+  const fires = new Map<string, ((filename: string | null) => void)[]>();
+  return {
+    watchOptions: {
+      watch: (watched: string, onChange: (filename: string | null) => void) => {
+        const list = fires.get(watched) ?? [];
+        list.push(onChange);
+        fires.set(watched, list);
+        return () => {
+          const index = list.indexOf(onChange);
+          if (index >= 0) list.splice(index, 1);
+        };
+      },
+      repeat: () => () => undefined,
+    },
+    fire: (path: string): void => {
+      for (const onChange of [...(fires.get(dirname(path)) ?? [])]) {
+        onChange(basename(path));
+      }
+    },
+  };
 }
 
 function openSettingsWorld(options: {
@@ -162,7 +185,8 @@ describe("live settings changes", () => {
       doneBy: "accept",
       queues: { default: { agents: ["fake"], places: 1 } },
     });
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       const one = w.open("a");
       const two = w.open("b");
@@ -176,6 +200,7 @@ describe("live settings changes", () => {
         queues: { default: { agents: ["fake"], places: 2 } },
       });
       const path = projectSettingsPath(folder);
+      watch.fire(path);
       const line = await w.nextLog((item) => item.includes(path));
       expect(line).toContain(path);
 
@@ -197,7 +222,8 @@ describe("live settings changes", () => {
       doneBy: "accept",
       queues: { default: { agents: ["fake"], places: 2 } },
     });
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       w.open("a");
       w.open("b");
@@ -213,6 +239,7 @@ describe("live settings changes", () => {
         doneBy: "accept",
         queues: { default: { agents: ["fake"], places: 1 } },
       });
+      watch.fire(projectSettingsPath(folder));
       await w.nextLog((item) => item.includes(projectSettingsPath(folder)));
 
       expect(w.project().settings().queues["default"]?.places).toBe(1);
@@ -255,11 +282,13 @@ describe("live settings changes", () => {
     const read = await readAgentsSettings(home);
     if (!read.ok) throw new Error(read.message);
     const adapter = new ModelAdapter("first");
+    const watch = injectedWatch();
     const w = openSettingsWorld({
       root,
       home,
       agents: read.settings,
       adapters: [adapter],
+      watchOptions: watch.watchOptions,
     });
     try {
       w.open("a");
@@ -267,6 +296,7 @@ describe("live settings changes", () => {
       expect(adapter.models[0]).toBe("first");
 
       writeFileSync(agentsPath, JSON.stringify(agents("second")));
+      watch.fire(agentsPath);
       const line = await w.nextLog((item) => item.includes(agentsPath));
       expect(line).toContain(agentsPath);
 
@@ -296,7 +326,8 @@ describe("live settings changes", () => {
       homeProjectsPath(home),
       JSON.stringify({ projects: { p: { path: folder } } }),
     );
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       w.open("a", { queue: "review" });
       w.open("b", { queue: "review" });
@@ -307,6 +338,7 @@ describe("live settings changes", () => {
 
       writeFileSync(projectSettingsPath(folder), "{ nope");
       const path = projectSettingsPath(folder);
+      watch.fire(path);
       const line = await w.nextLog((item) => item.includes(path));
       expect(line).toContain(path);
       expect(line).toContain("not valid JSON");
@@ -366,7 +398,8 @@ describe("live settings changes", () => {
       projectsPath,
       JSON.stringify({ projects: { p: { path: join(root, "p") } } }),
     );
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       writeFileSync(
         projectsPath,
@@ -377,6 +410,7 @@ describe("live settings changes", () => {
           },
         }),
       );
+      watch.fire(projectsPath);
       const line = await w.nextLog((item) => item.includes(projectsPath));
       expect(line).toContain(projectsPath);
       expect(w.runner.served.map((item) => item.id)).toContain("q");
@@ -390,6 +424,7 @@ describe("live settings changes", () => {
         projectsPath,
         JSON.stringify({ projects: { q: { path: join(root, "q") } } }),
       );
+      watch.fire(projectsPath);
       await w.nextLog(
         (item) => item.includes(projectsPath) && w.runner.served.every((served) => served.id !== "p"),
       );
@@ -415,7 +450,8 @@ describe("live settings changes", () => {
       projectsPath,
       JSON.stringify({ projects: { p: { path: folder } } }),
     );
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       const removed = w.project();
       const running = w.open("a");
@@ -426,6 +462,7 @@ describe("live settings changes", () => {
       const beforeRemoval = openFileWatchCount();
 
       writeFileSync(projectsPath, JSON.stringify({ projects: {} }));
+      watch.fire(projectsPath);
       await w.nextLog(
         (item) => item.includes(projectsPath) && w.runner.served.length === 0,
       );
@@ -566,13 +603,15 @@ describe("live settings changes", () => {
       doneBy: "accept",
       queues: { default: { agents: ["fake"], places: 1 } },
     });
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       w.open("a");
       w.open("b");
       await w.adapter.session();
       const path = projectSettingsPath(folder);
       writeFileSync(path, '{"remote":null,"queues":{');
+      watch.fire(path);
       const invalid = await w.nextLog(
         (item) => item.includes(path) && item.includes("not valid JSON"),
       );
@@ -585,6 +624,7 @@ describe("live settings changes", () => {
         doneBy: "accept",
         queues: { default: { agents: ["fake"], places: 2 } },
       });
+      watch.fire(path);
       await w.nextLog(
         (item) =>
           item.includes(path) &&
@@ -609,7 +649,8 @@ describe("live settings changes", () => {
       doneBy: "accept",
       queues: { default: { agents: ["fake"], places: 1 } },
     });
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       w.open("a");
       w.open("b");
@@ -626,6 +667,8 @@ describe("live settings changes", () => {
         doneBy: "accept",
         queues: { default: { agents: ["fake"], places: 3 } },
       });
+      watch.fire(path);
+      watch.fire(path);
       await w.nextLog(
         (item) =>
           item.includes(path) &&
@@ -708,7 +751,8 @@ describe("live settings changes", () => {
       projectsPath,
       JSON.stringify({ projects: { p: { path: join(root, "p") } } }),
     );
-    const w = openSettingsWorld({ root, home });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({ root, home, watchOptions: watch.watchOptions });
     try {
       writeFileSync(
         projectsPath,
@@ -720,6 +764,7 @@ describe("live settings changes", () => {
           },
         }),
       );
+      watch.fire(projectsPath);
       await w.nextLog(
         (item) => item.includes(projectsPath) && w.runner.served.length === 3,
       );
@@ -905,7 +950,13 @@ describe("live settings changes", () => {
     writeFileSync(agentsPath, JSON.stringify(agentFile(1)));
     const read = await readAgentsSettings(home);
     if (!read.ok) throw new Error(read.message);
-    const w = openSettingsWorld({ root, home, agents: read.settings });
+    const watch = injectedWatch();
+    const w = openSettingsWorld({
+      root,
+      home,
+      agents: read.settings,
+      watchOptions: watch.watchOptions,
+    });
     try {
       w.open("a");
       w.open("b");
@@ -913,6 +964,7 @@ describe("live settings changes", () => {
       expect(w.runner.tasks.get("b")?.state).toBe("queued");
 
       writeFileSync(agentsPath, JSON.stringify(agentFile(2)));
+      watch.fire(agentsPath);
       await w.nextLog((item) => item.includes(agentsPath));
       await w.adapter.session();
       expect(w.runner.tasks.get("b")?.state).toBe("working");

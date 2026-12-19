@@ -9,13 +9,14 @@ import {
   openChats,
   openStore,
 } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
 async function chat() {
   const root = await tempRoot();
-  const adapter = new FakeAdapter("fake");
+  const adapter = new AwaitedAdapter("fake");
   const limiter = new AgentLimiter();
   const chats = openChats({
     store: openStore({ path: join(root, "store.sqlite") }),
@@ -31,8 +32,16 @@ describe("a task's chat", () => {
     const { adapter, limiter, chats } = await chat();
     const taken = limiter.tryAcquire("fake");
     await chats.post("t", { text: "do it" });
+    const waited = Promise.withResolvers<void>();
+    const acquire = limiter.acquire.bind(limiter);
+    limiter.acquire = (agent, options) => {
+      const place = acquire(agent, options);
+      waited.resolve();
+      return place;
+    };
     const round = chats.run("t");
-    await waitUntil(() => limiter.waiting("fake") === 1);
+    await waited.promise;
+    expect(limiter.waiting("fake")).toBe(1);
     expect(await chats.deliver("t", "hurry")).toBe(false);
     await chats.stop("t");
     await round;
@@ -53,15 +62,15 @@ describe("a task's chat", () => {
   test("a note is never answered, and a new session is not resumed", async () => {
     const { adapter, chats } = await chat();
     const sent = chats.sendMessage("t", { text: "one" });
-    await waitUntil(() => adapter.sessions.length === 1);
-    adapter.lastSession?.end("done");
+    const first = await adapter.session();
+    first.end("done");
     await sent;
     chats.note("t", "Merged into main.");
     await chats.run("t");
     expect(adapter.sessions).toHaveLength(1);
     const again = chats.sendMessage("t", { text: "two", newSession: true });
-    await waitUntil(() => adapter.sessions.length === 2);
-    adapter.lastSession?.end("done");
+    const second = await adapter.session();
+    second.end("done");
     await again;
     expect(adapter.resumes).toHaveLength(0);
   });

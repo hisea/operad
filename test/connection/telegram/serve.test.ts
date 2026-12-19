@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startServe, type RunningServe } from "../../../src/cli/serve.ts";
 import { writeTelegramToken, type TelegramUpdate } from "../../../src/connection/telegram/index.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../../support.ts";
+import { cleanupTempRoots, tempRoot } from "../../support.ts";
 import { FakeApi, update } from "./support.ts";
 
 afterAll(cleanupTempRoots);
@@ -68,7 +68,7 @@ describe("Telegram in serve", () => {
     running.push(serve);
     expect(serve.telegram.on).toBe(true);
     api.deliver(update(100, 42, 42, "hello"));
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     expect(api.sent[0]).toMatchObject({ chatId: 42, text: "Written." });
     const chat = await serve.chats.get("bot-helper");
     expect(chat?.messages.map((message) => [message.role, message.text])).toEqual([

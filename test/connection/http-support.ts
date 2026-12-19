@@ -16,7 +16,6 @@ import {
 } from "../../desktop/src/api/operad-api.ts";
 import { API, matchRoute, routesOf, schemaProblem, successOf } from "../../src/connection/api.ts";
 import {
-  FakeAdapter,
   createClientToken,
   createSessionToken,
   openBots,
@@ -28,6 +27,7 @@ import {
   type ResourcesOptions,
   type SubscriptionUsage,
 } from "../../src/index.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { manualClock, tempRoot } from "../support.ts";
 import { writeSettings } from "./support.ts";
 
@@ -78,7 +78,7 @@ export async function httpFixture(
   const clock = (): number => 1_000;
   const beats = manualClock();
   const store = openStore({ path: join(root, "store.sqlite"), clock });
-  const adapter = new FakeAdapter("fake");
+  const adapter = new AwaitedAdapter("fake");
   // The chats' own clock, for a test that times a reply.
   let chatNow = 1_000;
   const chatClock = (): number => chatNow;

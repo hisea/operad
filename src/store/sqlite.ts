@@ -827,3 +827,36 @@ export function openStore(options: StoreOptions): Store {
   return new SqliteStore(database, path, options);
 }
 
+// Opens an existing store for reading only: it creates nothing, does not turn
+// on WAL and does not migrate. A store of any schema other than this build's
+// is refused with a SchemaVersionError, so a reader never decodes what it was
+// not built for. Writing through the returned store fails.
+export function openStoreReadOnly(options: StoreOptions): Store {
+  const path = options.path;
+  if (typeof path !== "string" || path.length === 0) {
+    throw new InvalidPayloadError("the store path must be a non-empty string");
+  }
+  let database: Database;
+  try {
+    database = new Database(path, { readonly: true });
+  } catch (error) {
+    throw openFailure(path, error);
+  }
+  try {
+    // No busy timeout: a locked store is reported at once, not waited for.
+    // Read here, not through readSchemaVersion, which hides a busy error.
+    const row = database
+      .query<{ readonly version: number }, []>("SELECT version FROM schema_version WHERE id = 1")
+      .get();
+    if (row?.version !== SCHEMA_VERSION) {
+      throw new SchemaVersionError(
+        `store ${path} uses schema_version ${row?.version ?? "none"}, but this build reads ${SCHEMA_VERSION}`,
+      );
+    }
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+  return new SqliteStore(database, path, options);
+}
+

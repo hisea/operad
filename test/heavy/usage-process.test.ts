@@ -28,7 +28,6 @@ import {
 } from "../support.ts";
 
 const fakes = join(import.meta.dir, "..", "agents", "usage", "fakes");
-const root = await tempRoot("operad-usage-process-");
 
 afterAll(cleanupTempRoots);
 
@@ -38,7 +37,7 @@ function sourceOf(id: string): Source {
   return found;
 }
 
-function script(name: string, text: string): string {
+function script(root: string, name: string, text: string): string {
   const path = join(root, name);
   writeFileSync(path, text);
   chmodSync(path, 0o755);
@@ -78,23 +77,26 @@ function gatedClock(): { readonly clock: Clock; readonly release: () => void } {
 
 describe("the platform command runner", () => {
   test("keeps every printed window and reports a failure's first stderr line", async () => {
+    const root = await tempRoot("operad-usage-process-");
     const windows = Array.from(
       { length: 25 },
       (_, index) => `printf 'Gemini Models\\tWindow ${index}\\t50%%\\t\\n'`,
     ).join("\n");
-    const many = script("agy-many", `#!/bin/sh\n${windows}\n`);
+    const many = script(root, "agy-many", `#!/bin/sh\n${windows}\n`);
     const found = await sourceOf("agy").read(realEnv({ agyCommand: many }));
     expect(found.windows).toHaveLength(25);
     expect([found.windows[0]?.label, found.windows[24]?.label]).toEqual(["Window 0", "Window 24"]);
 
-    const failing = script("agy-failing", `#!/bin/sh\n${windows}\necho 'not signed in; run agy login' >&2\nexit 1\n`);
+    const failing = script(root, "agy-failing", `#!/bin/sh\n${windows}\necho 'not signed in; run agy login' >&2\nexit 1\n`);
     const failed = await sourceOf("agy").read(realEnv({ agyCommand: failing }));
     expect(failed).toEqual({ windows: [], error: "agy usage: not signed in; run agy login" });
   });
 
   test("stops a command that ignores TERM when its timeout fires on the injected clock", async () => {
+    const root = await tempRoot("operad-usage-process-");
     const ready = join(root, "grok-stuck.ready");
     const stuck = script(
+      root,
       "grok-stuck-wrapper",
       `#!/bin/sh\nexec '${join(fakes, "grok-stuck")}' --ready-file '${ready}' "$@"\n`,
     );
@@ -115,6 +117,7 @@ describe("the platform command runner", () => {
   });
 
   test("starts a program with stdin and stdout pipes and stderr ignored", async () => {
+    const root = await tempRoot("operad-usage-process-");
     const child = startProgram({
       program: process.execPath,
       args: ["-e", "console.log('hello'); console.error('ignored')"],
@@ -157,8 +160,10 @@ describe("the real codex app-server process", () => {
   });
 
   test("stops an app-server that ignores TERM by killing its group", async () => {
+    const root = await tempRoot("operad-usage-process-");
     const pidFile = join(root, "stubborn.pid");
     const wrapper = script(
+      root,
       "codex-stubborn-wrapper",
       `#!/bin/sh\nexec '${join(fakes, "codex-stubborn")}' --pid-file '${pidFile}' "$@"\n`,
     );
@@ -196,8 +201,10 @@ describe("the real codex app-server process", () => {
   }, 20_000);
 
   test("closes the app-server's pipes when the reading ends", async () => {
+    const root = await tempRoot("operad-usage-process-");
     const eof = join(root, "codex.eof");
     const wrapper = script(
+      root,
       "codex-pipe-watch-wrapper",
       `#!/bin/sh\nexec '${join(fakes, "codex-pipe-watch")}' --eof-file '${eof}' "$@"\n`,
     );

@@ -22,11 +22,6 @@ import {
 import { cleanupTempRoots, manualClock, tempRoot } from "../../support.ts";
 import { fakeRunner, testEnv } from "./support.ts";
 
-const root = await tempRoot("operad-usage-claude-");
-const fakeClaude = join(root, "claude");
-writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
-chmodSync(fakeClaude, 0o755);
-
 const ANSWER = {
   session: { total_cost_usd: 0, model_usage: {} },
   subscription_type: "max",
@@ -44,6 +39,14 @@ const ANSWER = {
 };
 
 afterAll(cleanupTempRoots);
+
+async function fakeClaudeFile(): Promise<string> {
+  const root = await tempRoot("operad-usage-claude-");
+  const path = join(root, "claude");
+  writeFileSync(path, "#!/bin/sh\nexit 0\n");
+  chmodSync(path, 0o755);
+  return path;
+}
 
 function fakeSession(
   answer: () => Promise<unknown>,
@@ -188,6 +191,7 @@ describe("a shape the usage module does not know is one row with a reason", () =
   });
 
   test("an ask that fails reports its reason and never throws", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const env = testEnv({ claudeCommand: fakeClaude });
     const timeout = createClaudeSource(() => Promise.reject(new ClaudeAskError("timeout", "slow")));
     expect(await timeout.read(env)).toEqual({ windows: [], error: "claude did not answer in time" });
@@ -208,6 +212,7 @@ describe("a shape the usage module does not know is one row with a reason", () =
   });
 
   test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const source = createClaudeSource(() => Promise.resolve({ something_else: true }));
     expect(usageBlock("Claude", await source.read(testEnv({ claudeCommand: fakeClaude })), 0)).toBe(
       "**Claude**\nclaude gave usage in a shape this plugin does not know",
@@ -228,6 +233,7 @@ describe("a shape the usage module does not know is one row with a reason", () =
 
 describe("the session is started once and closed", () => {
   test("one ask, one close, on a good answer", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => Promise.resolve(ANSWER), counts)));
     expect(parseClaudeUsage(await ask(fakeClaude, 1_000, undefined))).toMatchObject({ plan: "max" });
@@ -235,6 +241,7 @@ describe("the session is started once and closed", () => {
   });
 
   test("a session that does not answer is closed and its reading says so", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const clock = manualClock();
     const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => new Promise<never>(() => undefined), counts)));
@@ -248,6 +255,7 @@ describe("the session is started once and closed", () => {
   });
 
   test("a session whose ask throws is closed too", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const ask = createClaudeAsk(() =>
       Promise.resolve(fakeSession(() => Promise.reject(new Error("no answer")), counts)),
@@ -257,6 +265,7 @@ describe("the session is started once and closed", () => {
   });
 
   test("a claude that fails to start is a start failure, not an unread answer", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const ask = createClaudeAsk(() =>
       Promise.resolve({
@@ -271,6 +280,7 @@ describe("the session is started once and closed", () => {
   });
 
   test("a claude that does not start in time is a timeout, and is closed", async () => {
+    const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const clock = manualClock();
     const ask = createClaudeAsk(() =>
@@ -289,6 +299,7 @@ describe("the session is started once and closed", () => {
   });
 
   test("a command that is not on the machine is not a subscription", async () => {
+    const root = await tempRoot("operad-usage-claude-");
     let starts = 0;
     const ask = createClaudeAsk(async () => {
       starts += 1;
