@@ -163,6 +163,10 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | 1 refused (1) | 1 个被拒绝 |
 | refused | 被拒绝 |
 | Thinking | 思考中 |
+| Reading | 读取 |
+| Searching | 搜索 |
+| Editing | 编辑 |
+| Running | 运行 |
 | Settings | 设置 |
 | Language | 语言 |
 | Follow the system | 跟随系统 |
