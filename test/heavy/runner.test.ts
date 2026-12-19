@@ -33,7 +33,6 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
-  waitUntil,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -745,19 +744,21 @@ describe("after the server is stopped", () => {
     const w = openWorld({ root });
     const task = w.open("one");
     let stopping: Promise<void> | undefined;
+    const reached = Promise.withResolvers<void>();
     const unwatch = w.store.watch((fact) => {
       if (fact.object?.type !== "task" || fact.object.id !== task.id) return;
       if (stopping !== undefined) return;
       const current = w.runner.tasks.get(task.id);
       if (current?.state === "working" && current.step === "check") {
         stopping = w.runner.stop();
+        reached.resolve();
       }
     });
     try {
       const session = await w.adapter.session();
       commitFile(session.request.cwd, "feature.txt");
       session.end("done");
-      await waitUntil(() => stopping !== undefined);
+      await reached.promise;
       await stopping;
       expect(existsSync(marker)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
@@ -786,12 +787,14 @@ describe("after the server is stopped", () => {
     const task = w.open("one");
     const gate = gateWorktreePath(folder, w.project().settings(), "merge-queue");
     let stopping: Promise<void> | undefined;
+    const reached = Promise.withResolvers<void>();
     const unwatch = w.store.watch((fact) => {
       if (fact.object?.type !== "task" || fact.object.id !== task.id) return;
       if (stopping !== undefined) return;
       const current = w.runner.tasks.get(task.id);
       if (current?.state === "working" && current.step === "merge") {
         stopping = w.runner.stop();
+        reached.resolve();
       }
     });
     try {
@@ -799,7 +802,7 @@ describe("after the server is stopped", () => {
       commitFile(session.request.cwd, "feature.txt");
       const before = git(folder, ["rev-parse", "main"]);
       session.end("done");
-      await waitUntil(() => stopping !== undefined);
+      await reached.promise;
       await stopping;
       expect(existsSync(marker)).toBe(false);
       expect(w.runner.tasks.get(task.id)).toMatchObject({
@@ -1042,9 +1045,11 @@ describe("after the server is stopped", () => {
     const w = openWorld({ root });
     const project = w.project();
     let stopping: Promise<void> | undefined;
+    const reached = Promise.withResolvers<void>();
     project.merger.merge = () => {
       queueMicrotask(() => {
         stopping = w.runner.stop();
+        reached.resolve();
       });
       throw new Error("late merge failure");
     };
@@ -1053,7 +1058,7 @@ describe("after the server is stopped", () => {
       const session = await w.adapter.session();
       commitFile(session.request.cwd, "feature.txt");
       session.end("done");
-      await waitUntil(() => stopping !== undefined);
+      await reached.promise;
       await stopping;
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "working",
