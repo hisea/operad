@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyEvent, chatView, followChat, type ChatView } from "../../src/logic/chatstate";
+import { livePieces } from "../../src/logic/transcript";
 import { chat, fakeClient, fakeStream, message, question } from "../fake";
 
 describe("the chat's events", () => {
@@ -21,17 +22,65 @@ describe("the chat's events", () => {
   });
 
   test("a step item is kept with the words written before it; thinking that grows is one step", () => {
-    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "thinking", text: "weigh" } } });
-    view = applyEvent(view, { data: { type: "item", item: { kind: "thinking", text: "weigh it" } } });
+    let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "thinking", text: "weigh" } } });
+    view = applyEvent(view, { data: { type: "item", index: 0, at: 0, item: { kind: "thinking", text: "weigh it" } } });
     expect(view.steps).toEqual([{ step: { kind: "thinking", text: "weigh it" }, at: 0 }]);
     view = applyEvent(view, { data: { type: "output", from: 0, text: "Reading" } });
-    view = applyEvent(view, { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
+    view = applyEvent(view, { data: { type: "item", index: 1, at: 7, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
     expect(view.steps.map((step) => step.at)).toEqual([0, 7]);
+    // The same replay again changes nothing.
+    view = applyEvent(view, { data: { type: "item", index: 0, at: 0, item: { kind: "thinking", text: "weigh it" } } });
+    expect(view.steps).toHaveLength(2);
     expect(view.lastEventId).toBe("5");
   });
 
+  test("a thought of exactly 4000 characters followed by the same cut at 3999 stays one step", () => {
+    const exact = "a".repeat(4_000);
+    const cut = `${"a".repeat(3_999)}…`;
+    let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "thinking", text: exact } } });
+    view = applyEvent(view, { data: { type: "item", index: 0, at: 0, item: { kind: "thinking", text: cut } } });
+    expect(view.steps).toEqual([{ step: { kind: "thinking", text: cut }, at: 0 }]);
+  });
+
+  test("a late joiner places words and steps in order from the item's at", () => {
+    let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 5, item: { kind: "thinking", text: "hm" } } });
+    view = applyEvent(view, { data: { type: "item", index: 1, at: 11, item: { kind: "tool", name: "bash", summary: "ls", result: "ok" } } });
+    view = applyEvent(view, { data: { type: "output", from: 0, text: "Hello world" } });
+    const pieces = livePieces(view.steps, view.output);
+    expect(pieces.map((piece) => piece.kind)).toEqual(["words", "run", "words", "run"]);
+    expect(pieces[0]).toEqual({ kind: "words", text: "Hello" });
+    expect(pieces[2]).toEqual({ kind: "words", text: "world" });
+  });
+
+  test("a running call counts as one step, names itself as latest, and its end replaces it", () => {
+    let view = applyEvent(chatView(chat()), {
+      data: {
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+      },
+    });
+    const running = livePieces(view.steps, view.output)[0];
+    expect(running?.kind === "run" && running.run.steps).toBe(1);
+    expect(running?.kind === "run" && running.run.failed).toBe(0);
+    expect(running?.kind === "run" && running.run.refused).toBe(0);
+    expect(running?.kind === "run" && running.run.latest).toBe("bash ls");
+    view = applyEvent(view, {
+      data: {
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      },
+    });
+    expect(view.steps).toEqual([
+      { step: { kind: "tool", name: "bash", summary: "ls", result: "ok" }, at: 0 },
+    ]);
+  });
+
   test("the agent's message replaces the steps sent, and a person's message leaves them", () => {
-    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "tool", name: "read_file", result: "ok" } } });
+    let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", result: "ok" } } });
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m9", from: "person" }) } });
     expect(view.steps).toHaveLength(1);
     view = applyEvent(view, { id: "7", data: { type: "message", message: message({ id: "m10", text: "Done." }) } });
@@ -42,6 +91,51 @@ describe("the chat's events", () => {
     let view = applyEvent(chatView(chat()), { data: { type: "output", from: 0, text: "half" } });
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m9", from: "person" }) } });
     expect(view.output).toBe("half");
+  });
+
+  test("following across three reconnects keeps the steps and their order", async () => {
+    const replay = [
+      { type: "output" as const, from: 0, text: "I will look." },
+      { type: "item" as const, index: 0, at: 0, item: { kind: "thinking" as const, text: "weigh it" } },
+      { type: "item" as const, index: 1, at: 12, item: { kind: "tool" as const, name: "read_file", summary: "a.ts", result: "ok" as const } },
+    ];
+    const streams = Array.from({ length: 4 }, () => {
+      const stream = fakeStream();
+      for (const event of replay) stream.push(event);
+      stream.end();
+      return stream;
+    });
+    let calls = 0;
+    const fake = fakeClient({
+      chatEvents: async () => {
+        calls += 1;
+        return (streams.shift() ?? fakeStream()).response;
+      },
+    });
+    const stop = new AbortController();
+    let view: ChatView = chatView(chat());
+    const counts: number[] = [];
+    let waited = 0;
+    await followChat({
+      client: fake.client,
+      chat: "c1",
+      from: "5",
+      signal: stop.signal,
+      onEvent: (event) => {
+        view = applyEvent(view, event);
+      },
+      wait: async () => {
+        waited += 1;
+        counts.push(view.steps.length);
+        if (waited === 4) stop.abort();
+      },
+    });
+    expect(calls).toBe(4);
+    expect(counts).toEqual([2, 2, 2, 2]);
+    expect(view.steps).toEqual([
+      { step: { kind: "thinking", text: "weigh it" }, at: 0 },
+      { step: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" }, at: 12 },
+    ]);
   });
 
   test("following reconnects with the last event id after the stream ends", async () => {
