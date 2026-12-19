@@ -660,6 +660,16 @@ export function failureMarker(name: string): string {
   return `(fail) ${name.replace(/\s+/g, " ")} [0.00ms]`;
 }
 
+/**
+ * Prints the marker on a line of its own. A command inherits this process's
+ * output and may end without a newline, and the server's pattern only finds a
+ * line that starts with `(fail)`, so an empty line first ends any open one.
+ */
+export function logMarker(log: (line: string) => void, name: string): void {
+  log("");
+  log(failureMarker(name));
+}
+
 export type TestStepName = "light" | "heavy" | "serial";
 
 /** One `bun test` step: the files it runs, its worker count and its report. */
@@ -1097,7 +1107,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
       // A suite that failed by named tests does not stop the check: the
       // desktop and phone checks still run, and the server reruns each test.
       if (planned.command === SERVER_COMMAND && testsOnly) continue;
-      log(failureMarker(planned.command));
+      logMarker(log, planned.command);
       break;
     }
   }
@@ -1107,7 +1117,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   else if (reportLeftovers(await guard.findLeftovers(), log)) {
     exitCode = LEFTOVER_PROCESS_EXIT;
     failedCommand = failedCommand ?? "processes started by this run";
-    log(failureMarker("processes started by this run"));
+    logMarker(log, "processes started by this run");
   }
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {

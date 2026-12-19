@@ -2066,3 +2066,4 @@ merge.
 | 261219-6xbr-M10 | scripts/check.ts | printed no line of its own for a process left alive | the line a failure that is not a test prints > a process left alive by the run prints one |
 | 261219-6xbr-M11 | scripts/check.ts | printed the real suite runner's output instead of handing it to the caller | scripts/check.ts changed files > the real server-suite runner carries a failed light or heavy step's exit code |
 | 261219-9puu-M11 | desktop/app/chat.tsx | compared the whole task detail, not the parts the page shows, before setting a reloaded detail, so a state or time that changed with the task event made the header again | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |
+| 261219-6xbr-M12 | scripts/check.ts | printed the failure line without ending an open line first | the marker line is on a line of its own > a failed command that wrote no last newline does not hide it |

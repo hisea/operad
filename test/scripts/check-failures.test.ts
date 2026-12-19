@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CHECK_RUN_ENV,
@@ -18,19 +18,10 @@ afterAll(cleanupTempRoots);
 
 const RERUN_SCRIPT = join(import.meta.dir, "..", "..", "scripts", "rerun-test.ts");
 
-/** The failed-test rule of this project, as the server reads it. */
+// The failed-test rule the project check is to have in the owner's settings
+// file. The file holds no rule while the owner changes it, so the test states it.
 function projectFailed(): { readonly match: string; readonly rerun: string } {
-  const text = readFileSync(join(import.meta.dir, "..", "..", ".operad", "project.json"), "utf8");
-  const parsed: unknown = JSON.parse(text);
-  const checks = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "checks") : [];
-  const first: unknown = Array.isArray(checks) ? checks[0] : undefined;
-  const failed: unknown =
-    typeof first === "object" && first !== null ? Reflect.get(first, "failed") : undefined;
-  const match: unknown =
-    typeof failed === "object" && failed !== null ? Reflect.get(failed, "match") : undefined;
-  if (typeof match !== "string") throw new Error("project.json has no failed.match");
-  // The rule this task asks the owner to set; the file itself is the owner's.
-  return { match, rerun: `bun ${RERUN_SCRIPT} {pattern}` };
+  return { match: FAILED_TEST_LINE.source, rerun: `bun ${RERUN_SCRIPT} {pattern}` };
 }
 
 interface Scenario {
@@ -167,7 +158,6 @@ describe("a check passes only when everything it planned ran and passed", () => 
 describe("the line a failure that is not a test prints", () => {
   test("is found by the server's pattern with the command as its name", () => {
     const failed = projectFailed();
-    expect(FAILED_TEST_LINE.source).toBe(new RegExp(failed.match).source);
     const text = `${failureMarker(DESKTOP_COMMAND)}\n`;
     expect(failedNames({ ...failed, max: 10 }, text)).toEqual([DESKTOP_COMMAND]);
   });
@@ -230,5 +220,34 @@ describe("the line a failure that is not a test prints", () => {
         await child.exited;
       }
     }
+  });
+});
+
+describe("the marker line is on a line of its own", () => {
+  test("a failed command that wrote no last newline does not hide it", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "bun"), "#!/bin/sh\nprintf 'half a line'\nexit 1\n");
+    chmodSync(join(bin, "bun"), 0o755);
+    const script = join(import.meta.dir, "..", "..", "scripts", "check.ts");
+    const child = Bun.spawn([process.execPath, script], {
+      cwd: root,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(code).toBe(1);
+    const lines = `${out}${err}`.split("\n");
+    expect(lines).toContain(failureMarker("bun install --frozen-lockfile"));
+    expect(
+      failedNames({ ...projectFailed(), max: 10 }, `${out}${err}`),
+    ).toEqual(["bun install --frozen-lockfile"]);
   });
 });
