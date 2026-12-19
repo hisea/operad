@@ -64,6 +64,7 @@ import {
   type DeliverOptions,
   type OpenChatInput,
   type PendingQuestion,
+  type ServerQuestions,
   type PostOptions,
   type SendMessageInput,
 } from "./types.ts";
@@ -189,6 +190,7 @@ class ChatService implements Chats {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
+  private serverQuestions: ServerQuestions | undefined;
   private readonly ready: Promise<void>;
   private readonly stopping = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
@@ -480,6 +482,24 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, data, "chats:configure");
   }
 
+  setServerQuestions(handler: ServerQuestions): void {
+    this.serverQuestions = handler;
+  }
+
+  async ask(id: string, question: AgentQuestion): Promise<PendingQuestion> {
+    await this.ready;
+    const chatId = requireText(id, "chat id");
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
+      throw new ChatNotFoundError(chatId);
+    }
+    if (this.serverQuestions === undefined) {
+      throw new ChatError("nothing answers the server's questions");
+    }
+    const pending = this.appendQuestion(chatId, question);
+    if (pending === undefined) throw new ChatError(`the question was not stored in chat "${chatId}"`);
+    return pending;
+  }
+
   async answerQuestion(
     id: string,
     questionId: string,
@@ -494,6 +514,11 @@ class ChatService implements Chats {
     const relayedBy = options?.relayedBy;
     if (relayedBy !== undefined && relayedBy.trim().length === 0) {
       throw new ChatInputError("relayedBy must be a non-empty string");
+    }
+    if (this.serverQuestions?.owns(chatId, questionId) === true) {
+      // Only the person's own answer: a session never relays one of these.
+      if (relayedBy !== undefined) return false;
+      return this.answerServerQuestion(this.serverQuestions, chatId, questionId, answer);
     }
     if (this.isQuestionClaimed(chatId, questionId)) return false;
     const active = this.active.get(chatId);
@@ -1028,11 +1053,44 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, chatId, encodeChatMeta(next), "chats:session");
   }
 
+  private async answerServerQuestion(
+    handler: ServerQuestions,
+    chatId: string,
+    questionId: string,
+    answer: AgentAnswer,
+  ): Promise<boolean> {
+    const claim = this.claimQuestion(chatId, questionId, answer);
+    if (claim === undefined) return false;
+    try {
+      if (!(await this.pending(chatId)).some((item) => item.id === questionId)) return false;
+      await handler.answer(chatId, questionId, answer);
+      this.store.append([
+        {
+          kind: QUESTION_END_FACT,
+          payload: questionEndFactPayload(questionId, "answered", answer),
+          cause: "chats:answer",
+          object: { type: CHAT_OBJECT_TYPE, id: chatId },
+        },
+      ]);
+      await handler.settle(chatId, questionId);
+      return true;
+    } finally {
+      this.releaseQuestionClaim(chatId, questionId, claim);
+    }
+  }
+
   private async recordQuestion(
     chatId: string,
     active: ActiveRun,
     question: AgentQuestion,
   ): Promise<void> {
+    const pending = this.appendQuestion(chatId, question);
+    if (pending === undefined) return;
+    active.questions.delete(pending.id);
+    active.questions.set(pending.id, pending);
+  }
+
+  private appendQuestion(chatId: string, question: AgentQuestion): PendingQuestion | undefined {
     const result = this.store.append([
       {
         kind: QUESTION_FACT,
@@ -1042,7 +1100,7 @@ class ChatService implements Chats {
       },
     ]);
     const fact = result.facts[0];
-    if (fact === undefined) return;
+    if (fact === undefined) return undefined;
     const choices = question.choices?.map((choice) => ({
       label: choice.label,
       ...(choice.description === undefined ? {} : { description: choice.description }),
@@ -1057,8 +1115,7 @@ class ChatService implements Chats {
       askedAt: fact.time,
       seq: fact.seq,
     };
-    active.questions.delete(pending.id);
-    active.questions.set(pending.id, pending);
+    return pending;
   }
 
   private endQuestion(
