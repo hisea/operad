@@ -61,11 +61,44 @@ export function nextLinkToRun(task: Task): { readonly link: ChainLink; readonly 
 }
 
 /** Opens a read-only link for a separate task. */
-export function beginAgentLink(task: Task, kind: string, taskId: string, at: number, commit: string): Task {
+export function beginAgentLink(task: Task, kind: string, taskId: string | undefined, at: number, commit: string | undefined): Task {
   if (!hasTaskLinks(task)) return task;
   const links = taskLinks(task);
   const number = links.reduce((max, link) => Math.max(max, link.number), 0) + 1;
-  return { ...task, links: [...links, { id: `${task.id}-${number}`, number, kind, state: "open", startedAt: at, taskId, commit }] };
+  return { ...task, links: [...links, { id: `${task.id}-${number}`, number, kind, state: "open", startedAt: at, ...(taskId === undefined ? {} : { taskId }), ...(commit === undefined ? {} : { commit }) }] };
+}
+
+/** Whether the next work runs in a separate task. */
+export function startsWithoutPlace(task: Task): boolean {
+  return hasTaskLinks(task) && nextLinkToRun(task)?.ownTask === true;
+}
+
+/** Whether a read-only link has already used the prepared tree. */
+export function preparedReadOnly(task: Task): boolean {
+  return linkChainOf(task).some((item) => item.doer === "agent" && !item.changes && !item.reviews &&
+    taskLinks(task).some((link) => link.kind === item.kind && link.state === "passed"));
+}
+
+/** Begin the next read-only link or the task's work link. */
+export function beginNextWorkLink(task: Task, at: number): Task {
+  const next = nextLinkToRun(task);
+  if (hasTaskLinks(task) && next?.ownTask === true) {
+    return beginAgentLink(task, next.link.kind, undefined, at, undefined);
+  }
+  return beginWorkLink(task, at);
+}
+
+/** Name the task running the open read-only link. */
+export function attachAgentLink(task: Task, taskId: string, commit: string): Task {
+  return { ...task, links: taskLinks(task).map((link) => link.state === "open" ? { ...link, taskId, commit } : link) };
+}
+
+/** End a read-only link and begin the next one, when another is needed. */
+export function finishAgentLink(task: Task, at: number, state: "passed" | "failed" | "stoppedByPerson", commit?: string): Task {
+  const ended = endOpenLink(task, at, state, { commit });
+  if (state !== "passed") return ended;
+  const next = nextLinkToRun(ended);
+  return next?.ownTask === true ? beginAgentLink(ended, next.link.kind, undefined, at, undefined) : ended;
 }
 
 /** Only a project chain task has links; bot, review and pre-chain records do not. */
@@ -298,7 +331,7 @@ export function beginStepLink(
   reviewTaskId?: string,
   reviewCommit?: string,
 ): Task {
-  if (step === "work") return beginWorkLink(task, at);
+  if (step === "work") return beginNextWorkLink(task, at);
   if (step === "check") return beginCheckLink(task, at);
   if (step === "review") return beginReviewLink(task, at, reviewTaskId, reviewCommit);
   return task;

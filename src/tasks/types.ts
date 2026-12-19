@@ -518,6 +518,8 @@ export interface Tasks {
   reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
   /** Moves a task waiting for acceptance into the review step while its review is open. */
   reviewStarted(id: string, reviewTaskId?: string): Task;
+  agentLinkStarted(id: string, taskId: string, commit: string): Task;
+  agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string): Task;
   /** Moves a reviewed task to pending with the one-line reason it waits with. */
   reviewWait(id: string, reason: string): Task;
   /** Dismisses the minor and nit findings of a task or its latest review. */

@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { beginAgentLink, endOpenLink, nextLinkToRun } from "../../src/tasks/links.ts";
+import { attachAgentLink, beginAgentLink, beginNextWorkLink, endOpenLink, finishAgentLink, nextLinkToRun, startsWithoutPlace } from "../../src/tasks/links.ts";
 import { readTasks, saveTask } from "../../src/tasks/persistence.ts";
 import { openStore } from "../../src/store/index.ts";
 import type { Task } from "../../src/tasks/types.ts";
@@ -23,6 +23,15 @@ test("read-only links run in order and retries get new numbers before work", asy
     ],
   };
   expect(nextLinkToRun(task)).toMatchObject({ link: { kind: "plan" }, ownTask: true });
+  expect(startsWithoutPlace(task)).toBe(true);
+  let movement = beginNextWorkLink(task, 1);
+  expect(movement.links?.[0]).toMatchObject({ kind: "plan", state: "open" });
+  movement = attachAgentLink(movement, "p1", "c1");
+  expect(movement.links?.[0]).toMatchObject({ taskId: "p1", commit: "c1" });
+  movement = finishAgentLink(movement, 2, "passed", "c1");
+  expect(movement.links?.[1]).toMatchObject({ kind: "design", state: "open" });
+  movement = finishAgentLink(movement, 3, "failed", "c1");
+  expect(movement.links?.[1]?.state).toBe("failed");
   task = beginAgentLink(task, "plan", "p1", 1, "c1");
   const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
   try {
@@ -42,4 +51,5 @@ test("read-only links run in order and retries get new numbers before work", asy
     [1, "p1", "failed"], [2, "p2", "passed"], [3, "d1", "passed"],
   ]);
   expect(nextLinkToRun(task)).toMatchObject({ link: { kind: "code" }, ownTask: false });
+  expect(startsWithoutPlace(task)).toBe(false);
 });
