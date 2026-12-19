@@ -992,11 +992,6 @@ class TaskRunner implements Runner {
     const task = this.tasks.get(id);
     if (task !== undefined) this.advanceReview(task);
     if (task?.treeOf !== undefined) this.agentLinkChanged(task);
-    if (task?.state === "closed") {
-      const child = taskLinks(task).findLast((link) => link.taskId !== undefined)?.taskId;
-      const running = child === undefined ? undefined : this.tasks.get(child);
-      if (running !== undefined && running.state !== "done" && running.state !== "closed") this.tasks.close(running.id);
-    }
     if (task?.state !== "working") {
       this.retiredTasks.delete(id);
       this.clearStopMarker(id);
@@ -1104,6 +1099,7 @@ class TaskRunner implements Runner {
     const next = nextLinkToRun(task);
     if (link === undefined || next?.ownTask !== true || link.taskId !== undefined) return;
     try {
+      this.tasks.closeLinkTasks(task.id, link.id);
       const commit = headOf(projects.worktreePath(task.id));
       if (commit === undefined || next.link.queue === undefined || next.link.brief === undefined) throw new Error("missing link settings");
       const previous = taskLinks(task).findLast((item) => item.state === "passed" && item.taskId !== undefined);

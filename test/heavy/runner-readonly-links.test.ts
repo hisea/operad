@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { runProjectChecks } from "../../src/projects/projects.ts";
+import { saveTask } from "../../src/tasks/persistence.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -97,6 +98,80 @@ test("failure waits for a reply and starts a newly numbered link", async () => {
     expect(w.runner.tasks.get(task.id)?.links?.map((link) => link.number)).toEqual([1, 2]);
     second.text("Plan."); second.end("done");
     await w.adapter.session();
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("retry closes the failed link and the merged task's tree is removed", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("retry cleanup");
+    const first = await w.adapter.session();
+    first.end("failed", { message: "broken" });
+    const waiting = await w.reach(task.id, (item) => item.state === "pending");
+    const firstId = waiting.links?.[0]?.taskId;
+    if (firstId === undefined) throw new Error("first link task missing");
+    w.runner.tasks.reply(task.id, "try again");
+    expect(w.runner.tasks.get(firstId)?.state).toBe("closed");
+    const second = await w.adapter.session();
+    second.text("A plan."); second.end("done");
+    const work = await w.adapter.session();
+    commitFile(work.request.cwd, "retry.txt");
+    work.end("done");
+    const review = await w.adapter.session();
+    const cleaned = new Promise<void>((resolve) => {
+      const stop = w.store.watch((fact) => {
+        if (fact.object?.type === "task-tree-cleanup" && fact.object.id === task.id) {
+          stop(); resolve();
+        }
+      });
+    });
+    review.text("```findings\n[]\n```"); review.end("done");
+    await w.reach(task.id, (item) => item.state === "done");
+    await cleaned;
+    expect(existsSync(w.project().worktreePath(task.id))).toBe(false);
+    expect(w.runner.tasks.get(firstId)?.state).toBe("closed");
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("starting another link closes an earlier unfinished link task", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("retry old task");
+    const first = await w.adapter.session();
+    first.end("failed", { message: "broken" });
+    const waiting = await w.reach(task.id, (item) => item.state === "pending");
+    const firstId = waiting.links?.[0]?.taskId;
+    if (firstId === undefined) throw new Error("first link task missing");
+    w.runner.tasks.reply(task.id, "try again");
+    const closed = w.runner.tasks.get(firstId);
+    if (closed === undefined) throw new Error("first link task missing");
+    saveTask(w.store, { ...closed, state: "pending", reason: "the agent stopped" }, "test:old-link-pending");
+    await w.adapter.session();
+    expect(w.runner.tasks.get(firstId)?.state).toBe("closed");
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("closing a chain closes every failed link task", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("two failures");
+    const first = await w.adapter.session();
+    first.end("failed", { message: "first failure" });
+    const waiting = await w.reach(task.id, (item) => item.state === "pending");
+    const firstId = waiting.links?.[0]?.taskId;
+    if (firstId === undefined) throw new Error("first link task missing");
+    w.runner.tasks.reply(task.id, "try again");
+    const second = await w.adapter.session();
+    const old = w.runner.tasks.get(firstId);
+    if (old === undefined) throw new Error("first link task missing");
+    saveTask(w.store, { ...old, state: "pending", reason: "the agent stopped" }, "test:old-link-pending");
+    second.end("failed", { message: "second failure" });
+    const failed = await w.reach(task.id, (item) => item.state === "pending");
+    const secondId = failed.links?.[1]?.taskId;
+    if (secondId === undefined) throw new Error("second link task missing");
+    w.runner.tasks.close(task.id);
+    expect(w.runner.tasks.get(firstId)?.state).toBe("closed");
+    expect(w.runner.tasks.get(secondId)?.state).toBe("closed");
   } finally { await w.runner.stop(); w.store.close(); }
 });
 

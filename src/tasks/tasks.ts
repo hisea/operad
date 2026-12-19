@@ -1082,6 +1082,7 @@ class TaskService implements Tasks {
     const sender = options.sender;
     const fromPersonOrOpener = sender?.type !== "server";
     if (fromPersonOrOpener) this.cancelAutomaticRound(task, now);
+    if (task.state === "pending") this.closeLinkTasks(task.id);
     const posted = {
       text: message,
       time: now,
@@ -1242,6 +1243,7 @@ class TaskService implements Tasks {
     });
     const saved = saveTask(this.store, closed, "tasks:closed");
     this.leaveWorking(id);
+    this.closeLinkTasks(id);
     const map = taskMap(this.store);
     map.set(id, saved);
     for (const candidate of map.values()) {
@@ -2158,6 +2160,14 @@ class TaskService implements Tasks {
         );
         continue;
       }
+      this.close(candidate.id);
+    }
+  }
+
+  closeLinkTasks(id: string, except?: string): void {
+    for (const candidate of taskMap(this.store).values()) {
+      if (candidate.treeOf !== id || candidate.id === except) continue;
+      if (candidate.state === "done" || candidate.state === "closed") continue;
       this.close(candidate.id);
     }
   }

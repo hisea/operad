@@ -523,6 +523,7 @@ export interface Tasks {
   reviewStarted(id: string, reviewTaskId?: string): Task;
   agentLinkStarted(id: string, taskId: string, commit: string): Task;
   agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string): Task;
+  closeLinkTasks(id: string, except?: string): void;
   /** Moves a reviewed task to pending with the one-line reason it waits with. */
   reviewWait(id: string, reason: string): Task;
   /** Dismisses the minor and nit findings of a task or its latest review. */
