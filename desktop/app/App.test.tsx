@@ -2931,3 +2931,90 @@ test("a refused token shows the server's line and never the token", async () => 
   await app.waitFor("text:the pairing link has no address or token", { state: "gone" }).catch(() => undefined);
   expect(app.shows("text:bad-link-secret")).toBe(false);
 });
+
+// 261219-drtm part 5: a queued task shows its opener's text as the chat will show it once the task starts.
+const LONG = Array.from({ length: 8 }, (_, index) => `line ${index + 1}`).join("\n");
+const WITH_BRIEF = `${LONG}\n\n---\n\n## Rules\n\nNever skip tests.`;
+
+/** A task opened by `by` (a session `lead`, the person, or unknown to an older server), queued or started. */
+function openedBy(by: "lead" | "person" | "older", started: boolean): World {
+  const w = running();
+  const state = started ? "working" : "queued";
+  const shown = task("t-q", state, { title: "Queued task", ...(started ? { step: "work" } : { reason: 'queue "default" is full' }) });
+  w.tasks = [shown];
+  const sender = by === "lead" ? { sender: { type: "session", id: "lead" } } : {};
+  w.chats.set("chat-t-q", {
+    id: "chat-t-q",
+    kind: "task",
+    owner: "t-q",
+    agent: "claude",
+    task: shown,
+    messages: started ? [{ id: "m1", from: "person", text: WITH_BRIEF, added: "Commit your changes.", ...sender, attachments: [], time: 1_000_000 }] : [],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-q", {
+    ...detailOf(shown),
+    instructions: [LONG],
+    brief: ".operad/brief/work.md",
+    ...(by === "older" ? {} : { instructionMessages: [{ from: "person", text: WITH_BRIEF, added: "Commit your changes.", ...sender, time: 1_000_000 }] }),
+  });
+  return w;
+}
+
+async function theFirstMessage(w: World, id: string, expectBrief = true) {
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-q");
+  await app.press("id:open:t-q");
+  await app.waitFor(`id:message:${id}`);
+  if (expectBrief) await app.waitFor("id:brief:" + id);
+  return {
+    app,
+    width: app.layout(`id:message:${id}`)?.width,
+    name: app.shows(`id:message:${id} >> text:Alpha`),
+    time: app.shows(`id:message:${id} >> text:${new Date(1_000_000).getHours().toString().padStart(2, "0")}`),
+    folded: app.shows(`id:message:${id} >> text:line 8`),
+    foldButton: app.shows(`id:fold:${id}`),
+    briefLine: app.shows(`id:brief:${id} >> text:Brief`),
+    briefFile: app.shows(`id:brief:${id} >> text:.operad/brief/work.md`),
+    briefOpen: app.shows(`id:brief-body:${id}`),
+  };
+}
+
+test("a queued task opened by a session reads as it will once it starts: the column's full width, the sender's name and time, folded after six lines, a Brief line", async () => {
+  const before = await theFirstMessage(openedBy("lead", false), "instruction:0");
+  const after = await theFirstMessage(openedBy("lead", true), "m1");
+  expect(before.width).toBeGreaterThan(490);
+  expect(before.width).toBe(after.width);
+  expect([before.name, before.time, before.folded, before.foldButton, before.briefLine, before.briefFile, before.briefOpen]).toEqual([
+    after.name,
+    after.time,
+    after.folded,
+    after.foldButton,
+    after.briefLine,
+    after.briefFile,
+    after.briefOpen,
+  ]);
+  expect([before.name, before.folded, before.foldButton, before.briefLine, before.briefFile, before.briefOpen]).toEqual([true, false, true, true, true, false]);
+});
+
+test("a queued task the person opened keeps the person's bubble, before and after it starts", async () => {
+  const before = await theFirstMessage(openedBy("person", false), "instruction:0");
+  const after = await theFirstMessage(openedBy("person", true), "m1");
+  expect(before.width).toBeLessThanOrEqual(490);
+  expect(before.width).toBe(after.width);
+  expect([before.briefLine, before.briefFile]).toEqual([after.briefLine, after.briefFile]);
+  expect(before.name).toBe(false);
+  expect(before.foldButton).toBe(false);
+});
+
+test("against a server that does not say who wrote the instructions, a queued task draws the full-width form without a name", async () => {
+  const before = await theFirstMessage(openedBy("older", false), "instruction:0", false);
+  const started = await theFirstMessage(openedBy("lead", true), "m1");
+  expect(before.width).toBe(started.width);
+  expect(before.name).toBe(false);
+  expect(before.foldButton).toBe(true);
+});

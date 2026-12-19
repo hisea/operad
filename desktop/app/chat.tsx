@@ -26,6 +26,7 @@ import {
   isFindings,
   parseFindings,
   replyStats,
+  instructionMessages,
   senderLabel,
   speakerKindOf,
   splitMessageBrief,
@@ -469,7 +470,7 @@ function MessageRow(props: {
         {brief}
         <View testID={`message:${message.id}`} class="w-full gap-[7px]">
           <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
+            {label === "" ? null : <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>}
             <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
           <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
@@ -578,16 +579,10 @@ type DetailLoad =
 /** The top padding of the scrolling page's content, above the big title, in points. */
 const CHAT_HEADER_TOP = 18;
 
-/** The chat's own messages once it has any; before it begins, the task's instructions as the opener's person messages. */
+/** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(now: ChatView, loaded: DetailLoad): readonly Message[] {
   if (now.messages.length > 0 || loaded.state !== "loaded") return now.messages;
-  return loaded.value.instructions.map((text, index) => ({
-    id: `instruction:${index}`,
-    from: "person",
-    text,
-    attachments: [],
-    time: loaded.value.createdAt,
-  }));
+  return instructionMessages(loaded.value);
 }
 
 /**

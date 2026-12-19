@@ -522,6 +522,19 @@
         "required": ["number", "kind", "state", "startedAt"],
         "additionalProperties": false
       },
+      "InstructionMessage": {
+        "type": "object",
+        "description": "One of a task's instructions as a chat message: the text as the chat holds it (the first with its brief), the text the server added, who sent it and when. A session's secret is never in it.",
+        "properties": {
+          "from": { "$ref": "#/components/schemas/MessageFrom" },
+          "text": { "type": "string" },
+          "added": { "type": "string", "description": "Text the server added to the message for the agent, kept apart from its own text." },
+          "sender": { "$ref": "#/components/schemas/Sender" },
+          "time": { "type": "integer" }
+        },
+        "required": ["from", "text", "time"],
+        "additionalProperties": false
+      },
       "TaskDetail": {
         "type": "object",
         "properties": {
@@ -541,6 +554,7 @@
           "doneBy": { "$ref": "#/components/schemas/DoneRule" },
           "openerMayAccept": { "type": "boolean" },
           "instructions": { "type": "array", "items": { "type": "string" }, "description": "The task's messages that say what to do, the first as its opener wrote it." },
+          "instructionMessages": { "type": "array", "items": { "$ref": "#/components/schemas/InstructionMessage" }, "description": "The same messages as the chat will show them once the task starts, one for each of instructions in the same order: who sent each and when. Absent from older servers." },
           "brief": { "type": "string", "description": "The project's brief file added to the first message for the agent, relative to the project." },
           "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ChainLink" }, "description": "The chain fixed when a project task was opened." },
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },

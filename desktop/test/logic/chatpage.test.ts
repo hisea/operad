@@ -9,6 +9,7 @@ import {
   formatMessageTime,
   formatTokens,
   formatTook,
+  instructionMessages,
   isBadFinding,
   isDiagram,
   isFindings,
@@ -17,12 +18,14 @@ import {
   replyStats,
   sameSenderRun,
   senderLabel,
+  speakerKindOf,
   speakerOf,
   splitMessageBrief,
   svgSource,
   withSent,
 } from "../../src/logic/chatpage";
-import { applyEvent, chatView } from "../../src/logic/chatstate";
+import type { Message } from "../../src/api/operad-api";
+import { applyEvent, chatView, type ChatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../fake";
 
 describe("the chat page's rows", () => {
@@ -265,5 +268,35 @@ describe("the transcript helpers", () => {
     expect(formatMessageTime(new Date(2026, 11, 18, 9, 5).getTime())).toBe("09:05");
     expect(formatMessageTime(new Date(2026, 11, 18, 14, 30).getTime())).toBe("14:30");
     expect(formatMessageTime(new Date(2026, 11, 18, 23, 59).getTime())).toBe("23:59");
+  });
+});
+
+describe("a queued task's instructions as the chat will show them", () => {
+  const detail = { instructions: ["do it"], createdAt: 5 };
+  const view = { owner: "p1", kind: "task" } as unknown as ChatView;
+
+  test("each carries its sender, its added text and its time as the server gave them", () => {
+    const messages = instructionMessages({
+      ...detail,
+      instructionMessages: [
+        { from: "person", text: "do it\n\n---\n\nbrief", added: "commit", sender: { type: "session", id: "lead" }, time: 9 },
+        { from: "person", text: "and this", time: 10 },
+      ],
+    });
+    expect(messages).toEqual([
+      { id: "instruction:0", from: "person", text: "do it\n\n---\n\nbrief", added: "commit", sender: { type: "session", id: "lead" }, attachments: [], time: 9 },
+      { id: "instruction:1", from: "person", text: "and this", attachments: [], time: 10 },
+    ]);
+    expect(speakerKindOf(messages[0] as Message)).toBe("session");
+    expect(speakerKindOf(messages[1] as Message)).toBe("person");
+  });
+
+  test("an older server does not say who wrote them: a session message without a name, never the person's", () => {
+    const [message] = instructionMessages(detail);
+    expect(message).toMatchObject({ id: "instruction:0", from: "person", text: "do it", time: 5 });
+    expect(speakerKindOf(message as Message)).toBe("session");
+    expect(senderLabel(message as Message, view, "Alpha")).toBeUndefined();
+    // A session that is known keeps its name.
+    expect(senderLabel({ ...(message as Message), sender: { type: "session", id: "lead" } }, view, "Alpha")).toBe("Alpha");
   });
 });
