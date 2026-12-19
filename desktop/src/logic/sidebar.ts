@@ -127,5 +127,5 @@ export function sidebarToggleLabel(closed: boolean): string {
 
 /** The accessible label of a rail item: its name, with the count when > 0. */
 export function railItemLabel(label: string, count?: number): string {
-  return count !== undefined && count > 0 ? `${label}, ${count}` : label;
+  return count !== undefined && count > 0 ? WORDS.joined([label, String(count)]) : label;
 }
