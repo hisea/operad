@@ -1954,3 +1954,13 @@ merge.
 | 261219-fucu-M5 | ios/native/nsh-tailnet/build.rs | disabled the cache archive lookup branch | tests/build_rs.rs > cache_archive_is_found_through_nsh_tailnet_cache_for_the_pinned_commit and cache_archive_is_found_under_home_when_the_environment_is_unset |
 | 261219-fucu-M6 | ios/native/nsh-tailnet/build.rs | changed the missing-archive warning's command back to build-libtailscale-ios.sh | tests/build_rs.rs > missing_archive_warns_with_the_package_command_and_links_nothing |
 | 261219-fucu-M7 | ios/native/nsh-tailnet/scripts/build-libtailscale.sh | dropped libtailscale-ios from the cache folder path | ios/native/nsh-tailnet/scripts/build-libtailscale.sh > builds from another cwd with an empty NSH_TAILNET_CACHE and reuses the cache |
+| 261219-bqpa-M1 | src/platform/process-group.ts | dropped the newline when flushing complete lines | a command's output log > a cut at 16 KB keeps the newline between two lines |
+| 261219-bqpa-M2 | src/platform/process-group.ts | made the one-second flush write nothing instead of the waiting complete lines | a command's output log > a waiting line is written after one second and no timer runs before output |
+| 261219-bqpa-M3 | src/platform/process-group.ts | left the flush timer armed when the command ended | a command's output log > a command that ends before the second clears its flush timer |
+| 261219-bqpa-M4 | src/platform/process-group.ts | armed another timer for a trailing partial line after flushing | a command's output log > a partial line waits without a timer until more is written |
+| 261219-bqpa-M5 | src/platform/process-group.ts | wrote each complete line as its own write | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M6 | src/platform/process-group.ts | stopped flushing complete lines at 16 KB while the command ran | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M7 | src/platform/process-group.ts | dropped output without a last newline at the end | a command's output log > the log is exactly what the command wrote with or without a last newline |
+| 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
+| 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
+| 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
