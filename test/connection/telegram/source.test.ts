@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cleanupTempRoots, waitUntil } from "../../support.ts";
+import { cleanupTempRoots } from "../../support.ts";
 import {
   TelegramSource,
   readOffset,
@@ -66,7 +66,7 @@ describe("reading updates", () => {
       wait: instant,
     });
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     await source.poll();
     expect(readOffset(w.home)).toBe(101);
     const chat = await w.chats.get("bot-default");
@@ -98,7 +98,7 @@ describe("reading updates", () => {
       log: (line) => logged.push(line),
     });
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     expect(waits).toEqual([100, 150]);
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain("update 101");
@@ -141,7 +141,7 @@ describe("reading updates", () => {
       log: (line) => logged.push(line),
     });
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     expect(waits).toEqual([100]);
     expect(logged).toEqual([]);
     expect(readOffset(w.home)).toBe(102);
@@ -164,7 +164,7 @@ describe("reading updates", () => {
       wait: instant,
     });
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     expect((await w.chats.get("bot-default"))?.messages[0]?.text).toBe("hello");
     w.close();
   });

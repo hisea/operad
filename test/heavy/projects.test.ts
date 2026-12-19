@@ -19,7 +19,7 @@ import {
   runProjectChecks,
   saveCheckRecord,
 } from "../../src/index.ts";
-import { cleanupTempRoots, tempRoot, waitForFile, waitUntil } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { hookTaskSaves } from "../fixtures/runner-world.ts";
 
 afterAll(cleanupTempRoots);
@@ -1470,15 +1470,9 @@ describe("projects rework fixes", () => {
       const second = projects.runMerge("b");
       await waitForFile(started);
       projects.tasks.reply("b", "later");
-      let failure: unknown;
-      try {
-        await waitUntil(() => existsSync(aborted), 3_000);
-      } catch (error) {
-        failure = error;
-      }
+      await waitForFile(aborted);
       writeFileSync(release, "go\n");
       const [a, b] = await Promise.all([first, second]);
-      if (failure !== undefined) throw failure;
       expect(a.state).toBe("done");
       expect(b.state).toBe("queued");
       expect(readFileSync(countFile, "utf8").trim()).toBe("2");

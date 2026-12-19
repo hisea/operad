@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanupTempRoots, waitUntil } from "../../support.ts";
+import { cleanupTempRoots } from "../../support.ts";
 import {
   ALBUM_QUIET_MS,
   downloadMedia,
@@ -107,7 +107,7 @@ describe("a file in a private message", () => {
     expect(api.getFileCalls.map((call) => call.fileId)).toEqual(["large"]);
     expect(api.downloadCalls.map((call) => call.filePath)).toEqual(["photos/large.jpg"]);
     expect(api.reactions).toHaveLength(1);
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     w.close();
   });
 

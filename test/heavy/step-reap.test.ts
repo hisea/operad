@@ -238,18 +238,22 @@ describe("what a step leaves behind", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const pidFile = join(root, "pid");
+    const childFile = join(root, "child-started");
+    const childCode = `require("node:fs").writeFileSync(${JSON.stringify(childFile)}, String(process.pid)); ${IDLE}`;
     const loop = spawn(
       "/bin/sh",
-      ["-c", `echo $$ > "${pidFile}"; while :; do "$0" -e "${IDLE}"; done`, process.execPath],
+      [
+        "-c",
+        `echo $$ > "${pidFile}"; while :; do "$0" -e ${JSON.stringify(childCode)}; done`,
+        process.execPath,
+      ],
       { env: { ...process.env, ...markerEnv(marker("run-dead", home)) }, stdio: "ignore" },
     );
     started.push(loop);
     await waitForFile(pidFile);
     const shell = checkedPid(loop.pid, "the shell loop process");
     // The loop must have started its first child before the sweep looks.
-    while (!Bun.spawnSync(["pgrep", "-P", String(shell)]).stdout.toString().trim()) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await waitForFile(childFile);
     await reapStale({ home, activeRunIds: [], log: () => undefined });
     await waitForGone(shell);
     expect(Bun.spawnSync(["pgrep", "-P", String(shell)]).stdout.toString().trim()).toBe("");

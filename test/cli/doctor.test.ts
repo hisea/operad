@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runDoctor, formatDoctorLine, type DoctorOptions } from "../../src/cli/doctor.ts";
 import { readHomeProjects } from "../../src/cli/home-projects.ts";
@@ -272,5 +272,67 @@ describe("doctor", () => {
   test("a line reads ok or FAIL, the check and the detail", () => {
     expect(formatDoctorLine({ ok: false, check: "port", detail: "taken" })).toBe("FAIL port: taken");
     expect(formatDoctorLine({ ok: true, check: "port", detail: "free" })).toBe("ok   port: free");
+  });
+});
+
+describe("doctor reads the task links without changing the store", () => {
+  test("a store at the previous schema stays byte-identical and keeps its version", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    openStore({ path }).close();
+    const { Database } = await import("bun:sqlite");
+    const database = new Database(path);
+    database.run("UPDATE schema_version SET version = 2 WHERE id = 1");
+    database.close();
+    const before = readFileSync(path);
+    const names = readdirSync(root).sort();
+    const found = await lines(root);
+    expect(found.get("tasks")).toMatchObject({ ok: true, detail: expect.stringContaining("the next serve moves it") });
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(readdirSync(root).sort()).toEqual(names);
+    const again = new Database(path, { readonly: true });
+    expect(again.query<{ version: number }, []>("SELECT version FROM schema_version").get()?.version).toBe(2);
+    again.close();
+  });
+
+  test("a missing store creates nothing", async () => {
+    const root = await tempRoot();
+    const found = await lines(root);
+    expect(found.get("tasks")).toMatchObject({ ok: true, detail: expect.stringContaining("none yet") });
+    expect(readdirSync(root)).not.toContain("store.sqlite");
+  });
+
+  test("a store locked by a running server is reported in one line and does not fail", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    openStore({ path }).close();
+    const { Database } = await import("bun:sqlite");
+    const holder = new Database(path);
+    holder.run("PRAGMA journal_mode = DELETE");
+    holder.run("BEGIN EXCLUSIVE");
+    try {
+      const found = await lines(root);
+      expect(found.get("tasks")).toMatchObject({ ok: true, detail: expect.stringContaining("task links cannot be read") });
+    } finally {
+      holder.run("ROLLBACK");
+      holder.close();
+    }
+  });
+
+  test("a server holding the store with a write open still reports", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    const held = openStore({ path });
+    const { Database } = await import("bun:sqlite");
+    const writer = new Database(path);
+    writer.run("BEGIN IMMEDIATE");
+    try {
+      const found = await lines(root);
+      expect(found.get("tasks")).toMatchObject({ ok: true, detail: "no open tasks" });
+    } finally {
+      writer.run("ROLLBACK");
+      writer.close();
+      held.close();
+    }
   });
 });

@@ -315,11 +315,13 @@ describe("process groups", () => {
     const root = await tempRoot();
     const sentinelFile = join(root, "sentinel.pid");
     const readyFile = join(root, "ready");
-    // The sentinel records its pid at once, then delays the trap and the
-    // announcement, so the stop below starts before `ready` can arrive.
+    const release = join(root, "release");
+    // The sentinel records its pid at once, then waits for the test to release
+    // it before installing the trap and announcing readiness, so the stop
+    // below starts before `ready` can arrive.
     const sentinelScript = [
       `echo $$ > '${sentinelFile}'`,
-      "sleep 0.3",
+      `while [ ! -f '${release}' ]; do sleep 0.01; done`,
       "trap ':' TERM",
       `touch '${readyFile}'`,
       "printf 'ready\\n' >&2",
@@ -353,8 +355,9 @@ describe("process groups", () => {
       },
     });
     // runLine is at its startup await now: the stop starts before the
-    // sentinel's delayed `ready`.
+    // sentinel is released to announce `ready`.
     controller.abort();
+    writeFileSync(release, "go");
 
     const outcome = await running;
     expect(outcome.cancelled).toBe(true);
