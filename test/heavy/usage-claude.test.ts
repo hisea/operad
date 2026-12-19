@@ -278,20 +278,26 @@ test("on Windows the reading starts claude in a job and its close ends that job"
     { platform: "win32", jobKernel: kernel, launcherPath: FAKE_LAUNCHER, warn: () => undefined },
     manualClock(),
   );
-  const pid = await waitForPid(pidFile);
-  expect(parseClaudeUsage(await session.askUsage())).toEqual({
-    plan: "max",
-    windows: [{ label: "5h", usedPercent: 5 }],
-  });
+  let pid: number | undefined;
   try {
+    pid = await waitForPid(pidFile);
+    expect(parseClaudeUsage(await session.askUsage())).toEqual({
+      plan: "max",
+      windows: [{ label: "5h", usedPercent: 5 }],
+    });
     await session.close();
     // The job is the handle: the close ended it rather than looking up a marker.
     expect([...kernel.jobs.values()].map(({ terminated, closed }) => ({ terminated, closed }))).toEqual([
       { terminated: true, closed: true },
     ]);
   } finally {
-    if (alive(pid)) process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
-    await waitForFile(doneFile);
+    await session.close();
+    if (pid !== undefined && alive(pid)) {
+      process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
+    }
+    if (pid !== undefined) {
+      await waitForFile(doneFile);
+      await waitForGone(pid);
+    }
   }
-  await waitForGone(pid);
 }, 20_000);

@@ -1,10 +1,12 @@
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
+  forgetJobTree,
+  killProcessGroup,
   reapStep,
   shellCandidates,
   spawnPty,
@@ -15,16 +17,37 @@ import {
   type Pty,
 } from "../../src/platform/index.ts";
 import { manualClock } from "../manual-clock.ts";
+import { alive, waitForGone } from "../support.ts";
 
 const directories: string[] = [];
 const started: Pty[] = [];
 
-afterAll(async () => {
-  for (const pty of started.splice(0)) {
-    await pty.hangUp();
-    await pty.exited;
-  }
+afterAll(() => {
   for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+afterEach(async () => {
+  for (const pty of started.splice(0)) {
+    const pid = pty.pid;
+    try {
+      killProcessGroup(pid, "SIGKILL");
+    } catch {
+      // The group already ended.
+    }
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // The launcher already ended.
+    }
+    try {
+      await pty.hangUp();
+    } catch {
+      // The terminal's table may be gone; the group was still stopped.
+    }
+    await pty.exited;
+    await waitForGone(pid);
+    if (!alive(pid)) forgetJobTree(pid);
+  }
 });
 
 const FAKE_LAUNCHER = fileURLToPath(

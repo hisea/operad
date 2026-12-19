@@ -7,6 +7,7 @@ import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agen
 import {
   alive,
   cleanupTempRoots,
+  endEnvCarriers,
   manualClock,
   runSession,
   tempRoot,
@@ -19,7 +20,9 @@ afterAll(cleanupTempRoots);
 
 const FAKE = fileURLToPath(new URL("./fake-codex-app-server.ts", import.meta.url));
 const restores: Array<() => void> = [];
-afterEach(() => {
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await endEnvCarriers("OPERAD_TEST_ROOT", root);
   while (restores.length > 0) restores.pop()?.();
 });
 
@@ -55,6 +58,8 @@ async function setup(
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
+  roots.push(root);
+  setEnv("OPERAD_TEST_ROOT", root);
   const record = join(root, "record.jsonl");
   const marker = join(root, "marker");
   const release = join(root, "release");

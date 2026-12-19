@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   CHECK_ALL_ENV,
   HEAVY_PARALLEL_ENV,
+  LEFTOVER_PROCESS_EXIT,
   LIGHT_PARALLEL_ENV,
   SERIAL_TEST_FILES,
   TEST_TIMEOUT_MS,
@@ -21,7 +22,7 @@ import {
   type TestStepRunner,
 } from "../../scripts/check.ts";
 import { isRealAgentTestFile } from "../../scripts/test-real.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -350,4 +351,83 @@ describe("the test runner", () => {
       expect(readFileSync(join(directory, "seen"), "utf8")).toBe("yes");
     }
   });
+});
+
+describe("the run's leftover processes", () => {
+  test("a real test file that leaves a detached child fails naming its command and test file", async () => {
+    const root = await tempRoot();
+    const pidFile = join(root, "leftover.pid");
+    const path = join(root, "test", "leaves.test.ts");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(
+      path,
+      [
+        'import { test } from "bun:test";',
+        'import { spawn } from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'test("leaves a child", () => {',
+        `  const child = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore", env: process.env });`,
+        "  child.unref();",
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const errors: string[] = [];
+    const written: string[] = [];
+    try {
+      const result = await runTests({
+        cwd: root,
+        env: { PATH: process.env.PATH ?? "" },
+        write: (text) => {
+          written.push(text);
+        },
+        writeError: (text) => {
+          errors.push(text);
+        },
+      });
+      await waitForFile(pidFile);
+      const pid = checkedPid(readFileSync(pidFile, "utf8").trim(), "the leftover pid");
+      expect(result.exitCode).toBe(LEFTOVER_PROCESS_EXIT);
+      const text = errors.join("");
+      expect(text).toContain(`${pid} `);
+      expect(text).toContain("setInterval");
+      expect(text).toContain("test/leaves.test.ts");
+      await waitForGone(pid);
+      expect(written.join("")).toContain("(pass) leaves a child");
+    } finally {
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, "utf8").trim());
+        if (Number.isInteger(pid) && pid > 1) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        }
+      }
+    }
+  });
+});
+
+test("a missing working folder fails the test runner with one line and starts no step", async () => {
+  const root = await tempRoot();
+  const missing = join(root, "missing");
+  let ran = false;
+  const errors: string[] = [];
+  const result = await runTests({
+    cwd: missing,
+    env: {},
+    runStep: async () => {
+      ran = true;
+      return { exitCode: 0, output: "" };
+    },
+    write: () => undefined,
+    writeError: (text) => {
+      errors.push(text);
+    },
+  });
+  expect(result.exitCode).toBe(2);
+  expect(ran).toBe(false);
+  expect(errors).toEqual([`check: the working folder does not exist: ${missing}\n`]);
 });

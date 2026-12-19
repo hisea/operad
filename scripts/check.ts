@@ -28,6 +28,7 @@
  *   timed out while other task checks also ran.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -35,17 +36,31 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
-  readdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readProcessTable, StepTracker, type ProcessRow } from "../src/platform/index.ts";
+import { createProcessWatch } from "../src/platform/process-watch.ts";
+import {
+  CHECK_RUN_ENV,
+  CHECK_TEST_FILE_ENV,
+  LEFTOVER_PROCESS_EXIT,
+} from "./check-env.ts";
 import {
   REAL_TEST_COMMAND,
   REAL_TEST_SKIP_REASON,
   isRealAgentTestFile,
 } from "./test-real.ts";
+
+export {
+  CHECK_RUN_ENV,
+  CHECK_TEST_FILE_ENV,
+  LEFTOVER_PROCESS_EXIT,
+} from "./check-env.ts";
 
 export type Part = "documents" | "desktop" | "phone" | "server";
 
@@ -475,6 +490,205 @@ function stringEnv(
   return out;
 }
 
+/** Why `cwd` cannot run a check, or undefined while it is a folder. */
+export function workingFolderProblem(cwd: string): string | undefined {
+  if (cwd.length === 0) return "the working folder cannot be read";
+  try {
+    return statSync(cwd).isDirectory()
+      ? undefined
+      : `the working folder is not a folder: ${cwd}`;
+  } catch {
+    return `the working folder does not exist: ${cwd}`;
+  }
+}
+
+interface EnvCarry {
+  readonly testFile: string | undefined;
+}
+
+function parseEnvEntry(environ: string, name: string): string | undefined {
+  for (const entry of environ.split("\0")) {
+    if (entry.startsWith(`${name}=`)) return entry.slice(name.length + 1);
+  }
+  return undefined;
+}
+
+function lastEnvValue(text: string, name: string): string | undefined {
+  let found: string | undefined;
+  const pattern = new RegExp(`(?:^|\\s)${name}=(\\S+)`, "g");
+  for (const match of text.matchAll(pattern)) found = match[1];
+  return found;
+}
+
+async function envCarriers(runId: string): Promise<Map<number, EnvCarry>> {
+  const found = new Map<number, EnvCarry>();
+  if (existsSync("/proc/self/environ")) {
+    let names: string[];
+    try {
+      names = readdirSync("/proc");
+    } catch {
+      return found;
+    }
+    for (const name of names) {
+      if (!/^\d+$/.test(name)) continue;
+      const pid = Number(name);
+      if (pid === process.pid) continue;
+      let environ: string;
+      try {
+        environ = await Bun.file(`/proc/${name}/environ`).text();
+      } catch {
+        continue;
+      }
+      if (parseEnvEntry(environ, CHECK_RUN_ENV) !== runId) continue;
+      found.set(pid, { testFile: parseEnvEntry(environ, CHECK_TEST_FILE_ENV) });
+    }
+    return found;
+  }
+  const uid = String(process.getuid?.() ?? "");
+  const who = uid === "" ? ["-x"] : ["-U", uid];
+  const listing = Bun.spawnSync(["ps", ...who, "-ww", "-E", "-o", "pid=,command="], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    env: { ...process.env, TZ: "UTC", LC_ALL: "C" },
+  });
+  const helperPid = listing.pid;
+  for (const line of listing.stdout.toString().split("\n")) {
+    const match = /^\s*(\d+)\s(.*)$/.exec(line);
+    if (match === null || match[1] === undefined || match[2] === undefined) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || pid === helperPid) continue;
+    const command = match[2];
+    if (lastEnvValue(command, CHECK_RUN_ENV) !== runId) continue;
+    found.set(pid, { testFile: lastEnvValue(command, CHECK_TEST_FILE_ENV) });
+  }
+  return found;
+}
+
+/** One live process a run started that is still alive. */
+export interface LeftoverProcess {
+  readonly pid: number;
+  readonly startSec: number;
+  readonly command: string;
+  readonly testFile?: string | undefined;
+}
+
+function protectedPids(rows: readonly ProcessRow[]): Set<number> {
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const kept = new Set<number>([process.pid, process.ppid]);
+  let at = byPid.get(process.pid)?.ppid;
+  while (at !== undefined && at > 1 && !kept.has(at)) {
+    kept.add(at);
+    at = byPid.get(at)?.ppid;
+  }
+  return kept;
+}
+
+/**
+ * Follows the processes one run of the check started and proves which are its
+ * own: its unique environment token, and the process trees and groups of the
+ * children it started, which also covers Apple shells whose environment macOS
+ * withholds. It never matches a process by name.
+ */
+export class RunProcessGuard {
+  readonly runId: string;
+  private readonly tracker: StepTracker;
+  private finished = false;
+  private sawChild = false;
+
+  constructor(runId: string = randomUUID()) {
+    this.runId = runId;
+    this.tracker = new StepTracker({ watcher: createProcessWatch() });
+    this.tracker.start();
+  }
+
+  /** Follows one child this run started. */
+  track(pid: number | undefined): void {
+    if (pid === undefined || !Number.isInteger(pid) || pid <= 1) return;
+    this.sawChild = true;
+    this.tracker.addRoot(pid);
+    void this.tracker.poll();
+  }
+
+  /** True once this run started a child. */
+  get started(): boolean {
+    return this.sawChild;
+  }
+
+  /** The live processes this run can prove it started. */
+  async findLeftovers(): Promise<readonly LeftoverProcess[]> {
+    this.tracker.tick();
+    await this.tracker.poll();
+    const rows = await readProcessTable();
+    const carriers = await envCarriers(this.runId);
+    const protectedSet = protectedPids(rows);
+    const byPid = new Map(rows.map((row) => [row.pid, row]));
+    const testFileOf = (pid: number): string | undefined => {
+      let at = byPid.get(pid);
+      const seen = new Set<number>();
+      while (at !== undefined && at.pid > 1 && !seen.has(at.pid)) {
+        seen.add(at.pid);
+        const carried = carriers.get(at.pid)?.testFile;
+        if (carried !== undefined) return carried;
+        at = byPid.get(at.ppid);
+      }
+      return carriers.get(pid)?.testFile;
+    };
+    const found: LeftoverProcess[] = [];
+    for (const row of rows) {
+      if (row.pid <= 1 || protectedSet.has(row.pid)) continue;
+      const carried = carriers.has(row.pid);
+      const tracked = this.tracker.has(row);
+      if (!carried && !tracked) continue;
+      const testFile = testFileOf(row.pid);
+      found.push({
+        pid: row.pid,
+        startSec: row.startSec,
+        command: row.command,
+        ...(testFile === undefined ? {} : { testFile }),
+      });
+    }
+    return found.sort((left, right) => left.pid - right.pid);
+  }
+
+  /** Ends every process this run can prove it started, and returns them. */
+  async reapLeftovers(): Promise<readonly LeftoverProcess[]> {
+    const all = new Map<string, LeftoverProcess>();
+    for (let round = 0; round < 3; round += 1) {
+      const found = await this.findLeftovers();
+      if (found.length === 0) break;
+      for (const one of found) all.set(`${one.pid}@${one.startSec}`, one);
+      for (const one of found) {
+        try {
+          process.kill(one.pid, "SIGKILL");
+        } catch {
+          // It ended after the listing.
+        }
+      }
+      const deadline = performance.now() + 2000;
+      for (;;) {
+        const left = await this.findLeftovers();
+        if (left.length === 0) break;
+        if (performance.now() >= deadline) break;
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 10));
+      }
+    }
+    return [...all.values()].sort((left, right) => left.pid - right.pid);
+  }
+
+  finish(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.tracker.stop();
+    this.tracker.finish();
+  }
+}
+
+function leftoverLine(one: LeftoverProcess): string {
+  const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
+  return `check: process still running after the run: ${one.pid} ${one.command}${where}`;
+}
+
 export interface TestTime {
   readonly file: string;
   readonly name: string;
@@ -531,6 +745,7 @@ export async function runShell(
   command: string,
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
+  guard?: RunProcessGuard | undefined,
 ): Promise<number> {
   const child = Bun.spawn(["bash", "-c", command], {
     cwd,
@@ -539,6 +754,7 @@ export async function runShell(
     stdout: "inherit",
     stderr: "inherit",
   });
+  guard?.track(child.pid);
   return await child.exited;
 }
 
@@ -561,6 +777,8 @@ export interface TestStep {
 export interface TestStepContext {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Follows the worker process this step starts, so the run's guard owns it. */
+  readonly guard?: RunProcessGuard | undefined;
 }
 
 export interface TestStepOutcome {
@@ -651,6 +869,7 @@ async function spawnTestStep(
       stdout: fd,
       stderr: fd,
     });
+    context.guard?.track(child.pid);
     exitCode = await child.exited;
   } finally {
     closeSync(fd);
@@ -782,6 +1001,11 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const write = options.write ?? ((text: string) => void process.stdout.write(text));
   const writeError =
     options.writeError ?? ((text: string) => void process.stderr.write(text));
+  const folderProblem = workingFolderProblem(options.cwd);
+  if (folderProblem !== undefined) {
+    writeError(`check: ${folderProblem}\n`);
+    return { exitCode: 2, tests: [] };
+  }
   const lightParallel = parsePositiveCount(
     env,
     LIGHT_PARALLEL_ENV,
@@ -800,6 +1024,8 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const scratch = mkdtempSync(join(tmpdir(), "operad-test-run-"));
   const testsRoot = join(scratch, "files");
   mkdirSync(testsRoot, { recursive: true });
+  const runId = randomUUID();
+  const guard = new RunProcessGuard(runId);
   try {
     const serial = new Set(SERIAL_TEST_FILES);
     const light: string[] = [];
@@ -816,8 +1042,9 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       ...env,
       TMPDIR: scratch,
       RUN_TESTS_TMPDIR_ROOT: testsRoot,
+      [CHECK_RUN_ENV]: runId,
     };
-    const context: TestStepContext = { cwd: options.cwd, env: childEnv };
+    const context: TestStepContext = { cwd: options.cwd, env: childEnv, guard };
     const run = options.runStep ?? spawnTestStep;
     const lightStep =
       light.length === 0
@@ -860,8 +1087,18 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       for (const line of leftovers.lines) writeError(`${line}\n`);
       exitCode = 70;
     }
+    const stillRunning = await guard.reapLeftovers();
+    if (stillRunning.length > 0) {
+      for (const one of stillRunning) writeError(`${leftoverLine(one)}\n`);
+      writeError(
+        `check: this run left ${stillRunning.length} ${stillRunning.length === 1 ? "process" : "processes"} alive; stopped them\n`,
+      );
+      exitCode = LEFTOVER_PROCESS_EXIT;
+    }
     return { exitCode, tests };
   } finally {
+    await guard.reapLeftovers();
+    guard.finish();
     removeScratch(reports);
     removeScratch(scratch);
   }
@@ -907,33 +1144,88 @@ export interface RunResult {
 export async function runCheck(options: RunOptions): Promise<RunResult> {
   const started = performance.now();
   const env = options.env ?? process.env;
-  const plan = decideCheck(options);
   const log = options.log ?? ((line: string) => {
     console.log(line);
   });
+  const folderProblem = workingFolderProblem(options.cwd);
+  if (folderProblem !== undefined) {
+    log(`check: ${folderProblem}`);
+    return {
+      plan: {
+        counts: emptyCounts(),
+        parts: [],
+        shared: false,
+        sharedFiles: [],
+        changedFiles: [],
+        all: false,
+        commands: [],
+        skipped: [],
+      },
+      commandsRun: [],
+      exitCode: 2,
+      totalMs: performance.now() - started,
+    };
+  }
+  const runId = randomUUID();
+  const runEnv: Readonly<Record<string, string | undefined>> = {
+    ...env,
+    [CHECK_RUN_ENV]: runId,
+  };
+  const plan = decideCheck(options);
   for (const line of formatPlan(plan)) log(line);
   const run = options.run;
+  const guard = new RunProcessGuard(runId);
   const commandsRun: string[] = [];
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
   let exitCode = 0;
-  for (const planned of plan.commands) {
-    log(`check: $ ${planned.command}`);
-    commandsRun.push(planned.command);
-    let code: number;
-    if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
-      const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, env);
-      serverTests = suite.tests;
-      code = suite.exitCode;
-    } else {
-      code = await (run ?? runShell)(planned.command, options.cwd, env);
+  try {
+    for (const planned of plan.commands) {
+      const missing = workingFolderProblem(options.cwd);
+      if (missing !== undefined) {
+        log(`check: ${missing}`);
+        exitCode = 2;
+        failedCommand = planned.command;
+        break;
+      }
+      log(`check: $ ${planned.command}`);
+      commandsRun.push(planned.command);
+      let code: number;
+      try {
+        if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
+          const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
+          serverTests = suite.tests;
+          code = suite.exitCode;
+        } else {
+          code = await (run ?? runShell)(planned.command, options.cwd, runEnv, guard);
+        }
+      } catch (error) {
+        const after = workingFolderProblem(options.cwd);
+        if (after === undefined) throw error;
+        log(`check: ${after}`);
+        exitCode = 2;
+        failedCommand = planned.command;
+        break;
+      }
+      if (code !== 0) {
+        exitCode = code;
+        failedCommand = planned.command;
+        log(`check: failed: ${planned.command} (exit ${code})`);
+        break;
+      }
     }
-    if (code !== 0) {
-      exitCode = code;
-      failedCommand = planned.command;
-      log(`check: failed: ${planned.command} (exit ${code})`);
-      break;
+    const stillRunning = await guard.reapLeftovers();
+    if (stillRunning.length > 0) {
+      for (const one of stillRunning) log(leftoverLine(one));
+      log(
+        `check: this run left ${stillRunning.length} ${stillRunning.length === 1 ? "process" : "processes"} alive; stopped them`,
+      );
+      exitCode = LEFTOVER_PROCESS_EXIT;
+      failedCommand = failedCommand ?? "processes started by this run";
     }
+  } finally {
+    await guard.reapLeftovers();
+    guard.finish();
   }
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {
@@ -952,7 +1244,13 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
 }
 
 async function main(): Promise<void> {
-  const result = await runCheck({ cwd: process.cwd(), env: process.env });
+  let cwd = "";
+  try {
+    cwd = process.cwd();
+  } catch {
+    cwd = "";
+  }
+  const result = await runCheck({ cwd, env: process.env });
   process.exitCode = result.exitCode;
 }
 

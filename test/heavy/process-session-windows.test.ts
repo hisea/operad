@@ -43,12 +43,24 @@ class FakeKernel implements JobKernel {
     if (found !== undefined) found.closed = true;
   }
 
-  isProcessLive(_pid: number): boolean {
-    return false;
+  isProcessLive(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
+    try {
+      process.kill(valid, 0);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
-  taskkillTree(_pid: number): boolean {
-    return false;
+  taskkillTree(pid: number): boolean {
+    const valid = checkedPid(pid, "the fake kernel pid");
+    try {
+      process.kill(valid, "SIGKILL");
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -86,16 +98,21 @@ describe("the Windows worker process path", () => {
       warn: () => undefined,
     });
     const running = runCollect(session);
-    await waitForFile(`${marker}.started`);
-    expect(kernel.jobs.size).toBe(1);
-    const job = [...kernel.jobs.values()][0];
-    expect(job?.terminated).toBe(false);
-    await session.stop();
-    const { end } = await running;
-    expect(readFileSync(marker, "utf8")).toBe("cleaned");
-    expect(end).toMatchObject({ type: "end", reason: "cancelled", sessionId: "win-session" });
-    expect(job?.terminated).toBe(true);
-    expect(job?.closed).toBe(true);
+    try {
+      await waitForFile(`${marker}.started`);
+      expect(kernel.jobs.size).toBe(1);
+      const job = [...kernel.jobs.values()][0];
+      expect(job?.terminated).toBe(false);
+      await session.stop();
+      const { end } = await running;
+      expect(readFileSync(marker, "utf8")).toBe("cleaned");
+      expect(end).toMatchObject({ type: "end", reason: "cancelled", sessionId: "win-session" });
+      expect(job?.terminated).toBe(true);
+      expect(job?.closed).toBe(true);
+    } finally {
+      await session.stop();
+      await running;
+    }
   }, 20_000);
 
   test("logs the launcher fallback notice when no warn callback is given", async () => {
@@ -116,9 +133,13 @@ describe("the Windows worker process path", () => {
         jobKernel: kernel,
         launcherPath: FAKE_LAUNCHER,
       });
-      const { end } = await runCollect(session);
-      expect(end.reason).toBe("done");
-      expect(messages).toContain(WINDOWS_NO_JOB_NOTICE);
+      try {
+        const { end } = await runCollect(session);
+        expect(end.reason).toBe("done");
+        expect(messages).toContain(WINDOWS_NO_JOB_NOTICE);
+      } finally {
+        await session.stop();
+      }
     } finally {
       console.error = previous;
     }
@@ -139,9 +160,10 @@ describe("the Windows worker process path", () => {
       warn: () => undefined,
     });
     const running = runCollect(session);
-    const workerPid = await waitForPid(marker);
+    let workerPid: number | undefined;
     const job = [...kernel.jobs.values()][0];
     try {
+      workerPid = await waitForPid(marker);
       const stopping = session.stop();
       // The stop line was sent, but the job is not ended before the grace passes.
       expect(job?.terminated).toBe(false);
@@ -151,10 +173,14 @@ describe("the Windows worker process path", () => {
       expect(job?.terminated).toBe(true);
       expect(job?.closed).toBe(true);
     } finally {
-      try {
-        process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
-      } catch {
-        // Already gone.
+      await session.stop();
+      await running;
+      if (workerPid !== undefined) {
+        try {
+          process.kill(checkedPid(workerPid, "the worker pid"), "SIGKILL");
+        } catch {
+          // Already gone.
+        }
       }
     }
   }, 20_000);
