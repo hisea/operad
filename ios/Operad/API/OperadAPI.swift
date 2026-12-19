@@ -504,6 +504,20 @@ public enum MessageItem: Codable, Sendable, Equatable {
     }
 }
 
+/// How much of the model's context a chat has used, as its agent last reported it. Present
+/// only when both numbers are known; the chat's is that of its latest agent reply.
+public struct Context: Codable, Sendable, Equatable {
+    /// Tokens of context used.
+    public var used: Int
+    /// The model's context window in tokens.
+    public var window: Int
+
+    public init(used: Int, window: Int) {
+        self.used = used
+        self.window = window
+    }
+}
+
 public struct Message: Codable, Sendable, Equatable {
     public var id: String
     public var from: MessageFrom
@@ -520,6 +534,7 @@ public struct Message: Codable, Sendable, Equatable {
     /// The input and output tokens an agent's reply used, as its agent reported them. Absent when
     /// the agent reported none.
     public var tokens: Int?
+    public var context: Context?
     /// The agent reply's steps in order, between its pieces of text. Absent on old messages and
     /// messages without steps.
     public var items: [MessageItem]?
@@ -527,7 +542,7 @@ public struct Message: Codable, Sendable, Equatable {
     public var itemsOmitted: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -537,6 +552,7 @@ public struct Message: Codable, Sendable, Equatable {
         self.failed = failed
         self.tookMs = tookMs
         self.tokens = tokens
+        self.context = context
         self.items = items
         self.itemsOmitted = itemsOmitted
         self.time = time
@@ -607,6 +623,7 @@ public struct Chat: Codable, Sendable, Equatable {
     public var owner: String
     public var agent: String?
     public var model: String?
+    public var context: Context?
     public var messages: [Message]
     public var questions: [Question]
     public var answered: [AnsweredQuestion]
@@ -615,12 +632,13 @@ public struct Chat: Codable, Sendable, Equatable {
     /// read.
     public var lastEventId: String
 
-    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], task: TaskSummary? = nil, lastEventId: String) {
+    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], task: TaskSummary? = nil, lastEventId: String) {
         self.id = id
         self.kind = kind
         self.owner = owner
         self.agent = agent
         self.model = model
+        self.context = context
         self.messages = messages
         self.questions = questions
         self.answered = answered

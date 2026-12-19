@@ -13,7 +13,7 @@ import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import type { InputRef, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
+import type { Context, Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
   agentMark,
   chatFootKind,
@@ -37,7 +37,8 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { checkDuration, visibleCheck } from "../src/logic/steps";
+import { checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -520,6 +521,8 @@ function MessageRow(props: {
  */
 function ChatFoot(props: {
   readonly agent?: string;
+  readonly model?: string;
+  readonly context?: Context;
   readonly draft: () => string;
   readonly onChange: (value: string) => void;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -554,7 +557,13 @@ function ChatFoot(props: {
             onSubmit={props.onSend}
             class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          <View class="mt-2 flex-row items-center gap-2">
+          <View class="mt-3 flex-row items-center gap-1">
+            {shortModel(props.model) === "" ? null : (
+              <Text testID="model-name" class="mr-1.5 text-[13px] text-weak">
+                {shortModel(props.model)}
+              </Text>
+            )}
+            <ContextRing context={props.context} />
             <View class="flex-1" />
             {() => {
               const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
@@ -568,6 +577,28 @@ function ChatFoot(props: {
         }}
       </View>
     </View>
+  );
+}
+
+/**
+ * How much of the model's context is used: a 14px ring, `faint` with the used
+ * share over it in `weak`, in `warn` when nearly used up. Its tooltip and its
+ * accessible name say "Context used" and the percentage. Without numbers
+ * there is no ring at all.
+ */
+function ContextRing(props: { readonly context: Context | undefined }) {
+  const ring = contextRing(props.context);
+  if (ring === undefined) return null;
+  const colors = ringTokens(ring);
+  return (
+    <Image
+      testID="context-ring"
+      role="image"
+      accessibilityLabel={ring.label}
+      tooltip={<Text class="text-xs text-ink">{ring.label}</Text>}
+      src={contextRingSource(ring.fraction, token(colors.track), token(colors.arc))}
+      class="size-3.5"
+    />
   );
 }
 
@@ -975,6 +1006,8 @@ export function ChatPage(props: ChatPageProps) {
         return (
           <ChatFoot
             {...(now.agent === undefined ? {} : { agent: now.agent })}
+            {...(now.model === undefined ? {} : { model: now.model })}
+            {...(now.context === undefined ? {} : { context: now.context })}
             draft={draft}
             onChange={(value) => draft.set(value)}
             onCompositionChange={(state) => composing.set(state)}

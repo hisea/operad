@@ -2,6 +2,7 @@ import {
   readEvents,
   type AnsweredQuestion,
   type Chat,
+  type Context,
   type ChatEvent,
   type Message,
   type OperadClient,
@@ -28,6 +29,8 @@ export interface ChatView {
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
+  /** How much of the model's context is used, when the agent said both numbers: the latest agent reply's. */
+  readonly context?: Context;
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly ended: readonly EndedQuestion[];
@@ -54,6 +57,7 @@ export function chatView(chat: Chat): ChatView {
     owner: chat.owner,
     ...(chat.agent === undefined ? {} : { agent: chat.agent }),
     ...(chat.model === undefined ? {} : { model: chat.model }),
+    ...(chat.context === undefined ? {} : { context: chat.context }),
     messages: chat.messages,
     questions: chat.questions,
     ended: chat.answered.map((answered) => {
@@ -74,8 +78,12 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
   switch (data.type) {
     case "message": {
       const known = next.messages.some((message) => message.id === data.message.id);
+      // An agent's reply brings its own numbers, or none: an older reply's are never kept beside it.
+      const reply = data.message.from === "agent" && !known;
+      const { context: _older, ...withoutContext } = next;
       return {
-        ...next,
+        ...(reply ? withoutContext : next),
+        ...(reply && data.message.context !== undefined ? { context: data.message.context } : {}),
         messages: known ? next.messages : [...next.messages, data.message],
         // The agent's message replaces its reply so far, and the steps it brings replace those sent.
         output: data.message.from === "agent" ? "" : next.output,
