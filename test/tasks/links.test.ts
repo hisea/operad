@@ -46,10 +46,12 @@ const SETTINGS: ProjectSettings = {
 async function setup(settings: ProjectSettings = SETTINGS): Promise<{
   tasks: Tasks;
   store: ReturnType<typeof openStore>;
+  home: string;
   setNow(value: number): void;
   reopen(): Tasks;
 }> {
-  const store = openStore({ path: join(await tempRoot(), "links.sqlite") });
+  const home = await tempRoot();
+  const store = openStore({ path: join(home, "store.sqlite") });
   let next = 1;
   let now = 1_000;
   const make = (): Tasks =>
@@ -67,6 +69,7 @@ async function setup(settings: ProjectSettings = SETTINGS): Promise<{
   return {
     tasks,
     store,
+    home,
     setNow(value: number) {
       now = value;
     },
@@ -238,6 +241,36 @@ async function countTaskFacts(store: ReturnType<typeof openStore>, after: number
     if (fact.object?.type === TASK_OBJECT_TYPE) count += 1;
   }
   return count;
+}
+
+function stripChainAndLinks(
+  store: ReturnType<typeof openStore>,
+  id: string,
+): void {
+  const stored = store.get(TASK_OBJECT_TYPE, id);
+  if (stored === undefined) throw new Error(`task ${id} was not stored`);
+  const { chain: _chain, links: _links, ...data } = stored.data;
+  store.put(TASK_OBJECT_TYPE, id, data, "test:old-working-record");
+}
+
+async function tasksDoctorLine(home: string) {
+  const lines = await runDoctor({
+    home,
+    port: 8766,
+    service: { platform: "linux", label: "l", program: ["bun", "x"], home, port: 8766, path: "" },
+    host: {
+      platform: "linux",
+      uid: 1,
+      userHome: "/nowhere",
+      run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
+      write: () => undefined,
+      remove: () => undefined,
+      exists: () => false,
+    },
+    path: "",
+    portFree: () => Promise.resolve(true),
+  });
+  return lines.find((line) => line.check === "tasks");
 }
 
 describe("links record what each step ran", () => {
@@ -674,6 +707,115 @@ describe("a killed server and the links it stored", () => {
       await fresh.runner.stop();
       fresh.store.close();
     }
+  });
+});
+
+
+async function expectOldTaskQuiet(task: Task, home: string): Promise<void> {
+  expect(linkProblem(task)).toBeUndefined();
+  const line = await tasksDoctorLine(home);
+  expect(line?.ok, line?.detail).toBe(true);
+}
+
+describe("a task stored before chains and links", () => {
+  test("a working old record at work runs to its end, with doctor and the check quiet", async () => {
+    const { tasks, store, home, reopen } = await setup();
+    const opened = openWork(tasks, "old-work");
+    tasks.start(opened.id);
+    stripChainAndLinks(store, opened.id);
+    const raw = must(tasks.get(opened.id));
+    expect(raw.chain).toBeUndefined();
+    expect(raw.links).toBeUndefined();
+    await expectOldTaskQuiet(raw, home);
+
+    let again = reopen();
+    let task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "working", step: "work" });
+    expect(task.chain).toBeUndefined();
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.finishWork(opened.id, { commit: "c1" });
+    task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "working", step: "check" });
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.checkPassed(opened.id);
+    task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.accept(opened.id, "person");
+    task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "working", step: "merge" });
+    await expectOldTaskQuiet(task, home);
+
+    again.completeMerge(opened.id);
+    task = must(again.get(opened.id));
+    expect(task.state).toBe("done");
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+  });
+
+  test("a working old record at check runs to its end, with doctor and the check quiet", async () => {
+    const { tasks, store, home, reopen } = await setup();
+    const opened = openWork(tasks, "old-check");
+    tasks.start(opened.id);
+    tasks.finishWork(opened.id, { commit: "c1" });
+    stripChainAndLinks(store, opened.id);
+    await expectOldTaskQuiet(must(tasks.get(opened.id)), home);
+
+    let again = reopen();
+    let task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "working", step: "check" });
+    expect(task.chain).toBeUndefined();
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.checkPassed(opened.id);
+    task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.accept(opened.id, "person");
+    await expectOldTaskQuiet(must(again.get(opened.id)), home);
+    again.completeMerge(opened.id);
+    expect(must(again.get(opened.id)).state).toBe("done");
+    await expectOldTaskQuiet(must(again.get(opened.id)), home);
+  });
+
+  test("a working old record at review runs to its end, with doctor and the check quiet", async () => {
+    const { tasks, store, home, reopen } = await setup();
+    const opened = openWork(tasks, "old-review");
+    tasks.start(opened.id);
+    tasks.finishWork(opened.id, { commit: "c1" });
+    tasks.checkPassed(opened.id);
+    openReview(tasks, opened.id, "old-review-task", "c1");
+    tasks.reviewStarted(opened.id, "old-review-task");
+    stripChainAndLinks(store, opened.id);
+    await expectOldTaskQuiet(must(tasks.get(opened.id)), home);
+
+    const again = reopen();
+    let task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "working", step: "review" });
+    expect(task.chain).toBeUndefined();
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.reviewWait(opened.id, "review is clean");
+    task = must(again.get(opened.id));
+    expect(task).toMatchObject({ state: "pending", reason: "review is clean" });
+    expect(task.links).toBeUndefined();
+    await expectOldTaskQuiet(task, home);
+
+    again.accept(opened.id, "person");
+    await expectOldTaskQuiet(must(again.get(opened.id)), home);
+    again.completeMerge(opened.id);
+    expect(must(again.get(opened.id)).state).toBe("done");
+    await expectOldTaskQuiet(must(again.get(opened.id)), home);
   });
 });
 

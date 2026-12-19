@@ -42,9 +42,9 @@ export function taskLinks(task: Task): readonly TaskLink[] {
   return task.links ?? [];
 }
 
-/** Bot tasks and review tasks have no chain, so they record no links. */
+/** Only a project chain task has links; bot, review and pre-chain records do not. */
 export function hasTaskLinks(task: Task): boolean {
-  return task.owner.type === "project" && task.review === undefined;
+  return task.owner.type === "project" && task.review === undefined && task.chain !== undefined;
 }
 
 /** The chain used to read a task's links: its stored chain, or the default steps. */
