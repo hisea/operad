@@ -113,16 +113,18 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | <1s | 不到 1 秒 | new |
 | 86k tokens (86k) | 86k Token |  |
 | 1 token (1) | 1 Token |  |
-| Not current | 不是最新 |  |
+| Not current: grok is not logged in (a reason) | 不是最新：grok is not logged in | new |
 | no numbers yet | 还没有数据 |  |
+| Inbox (3) (3) | 收件箱（3） | new |
 | Terminal | 终端 |  |
 | New terminal | 新建终端 |  |
 | Command | 命令 |  |
 | Login shell | 登录 shell |  |
 | Home folder | 主目录 |  |
 | Close terminal | 关闭终端 |  |
-| ended | 已结束 |  |
-| exit code | 退出码 |  |
+| ended (no exit code) | 已结束 | new |
+| ended (exit code 1) (exit code 1) | 已结束（退出码 1） | new |
+| Close terminal main (main) | 关闭终端 main | new |
 | Light | 浅色 |  |
 | Dark | 深色 |  |
 | Paper | 纸张 |  |
@@ -132,6 +134,9 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Run `operad pair` on the computer with the server, then paste its link here. | 在运行服务器的电脑上执行 `operad pair`，然后把链接粘贴到这里。 |  |
 | Cancel | 取消 |  |
 | Back | 返回 |  |
+| Back: Inbox (Inbox) | 返回：收件箱 | new |
+| Working, in review (two parts) | 工作中，审查中 | new |
+| Checks failed | 检查失败 | new |
 | A closed task cannot be opened again. | 关闭的任务不能再打开。 |  |
 | critical | 严重 |  |
 | major | 重要 |  |
