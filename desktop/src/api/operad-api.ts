@@ -491,6 +491,29 @@ export interface AgentSettingsList {
   readonly agents: readonly AgentSetting[];
 }
 
+/** The tailnet node's state: stopped, needs login or running. */
+export type TailnetState = "stopped" | "needs login" | "running";
+
+/** The tailnet node's setting and state. */
+export interface TailnetStatus {
+  /** Whether the tailnet node is on. */
+  readonly enabled: boolean;
+  readonly state: TailnetState;
+  /** The login link while the node waits for a login; only in this answer and the inbox item. */
+  readonly loginUrl?: string;
+  /** The node's hostname while it runs. */
+  readonly hostname?: string;
+  /** The node's tailnet address while it runs. */
+  readonly address?: string;
+  /** Why the node cannot run, in one line. */
+  readonly note?: string;
+}
+
+export interface SetTailnetEnabled {
+  /** Whether the tailnet node runs. */
+  readonly enabled: boolean;
+}
+
 export interface UsageWindow {
   readonly label: string;
   readonly group?: string;
@@ -687,6 +710,11 @@ export interface OperadClient {
    * the request comes straight from the computer the server runs on.
    */
   listTerminals(signal?: AbortSignal): Promise<TerminalList>;
+  /**
+   * Log the tailnet node out and forget its identity, then turn it off. A change that came
+   * through the tailnet is refused.
+   */
+  logOutTailnet(signal?: AbortSignal): Promise<TailnetStatus>;
   /** Move to front: put the task before the other queued tasks of its queue. */
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a task in a project. The project's chat is recorded as its opener. */
@@ -712,6 +740,12 @@ export interface OperadClient {
   readInbox(signal?: AbortSignal): Promise<Inbox>;
   /** One project. */
   readProject(project: string, signal?: AbortSignal): Promise<Project>;
+  /**
+   * The tailnet node's setting and state: whether it is on, stopped, needs login or running,
+   * the login link while it waits, its hostname and address while it runs, and why it cannot
+   * run.
+   */
+  readTailnetSettings(signal?: AbortSignal): Promise<TailnetStatus>;
   /** One task with its rules, chain, links, reports, check and result. */
   readTask(task: string, signal?: AbortSignal): Promise<TaskDetail>;
   /** Rename an app's token; the token keeps working. */
@@ -755,6 +789,11 @@ export interface OperadClient {
    * refused with 403 unless the request comes straight from the computer the server runs on.
    */
   terminalInput(terminal: string, body: TerminalInput, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.
+   * A change that came through the tailnet is refused.
+   */
+  writeTailnetSettings(body: SetTailnetEnabled, signal?: AbortSignal): Promise<TailnetStatus>;
 }
 
 export function operadClient(options: OperadClientOptions): OperadClient {
@@ -816,6 +855,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
     listTerminals: (signal) =>
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
+    logOutTailnet: (signal) =>
+      json<TailnetStatus>(send("POST", "/v1/settings/tailnet/log-out", undefined, {}, signal)),
     moveTaskToFront: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/move-to-front`, undefined, {}, signal)),
     openTask: (project, body, signal) =>
@@ -832,6 +873,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Inbox>(send("GET", "/v1/inbox", undefined, {}, signal)),
     readProject: (project, signal) =>
       json<Project>(send("GET", `/v1/projects/${segment(project)}`, undefined, {}, signal)),
+    readTailnetSettings: (signal) =>
+      json<TailnetStatus>(send("GET", "/v1/settings/tailnet", undefined, {}, signal)),
     readTask: (task, signal) =>
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
@@ -852,5 +895,7 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       send("GET", `/v1/terminals/${segment(terminal)}/events`, undefined, { accept: "text/event-stream",  }, signal),
     terminalInput: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
+    writeTailnetSettings: (body, signal) =>
+      json<TailnetStatus>(send("PUT", "/v1/settings/tailnet", body, {}, signal)),
   };
 }

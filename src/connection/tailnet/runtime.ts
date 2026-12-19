@@ -345,6 +345,8 @@ export class TailscaleRuntime {
   private serial: Promise<unknown> = Promise.resolve();
   private syncSoonRun: Promise<void> | undefined;
   private syncSoonSettings: Promise<TailscaleSettings> | undefined;
+  /** The owner's secrets that must never appear in a log line or an error. */
+  private readonly secrets: string[] = [];
 
   constructor(options: RuntimeOptions, settings: TailscaleSettings) {
     this.options = options;
@@ -397,7 +399,7 @@ export class TailscaleRuntime {
   /** Follows a config edit and any action another process left. */
   async sync(
     settings: TailscaleSettings,
-    options: { readonly retry?: boolean | undefined } = {},
+    options: { readonly retry?: boolean | undefined; readonly backgroundLogin?: boolean | undefined } = {},
   ): Promise<void> {
     await this.queue(async () => {
       if (this.closing) return;
@@ -440,7 +442,7 @@ export class TailscaleRuntime {
       if (this.node !== undefined && moved) await this.stopNode();
       if (this.node === undefined) {
         if (this.failedKey === this.settingsKey()) return;
-        await this.startNode();
+        await this.startNode({ backgroundLogin: options.backgroundLogin === true });
       } else {
         await this.refresh(this.node);
       }
@@ -513,8 +515,9 @@ export class TailscaleRuntime {
           ? "Tailscale is waiting for a login; open its item in the inbox."
           : `Tailscale is ${stateOfStatus(status)}.`;
       } catch (error) {
-        await this.say(`tailscale: could not show a login link: ${messageOf(error)}`);
-        return `Tailscale could not show a login link: ${messageOf(error)}`;
+        const reason = this.redact(messageOf(error));
+        await this.say(`tailscale: could not show a login link: ${reason}`);
+        return `Tailscale could not show a login link: ${reason}`;
       }
     });
   }
@@ -540,7 +543,7 @@ export class TailscaleRuntime {
     try {
       await this.logoutAttempt();
     } catch (error) {
-      const reason = messageOf(error);
+      const reason = this.redact(messageOf(error));
       await this.say(`tailscale: could not log the node out: ${reason}`);
       await this.publish({
         ...this.status,
@@ -549,7 +552,7 @@ export class TailscaleRuntime {
         note: reason,
         checkedAt: this.clock(),
       });
-      throw error;
+      throw new Error(reason, { cause: error });
     }
     await this.stopNode();
     try {
@@ -619,7 +622,7 @@ export class TailscaleRuntime {
     });
   }
 
-  private async startNode(): Promise<void> {
+  private async startNode(options: { readonly backgroundLogin?: boolean | undefined } = {}): Promise<void> {
     if (this.node !== undefined || this.closing) return;
     this.writeMarker();
     const key = this.settingsKey();
@@ -635,6 +638,7 @@ export class TailscaleRuntime {
       let authKey: string | undefined;
       try {
         authKey = await this.options.readAuthKey();
+        if (authKey !== undefined && authKey.length > 0) this.rememberSecret(authKey);
       } catch (error) {
         await this.say(`tailscale: could not read the auth key: ${messageOf(error)}`);
       }
@@ -656,12 +660,18 @@ export class TailscaleRuntime {
       });
       await this.refresh(node);
       if (this.status.state === "needs login" && this.status.authUrl === undefined) {
-        try {
-          await node.loginInteractive();
-          await this.refresh(node);
-        } catch (error) {
-          await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
-        }
+        const ask = async (): Promise<void> => {
+          try {
+            await node.loginInteractive();
+            if (this.node !== node || this.closing) return;
+            await this.refresh(node);
+          } catch (error) {
+            if (this.node !== node || this.closing) return;
+            await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
+          }
+        };
+        if (options.backgroundLogin === true) void ask();
+        else await ask();
       }
       this.failedKey = undefined;
     } catch (error) {
@@ -712,13 +722,14 @@ export class TailscaleRuntime {
   }
 
   private async problem(message: string): Promise<void> {
-    await this.say(`tailscale: ${message}`);
+    const safe = this.redact(message);
+    await this.say(`tailscale: ${safe}`);
     await this.publish(
       stoppedData(this.status, {
         enabled: this.settings.enabled,
         hostname: this.settings.hostname,
         checkedAt: this.clock(),
-        note: message,
+        note: safe,
       }),
     );
   }
@@ -791,6 +802,7 @@ export class TailscaleRuntime {
 
   private async publish(data: NodeData): Promise<void> {
     this.status = data;
+    if (data.authUrl !== undefined) this.rememberSecret(data.authUrl);
     // The marker follows the status, so an action or `pair` in another process
     // reads the state and the tailnet URL of the node that is really running.
     this.writeMarker();
@@ -913,10 +925,21 @@ export class TailscaleRuntime {
     }
   }
 
+  private rememberSecret(value: string): void {
+    if (value.length > 0 && !this.secrets.includes(value)) this.secrets.push(value);
+  }
+
+  private redact(text: string): string {
+    let safe = text;
+    for (const secret of this.secrets) safe = safe.split(secret).join("[redacted]");
+    return safe;
+  }
+
   private async say(message: string): Promise<void> {
-    this.options.onLog?.(message);
+    const safe = this.redact(message);
+    this.options.onLog?.(safe);
     try {
-      await this.options.logger.write(`${message}\n`);
+      await this.options.logger.write(`${safe}\n`);
     } catch {
       // The node's own log file is the place that must not stop it.
     }

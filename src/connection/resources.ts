@@ -21,7 +21,11 @@ import type { Store } from "../store/index.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
-import { tailnetLoginItem } from "./tailnet/index.ts";
+import {
+  tailnetLoginItem,
+  TailnetSettingsError,
+  type TailnetControl,
+} from "./tailnet/index.ts";
 import {
   listClientTokens,
   listSessionTokens,
@@ -69,6 +73,8 @@ export interface ResourcesOptions {
   readonly streamLimitBytes?: number | undefined;
   /** The Terminal page's terminals (`terminals.ts`); without them every terminal request is refused. */
   readonly terminals?: Terminals | undefined;
+  /** The running tailnet node and its switch. */
+  readonly tailnet?: TailnetControl | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -89,6 +95,8 @@ export interface HandlerInput {
   readonly request: Request;
   /** True when the request came straight from this machine (`isLocalRequest`). */
   readonly local: boolean;
+  /** True when the request came through the tailnet node's proxy. */
+  readonly viaTailnet: boolean;
   /** The app whose token made the request. */
   readonly starter: TerminalStarter;
 }
@@ -633,6 +641,39 @@ function terminalSize(input: HandlerInput): { cols: number; rows: number } {
   return { cols: Number(given.cols), rows: Number(given.rows) };
 }
 
+/** What a settings change through the tailnet is refused with. */
+export const TAILNET_CHANGE_REFUSAL = "the tailnet node cannot be changed through the tailnet";
+
+function tailnetFor(options: ResourcesOptions): TailnetControl {
+  if (options.tailnet === undefined) throw new Error("the tailnet node is not running");
+  return options.tailnet;
+}
+
+async function readTailnetSettings(_input: HandlerInput, options: ResourcesOptions): Promise<unknown> {
+  return await tailnetFor(options).status();
+}
+
+async function writeTailnetSettings(input: HandlerInput, options: ResourcesOptions): Promise<unknown> {
+  if (input.viaTailnet) throw new HttpRefusal(403, TAILNET_CHANGE_REFUSAL);
+  const enabled = body(input).enabled === true;
+  try {
+    return await tailnetFor(options).setEnabled(enabled);
+  } catch (error) {
+    if (error instanceof TailnetSettingsError) throw new HttpRefusal(409, error.message);
+    throw error;
+  }
+}
+
+async function logOutTailnet(input: HandlerInput, options: ResourcesOptions): Promise<unknown> {
+  if (input.viaTailnet) throw new HttpRefusal(403, TAILNET_CHANGE_REFUSAL);
+  try {
+    return await tailnetFor(options).logOut();
+  } catch (error) {
+    if (error instanceof TailnetSettingsError) throw new HttpRefusal(409, error.message);
+    throw new HttpRefusal(409, messageOf(error));
+  }
+}
+
 /** The handlers by operationId; the streams (`chatEvents`, `terminalEvents`) are served by `stream.ts` and `terminals.ts`. */
 export const HANDLERS: Readonly<Record<string, Handler>> = {
   listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map(botJson) }),
@@ -677,6 +718,9 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readInbox,
   readAgentSettings,
   readAgentUsage,
+  readTailnetSettings,
+  writeTailnetSettings,
+  logOutTailnet,
   listTerminals: (input, options) => ({ terminals: terminalsFor(input, options).list() }),
   startTerminal: (input, options) => {
     const terminals = terminalsFor(input, options);

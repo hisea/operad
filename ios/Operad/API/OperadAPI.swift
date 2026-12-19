@@ -930,6 +930,46 @@ public struct AgentSettingsList: Codable, Sendable, Equatable {
     }
 }
 
+/// The tailnet node's state: stopped, needs login or running.
+public enum TailnetState: String, Codable, Sendable, Equatable, CaseIterable {
+    case stopped
+    case needsLogin = "needs login"
+    case running
+}
+
+/// The tailnet node's setting and state.
+public struct TailnetStatus: Codable, Sendable, Equatable {
+    /// Whether the tailnet node is on.
+    public var enabled: Bool
+    public var state: TailnetState
+    /// The login link while the node waits for a login; only in this answer and the inbox item.
+    public var loginUrl: String?
+    /// The node's hostname while it runs.
+    public var hostname: String?
+    /// The node's tailnet address while it runs.
+    public var address: String?
+    /// Why the node cannot run, in one line.
+    public var note: String?
+
+    public init(enabled: Bool, state: TailnetState, loginUrl: String? = nil, hostname: String? = nil, address: String? = nil, note: String? = nil) {
+        self.enabled = enabled
+        self.state = state
+        self.loginUrl = loginUrl
+        self.hostname = hostname
+        self.address = address
+        self.note = note
+    }
+}
+
+public struct SetTailnetEnabled: Codable, Sendable, Equatable {
+    /// Whether the tailnet node runs.
+    public var enabled: Bool
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+}
+
 public struct UsageWindow: Codable, Sendable, Equatable {
     public var label: String
     public var group: String?
@@ -1238,6 +1278,12 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/terminals", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Log the tailnet node out and forget its identity, then turn it off. A change that came
+    /// through the tailnet is refused.
+    public func logOutTailnet() async throws -> TailnetStatus {
+        try await send("POST", path: "/v1/settings/tailnet/log-out", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Move to front: put the task before the other queued tasks of its queue.
     public func moveTaskToFront(task: String) async throws -> TaskSummary {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/move-to-front", query: [], body: Optional<NoBody>.none)
@@ -1279,6 +1325,13 @@ public struct OperadAPI: Sendable {
     /// One project.
     public func readProject(project: String) async throws -> Project {
         try await send("GET", path: "/v1/projects/\(Self.segment(project))", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// The tailnet node's setting and state: whether it is on, stopped, needs login or running,
+    /// the login link while it waits, its hostname and address while it runs, and why it cannot
+    /// run.
+    public func readTailnetSettings() async throws -> TailnetStatus {
+        try await send("GET", path: "/v1/settings/tailnet", query: [], body: Optional<NoBody>.none)
     }
 
     /// One task with its rules, chain, links, reports, check and result.
@@ -1345,6 +1398,12 @@ public struct OperadAPI: Sendable {
     /// refused with 403 unless the request comes straight from the computer the server runs on.
     public func terminalInput(terminal: String, body: TerminalInput) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/input", query: [], body: body)
+    }
+
+    /// Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.
+    /// A change that came through the tailnet is refused.
+    public func writeTailnetSettings(body: SetTailnetEnabled) async throws -> TailnetStatus {
+        try await send("PUT", path: "/v1/settings/tailnet", query: [], body: body)
     }
 
     private struct NoBody: Encodable {}
