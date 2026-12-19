@@ -1842,3 +1842,11 @@ merge.
 | 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
 | 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
 | 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-77ww-M1 | desktop/src/logic/settings.ts | wrote a theme choice without the other appearance's choice and the theme's other keys | withThemeChoice > sets one appearance, keeps the other one and every other key |
+| 261219-77ww-M2 | desktop/app/theme.ts | chose a theme in the file only, so the window kept the old one | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
+| 261219-77ww-M3 | desktop/app/theme.ts | marked the chosen but missing or refused theme as the one in use instead of the built-in one | a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line |
+| 261219-77ww-M4 | desktop/src/logic/settingspage.ts | kept the file name in the not-used line | notUsedLine > drops the file name and keeps the reason |
+| 261219-77ww-M5 | desktop/src/logic/settingspage.ts | offered only the four built-in themes, not the theme files | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
+| 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
+| 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |

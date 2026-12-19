@@ -129,6 +129,13 @@ export const WORDS = {
   refusedCount: (count: number): string => `${count} refused`,
   refused: "refused",
   thinking: "Thinking",
+
+  // ADR 0002 D2: the settings page (owner, 2026-12-19).
+  settings: "Settings",
+  theme: "Theme",
+  whenSystemLight: "When the system is light",
+  whenSystemDark: "When the system is dark",
+  notUsed: "Not used:",
 } as const;
 
 /** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */

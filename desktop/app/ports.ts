@@ -20,6 +20,7 @@ import {
   withAsked,
   withChoice,
   withSidebarClosed,
+  withThemeChoice,
 } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
 import { runOperad } from "./operad";
@@ -129,6 +130,11 @@ export async function readSidebarClosed(): Promise<boolean> {
 /** Persists the sidebar choice in `desktop.json`, keeping every other key. */
 export async function writeSidebarClosed(closed: boolean): Promise<void> {
   await updateSettings((current) => withSidebarClosed(current, closed));
+}
+
+/** Persists a theme choice in `desktop.json`, keeping every other key. */
+export async function writeThemeChoice(scheme: "light" | "dark", id: string): Promise<void> {
+  await updateSettings((current) => withThemeChoice(current, scheme, id));
 }
 
 export const sessionPorts: SessionPorts = {
