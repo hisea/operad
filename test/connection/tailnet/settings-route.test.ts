@@ -1,13 +1,19 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { libraryMissingMessage, type TailscaleSettings } from "../../../src/connection/tailnet/index.ts";
+import {
+  libraryMissingMessage,
+  startTailnet,
+  tailnetLoginItem,
+  type TailscaleRuntime,
+  type TailscaleSettings,
+} from "../../../src/connection/tailnet/index.ts";
 import { startServe, type RunningServe } from "../../../src/cli/serve.ts";
 import { createClientToken, openStore, type TailscaleBinding } from "../../../src/index.ts";
 import { TAILNET_CHANGE_REFUSAL } from "../../../src/connection/resources.ts";
 import { injectableListen } from "../../injectable-listener.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
-import { FakeBinding } from "./support.ts";
+import { FakeBinding, testStore } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -293,6 +299,90 @@ test("a login that waits does not hold the answer", async () => {
     state: "needs login",
   });
   release.resolve();
+});
+
+async function letWaitingLoginFinish(runtime: TailscaleRuntime, release: () => void): Promise<void> {
+  release();
+  for (let index = 0; index < 4; index += 1) await Promise.resolve();
+  await runtime.login();
+}
+
+function waitingLogin() {
+  const binding = new FakeBinding();
+  binding.node.currentStatus = { backend: "NeedsLogin" };
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const url = "https://login.example.test/waited";
+  binding.node.loginInteractive = async () => {
+    started.resolve();
+    await release.promise;
+    binding.node.currentStatus = {
+      ...binding.node.currentStatus,
+      backend: "NeedsLogin",
+      authUrl: url,
+    };
+  };
+  return { binding, started, release, url };
+}
+
+test("a waiting login that goes on after the node turned off stays stopped", async () => {
+  const waiting = waitingLogin();
+  const home = await tempRoot();
+  const store = testStore();
+  const tailnet = await startTailnet({
+    home,
+    store,
+    logger: { write: async (text) => text },
+    binding: waiting.binding,
+    machine: "mac-mini",
+    clock: () => 1_000,
+    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+  });
+  try {
+    expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
+    await waiting.started.promise;
+    expect(await tailnet.setEnabled(false)).toEqual({ enabled: false, state: "stopped" });
+    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
+    const answer = await tailnet.status();
+    expect(answer).toEqual({ enabled: false, state: "stopped" });
+    expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
+    expect(tailnet.runtime.data().authUrl).toBeUndefined();
+    expect(tailnetLoginItem(store)).toBeUndefined();
+    expect(JSON.stringify(answer)).not.toContain(waiting.url);
+  } finally {
+    waiting.release.resolve();
+    await tailnet.stop();
+  }
+});
+
+test("a waiting login that goes on after logging out stays off with no login item", async () => {
+  const waiting = waitingLogin();
+  const home = await tempRoot();
+  const store = testStore();
+  const tailnet = await startTailnet({
+    home,
+    store,
+    logger: { write: async (text) => text },
+    binding: waiting.binding,
+    machine: "mac-mini",
+    clock: () => 1_000,
+    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+  });
+  try {
+    expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
+    await waiting.started.promise;
+    expect(await tailnet.logOut()).toEqual({ enabled: false, state: "stopped" });
+    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
+    const answer = await tailnet.status();
+    expect(answer).toEqual({ enabled: false, state: "stopped" });
+    expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
+    expect(tailnet.runtime.data().authUrl).toBeUndefined();
+    expect(tailnetLoginItem(store)).toBeUndefined();
+    expect(JSON.stringify(answer)).not.toContain(waiting.url);
+  } finally {
+    waiting.release.resolve();
+    await tailnet.stop();
+  }
 });
 
 test("two calls at once end in the state of the last", async () => {

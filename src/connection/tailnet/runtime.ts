@@ -660,14 +660,22 @@ export class TailscaleRuntime {
       });
       await this.refresh(node);
       if (this.status.state === "needs login" && this.status.authUrl === undefined) {
+        const afterLogin = async (): Promise<void> => {
+          if (this.closing || !this.settings.enabled || this.node !== node) return;
+          await this.refresh(node);
+        };
+        const loginFailed = async (error: unknown): Promise<void> => {
+          if (this.closing || !this.settings.enabled || this.node !== node) return;
+          await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
+        };
         const ask = async (): Promise<void> => {
           try {
             await node.loginInteractive();
-            if (this.node !== node || this.closing) return;
-            await this.refresh(node);
+            if (options.backgroundLogin === true) await this.queue(afterLogin);
+            else await afterLogin();
           } catch (error) {
-            if (this.node !== node || this.closing) return;
-            await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
+            if (options.backgroundLogin === true) await this.queue(() => loginFailed(error));
+            else await loginFailed(error);
           }
         };
         if (options.backgroundLogin === true) void ask();
