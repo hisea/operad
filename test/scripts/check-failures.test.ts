@@ -8,6 +8,7 @@ import {
   PHONE_COMMAND,
   SERVER_COMMAND,
   failureMarker,
+  logMarker,
   runCheck,
   type ServerSuiteOutcome,
 } from "../../scripts/check.ts";
@@ -249,5 +250,17 @@ describe("the marker line is on a line of its own", () => {
     expect(
       failedNames({ ...projectFailed(), max: 10 }, `${out}${err}`),
     ).toEqual(["bun install --frozen-lockfile"]);
+  });
+
+  test("after output that ends in the middle of a line, the marker still starts a line", () => {
+    // The stream a person or the server reads: raw text, and each logged line plus a newline.
+    let stream = "half a line";
+    logMarker((line) => {
+      stream += `${line}\n`;
+    }, "bash scripts/verify-desktop.sh");
+    expect(stream.split("\n")).toContain(failureMarker("bash scripts/verify-desktop.sh"));
+    expect(failedNames({ ...projectFailed(), max: 10 }, stream)).toEqual([
+      "bash scripts/verify-desktop.sh",
+    ]);
   });
 });
