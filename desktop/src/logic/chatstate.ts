@@ -94,8 +94,10 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
     case "task":
       return { ...next, task: data.task };
     case "item":
-      // A step of the reply being written: its text and the words before it. Words are not sent as items.
-      return data.item.kind === "text" ? next : { ...next, steps: withStep(next.steps, data.item, next.output.length) };
+      // A step of the reply being written, at its place and after the words before it. Words are not sent as items.
+      return data.item.kind === "text"
+        ? next
+        : { ...next, steps: withStep(next.steps, data.index, data.item, data.at) };
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
   }

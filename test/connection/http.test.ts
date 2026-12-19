@@ -477,11 +477,18 @@ describe("the stream", () => {
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.emit({ type: "thinking", text: "weigh it" });
-    expect((await stream.next())?.data).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
+    expect((await stream.next())?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 0,
+      item: { kind: "thinking", text: "weigh it" },
+    });
     session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
     session.emit({ type: "tool-end", id: "t1", name: "bash" });
     expect((await stream.next())?.data).toEqual({
       type: "item",
+      index: 1,
+      at: 0,
       item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
     });
     session.end();
@@ -503,6 +510,57 @@ describe("the stream", () => {
     await f.stop();
   });
 
+  test("a reconnect in the middle of a thought gets one item at its index and words position", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const first = await follow(f, "bot-helper");
+    expect((await first.next())?.data).toMatchObject({ type: "message" });
+    session.text("Hello ");
+    expect((await first.next())?.data).toEqual({ type: "output", from: 0, text: "Hello " });
+    session.emit({ type: "thinking", text: "weigh " });
+    expect((await first.next())?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 6,
+      item: { kind: "thinking", text: "weigh " },
+    });
+    first.close();
+
+    session.emit({ type: "thinking", text: "it" });
+    const chat = await f.api.readChat("bot-helper");
+    const again = await follow(f, "bot-helper", chat.lastEventId);
+    expect((await again.next())?.data).toEqual({ type: "output", from: 0, text: "Hello " });
+    expect((await again.next())?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 6,
+      item: { kind: "thinking", text: "weigh it" },
+    });
+    const more = again.next();
+    session.emit({ type: "thinking", text: " more" });
+    expect((await more)?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 6,
+      item: { kind: "thinking", text: "weigh it more" },
+    });
+    const tool = again.next();
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    expect((await tool)?.data).toEqual({
+      type: "item",
+      index: 1,
+      at: 6,
+      item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+    });
+    again.close();
+    session.end();
+    await f.stop();
+  });
+
   test("a reconnect during a reply gets the steps sent so far as well", async () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "hello" });
@@ -512,7 +570,7 @@ describe("the stream", () => {
     session.emit({ type: "thinking", text: "weigh it" });
     const toolSeen = Promise.withResolvers<void>();
     const stop = f.chats.watchItems("bot-helper", (item) => {
-      if (item.kind === "tool") toolSeen.resolve();
+      if (item.item.kind === "tool") toolSeen.resolve();
     });
     session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
     session.emit({ type: "tool-end", id: "t1", name: "bash" });
@@ -525,14 +583,64 @@ describe("the stream", () => {
     expect((await stream.next())?.data).toEqual({ type: "output", from: 0, text: "half" });
     expect((await stream.next())?.data).toEqual({
       type: "item",
+      index: 0,
+      at: 0,
       item: { kind: "thinking", text: "weigh it" },
     });
     expect((await stream.next())?.data).toEqual({
       type: "item",
+      index: 1,
+      at: 0,
       item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
     });
     stream.close();
     session.end();
+    await f.stop();
+  });
+
+  test("a late joiner gets missed replies before the running reply's words and steps", async () => {
+    const f = await httpFixture();
+    const opening = await follow(f, "bot-helper");
+    await f.api.sendMessage("bot-helper", { text: "one" });
+    const person = await opening.next();
+    expect(person?.data).toMatchObject({ type: "message", message: { from: "person", text: "one" } });
+    const lastId = person?.id;
+    opening.close();
+    await f.adapter.session();
+    const first = f.adapter.lastSession;
+    if (first === undefined) throw new Error("no session");
+    first.emit({ type: "thinking", text: "old thought" });
+    first.text("first reply");
+    first.end();
+    await chatEvent(f, "bot-helper", "message", 2);
+
+    await f.api.sendMessage("bot-helper", { text: "two" });
+    const second = await f.adapter.session();
+    const seen = Promise.withResolvers<void>();
+    const stop = f.chats.watchItems("bot-helper", (item) => {
+      if (item.item.kind === "thinking" && item.item.text === "new thought") seen.resolve();
+    });
+    second.emit({ type: "thinking", text: "new thought" });
+    await seen.promise;
+    stop();
+
+    const late = await follow(f, "bot-helper", lastId);
+    expect((await late.next())?.data).toMatchObject({
+      type: "message",
+      message: { from: "agent", text: "first reply" },
+    });
+    expect((await late.next())?.data).toMatchObject({
+      type: "message",
+      message: { from: "person", text: "two" },
+    });
+    expect((await late.next())?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 0,
+      item: { kind: "thinking", text: "new thought" },
+    });
+    late.close();
+    second.end();
     await f.stop();
   });
 

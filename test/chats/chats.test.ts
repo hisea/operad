@@ -361,6 +361,63 @@ describe("chats and their messages", () => {
 });
 
 describe("the chat's live stream", () => {
+  test("a reconnect after a reply ended gets the reply and no old steps, and a new reply starts at index 0", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const firstStream = f.chats.stream(chat.id);
+      const person = nextEvent(firstStream);
+      const firstRound = f.chats.sendMessage(chat.id, { text: "one" });
+      const personEvent = await person;
+      const firstSession = await waitForSession(f.adapter, 1);
+      firstSession.emit({ type: "thinking", text: "old thought" });
+      firstSession.emit({ type: "tool-start", id: "old", name: "bash", summary: "old" });
+      firstSession.emit({ type: "tool-end", id: "old", name: "bash" });
+      firstSession.text("first reply");
+      firstSession.end("done");
+      await firstRound;
+      firstStream.close();
+
+      // The client was away when the reply ended; its last id is the person message's.
+      const away = f.chats.stream(chat.id, { after: personEvent.seq });
+      const missed = nextEvent(away);
+      expect(await missed).toMatchObject({
+        type: "message",
+        message: { role: "agent", text: "first reply" },
+      });
+      const marker = nextEvent(away);
+      f.chats.note(chat.id, "marker");
+      expect(await marker).toMatchObject({
+        type: "message",
+        message: { role: "note", text: "marker" },
+      });
+      away.close();
+
+      // A reconnect between the two replies gets the next person message, then only new steps.
+      const replay = f.chats.stream(chat.id, { after: f.store.lastSeq() });
+      const secondPerson = nextEvent(replay);
+      const secondRound = f.chats.sendMessage(chat.id, { text: "two" });
+      expect(await secondPerson).toMatchObject({
+        type: "message",
+        message: { role: "person", text: "two" },
+      });
+      const secondSession = await waitForSession(f.adapter, 2);
+      const newThought = nextEvent(replay);
+      secondSession.emit({ type: "thinking", text: "new thought" });
+      expect(await newThought).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "thinking", text: "new thought" },
+      });
+      replay.close();
+      secondSession.end("done");
+      await secondRound;
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("yields new messages and can replay from a sequence", async () => {
     const f = await setup();
     try {
@@ -1551,16 +1608,28 @@ describe("a reply's steps", () => {
 
       const thought = nextEvent(stream);
       session.emit({ type: "thinking", text: "weigh " });
-      expect(await thought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh " } });
+      expect(await thought).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "thinking", text: "weigh " },
+      });
       const moreThought = nextEvent(stream);
       session.emit({ type: "thinking", text: "it" });
-      expect(await moreThought).toEqual({ type: "item", item: { kind: "thinking", text: "weigh it" } });
+      expect(await moreThought).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "thinking", text: "weigh it" },
+      });
 
       const tool = nextEvent(stream);
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
       session.emit({ type: "tool-end", id: "t1", name: "bash" });
       expect(await tool).toEqual({
         type: "item",
+        index: 1,
+        at: 0,
         item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
       });
 
@@ -1581,7 +1650,7 @@ describe("a reply's steps", () => {
       const session = await waitForSession(f.adapter, 1);
       const processed = Promise.withResolvers<void>();
       const stopEvents = f.chats.watchItems(chat.id, (item) => {
-        if (item.kind === "tool") processed.resolve();
+        if (item.item.kind === "tool") processed.resolve();
       });
       session.emit({ type: "thinking", text: "weigh it" });
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
@@ -1590,7 +1659,7 @@ describe("a reply's steps", () => {
       stopEvents();
 
       const seen: ChatMessageItem[] = [];
-      const stop = f.chats.watchItems(chat.id, (item) => seen.push(item));
+      const stop = f.chats.watchItems(chat.id, (item) => seen.push(item.item));
       stop();
       expect(seen).toEqual([
         { kind: "thinking", text: "weigh it" },
@@ -1600,9 +1669,193 @@ describe("a reply's steps", () => {
       session.end("done");
       await sending;
       const later: ChatMessageItem[] = [];
-      const stopLater = f.chats.watchItems(chat.id, (item) => later.push(item));
+      const stopLater = f.chats.watchItems(chat.id, (item) => later.push(item.item));
       stopLater();
       expect(later).toEqual([]);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("sends each step at its index and at the words before it, and a reconnect keeps them", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const person = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const personEvent = await person;
+      const after = personEvent.seq;
+      const session = await waitForSession(f.adapter, 1);
+
+      session.text("Hello");
+      const thought = nextEvent(stream);
+      session.emit({ type: "thinking", text: "weigh " });
+      expect(await thought).toEqual({
+        type: "item",
+        index: 0,
+        at: 5,
+        item: { kind: "thinking", text: "weigh " },
+      });
+      const secondThought = nextEvent(stream);
+      session.emit({ type: "thinking", text: "it" });
+      expect(await secondThought).toEqual({
+        type: "item",
+        index: 0,
+        at: 5,
+        item: { kind: "thinking", text: "weigh it" },
+      });
+      stream.close();
+
+      const again = f.chats.stream(chat.id, { after });
+      expect(await nextEvent(again)).toEqual({
+        type: "item",
+        index: 0,
+        at: 5,
+        item: { kind: "thinking", text: "weigh it" },
+      });
+      const more = nextEvent(again);
+      session.emit({ type: "thinking", text: " more" });
+      expect(await more).toEqual({
+        type: "item",
+        index: 0,
+        at: 5,
+        item: { kind: "thinking", text: "weigh it more" },
+      });
+      const tool = nextEvent(again);
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      session.emit({ type: "tool-end", id: "t1", name: "bash" });
+      expect(await tool).toEqual({
+        type: "item",
+        index: 1,
+        at: 5,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      });
+      const nextThought = nextEvent(again);
+      session.text(" world");
+      session.emit({ type: "thinking", text: "after words" });
+      expect(await nextThought).toEqual({
+        type: "item",
+        index: 2,
+        at: 13,
+        item: { kind: "thinking", text: "after words" },
+      });
+      again.close();
+      session.end("done");
+      await sending;
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a thought that grew 2000 times is one item in the replay, with its latest form", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      const grown = Promise.withResolvers<void>();
+      const stopProgress = f.chats.watchItems(chat.id, (item) => {
+        if (item.item.kind === "thinking" && item.item.text.length === 2000) grown.resolve();
+      });
+      for (let piece = 0; piece < 2000; piece += 1) {
+        session.emit({ type: "thinking", text: "a" });
+      }
+      await grown.promise;
+      stopProgress();
+      const replay: ChatMessageItem[] = [];
+      const stop = f.chats.watchItems(chat.id, (item) => replay.push(item.item));
+      stop();
+      expect(replay).toEqual([{ kind: "thinking", text: "a".repeat(2000) }]);
+      const events: ChatEvent[] = [];
+      const live = f.chats.stream(chat.id, { after: f.store.lastSeq() });
+      events.push(await nextEvent(live));
+      const updated = nextEvent(live);
+      session.emit({ type: "thinking", text: "b" });
+      events.push(await updated);
+      live.close();
+      expect(events).toEqual([
+        { type: "item", index: 0, at: 0, item: { kind: "thinking", text: "a".repeat(2000) } },
+        { type: "item", index: 0, at: 0, item: { kind: "thinking", text: `${"a".repeat(2000)}b` } },
+      ]);
+      session.end("done");
+      await sending;
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("sends a thought again only when its stored form changes, including the exact 4000 boundary", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      const seen: ChatEvent[] = [];
+      const tool = Promise.withResolvers<void>();
+      const stop = f.chats.watchItems(chat.id, (item) => {
+        seen.push({ type: "item", index: item.index, at: item.at, item: item.item });
+        if (item.item.kind === "tool") tool.resolve();
+      });
+      const exact = "a".repeat(4_000);
+      const cut = `${"a".repeat(3_999)}…`;
+      session.emit({ type: "thinking", text: exact });
+      session.emit({ type: "thinking", text: "b" });
+      session.emit({ type: "thinking", text: "c" });
+      session.emit({ type: "thinking", text: "d" });
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      session.emit({ type: "tool-end", id: "t1", name: "bash" });
+      await tool.promise;
+      stop();
+      expect(seen).toEqual([
+        { type: "item", index: 0, at: 0, item: { kind: "thinking", text: exact } },
+        { type: "item", index: 0, at: 0, item: { kind: "thinking", text: cut } },
+        { type: "item", index: 1, at: 0, item: { kind: "tool", name: "bash", summary: "ls", result: "ok" } },
+      ]);
+      session.end("done");
+      await sending;
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toEqual([
+        { kind: "thinking", text: cut },
+        { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      ]);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("past the item limit a growing thought and growing words stay one item, counted once, and are not sent live", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const session = await waitForSession(f.adapter, 1);
+      const live: ChatEvent[] = [];
+      const stop = f.chats.watchItems(chat.id, (item) => {
+        live.push({ type: "item", index: item.index, at: item.at, item: item.item });
+      });
+      for (let index = 0; index < 500; index += 1) {
+        session.emit({ type: "tool-start", id: `t${index}`, name: "bash", summary: `run ${index}` });
+        session.emit({ type: "tool-end", id: `t${index}`, name: "bash" });
+      }
+      for (let piece = 0; piece < 300; piece += 1) {
+        session.emit({ type: "thinking", text: "t" });
+      }
+      for (let piece = 0; piece < 300; piece += 1) {
+        session.text("w");
+      }
+      session.end("done");
+      await sending;
+      stop();
+
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toHaveLength(500);
+      expect(reply?.itemsOmitted).toBe(2);
+      expect(live).toHaveLength(500);
+      expect(live.map((event) => (event.type === "item" ? event.index : -1))).toEqual([
+        ...Array.from({ length: 500 }, (_, index) => index),
+      ]);
+      expect(live.length).toBe(reply?.items?.filter((item) => item.kind !== "text").length ?? -1);
     } finally {
       f.store.close();
     }

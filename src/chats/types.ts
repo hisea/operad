@@ -196,10 +196,25 @@ export interface DeliverOptions {
   readonly sender?: ChatMessageSender | undefined;
 }
 
+/** One step of the running reply on the live stream, with its place in the reply. */
+export interface ChatLiveItem {
+  /** The step's place among the reply's steps; it stays the same while the step grows or ends. */
+  readonly index: number;
+  /** The length of the reply's words before this step. */
+  readonly at: number;
+  readonly item: ChatMessageItem;
+}
+
 /** One event of a chat's live stream. */
 export type ChatEvent =
   | { readonly type: "message"; readonly seq: number; readonly message: ChatMessage }
-  | { readonly type: "item"; readonly seq?: undefined; readonly item: ChatMessageItem }
+  | {
+      readonly type: "item";
+      readonly seq?: undefined;
+      readonly index: number;
+      readonly at: number;
+      readonly item: ChatMessageItem;
+    }
   | { readonly type: "question"; readonly seq: number; readonly question: PendingQuestion }
   | {
       readonly type: "question-end";
@@ -332,7 +347,7 @@ export interface Chats {
   watchOutput(id: string, listener: (output: ChatOutput) => void): () => void;
 
   /** Each step of the running reply as it happens, before the reply is stored. */
-  watchItems(id: string, listener: (item: ChatMessageItem) => void): () => void;
+  watchItems(id: string, listener: (item: ChatLiveItem) => void): () => void;
 
   /** A live stream of the chat's new events, optionally from a sequence. */
   stream(id: string, options?: ChatStreamOptions): ChatEventStream;

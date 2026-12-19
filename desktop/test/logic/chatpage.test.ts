@@ -38,9 +38,9 @@ describe("the chat page's rows", () => {
   });
 
   test("have a reply row for steps alone, before any words, with the steps in its pieces", () => {
-    let view = applyEvent(chatView(chat()), { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
+    let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
     expect(chatRows(view).map((row) => row.key)).toEqual(["output", "message:m1"]);
-    view = applyEvent(view, { data: { type: "item", item: { kind: "tool", name: "read_file", summary: "b.ts", result: "ok" } } });
+    view = applyEvent(view, { data: { type: "item", index: 1, at: 0, item: { kind: "tool", name: "read_file", summary: "b.ts", result: "ok" } } });
     const row = chatRows(view)[0];
     expect(row?.kind === "output" && row.pieces.map((piece) => piece.kind === "run" && piece.run.steps)).toEqual([2]);
     expect(row?.kind === "output" && row.index).toBe(1);
