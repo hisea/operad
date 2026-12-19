@@ -21,3 +21,23 @@ for (const platform of ["macos", "windows", "linux"] as const) {
     expect(app.viewStyle("id:well")?.boxShadow).toBeUndefined();
   });
 }
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: the theme's lift and well reach a view by class, its shadows by ./raised, and both follow the appearance`, async () => {
+    const app = await open("./raised-check.tsx", { platform: "macos", width: 400, height: 400, clock: {}, colorScheme: scheme });
+    const other = scheme === "light" ? "dark" : "light";
+    const check = (now: "light" | "dark"): void => {
+      const lifted = app.viewStyle("id:by-token");
+      expect(lifted?.backgroundColor).toBe(now === "light" ? "#ffffffff" : "#34343cff");
+      expect(lifted?.boxShadow?.length).toBe(3);
+      expect(lifted?.boxShadow?.some((layer) => layer.inset)).toBe(now === "dark");
+      expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.inset).toBe(true);
+      expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.color).toBe(now === "light" ? "#ffffff29" : "#ffffff80");
+      expect(app.viewStyle("id:by-class")?.backgroundColor).toBe(now === "light" ? "#f4f4f6ff" : "#111114ff");
+    };
+    check(scheme);
+    await app.setColorScheme(other);
+    await app.waitUntil(() => app.viewStyle("id:by-token")?.backgroundColor === (other === "light" ? "#ffffffff" : "#34343cff"));
+    check(other);
+  });
+}

@@ -5,15 +5,17 @@ import { ICONS, iconSource, iconSvg, type IconName } from "../../src/logic/icons
 
 const FOLDER = join(import.meta.dir, "..", "..", "design", "system", "assets", "icons");
 
-test("the icons are the design's files, stroke 2.5", () => {
+test("the icons are the design's files with the raised look's thinner line: 1.9 (the dots 2.9), was 2.5 (3.5)", () => {
   const files = readdirSync(FOLDER)
     .filter((name) => name.endsWith(".svg"))
     .sort();
   expect(Object.keys(ICONS).sort()).toEqual(files.map((name) => name.slice(0, -4)));
   for (const name of files) {
     const text: string = ICONS[name.slice(0, -4) as IconName];
-    expect(text).toBe(readFileSync(join(FOLDER, name), "utf8").trim());
-    expect(text).toContain('stroke-width="2.5"');
+    const old = readFileSync(join(FOLDER, name), "utf8").trim();
+    expect(text).toBe(old.replaceAll('stroke-width="3.5"', 'stroke-width="2.9"').replaceAll('stroke-width="2.5"', 'stroke-width="1.9"'));
+    expect(text).toContain('stroke-width="1.9"');
+    expect(text).not.toContain('stroke-width="2.5"');
   }
 });
 
