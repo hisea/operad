@@ -1710,6 +1710,7 @@ test("a docked question keeps its typed answer and pick across live events, then
   await app.type("id:answer:q1", "half-written");
   await app.press("id:choice:q1:0");
   expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  expect(app.viewStyle("id:choice:q1:0")?.cornerRadii).toEqual([12, 12, 12, 12]);
   await app.waitFor("id:message:m2");
   await app.waitFor("id:run:2:0");
   expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
@@ -1978,17 +1979,19 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   expect(app.viewStyle("id:dot:nav:inbox")?.backgroundColor).toBe(FOUR[2].now);
 
   // Current page stays marked on the rail, and every item navigates as in the open sidebar.
-  expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe(FOUR[2].hov);
+  // The selected rail item is the board's 9% ink tint; its icon is 17px.
+  expect(app.viewStyle("id:nav:inbox")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
+  expect(app.layout("id:nav:inbox >> id:icon:inbox")).toMatchObject({ width: 17, height: 17 });
   expect(app.accessibility("id:nav:inbox")?.selected).toBe(true);
   await app.press("id:nav:tasks");
   await app.waitFor("id:group:pending");
-  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(FOUR[2].hov);
+  expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   await app.press("id:nav:project:p1");
   await app.waitFor("id:tasks:p1");
-  expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(FOUR[2].hov);
+  expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   await app.press("id:nav:bot:b1");
   await app.waitFor("id:tasks:b1");
-  expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(FOUR[2].hov);
+  expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   // Clearing the inbox removes the rail's now dot reactively.
   await app.press("id:nav:inbox");
   await app.waitFor("id:done:t1");
@@ -2006,7 +2009,7 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   await restartedClosed.waitFor("id:nav:inbox");
   await restartedClosed.waitUntil(() => restartedClosed.layout("id:sidebar")?.width === 72);
   expect(restartedClosed.accessibility("id:sidebar-toggle")?.label).toBe("Show sidebar");
-  expect(restartedClosed.viewStyle("id:nav:inbox")?.backgroundColor).toBe(FOUR[2].hov);
+  expect(restartedClosed.viewStyle("id:nav:inbox")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
 
   // Open sidebar again, restart, and see it stay open.
   await restartedClosed.press("id:sidebar-toggle");
@@ -2054,7 +2057,7 @@ test("the sidebar toggle's frame centre equals the window controls offset centre
   expect(railToggle !== null && railToggle.y >= TITLE_BAR_HEIGHT).toBe(true);
 });
 
-test("the radii: the sheet 20, blocks 14 (not yet moved to 16), pills for controls, radius-8 for sidebar items, radius-6 inside", async () => {
+test("the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside", async () => {
   const w = running();
   const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
   const asked = task("t2", "working", { step: "work" });
@@ -2082,8 +2085,8 @@ test("the radii: the sheet 20, blocks 14 (not yet moved to 16), pills for contro
 
   // The sheet is radius-20; the Notice and the check-failure card keep radius-14 until their boards' step.
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
-  expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([14, 14, 14, 14]);
-  expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([16, 16, 16, 16]);
+  expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([16, 16, 16, 16]);
 
   // Controls: a sidebar item keeps radius-8, a button is a pill.
   expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
@@ -2094,7 +2097,7 @@ test("the radii: the sheet 20, blocks 14 (not yet moved to 16), pills for contro
   expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
   await app.press("id:row:question:chat-t2:q1");
   await app.waitFor("id:question-card:q1");
-  expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([14, 14, 14, 14]);
+  expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([6, 6, 6, 6]);
 
   // A Tasks row is radius-12 in a radius-16 well; the More button is round; its menu radius-16 with radius-8 items.

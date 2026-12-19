@@ -558,7 +558,7 @@ export function TaskMetadata(props: {
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-2 rounded-(--radius-14) bg-fill px-4 py-3.5">
+        <View testID="check-failure" class="gap-2 rounded-(--radius-16) bg-fill px-4 py-3.5">
           {check.reason === undefined ? null : (
             <View testID="check-reason" class="flex-row items-center gap-2">
               <Icon name="x" color={token("err")} size={14} />
@@ -573,8 +573,8 @@ export function TaskMetadata(props: {
 }
 
 /**
- * A question an agent asks, answered in place: outlined with `edge` (radius-14),
- * options `radius-6` (chosen on `fill` with number and check in `now`), and the
+ * A question an agent asks, answered in place: outlined with `edge` (radius-20),
+ * options `radius-12` (chosen on `fill` with number and check in `now`), and the
  * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
  */
 export interface QuestionDrafts {
@@ -640,7 +640,7 @@ export function QuestionCard(props: {
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
   return (
-    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-14) border border-edge px-2 pt-4 pb-2">
+    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-20) border border-edge px-2 pt-4 pb-2">
       <View class="px-2.5 pb-1">
         <QuestionText text={question.text} />
       </View>
@@ -666,7 +666,7 @@ export function QuestionCard(props: {
                     props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: props.text() });
                 }}
-                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-6) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-12) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
                 <Text class={`w-3.5 text-[13px] font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">

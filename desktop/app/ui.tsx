@@ -118,7 +118,7 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
 
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
-  const dim = props.size === 14 ? "size-3.5" : "size-4";
+  const dim = props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;
 }
 
@@ -195,10 +195,10 @@ export function SidebarItem(props: {
               accessibilityLabel={railItemLabel(props.label, props.count)}
               selected={props.on}
               onPress={props.onPress}
-              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-ink/9" : "hover:bg-hov"}`}
             >
               {props.initial === undefined ? (
-                <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
+                <Icon name={props.icon} size={17} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
               ) : (
                 <View
                   testID={`initial:${props.testID}`}
@@ -285,7 +285,7 @@ export function StateMark(props: { readonly icon: StateIcon }) {
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */
 export function Notice(props: { readonly text: string; readonly risk?: boolean; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
-    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-14) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
+    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-16) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
       <Text class="flex-1 text-sm font-medium text-ink">{props.text}</Text>
       {props.children}
     </View>
