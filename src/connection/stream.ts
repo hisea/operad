@@ -70,6 +70,35 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   const clock = options.clock ?? systemClock;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   const limit = options.streamLimitBytes ?? STREAM_LIMIT_BYTES;
+  interface Outbound {
+    readonly data: Uint8Array;
+    readonly output: boolean;
+  }
+  const pending: Outbound[] = [];
+  let pendingBytes = 0;
+  let pendingNonOutputBytes = 0;
+  let totalEnqueuedBytes = 0;
+  let inFlight: { readonly bytes: number; readonly output: boolean } | undefined;
+  let readOutput = false;
+
+  const queuedBytes = (controller: ReadableStreamDefaultController<Uint8Array>): number =>
+    Math.max(0, -(controller.desiredSize ?? 0));
+  const noteRead = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
+    if (queuedBytes(controller) > 0 || inFlight === undefined) return;
+    if (inFlight.output) readOutput = true;
+    inFlight = undefined;
+  };
+  const pump = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
+    if (!open) return;
+    noteRead(controller);
+    const item = pending.shift();
+    if (item === undefined) return;
+    pendingBytes -= item.data.byteLength;
+    if (!item.output) pendingNonOutputBytes -= item.data.byteLength;
+    totalEnqueuedBytes += item.data.byteLength;
+    inFlight = { bytes: item.data.byteLength, output: item.output };
+    controller.enqueue(item.data);
+  };
 
   const end = (): void => {
     if (!open) return;
@@ -87,39 +116,66 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         const close = (): void => {
           if (!open) return;
           end();
+          for (const item of pending.splice(0)) controller.enqueue(item.data);
+          pendingBytes = 0;
+          pendingNonOutputBytes = 0;
+          inFlight = undefined;
           controller.close();
         };
-        /** Writes one event's lines, unless the client left more than the limit unread before it. */
-        const write = (...texts: readonly string[]): void => {
+        /**
+         * Queues one event's lines. Non-output events check the unread backlog
+         * first; while output is in flight a reader that has read some output
+         * is not closed for it. Pieces go out as the reader pulls.
+         */
+        const write = (texts: readonly string[], output: boolean): void => {
           if (!open) return;
-          // Unread bytes past the limit: the client is behind or gone.
-          if ((controller.desiredSize ?? 0) < 0) {
-            close();
-            return;
+          noteRead(controller);
+          if (!output) {
+            const unread = queuedBytes(controller) + pendingBytes;
+            if (unread > limit) {
+              const hasOutput =
+                pending.some((item) => item.output) || inFlight?.output === true;
+              const nonOutputUnread =
+                pendingNonOutputBytes +
+                (inFlight !== undefined && !inFlight.output ? queuedBytes(controller) : 0);
+              if (!hasOutput || !readOutput || nonOutputUnread > limit) {
+                close();
+                return;
+              }
+            }
           }
-          for (const text of texts) controller.enqueue(encoder.encode(text));
+          for (const text of texts) {
+            const data = encoder.encode(text);
+            pending.push({ data, output });
+            pendingBytes += data.byteLength;
+            if (!output) pendingNonOutputBytes += data.byteLength;
+          }
+          if (queuedBytes(controller) === 0) pump(controller);
         };
         const frame = (event: Record<string, unknown>, id?: number): string => {
           const head = id === undefined ? "" : `id: ${id}\n`;
           return `${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
         };
-        const send = (event: Record<string, unknown>, id?: number): void => write(frame(event, id));
+        const send = (event: Record<string, unknown>, id?: number): void => {
+          const head = id === undefined ? "" : `id: ${id}\n`;
+          write([`${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`], false);
+        };
         // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
         const piece = Math.max(1, Math.floor(limit / 8));
         const heartbeat = (): void => {
           beat = undefined;
-          write(HEARTBEAT);
+          write([HEARTBEAT], false);
           if (open) beat = clock.setTimeout(heartbeat, heartbeatMs);
         };
         forget = input.track({ close });
-        write(": open\n\n");
+        write([": open\n\n"], false);
         beat = clock.setTimeout(heartbeat, heartbeatMs);
         const stopOutputNow = options.chats.watchOutput(chat, (output) => {
           const frames: string[] = [];
           for (let at = 0; at < output.text.length || at === 0; at += piece) {
             frames.push(frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + piece) }));
           }
-          write(...frames);
+          write(frames, true);
         });
         // A close during the replay inside the call ran before the stop was known.
         if (open) stopOutput = stopOutputNow;
@@ -182,11 +238,18 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         if (open) stopWatch = stopWatchNow;
         else stopWatchNow();
       },
+      pull(controller) {
+        if (queuedBytes(controller) === 0) pump(controller);
+      },
       cancel() {
+        pending.length = 0;
+        pendingBytes = 0;
+        pendingNonOutputBytes = 0;
+        inFlight = undefined;
         end();
       },
     },
-    new ByteLengthQueuingStrategy({ highWaterMark: limit }),
+    new ByteLengthQueuingStrategy({ highWaterMark: 0 }),
   );
   return new Response(body, {
     headers: {
