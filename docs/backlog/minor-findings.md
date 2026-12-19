@@ -26,3 +26,15 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - minor `src/platform/watch.ts` The `watch` option's doc comment now says "Parent mode only", but the option replaces the platform watch in either mode; only `clock` and `pollMs` are parent-mode only.
 - minor `src/agents/claude/worker.ts:918` Only `followReportedMode` strips control characters and caps the reported mode; the first-init path still writes the raw `message.permissionMode` into the log line. One helper for both, with a test of the first-init path.
 - minor `src/agents/access/command.ts:346` A redirection between a find primary and its operand (`find . -path 2>/dev/null '*/node_modules/*'`) is taken as the operand, so the pattern is judged as a path and the command is refused though it is harmless; `<<< word` is read as a glued redirection. Parse find positions over the words with redirections and their targets removed.
+
+## Worker nodes, step 1 (review 261218-tc9f of task 261218-vrrg, 2026-12-18)
+
+- `src/projects/node-session.ts:336`: the `git push` of the content to check ignores the abort signal, so closing or stopping during it can keep the checks queue place until the 10-minute push timeout. Run it through the same abortable path as the other ssh steps.
+- `src/projects/node-check.ts:302`: no test makes `bring` fail with kind `failed` (reason `could not take the content`, no local run, the place given back).
+- `MUTATIONS.md`: rows 261218-vrrg-M1 to M12 were inserted in the middle; rows are appended only.
+
+## Checks queue (reviews 261218-7g6p of task 261218-3rkr, 2026-12-18)
+
+- ADR 0002 D3 wording about a check waiting for a place.
+- `src/projects/check-queue.ts:85`: a capacity race when the queue's places change while runs wait.
+- The `list_tasks` tool description does not mention the waiting reason on a working task.
