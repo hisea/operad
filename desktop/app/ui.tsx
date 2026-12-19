@@ -10,6 +10,7 @@ import { iconSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { shadow } from "./raised";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
 
@@ -26,38 +27,48 @@ export const FRAME = {
   rowIdle: "border border-transparent hover:bg-ink/3",
 } as const;
 
-const BUTTON: Readonly<Record<ButtonKind, { readonly box: string; readonly text: string }>> = {
-  pri: { box: "bg-pri", text: "text-onpri" },
-  fill: { box: "bg-fill", text: "text-ink" },
+type Look = { readonly box: string; readonly text: string; readonly shadow?: "lift" | "pri" };
+
+const BUTTON: Readonly<Record<ButtonKind, Look>> = {
+  pri: { box: "bg-pri", text: "text-onpri", shadow: "pri" },
+  fill: { box: "bg-lift", text: "text-ink", shadow: "lift" },
   gho: { box: "hover:bg-hov", text: "text-mid" },
   dng: { box: "bg-err", text: "text-onerr" },
   quiet: { box: "bg-hov", text: "text-mid" },
 };
 
-/** One solid (`pri`) button per view; the others `fill`, `gho`, `quiet` or `dng`. `sm` inside a table row. */
+/** The one soft shadow of a control: `lift` for a raised pill, `pri` (the highlight) for the primary one, none for the rest. */
+function shadowOf(look: Look): { readonly boxShadow: string } | undefined {
+  return look.shadow === undefined ? undefined : { boxShadow: shadow(look.shadow) };
+}
+
+/**
+ * A pill (the raised look): `pri` is the one solid button of a view, with the
+ * highlight; `fill` is a raised surface (`lift`, with its shadow); `gho`,
+ * `quiet` and `dng` carry no shadow. `sm` inside a table row.
+ */
 export function Button(props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly testID?: string;
   readonly kind?: ButtonKind;
   readonly sm?: boolean;
-  readonly nested?: boolean;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-2.5" : "h-(--size-control) px-[13px]";
-  const radius = props.nested === true ? "rounded-(--radius-6)" : "rounded-(--radius-8)";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[11px]" : "h-(--size-control) px-3.5";
   return (
     <BaseButton
       testID={props.testID}
       onPress={props.onPress}
-      class={`${size} shrink-0 flex-row items-center justify-center ${radius} focus-visible:ring-2 focus-visible:ring-now ${kind.box}`}
+      style={shadowOf(kind)}
+      class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box}`}
     >
       <Text class={`${props.sm === true ? "text-xs" : "text-[13px]"} font-medium ${kind.text}`}>{props.label}</Text>
     </BaseButton>
   );
 }
 
-/** A square icon-only button (`ic` in the design system). */
+/** A round icon-only button (`ic` in the design system); with a `kind` it wears that kind's look, round. */
 export function IconButton(props: {
   readonly icon: IconName;
   readonly label: string;
@@ -65,19 +76,19 @@ export function IconButton(props: {
   readonly testID?: string;
   readonly sm?: boolean;
   readonly kind?: ButtonKind;
-  readonly nested?: boolean;
   readonly color?: string;
 }) {
   const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
-  const radius = props.nested === true ? "rounded-(--radius-6)" : "rounded-(--radius-8)";
-  const box = props.kind === undefined ? "hover:bg-fill" : BUTTON[props.kind].box;
+  const look = props.kind === undefined ? undefined : BUTTON[props.kind];
+  const box = look === undefined ? "hover:bg-fill" : look.box;
   const color = props.color ?? (props.kind === "pri" ? token("onpri") : props.kind === "quiet" ? token("mid") : token("weak"));
   return (
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`${size} shrink-0 items-center justify-center ${radius} focus-visible:ring-2 focus-visible:ring-now ${box}`}
+      style={look === undefined ? undefined : shadowOf(look)}
+      class={`${size} shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${box}`}
     >
       <Icon name={props.icon} color={color} />
     </BaseButton>
@@ -104,7 +115,7 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
   );
 }
 
-/** An icon of the design's set on the 24-point grid, stroke 2.5, shown at 16, its colors filled in from the theme. */
+/** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
   const dim = props.size === 14 ? "size-3.5" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;

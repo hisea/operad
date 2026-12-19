@@ -644,8 +644,8 @@ export function QuestionCard(props: {
       </View>
       {yesNo ? (
         <View class="flex-row gap-1.5 px-2.5">
-          <UiButton label={WORDS.no} testID={`no:${question.id}`} nested onPress={() => void send({ allow: false })} />
-          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" nested onPress={() => void send({ allow: true })} />
+          <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
+          <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
         </View>
       ) : null}
       {choices.length === 0 ? null : (
@@ -695,11 +695,11 @@ export function QuestionCard(props: {
             onSubmit={() => void send({ choices: props.picked(), text: props.text() })}
             class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : question.multiple === true ? (
         <View class="flex-row justify-end px-1">
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : null}
       {() => {

@@ -434,7 +434,9 @@ test("a task in review shows Working, in review, last bar current and Done offer
   expect(app.count("id:bar:done")).toBe(3);
   expect(app.count("id:bar:now")).toBe(1);
   expect(app.shows("id:done:t5")).toBe(true);
-  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#f4f4f6ff");
+  // Secondary is a raised pill: lift with the lift shadow.
+  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(3);
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
   // Close is in the More menu, as for every task.
   await app.press("id:more:t5");
@@ -446,7 +448,9 @@ test("a task in review shows Working, in review, last bar current and Done offer
   await app.waitFor("id:state-line:t5");
   expect(app.shows("id:state-line:t5 >> text:Working, in review")).toBe(true);
   expect(app.shows("id:done:t5")).toBe(true);
-  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#f4f4f6ff");
+  // Secondary is a raised pill: lift with the lift shadow.
+  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(3);
   await app.press("id:more:t5");
   await app.waitFor("id:close:t5");
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
@@ -1316,8 +1320,9 @@ test("Done on a task with check.passed === false is secondary, opens the risk no
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("id:bar:bad");
-  // Secondary button uses fill, not pri.
-  expect(app.viewStyle("id:done:t1")?.backgroundColor).toBe("#f4f4f6ff");
+  // Secondary button is a raised pill (lift), not pri.
+  expect(app.viewStyle("id:done:t1")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:done:t1")?.boxShadow?.length).toBe(3);
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
   expect(app.shows("text:a test failed")).toBe(true);
@@ -2080,9 +2085,9 @@ test("three radii: blocks use radius-14, controls use radius-8, and inner items 
   expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([14, 14, 14, 14]);
   expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([14, 14, 14, 14]);
 
-  // Controls (radius-8): sidebar item, button, Tasks table row, menu item.
+  // Controls: a sidebar item keeps radius-8, a button is a pill.
   expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
-  expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
 
   // Inner items (radius-6): list row inside sheet, answer box inside question block.
   expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
@@ -2290,3 +2295,28 @@ test("Try again reloads failed loads on Inbox, Tasks, Project and Terminal pages
   await app.press("id:retry-terminals");
   await app.waitFor("id:terminals-error", { state: "gone" });
 });
+
+// --- The raised look: controls (owner, 2026-12-19) ---------------------------
+
+for (const theme of [FOUR[0], FOUR[1]] as const) {
+  test(`${theme.id}: the primary button is a pill with the highlight, the secondary a raised pill`, async () => {
+    const w = running();
+    w.inbox = [{ kind: "task", task: task("t1", "pending", { reason: "Waiting for acceptance" }) }];
+    w.tasks = [task("t1", "pending", { reason: "Waiting for acceptance" })];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:done:t1");
+    const pill = [9999, 9999, 9999, 9999];
+    const primary = app.viewStyle("id:done:t1");
+    expect(primary?.cornerRadii).toEqual(pill);
+    expect(primary?.backgroundColor).toBe(theme.scheme === "light" ? "#1a1a1eff" : "#ededf0ff");
+    expect(primary?.boxShadow?.length).toBe(2);
+    expect(primary?.boxShadow?.[0]).toMatchObject({ x: 0, y: 1, blur: 0, spread: 0, inset: true });
+    expect(primary?.boxShadow?.[1]).toMatchObject({ x: 0, y: 1, blur: 2, inset: false });
+    // The secondary button (Run checks again, in the toolbar) is lift with the lift shadow.
+    const secondary = app.viewStyle("id:runChecksAgain:t1");
+    expect(secondary?.cornerRadii).toEqual(pill);
+    expect(secondary?.backgroundColor).toBe(theme.scheme === "light" ? "#ffffffff" : "#34343cff");
+    expect(secondary?.boxShadow?.length).toBe(3);
+    expect(secondary?.boxShadow?.some((layer) => layer.inset)).toBe(theme.scheme === "dark");
+  });
+}
