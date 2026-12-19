@@ -14,3 +14,8 @@ export * from "./tasks.ts";
 export * from "./project-settings.ts";
 export * from "./findings.ts";
 export { TASK_OBJECT_TYPE } from "./persistence.ts";
+export * from "./settings-view.ts";
+export * from "./settings-edit.ts";
+export * from "./settings-chains.ts";
+export * from "./settings-limits.ts";
+export * from "./settings-change.ts";
