@@ -1,0 +1,11 @@
+{
+  "name": "nsh-tailnet-check",
+  "id": "io.github.hisea.nsh-tailnet-check",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-tailnet": {
+      "path": ".."
+    }
+  }
+}
