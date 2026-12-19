@@ -61,6 +61,7 @@ import {
   reviewRangeText,
   sameTaskChange,
   taskChangedFiles,
+  taskChangedTree,
   taskCommit,
   taskReviewRange,
 } from "../projects/review.ts";
@@ -77,6 +78,19 @@ import {
   type ResolvedProjectSettings,
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
+import {
+  atChainEnd,
+  chainFailed,
+  currentLink,
+  endsByItself,
+  hasReviewLink,
+  linkPassed,
+  linkTaskAgain,
+  linkTaskMayChange,
+  linkTaskText,
+  returnLimit,
+} from "./chain-run.ts";
+import { nextLinkToRun, taskLinks } from "./links.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 
 /** The store object of what a task's agent was already given. */
@@ -510,6 +524,12 @@ class TaskRunner implements Runner {
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;
         const id = fact.object.id;
+        const changed = fact.cause === "tasks:reply" ? this.tasks.get(id) : undefined;
+        const forwarded = changed?.messages.at(-1);
+        const linkTask = changed?.links?.find((link) => link.state === "open")?.taskId;
+        if (linkTask !== undefined && forwarded !== undefined && forwarded.delivered !== true) {
+          void this.forwardAgentReply(linkTask, forwarded).catch((error: unknown) => this.log(`task ${id}: ${messageOf(error)}`));
+        }
         // The end of a merge schedules the next merge and the queue itself.
         const schedule = fact.cause !== "tasks:merged";
         queueMicrotask(() => this.changed(id, schedule));
@@ -536,6 +556,7 @@ class TaskRunner implements Runner {
           } else if (task.state === "pending") {
             this.advanceReview(task);
           }
+          if (task.treeOf !== undefined) this.agentLinkChanged(task);
         }
       }
       for (const bot of this.botsList()) {
@@ -870,6 +891,11 @@ class TaskRunner implements Runner {
 
   async reply(taskId: string, text: string): Promise<Task> {
     const task = this.tasks.get(taskId);
+    const running = task === undefined ? undefined : taskLinks(task).find((link) => link.state === "open")?.taskId;
+    if (task?.state === "working" && running !== undefined) {
+      await this.reply(running, text);
+      return this.tasks.reply(taskId, text, { delivered: true });
+    }
     let delivered = false;
     if (task?.state === "working" && task.step === "work") {
       if ((await this.chats.get(taskId)) !== undefined) {
@@ -978,6 +1004,7 @@ class TaskRunner implements Runner {
     if (this.closed) return;
     const task = this.tasks.get(id);
     if (task !== undefined) this.advanceReview(task);
+    if (task?.treeOf !== undefined) this.agentLinkChanged(task);
     if (task?.state !== "working") {
       this.retiredTasks.delete(id);
       this.clearStopMarker(id);
@@ -1010,6 +1037,7 @@ class TaskRunner implements Runner {
     if (task?.state === "done" || task?.state === "closed") {
       this.cleanupTask(task.id);
       if (task.review !== undefined) this.cleanupTask(task.review.of);
+      if (task.treeOf !== undefined) this.cleanupTask(task.treeOf);
     }
     if (schedule) this.schedule();
   }
@@ -1018,6 +1046,8 @@ class TaskRunner implements Runner {
     if (this.closed || this.cleanupTried.has(id)) return "nothing";
     const task = this.tasks.get(id);
     if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
+    if (task.treeOf !== undefined) return "nothing";
+    if (this.tasks.list({ owner: task.owner }).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drivers.has(child.id)))) return "wait";
     const served = this.retiredTasks.get(id) ?? this.byId.get(task.owner.id);
     if (served === undefined) return "nothing";
     try {
@@ -1047,6 +1077,65 @@ class TaskRunner implements Runner {
       if (task.reviewAutomatic === true) {
         this.releaseReviewed(task, `review failed: ${oneLine(messageOf(error))}`);
       }
+    }
+  }
+
+  private agentLinkChanged(child: Task): void {
+    if (child.treeOf === undefined) return;
+    const task = this.tasks.get(child.treeOf);
+    if (task?.state !== "working" || task.step !== "work") return;
+    const open = taskLinks(task).find((link) => link.state === "open" && link.taskId === child.id);
+    if (open === undefined) return;
+    if (child.state !== "done" && child.state !== "pending" && child.state !== "closed") return;
+    const site = this.siteFor(task);
+    if (site?.kind !== "project") return;
+    const commit = headOf(site.projects.worktreePath(task.id));
+    if (child.state === "closed") this.tasks.agentLinkFinished(task.id, "stoppedByPerson", commit, `the ${open.kind} was closed`);
+    else if (child.state === "pending") this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} failed: ${oneLine(child.reason ?? "the agent stopped")}`);
+    else if (commit !== open.commit && !linkTaskMayChange(task, child.id)) this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} changed files`);
+    else this.tasks.agentLinkFinished(task.id, "passed", commit, undefined, { result: child.result, changed: taskChangedTree(site.projects.projectPath, site.projects.settings(), task.id) });
+    this.schedule();
+  }
+
+  /** Whether a task's agent may write in the work tree it has: not a review, nor a read-only link. */
+  private mayWrite(task: Task): boolean {
+    if (task.treeOf !== undefined) return linkTaskMayChange(this.tasks.get(task.treeOf), task.id);
+    return task.review === undefined;
+  }
+
+  private async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
+    const child = this.tasks.get(id);
+    if (child === undefined || child.state === "done" || child.state === "closed") return;
+    let delivered = false;
+    if (child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined) {
+      delivered = await this.chats.deliver(id, message.text, { sender: message.sender });
+    }
+    this.tasks.reply(id, message.text, { delivered, sender: message.sender });
+  }
+
+  private openAgentLink(task: Task, projects: Projects): void {
+    const link = taskLinks(task).find((item) => item.state === "open");
+    const next = nextLinkToRun(task);
+    if (link === undefined || next?.ownTask !== true || link.taskId !== undefined) return;
+    try {
+      this.tasks.closeLinkTasks(task.id, link.id);
+      const commit = headOf(projects.worktreePath(task.id));
+      if (commit === undefined || next.link.queue === undefined || next.link.brief === undefined) throw new Error("missing link settings");
+      const previous = taskLinks(task).findLast((item) => item.state === "passed" && item.taskId !== undefined);
+      const result = previous?.taskId === undefined ? undefined : this.tasks.get(previous.taskId)?.result;
+      const existing = this.tasks.get(link.id);
+      if (existing !== undefined && existing.treeOf !== task.id) throw new Error("task id already exists");
+      const failure = task.lastFailure === undefined ? undefined : this.failureText(task, { kind: "project", projects });
+      const message = task.chainRun !== undefined
+        ? linkTaskText(task, { again: existing !== undefined, commit, failure })
+        : [task.openerText ?? task.messages[0]?.text ?? "", result, `Commit: ${commit}`].filter((part) => part !== undefined && part.length > 0).join("\n\n");
+      // A link entered again goes on in its own chat. One that is not done got its message before a restart.
+      const again = existing?.state === "done" ? this.tasks.moveChain(existing.id, "tasks:link-again", (at, now) => linkTaskAgain(at, message, now)) : existing;
+      const child = again ?? projects.openTask({ id: link.id, owner: task.owner, opener: task.opener, title: `${link.kind} of ${task.title ?? task.id}`, message, sender: { type: "server" }, treeOf: task.id, brief: next.link.brief, rules: { queue: next.link.queue } });
+      this.tasks.agentLinkStarted(task.id, child.id, commit);
+      this.schedule();
+    } catch {
+      this.tasks.agentLinkFinished(task.id, "failed", undefined, `${link.kind} could not be opened`);
     }
   }
 
@@ -1089,15 +1178,52 @@ class TaskRunner implements Runner {
     this.schedule();
   }
 
+  /** The end of a chain: it merges by itself when its rules say so, or waits to be accepted. */
+  private endChain(task: Task, projects: Projects): void {
+    const settings = projects.settings();
+    const reviewed = hasReviewLink(task);
+    if (!endsByItself(task, settings)) {
+      if (reviewed) this.tasks.reviewWait(task.id, "review is clean");
+      return;
+    }
+    const listed = filesOnlyPersonAccepts(
+      settings,
+      taskChangedFiles(projects.projectPath, settings, task.id),
+    );
+    if (listed.length > 0) {
+      this.tasks.reviewWait(
+        task.id,
+        `changes files only the person accepts: ${listed.slice(0, 3).join(", ")}`,
+      );
+      return;
+    }
+    try {
+      acceptProjectTask(this.tasks, projects.projectPath, task.id, "server");
+    } catch (error) {
+      const why = oneLine(messageOf(error));
+      this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : why);
+      return;
+    }
+    const review = reviewed ? this.latestAutomaticReview(task) : undefined;
+    if (review !== undefined) this.chats.note(task.id, `Accepted after review ${review.id}.`);
+    this.schedule();
+  }
+
   private maybeOpenReview(task: Task): void {
     if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
-    if (task.changed === false || task.head < 1 || task.checked !== task.head) return;
     if (task.owner.type !== "project") return;
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
     if (served === undefined) return;
+    if (task.chainRun !== undefined && task.proposed !== true && atChainEnd(task)) {
+      this.endChain(task, served.projects);
+      return;
+    }
+    // A chain's review link always runs; the fixed step waits for a passed check.
+    const link = currentLink(task);
+    if (task.chainRun !== undefined ? link?.reviews !== true : task.changed === false || task.head < 1 || task.checked !== task.head) return;
     const settings = served.projects.settings();
-    const review = settings.review;
-    if (review === undefined) return;
+    const queue = link?.queue ?? settings.review?.queue;
+    if (queue === undefined) return;
     const rangeResult = taskReviewRange(served.projects.projectPath, settings, task.id);
     if (rangeResult.kind === "no-commit") return;
     if (rangeResult.kind === "no-merge-base") {
@@ -1108,7 +1234,7 @@ class TaskRunner implements Runner {
     }
     const range = rangeResult.range;
     const commit = range.commit;
-    const opened = this.tasks.list({ owner: task.owner }).some(
+    const opened = task.chainRun === undefined && this.tasks.list({ owner: task.owner }).some(
       (candidate) =>
         candidate.review?.of === task.id &&
         (candidate.review.commit === commit ||
@@ -1130,7 +1256,7 @@ class TaskRunner implements Runner {
       review: { of: task.id, commit },
       reviewAutomatic: true,
       reviewSeries: task.reviewSeries ?? 0,
-      rules: { queue: review.queue },
+      rules: { queue },
     });
     try {
       this.tasks.reviewStarted(task.id, reviewTask.id);
@@ -1174,6 +1300,11 @@ class TaskRunner implements Runner {
     const majors = findings.filter(
       (finding) => finding.severity === "critical" || finding.severity === "major",
     );
+    if (majors.length === 0 && reviewed.chainRun !== undefined && inReview) {
+      this.tasks.moveChain(reviewed.id, "tasks:review-passed", (at, now) => linkPassed(at, now));
+      this.schedule();
+      return;
+    }
     if (majors.length === 0) {
       if (review === undefined) {
         this.tasks.reviewWait(reviewed.id, "review is clean");
@@ -1228,14 +1359,14 @@ class TaskRunner implements Runner {
             (finding) => finding.severity === "critical" || finding.severity === "major",
           ) === true,
       ).length;
-    if (review === undefined) {
+    if (reviewed.chainRun === undefined && review === undefined) {
       this.tasks.reviewWait(
         reviewed.id,
         `review found major problems ${majorRounds} times`,
       );
       return;
     }
-    if (majorRounds >= review.rounds) {
+    if (reviewed.chainRun === undefined && majorRounds >= returnLimit(settings, 0)) {
       this.tasks.reviewWait(
         reviewed.id,
         `review found major problems ${majorRounds} times`,
@@ -1249,9 +1380,13 @@ class TaskRunner implements Runner {
           `${findingField(finding.severity)} ${findingField(finding.file)}:${findingField(String(finding.line))}: ${findingField(finding.summary)} Fix: ${findingField(finding.fix)}`,
       );
     const header = `These are findings from the review of task ${reviewed.id}:`;
-    this.tasks.reply(reviewed.id, `${header}\n${lines.join("\n")}`, {
-      sender: { type: "server" },
-    });
+    const text = `${header}\n${lines.join("\n")}`;
+    if (reviewed.chainRun !== undefined && inReview) {
+      const reason = `review found major problems ${majorRounds} times`;
+      this.tasks.moveChain(reviewed.id, "tasks:review-returned", (at, now, limit) => chainFailed(at, { text, reason }, now, limit));
+    } else {
+      this.tasks.reply(reviewed.id, text, { sender: { type: "server" } });
+    }
     this.schedule();
   }
 
@@ -1295,6 +1430,13 @@ class TaskRunner implements Runner {
     if (this.closed || this.drivers.has(id)) return;
     const task = this.tasks.get(id);
     if (task === undefined || task.state !== "working" || task.step === "review") return;
+    const open = taskLinks(task).find((link) => link.state === "open" && link.taskId !== undefined);
+    if (task.step === "work" && open?.taskId !== undefined) {
+      const child = this.tasks.get(open.taskId);
+      if (child === undefined) this.tasks.agentLinkFinished(id, "failed", undefined, `${open.kind} could not be opened`);
+      else this.agentLinkChanged(child);
+      return;
+    }
     const site = this.siteFor(task);
     if (site === undefined) return;
     const run = this.steps(id, site)
@@ -1313,6 +1455,7 @@ class TaskRunner implements Runner {
           const ended = this.tasks.get(id);
           this.cleanupTask(id);
           if (ended?.review !== undefined) this.cleanupTask(ended.review.of);
+          if (ended?.treeOf !== undefined) this.cleanupTask(ended.treeOf);
           this.retiredTasks.delete(id);
         }
       });
@@ -1323,6 +1466,10 @@ class TaskRunner implements Runner {
     for (;;) {
       const task = this.tasks.get(id);
       if (this.closed || task === undefined || task.state !== "working" || task.step === "review") return;
+      if (task.step === "work" && site.kind === "project" && nextLinkToRun(task)?.ownTask === true) {
+        this.openAgentLink(task, site.projects);
+        return;
+      }
       await this.ensureChat(task, site);
       // The task may have changed while the chat was read.
       const current = this.tasks.get(id);
@@ -1340,7 +1487,7 @@ class TaskRunner implements Runner {
   /** The folder a task's agent works in: a review works in the reviewed task's. */
   private folderOf(task: Task, site: Site): string {
     if (site.kind === "bot") return site.bot.folder;
-    return site.projects.worktreePath(task.review?.of ?? task.id);
+    return site.projects.worktreePath(task.review?.of ?? task.treeOf ?? task.id);
   }
 
   private agentOf(task: Task, site: Site): string {
@@ -1353,6 +1500,8 @@ class TaskRunner implements Runner {
   }
 
   private async ensureChat(task: Task, site: Site): Promise<void> {
+    // A chain's check has no agent: the chat stays as its last agent link had it.
+    if (task.chainRun !== undefined && task.step !== "work" && (await this.chats.get(task.id)) !== undefined) return;
     const model = this.tasks.modelOf(task);
     const input = {
       agent: this.agentOf(task, site),
@@ -1360,7 +1509,7 @@ class TaskRunner implements Runner {
       access:
         site.kind === "bot"
           ? withDefaultAccess({ defaultAsks: false, background: true })
-          : taskAccess(site.projects.settings(), task.review !== undefined),
+          : taskAccess(site.projects.settings(), !this.mayWrite(task)),
       ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
@@ -1368,7 +1517,7 @@ class TaskRunner implements Runner {
   }
 
   private async prepare(task: Task, project: Projects): Promise<void> {
-    if (task.review !== undefined) {
+    if (task.review !== undefined || task.treeOf !== undefined) {
       this.tasks.finishPrepare(task.id, task.prepareRun);
       return;
     }
@@ -1380,9 +1529,9 @@ class TaskRunner implements Runner {
     const id = task.id;
     let commit: string | undefined;
     if (site.kind === "project") {
-      const worktree = site.projects.ensureWorktree(task.review?.of ?? id, {
+      const worktree = site.projects.ensureWorktree(task.review?.of ?? task.treeOf ?? id, {
         // A first round with no prepare step makes the worktree from the latest main.
-        fetch: task.review === undefined && task.head === 0,
+        fetch: task.review === undefined && task.treeOf === undefined && task.head === 0,
         mergeMain: false,
       });
       if (worktree.kind !== "ready") throw new Error(worktree.message);
@@ -1390,6 +1539,8 @@ class TaskRunner implements Runner {
         commit =
           headOf(worktree.path) ??
           commitOf(site.projects.projectPath, task.review.commit);
+      } else if (task.treeOf !== undefined || taskLinks(task).some((link) => link.taskId !== undefined && link.state === "passed")) {
+        commit = headOf(worktree.path);
       }
     }
 
@@ -1455,7 +1606,10 @@ class TaskRunner implements Runner {
         this.tasks.finishWork(id, {
           result: reply.text.length > 0 ? reply.text : undefined,
           ...(doneCommit === undefined ? {} : { commit: doneCommit }),
-          ...(task.review === undefined ? {} : { changed: false }),
+          ...(task.review === undefined && task.treeOf === undefined ? {} : { changed: false }),
+          ...(task.chainRun === undefined || site.kind !== "project"
+            ? {}
+            : { changed: taskChangedTree(site.projects.projectPath, site.projects.settings(), id) }),
         });
         return;
       }
@@ -1589,6 +1743,12 @@ class TaskRunner implements Runner {
         trailing.push(this.failureText(task, site));
       }
       if (networkContinue) trailing.push(NETWORK_CONTINUE_PROMPT);
+      if (full && record === undefined && task.treeOf === undefined) {
+        const previous = taskLinks(task).findLast((item) => item.state === "passed" && item.taskId !== undefined);
+        const result = previous?.taskId === undefined ? undefined : this.tasks.get(previous.taskId)?.result;
+        if (previous !== undefined && result !== undefined) trailing.push(`${previous.kind}:\n${result}`);
+        if (previous !== undefined && commit !== undefined) trailing.push(`Commit: ${commit}`);
+      }
       if (posts.length === 0) {
         posts.push({
           text: trailing.shift() ?? CONTINUE_PROMPT,
@@ -1598,12 +1758,12 @@ class TaskRunner implements Runner {
       }
       // Only a new session reads from the start: what is committed afterwards,
       // or before it goes on, may never be read, so the record keeps this one.
-      if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
+      if (full && commit !== undefined && task.review !== undefined) this.tasks.reviewRead(id, commit);
       if (full && site.kind === "project") {
         trailing.push(
-          task.review === undefined
+          this.mayWrite(task)
             ? COMMIT_LINE
-            : `Read only: change no file. The commit to review is ${commit ?? task.review.commit}.`,
+            : `Read only: change no file. The commit to review is ${commit ?? task.review?.commit ?? ""}.`,
         );
       }
       if (trailing.length > 0) {

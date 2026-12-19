@@ -5,8 +5,15 @@
  */
 
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
-import { expectedLinkKind, hasTaskLinks, linkChainOf, taskLinks } from "./links.ts";
-import type { Task } from "./types.ts";
+import {
+  expectedLinkKind,
+  hasTaskLinks,
+  linkChainOf,
+  ownLinkPosition,
+  taskLinks,
+  type TaskLink,
+} from "./links.ts";
+import type { ChainRun, Task } from "./types.ts";
 
 const STATES = new Set([
   "open",
@@ -98,12 +105,74 @@ export function linkProblem(task: Task): string | undefined {
     const link = open[0];
     if (link === undefined) return `task ${task.id} has no open link`;
     const kind = expectedLinkKind(task, step);
-    if (link.kind !== kind) {
+    const chainLink = linkChainOf(task).find((item) => item.kind === link.kind);
+    const chain = linkChainOf(task);
+    const separate = step === "work" && chainLink?.doer === "agent" && !chainLink.changes && !chainLink.reviews &&
+      chain.findIndex((item) => item.kind === link.kind) < chain.findIndex((item) => item.kind === kind) ||
+      step === "work" && task.chainRun !== undefined && chainLink?.doer === "agent" && !chainLink.reviews &&
+      chain.indexOf(chainLink) !== ownLinkPosition(chain);
+    if (link.kind !== kind && !separate) {
       return `open link ${link.id} has kind "${link.kind}", but step ${step} needs "${kind}"`;
     }
+    if (separate && (task.agent !== undefined || task.agentModel !== undefined)) {
+      return `task ${task.id} has an agent while link ${link.id} runs separately`;
+    }
+    if (!separate && link.taskId !== undefined) return `link ${link.id} names another task`;
     if (step === "review" && (link.reviewTaskId === undefined || link.reviewTaskId.length === 0)) {
       return `review link ${link.id} does not name its review task`;
     }
+  }
+  const chain = linkChainOf(task);
+  for (const link of links) {
+    const position = chain.findIndex((item) => item.kind === link.kind);
+    for (const earlier of chain.slice(0, Math.max(position, 0))) {
+      const prior = links.find((item) => item.number < link.number && item.kind === earlier.kind &&
+        (item.state === "passed" || (item.reenteredAt?.length ?? 0) > 0));
+      if (prior === undefined) return `link ${link.id} opened before "${earlier.kind}" passed`;
+    }
+  }
+  return task.chainRun === undefined ? undefined : chainRunProblem(task, task.chainRun);
+}
+
+/** When a link last began: its start, or the last time it was entered again. */
+function lastBegun(link: TaskLink): number {
+  return link.reenteredAt?.at(-1) ?? link.startedAt;
+}
+
+/** Why a chain's stored place disagrees with its links, state and approvals. */
+function chainRunProblem(task: Task, run: ChainRun): string | undefined {
+  const chain = linkChainOf(task);
+  const links = taskLinks(task);
+  const { position, rounds, news } = run;
+  if (!Number.isInteger(position) || position < 0 || position > chain.length) {
+    return `task ${task.id} stands at ${position} of a chain of ${chain.length} links`;
+  }
+  if (!Number.isInteger(rounds) || rounds < 0) return `task ${task.id} counts ${rounds} returns`;
+  if (!Number.isInteger(news) || news < 0 || news > task.messages.length) {
+    return `task ${task.id} has no message ${news} to give`;
+  }
+  const open = links.find((link) => link.state === "open");
+  if (open !== undefined && open.kind !== chain[position]?.kind) {
+    return `open link ${open.id} is not where the chain stands, at "${chain[position]?.kind ?? "its end"}"`;
+  }
+  if (open !== undefined && task.accepted) return `task ${task.id} is accepted while link ${open.id} runs`;
+  if (task.step === "check" && task.agent !== undefined) {
+    return `task ${task.id} has an agent while its check runs`;
+  }
+  // A chain that changed nothing ends without its check and review.
+  if (task.state === "done" && task.changed !== true) return undefined;
+  if (task.state === "done" && task.merged !== task.head) return `task ${task.id} is done but not merged`;
+  let begun = 0;
+  for (const earlier of chain.slice(0, position)) {
+    const last = links.findLast((link) => link.kind === earlier.kind);
+    if (last?.state !== "passed") return `task ${task.id} went past "${earlier.kind}", which did not pass`;
+    if (lastBegun(last) < begun) {
+      return `task ${task.id} kept "${earlier.kind}" from before an earlier link ran again`;
+    }
+    begun = lastBegun(last);
+  }
+  if (open !== undefined && lastBegun(open) < begun) {
+    return `open link ${open.id} began before the link it follows`;
   }
   return undefined;
 }

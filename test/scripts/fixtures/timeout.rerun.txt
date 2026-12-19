@@ -1,0 +1,61 @@
+bun test v1.4.3 (c6da4a4d3)
+
+../../../../../../private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/timeout.test.ts: (run #1)
+(pass) warmup 1
+(pass) warmup 2
+(pass) warmup 3
+(pass) warmup 4
+(pass) warmup 5
+(pass) warmup 6
+(pass) warmup 7
+(pass) warmup 8
+(pass) warmup 9
+(pass) warmup 10
+(pass) warmup 11
+(pass) warmup 12
+(pass) warmup 13
+(pass) warmup 14
+(pass) warmup 15
+(pass) warmup 16
+(pass) warmup 17
+(pass) warmup 18
+(pass) warmup 19
+(pass) warmup 20
+(pass) warmup 21
+(fail) never resolves [200.00ms]
+  ^ this test timed out after 200ms.
+
+../../../../../../private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/timeout.test.ts: (run #2)
+(pass) warmup 1
+(pass) warmup 2
+(pass) warmup 3
+(pass) warmup 4
+(pass) warmup 5
+(pass) warmup 6
+(pass) warmup 7
+(pass) warmup 8
+(pass) warmup 9
+(pass) warmup 10
+(pass) warmup 11
+(pass) warmup 12
+(pass) warmup 13
+(pass) warmup 14
+(pass) warmup 15
+(pass) warmup 16
+(pass) warmup 17
+(pass) warmup 18
+(pass) warmup 19
+(pass) warmup 20
+(pass) warmup 21
+(fail) never resolves [200.00ms]
+  ^ this test timed out after 200ms.
+
+2 tests failed:
+(fail) never resolves [200.00ms]
+  ^ this test timed out after 200ms.
+(fail) never resolves [200.00ms]
+  ^ this test timed out after 200ms.
+
+ 42 pass
+ 2 fail
+Ran 44 tests across 1 file. [446.00ms]

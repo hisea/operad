@@ -8,6 +8,7 @@ import { TaskRuleError } from "./errors.ts";
 import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
   AcceptedBy,
+  ChainRun,
   OpenerKind,
   Task,
   TaskDoneRule,
@@ -286,10 +287,12 @@ function decodeTask(stored: StoredObject): Task {
   const queueFront = optionalNumber(data.queueFront);
   const chain = decodeChain(data.chain);
   const links = decodeLinks(data.links);
+  const chainRun = decodeChainRun(data.chainRun);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
+  const treeOf = optionalText(data.treeOf);
   const findings = decodeFindings(data.findings);
   const reviewSeries = optionalNumber(data.reviewSeries);
   const createdOrder = optionalNumber(data.createdOrder);
@@ -300,6 +303,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(brief === undefined ? {} : { brief }),
     ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
+    ...(treeOf === undefined ? {} : { treeOf }),
     ...(findings === undefined ? {} : { findings }),
     ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
     ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
@@ -350,6 +354,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(queueFront === undefined ? {} : { queueFront }),
     ...(chain === undefined ? {} : { chain }),
     ...(links === undefined ? {} : { links }),
+    ...(chainRun === undefined ? {} : { chainRun }),
     ...(failures === undefined ? {} : { failures }),
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
@@ -387,6 +392,16 @@ function decodeReturnCause(value: unknown): LinkReturnCause | undefined {
   throw new TaskRuleError("a link return cause in the stored task is not known");
 }
 
+function decodeChainRun(value: unknown): ChainRun | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new TaskRuleError("chainRun in the stored task is not an object");
+  return {
+    position: number(value.position, "chainRun.position"),
+    rounds: number(value.rounds, "chainRun.rounds"),
+    news: number(value.news, "chainRun.news"),
+  };
+}
+
 function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new TaskRuleError("links in the stored task are not an array");
@@ -402,6 +417,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
     const endedAt = item.endedAt === undefined ? undefined : number(item.endedAt, "link.endedAt");
     const commit = optionalText(item.commit);
     const reviewTaskId = optionalText(item.reviewTaskId);
+    const taskId = optionalText(item.taskId);
     const returnedTo =
       item.returnedTo === undefined ? undefined : number(item.returnedTo, "link.returnedTo");
     const returnedBy = decodeReturnCause(item.returnedBy);
@@ -415,6 +431,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
       ...(endedAt === undefined ? {} : { endedAt }),
       ...(commit === undefined ? {} : { commit }),
       ...(reviewTaskId === undefined ? {} : { reviewTaskId }),
+      ...(taskId === undefined ? {} : { taskId }),
       ...(reenteredAt === undefined ? {} : { reenteredAt }),
       ...(returnedTo === undefined ? {} : { returnedTo }),
       ...(returnedBy === undefined ? {} : { returnedBy }),
@@ -432,6 +449,7 @@ function encodeLinks(links: readonly TaskLink[]): JsonValue {
     ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
     ...(link.commit === undefined ? {} : { commit: link.commit }),
     ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
+    ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
     ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
     ...(link.returnedTo === undefined ? {} : { returnedTo: link.returnedTo }),
     ...(link.returnedBy === undefined ? {} : { returnedBy: link.returnedBy }),
@@ -473,6 +491,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.brief !== undefined) data.brief = task.brief;
   if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
+  if (task.treeOf !== undefined) data.treeOf = task.treeOf;
   if (task.findings !== undefined) {
     data.findings = task.findings.map((finding) => ({ ...finding }));
   }
@@ -505,6 +524,10 @@ function encodeTask(task: Task): JsonObject {
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;
   if (task.chain !== undefined) data.chain = encodeChain(task.chain);
   if (task.links !== undefined) data.links = encodeLinks(task.links);
+  if (task.chainRun !== undefined) {
+    const { position, rounds, news } = task.chainRun;
+    data.chainRun = { position, rounds, news };
+  }
   if (task.failures !== undefined) data.failures = task.failures;
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;

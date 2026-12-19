@@ -8,7 +8,7 @@ import {
   type Chats,
   type Store,
 } from "../../src/index.ts";
-import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { cleanupTempRoots } from "../support.ts";
 import { follow, httpFixture, outputReaches, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -247,7 +247,7 @@ describe("a chat's stream", () => {
     await f.api.sendMessage("bot-helper", { text: "write a lot" });
     const events = await follow(f, "bot-helper");
     expect((await events.next())?.data).toMatchObject({ type: "message" });
-    await waitUntil(() => f.adapter.sessions.length === 1);
+    await f.adapter.session();
     const written = outputReaches(f, "bot-helper", reply);
     f.adapter.lastSession?.text(reply);
     await written;

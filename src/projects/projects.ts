@@ -5,20 +5,22 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmdirSync } from "node:fs";
+import { readFileSync, readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import type { MachineLoad } from "../platform/load.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
+import { GENERATED_WORK_BRIEF, openingChain } from "../tasks/chain.ts";
+import { ownLinkPosition } from "../tasks/links.ts";
 import {
   clearCheckWait,
   readCheckWait,
   saveCheckWait,
   type CheckWaitRecord,
 } from "../tasks/check-wait.ts";
-import { composeBrief } from "./brief.ts";
+import { BRIEF_SEPARATOR, composeBrief } from "./brief.ts";
 import type {
   CheckRunResult,
   CheckWaitHooks,
@@ -204,10 +206,10 @@ export async function runProjectChecks(
   options: ProjectCheckOptions,
 ): Promise<CheckRunOutcome> {
   const task = options.task;
-  // A review works in the reviewed task's worktree: with no branch of its own
-  // there is nothing to check.
+  // A read-only task works in another task's worktree: with no branch of its
+  // own there is nothing to check.
   if (
-    task.review !== undefined &&
+    (task.review !== undefined || task.treeOf !== undefined) &&
     commitOf(options.projectPath, `refs/heads/${workBranch(task.id)}`) === undefined
   ) {
     return passedCheck("", false);
@@ -283,7 +285,7 @@ export async function runProjectChecks(
       saveRecord({ revision: task.head, commit, passed: true });
       return passedCheck("", false);
     }
-    if (task.review !== undefined) {
+    if (task.review !== undefined || task.treeOf !== undefined) {
       const reason = "a review changed files; it may only read";
       saveRecord({ revision: task.head, commit: commit ?? "", passed: false, reason });
       return failedCheck(reason);
@@ -745,7 +747,7 @@ export function openProjectTask(
   const given = input.rules ?? {};
   const queue = given.queue ?? full.defaultQueue;
   // A review changes nothing: no checks, and it is done with its last message.
-  const review = input.review !== undefined;
+  const review = input.review !== undefined || input.treeOf !== undefined;
   const checks = review
     ? []
     : given.checks !== undefined
@@ -768,10 +770,12 @@ export function openProjectTask(
       ...(input.brief === undefined ? {} : { brief: input.brief }),
       ...(input.openerText === undefined ? {} : { openerText: input.openerText }),
       ...(input.review === undefined ? {} : { review: input.review }),
+      ...(input.treeOf === undefined ? {} : { treeOf: input.treeOf }),
       ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
       ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.kind === undefined ? {} : { kind: input.kind }),
+      ...(input.then === undefined ? {} : { then: input.then }),
       owner: input.owner,
       opener: input.opener,
       message: input.message,
@@ -942,11 +946,21 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
     openTask(input, openOptions) {
       const kind = input.review === undefined ? "work" : "review";
-      const brief = composeBrief(projectPath, kind, input.message);
+      const chain = input.review === undefined && input.treeOf === undefined
+        ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue, input.then) : undefined;
+      // The task is in the queue of its own link and starts from its brief.
+      const work = settings.kinds === undefined || chain === undefined
+        ? undefined : (chain[ownLinkPosition(chain)] ?? chain[0]);
+      const workBrief = work?.brief === GENERATED_WORK_BRIEF ? undefined : work?.brief;
+      const briefName = input.treeOf !== undefined ? input.brief : workBrief;
+      const brief = briefName !== undefined
+        ? { message: `${input.message}${BRIEF_SEPARATOR}${readFileSync(join(projectPath, ".operad", "brief", briefName), "utf8")}`, brief: `.operad/brief/${briefName}` }
+        : composeBrief(projectPath, kind, input.message);
       return openProjectTask(
         tasks,
         {
           ...input,
+          ...(work?.queue === undefined || input.rules?.queue !== undefined ? {} : { rules: { ...input.rules, queue: work.queue } }),
           message: brief.message,
           brief: brief.brief,
           openerText: input.message,

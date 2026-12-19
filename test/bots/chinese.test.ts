@@ -1,10 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteSearchBackend } from "../../src/bots/search/backend.ts";
 import type { TokenizerName } from "../../src/bots/search/types.ts";
+import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 interface FixtureDocument {
   readonly path: string;
@@ -25,11 +24,7 @@ const fixture = JSON.parse(
   readFileSync(join(import.meta.dir, "..", "fixtures", "search", "chinese.json"), "utf8"),
 ) as Fixture;
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+afterAll(cleanupTempRoots);
 
 interface Metrics {
   readonly recall: number;
@@ -82,25 +77,24 @@ function measureSync(tokenizer: TokenizerName, file: string): Metrics {
   }
 }
 
-const directory = mkdtempSync(join(tmpdir(), "memory-chinese-"));
-roots.push(directory);
-const latin = measureSync("unicode61", join(directory, "unicode61.sqlite"));
-const chosen = measureSync("trigram", join(directory, "trigram.sqlite"));
-
 describe("the Chinese tokenizer measurement", () => {
   test("trigram with its short-query fallback finds every fixture query", () => {
+    const root = tempRootSync("memory-chinese-");
+    const chosen = measureSync("trigram", join(root, "trigram.sqlite"));
     expect(chosen.found).toBe(chosen.relevant);
     expect(chosen.recall).toBe(1);
   });
 
   test("unicode61 misses the Chinese words inside a sentence", () => {
+    const root = tempRootSync("memory-chinese-");
+    const latin = measureSync("unicode61", join(root, "unicode61.sqlite"));
+    const chosen = measureSync("trigram", join(root, "trigram.sqlite"));
     expect(latin.recall).toBeLessThan(chosen.recall);
     expect(latin.found).toBeLessThan(chosen.found);
   });
 
   test("a two-character query uses the substring fallback", () => {
-    const root = mkdtempSync(join(tmpdir(), "memory-chinese-short-"));
-    roots.push(root);
+    const root = tempRootSync("memory-chinese-short-");
     const backend = new SqliteSearchBackend({ file: join(root, "short.sqlite"), tokenizer: "trigram" });
     try {
       backend.put({

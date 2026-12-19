@@ -1,0 +1,12 @@
+bun test v1.4.3 (c6da4a4d3)
+
+../../../../../../private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/pass.test.ts: (run #1)
+(pass) adds two numbers [0.01ms]
+
+../../../../../../private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/pass.test.ts: (run #2)
+(pass) adds two numbers
+
+ 2 pass
+ 0 fail
+ 2 expect() calls
+Ran 2 tests across 1 file. [45.00ms]

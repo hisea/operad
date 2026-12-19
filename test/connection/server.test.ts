@@ -359,7 +359,7 @@ describe("events", () => {
   test("a session last-use fact leaves its open stream open", async () => {
     const f = await fixture();
     const stream = await listen(f);
-    markSessionTokenUsed(f.store, "lead", () => Date.now() + 120_000);
+    markSessionTokenUsed(f.store, "lead", () => Number.MAX_SAFE_INTEGER);
     const task = await open(f, "one");
     f.alpha.tasks.close(task);
     expect((await stream.next())?.meta.id).toBe(task);

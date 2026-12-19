@@ -6,12 +6,14 @@ import { Image, Text, token, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
-import { iconSource, type IconName } from "../src/logic/icons";
+import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
+import type { StateIcon } from "../src/logic/stateicon";
 import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { shadow } from "./raised";
 
-export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
+export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
 /** Frame and list surface classes in one place: one glass surface on macOS (solid ground elsewhere), one sheet, tinted rows. */
 export const FRAME = {
@@ -20,64 +22,77 @@ export const FRAME = {
   windowGround: (os: string): string => (os === "macos" ? FRAME.glass : FRAME.solid),
   sidebarWidthPx: (closed: boolean): number => (closed ? 72 : 196),
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
-  sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-14) border border-edge bg-sheet",
+  sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-20) border border-edge bg-sheet",
   listDivider: "border-r border-edge",
-  rowSelected: "bg-ink/4 border border-edge",
-  rowIdle: "border border-transparent hover:bg-ink/3",
+  rowSelected: "bg-lift",
+  rowIdle: "hover:bg-ink/3",
 } as const;
 
-const BUTTON: Readonly<Record<ButtonKind, { readonly box: string; readonly text: string }>> = {
-  pri: { box: "bg-pri", text: "text-onpri" },
-  fill: { box: "bg-fill", text: "text-ink" },
+type Look = { readonly box: string; readonly text: string; readonly shadow?: "lift" | "pri" };
+
+const BUTTON: Readonly<Record<ButtonKind, Look>> = {
+  pri: { box: "bg-pri", text: "text-onpri", shadow: "pri" },
+  fill: { box: "bg-lift", text: "text-ink", shadow: "lift" },
   gho: { box: "hover:bg-hov", text: "text-mid" },
   dng: { box: "bg-err", text: "text-onerr" },
   quiet: { box: "bg-hov", text: "text-mid" },
+  well: { box: "bg-well", text: "text-weak" },
 };
 
-/** One solid (`pri`) button per view; the others `fill`, `gho`, `quiet` or `dng`. `sm` inside a table row. */
+/** The one soft shadow of a control: `lift` for a raised pill, `pri` (the highlight) for the primary one, none for the rest. */
+function shadowOf(look: Look): { readonly boxShadow: string } | undefined {
+  return look.shadow === undefined ? undefined : { boxShadow: shadow(look.shadow) };
+}
+
+/**
+ * A pill (the raised look): `pri` is the one solid button of a view, with the
+ * highlight; `fill` is a raised surface (`lift`, with its shadow); `gho`,
+ * `quiet` and `dng` carry no shadow. `sm` inside a table row.
+ */
 export function Button(props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly testID?: string;
   readonly kind?: ButtonKind;
   readonly sm?: boolean;
-  readonly nested?: boolean;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-2.5" : "h-(--size-control) px-[13px]";
-  const radius = props.nested === true ? "rounded-(--radius-6)" : "rounded-(--radius-8)";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[11px]" : "h-(--size-control) px-3.5";
   return (
     <BaseButton
       testID={props.testID}
       onPress={props.onPress}
-      class={`${size} shrink-0 flex-row items-center justify-center ${radius} focus-visible:ring-2 focus-visible:ring-now ${kind.box}`}
+      style={shadowOf(kind)}
+      class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box}`}
     >
       <Text class={`${props.sm === true ? "text-xs" : "text-[13px]"} font-medium ${kind.text}`}>{props.label}</Text>
     </BaseButton>
   );
 }
 
-/** A square icon-only button (`ic` in the design system). */
+/** A round icon-only button (`ic` in the design system); with a `kind` it wears that kind's look, round. */
 export function IconButton(props: {
   readonly icon: IconName;
   readonly label: string;
   readonly onPress: () => void;
   readonly testID?: string;
   readonly sm?: boolean;
+  /** 32px: the message field send button. */
+  readonly big?: boolean;
   readonly kind?: ButtonKind;
-  readonly nested?: boolean;
   readonly color?: string;
 }) {
-  const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
-  const radius = props.nested === true ? "rounded-(--radius-6)" : "rounded-(--radius-8)";
-  const box = props.kind === undefined ? "hover:bg-fill" : BUTTON[props.kind].box;
+  const size = props.sm === true ? "size-(--size-control-sm)" : props.big === true ? "size-8" : "size-(--size-control)";
+  const look = props.kind === undefined ? undefined : BUTTON[props.kind];
+  const box = look === undefined ? "hover:bg-fill" : look.box;
   const color = props.color ?? (props.kind === "pri" ? token("onpri") : props.kind === "quiet" ? token("mid") : token("weak"));
   return (
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`${size} shrink-0 items-center justify-center ${radius} focus-visible:ring-2 focus-visible:ring-now ${box}`}
+      style={look === undefined ? undefined : shadowOf(look)}
+      class={`${size} shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${box}`}
     >
       <Icon name={props.icon} color={color} />
     </BaseButton>
@@ -104,16 +119,21 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
   );
 }
 
-/** An icon of the design's set on the 24-point grid, stroke 2.5, shown at 16, its colors filled in from the theme. */
+/** The operad mark (the Pair board's), 44px, in `ink`. */
+export function Mark() {
+  return <Image testID="mark" src={markSource(token("ink"))} class="size-11" />;
+}
+
+/** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
-  const dim = props.size === 14 ? "size-3.5" : "size-4";
+  const dim = props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;
 }
 
 /**
  * A row of the list: title (14px/500) and time, a line of two at most, and a
- * foot (the step bars). Selected is a 4% ink tint with a 1px edge outline,
- * radius-6; hover is 3% tint with no outline. Focusable button: Return opens.
+ * foot (the step bars). Radius 12. Selected is raised on the sheet (`lift` with
+ * its shadow, no well, no outline); hover is a 3% ink tint. Focusable button: Return opens.
  */
 export function Row(props: {
   readonly title: string;
@@ -129,7 +149,8 @@ export function Row(props: {
       testID={props.testID}
       selected={props.on}
       onPress={props.onPress}
-      class={`w-full rounded-(--radius-6) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      style={props.on ? { boxShadow: shadow("lift") } : undefined}
+      class={`w-full rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
@@ -183,10 +204,10 @@ export function SidebarItem(props: {
               accessibilityLabel={railItemLabel(props.label, props.count)}
               selected={props.on}
               onPress={props.onPress}
-              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-ink/9" : "hover:bg-hov"}`}
             >
               {props.initial === undefined ? (
-                <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
+                <Icon name={props.icon} size={17} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
               ) : (
                 <View
                   testID={`initial:${props.testID}`}
@@ -219,7 +240,7 @@ export function SidebarItem(props: {
   );
 }
 
-/** Filters as pill tabs in a 1px edge-outlined track (radius 17, 3px padding; buttons 28px tall, radius 14). */
+/** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type). */
 export function Tabs<T extends string>(props: {
   readonly options: readonly T[];
   readonly chosen: () => T;
@@ -229,30 +250,51 @@ export function Tabs<T extends string>(props: {
   readonly trackTestID?: string;
 }) {
   return (
-    <View
-      testID={props.trackTestID}
-      role="tablist"
-      class="flex-row items-center gap-0.5 rounded-[17px] border border-edge p-[3px]"
-    >
+    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-0.5 rounded-[18px] bg-well p-[3px]">
       {props.options.map((option) => (
         <BaseButton
           role="tab"
           testID={props.testID(option)}
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
-          class={`h-7 justify-center rounded-(--radius-14) px-[13px] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-fill" : ""}`}
+          style={props.chosen() === option ? { boxShadow: shadow("lift") } : undefined}
+          class={`h-[30px] justify-center rounded-[15px] px-3.5 focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
         >
-          <Text class={`text-[13px] ${props.chosen() === option ? "font-medium text-ink" : "text-weak"}`}>{props.label(option)}</Text>
+          <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </BaseButton>
       ))}
     </View>
   );
 }
 
+/**
+ * A group of rows in a well (radius 16, 4px padding, 2px between rows): the
+ * raised row inside it is the selected one. A heading (14px, 600) with its
+ * count above.
+ */
+export function Group(props: { readonly title: string; readonly count: number; readonly testID?: string; readonly children?: JSX.Element }) {
+  return (
+    <View testID={props.testID}>
+      <View class="flex-row items-baseline gap-2 px-1 pt-[22px] pb-2">
+        <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
+        <Text class="text-sm font-normal tabular-nums text-weak">{String(props.count)}</Text>
+      </View>
+      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-0.5 rounded-(--radius-16) bg-well p-1">
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
+/** The icon that starts a task row: 16px, its drawing and color from the task's state; a disc's glyph is cut out in `sheet`. */
+export function StateMark(props: { readonly icon: StateIcon }) {
+  return <Icon name={props.icon.name} color={token(props.icon.color)} mark={token("sheet")} />;
+}
+
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */
 export function Notice(props: { readonly text: string; readonly risk?: boolean; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
-    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-14) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
+    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-16) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
       <Text class="flex-1 text-sm font-medium text-ink">{props.text}</Text>
       {props.children}
     </View>
@@ -340,7 +382,7 @@ export function QuestionText(props: { readonly text: string }) {
   return <Text class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
 }
 
-/** The one open thing: 8 points from the window's edge, radius 14, a 1-point edge, no shadow. */
+/** The one open thing: 8 points from the window's edge, radius 20, a 1-point edge, no shadow. */
 export function Sheet(props: { readonly children?: JSX.Element; readonly testID?: string }) {
   return (
     <View testID={props.testID ?? "sheet"} class={FRAME.sheet}>

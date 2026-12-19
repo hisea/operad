@@ -302,6 +302,7 @@ test("an agent's message is Markdown: its links are not live, its mermaid blocks
   expect(app.count("id:diagram")).toBe(1);
   expect(app.shows("text:plan.pdf")).toBe(true);
   expect(app.texts().some((line) => line.includes("const port = 8766;"))).toBe(true);
+  expect(app.viewStyle("id:code-block")?.cornerRadii).toEqual([12, 12, 12, 12]);
   await app.press("text:the guide");
   expect(app.openedUrls()).toEqual([]);
 });
@@ -477,6 +478,7 @@ test("speakers: session and server messages show sender name and fold after 6 li
   await app.waitFor("id:fold:m1");
   expect(app.shows("id:message:m1 >> text:p1")).toBe(true);
   expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(false);
+  expect(app.viewStyle("id:bubble:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   await app.press("id:fold:m1");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Line 7 hidden")));
   expect(app.shows("id:message:m2 >> text:operad")).toBe(true);
@@ -514,10 +516,16 @@ test("while a question is open it docks at the chat's foot in place of the messa
   expect(app.shows("id:question-dock")).toBe(false);
   expect(app.shows("id:ended:q1")).toBe(true);
   expect(app.shows("id:draft")).toBe(true);
-  // Outlined with edge (1px border, radius-14), not filled.
-  expect(app.viewStyle("id:message-field")?.borderWidths).toEqual([1, 1, 1, 1]);
-  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([14, 14, 14, 14]);
-  expect(app.viewStyle("id:message-field")?.backgroundColor).toBeUndefined();
+  // A raised card: lift fill with its shadow, radius 20, no outline; the send button is round and grey while the field is empty.
+  expect(app.viewStyle("id:message-field")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+  expect(app.viewStyle("id:message-field")?.cornerRadii).toEqual([20, 20, 20, 20]);
+  expect(app.viewStyle("id:message-field")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:message-field")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:send")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.layout("id:send")?.width).toBe(32);
+  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#f4f4f6ff");
+  await app.type("id:draft", "hello");
+  await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#f4f4f6ff");
 });
 
 test("an agent's message shows a round first-letter mark and a Copy button that copies its Markdown source", async () => {
@@ -952,6 +960,8 @@ test("a refusal right before an agent message with no words shows the run and it
   const { app } = await openChat(w);
   await app.waitFor("id:run:1:0");
   expect(app.shows("id:message:m2 >> text:3 steps")).toBe(true);
+  expect(app.viewStyle("id:refused:1:0:2")?.cornerRadii).toEqual([16, 16, 16, 16]);
+  expect(app.viewStyle("id:message:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
   expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);
   expect(app.shows(`id:refused:1:0:2 >> text:${reason}`)).toBe(true);
@@ -1115,16 +1125,16 @@ test("a long task title wraps to two lines inside the 760px column; a short titl
   expect(wrap !== null && wrap.width <= 760).toBe(true);
   expect(title !== null && title.width <= 760).toBe(true);
   expect(wrap !== null && title !== null && title.x >= wrap.x && title.x + title.width <= wrap.x + wrap.width + 1).toBe(true);
-  // Two lines, not one unbroken line: one line is about 31px at 24px/1.3.
-  expect(title !== null && title.height > 40).toBe(true);
-  expect(title !== null && title.height <= 64).toBe(true);
+  // Two lines, not one unbroken line: one line is about 34px at 26px/1.3.
+  expect(title !== null && title.height > 44).toBe(true);
+  expect(title !== null && title.height <= 70).toBe(true);
 
   const shortTask = task("pending", { title: "Short title" });
   const shortWorld = world(chat({ kind: "task", owner: "t9", task: shortTask }));
   const { app: shortApp } = await openChat(shortWorld, undefined, { width: 700, height: 600 });
   await shortApp.waitFor("id:title");
   const shortTitle = shortApp.layout("id:title");
-  expect(shortTitle !== null && shortTitle.height <= 32).toBe(true);
+  expect(shortTitle !== null && shortTitle.height <= 36).toBe(true);
   expect(shortTitle !== null && shortTitle.width <= 760).toBe(true);
 });
 

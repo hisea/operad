@@ -1656,3 +1656,127 @@ merge.
 | 261219-am3t-M3 | src/projects/check-queue.ts | took the capacity from each waiting run's old size, widening a smaller size set while runs waited | the checks queue capacity > a new run with an old queue size does not widen a smaller size while runs wait |
 | 261219-am3t-M4 | src/connection/tools.ts | left the working task's waiting reason out of list_tasks' description | tools > list_tasks' description names the waiting reason on a working task |
 | 261219-am3t-M5 | src/projects/flaky.ts | compared the flaky record load with twice the cores instead of the configured flaky load limit | isFlaky > uses the configured flaky load limit, counting only loads below it |
+| 261219-nfre-M1 | scripts/stress.ts | set the default times to 1 instead of 20 | scripts/stress.ts arguments and files > parses defaults, --times and --parallel, and refuses bad input |
+| 261219-nfre-M2 | scripts/stress.ts | kept duplicates when a file was also inside a named folder | scripts/stress.ts arguments and files > expands folders, keeps test files once and refuses other paths |
+| 261219-nfre-M3 | scripts/stress.ts | dropped `--rerun-each` from a file's command | scripts/stress.ts arguments and files > a file's command uses the timeout, per-file preload and rerun-each |
+| 261219-nfre-M4 | scripts/stress.ts | dropped the first failure's error lines | scripts/stress.ts report > reads runs, failures, failure counts and only the first error lines |
+| 261219-nfre-M5 | scripts/stress.ts | reported zero failures for a non-zero exit with no failed test line | scripts/stress.ts report > a file that exits non-zero without a failed test line is reported as a failure |
+| 261219-nfre-M6 | scripts/stress.ts | always returned exit code 0 when a file failed | scripts/stress.ts running files > prints failed tests and their first error and exits 1 when anything failed |
+| 261219-nfre-M7 | scripts/stress.ts | started every file at once instead of at most `--parallel` | scripts/stress.ts running files > runs up to --parallel files at once and no more |
+| 261219-nfre-M8 | scripts/stress.ts | gave each run its own lock path so two runs did not wait | scripts/stress.ts running files > two stress runs do not overlap: the second waits for the lock |
+| 261219-nfre-M9 | scripts/stress.ts | returned at once while a check was running instead of waiting | scripts/stress.ts running files > waits while a check of this checkout runs before starting files |
+| 261219-nfre-M10 | scripts/stress.ts | ignored the working folder when matching a check process | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
+| 261219-nfre-M11 | scripts/stress.ts | left the scratch folder behind instead of removing it | scripts/stress.ts running files > runs each file through the preload in its own temporary folder and removes it |
+| 261219-nfre-M12 | scripts/stress.ts | let a runner's exception escape instead of reporting a failed file | scripts/stress.ts running files > a runner that throws is reported as a failed file and still removes scratch |
+| 261219-zzup-M1 | src/projects/cleanup.ts | deleted the branch without checking it is in main | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M2 | src/projects/cleanup.ts | deleted with `git branch -d`, which depends on upstream and HEAD | a merged task's branch is deleted in every case git's own check could refuse |
+| 261219-zzup-M3 | src/projects/cleanup.ts | skipped the branch when the work tree is already gone | git branch -d refuses a merged branch when the checked-out branch does not hold it |
+| 261219-zzup-M4 | src/projects/cleanup.ts | gave the wrong reason for an unmerged branch | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M5 | src/projects/cleanup.ts | left the reason out of the log line | the log line says why a branch was kept |
+| 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
+| 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
+| 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M4 | src/tasks/links.ts | reused the first link number | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M5 | src/tasks/persistence.ts | omitted the task id when reading a link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M6 | src/tasks/persistence.ts | omitted the task id when writing a link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M7 | src/tasks/links.ts | did not open the next read-only link after a pass | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M8 | src/tasks/link-check.ts | allowed a link before its predecessor passed | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M9 | src/tasks/link-check.ts | allowed the chain task to keep an agent during a separate link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M10 | src/tasks/runner.ts | omitted the plan result from the work agent's first message | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M11 | src/tasks/links.ts | reversed the read-only links | two read-only links pass their results in order |
+| 261219-89vj-M12 | src/tasks/runner.ts | changed the failure reason | failure waits for a reply and starts a newly numbered link |
+| 261219-89vj-M13 | src/tasks/runner.ts | did not forward a reply to the link task | a reply while planning reaches that agent |
+| 261219-89vj-M14 | src/tasks/tasks.ts | counted the waiting chain against its queue | a full plan queue holds the link task, not the chain task |
+| 261219-89vj-M15 | src/tasks/runner.ts | accepted a changed branch commit | a read-only task that commits fails its link |
+| 261219-89vj-M16 | src/tasks/runner.ts | did not close the link task when its parent closed | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M17 | src/tasks/runner.ts | changed the closed-link reason | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M18 | src/tasks/runner.ts | changed the failure reason when the link could not open | a missing brief leaves the chain waiting |
+| 261219-89vj-M19 | src/tasks/links.ts | restarted the chain's open read-only link as ordinary work | a killed server resumes the same open read-only link |
+| 261219-89vj-M20 | src/tasks/runner.ts | changed a task-service reply while forwarding it | a task-service reply is forwarded to the running link |
+| 261219-89vj-M21 | src/projects/projects.ts | ignored the work kind's queue | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M22 | src/projects/projects.ts | ignored the work kind's brief | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M23 | src/tasks/link-check.ts | reported chain order before checking the open link's step | the link check > accepts a good record and names what is broken in a broken one |
+| 261219-89vj-M24 | src/projects/projects.ts | created a separate branch and worktree while checking a read-only link | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M25 | src/projects/projects.ts | allowed a read-only link's changed branch through checks | a read-only link with its own changed branch cannot pass checks |
+| 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
+| 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
+| 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-wwxa-M1 | src/tasks/runner.ts | gave a second changing link's task read-only access | runs as a task of its own on the chain's branch, and its commits are the chain's |
+| 261219-wwxa-M2 | src/tasks/runner.ts | took the last link's lack of changes for the whole chain's | keeps the changes of the first link when the second changes nothing |
+| 261219-wwxa-M3 | src/tasks/runner.ts | sent a link task its message again when the server had stopped before recording it | a killed server goes on in the link the chain returned to, its task given its message but not yet recorded |
+| 261219-wwxa-M4 | src/tasks/chain-run.ts | never let the merge's check decide for a chain with no check | a chain with no check still merges only when the checks pass on the merged content |
+| 261219-wwxa-M5 | src/tasks/chain-run.ts | ran the check and review of a chain that changed nothing | a chain that changed nothing ends with its last link's message and no check |
+| 261219-wwxa-M6 | src/tasks/links.ts | ignored the kinds given for one task | replace the settings' order for that task only |
+| 261219-wwxa-M7 | src/connection/resources.ts | dropped `then` from the HTTP request | the HTTP request takes then as open_task does |
+| 261219-wwxa-M8 | src/tasks/links.ts | gave the link a chain returned to a new number | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M9 | src/tasks/chain-run.ts | returned every failure to the task's own link | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M10 | src/tasks/chain-run.ts | returned a failure that has no changing link before it | a failure with no changing link before it waits for the person, whose reply goes to the read-only link |
+| 261219-wwxa-M11 | src/tasks/chain-run.ts | allowed one return more than the limit | the check's own line shows when the limit ends at a check |
+| 261219-wwxa-M12 | src/tasks/chain-run.ts | kept the count of returns after a reply | a failed check and a major finding count against the same limit; a reply starts it again |
+| 261219-wwxa-M13 | src/tasks/chain-run.ts | returned a reply only to links that change files | to a waiting chain goes to the nearest agent link before, a read-only one included |
+| 261219-wwxa-M14 | src/tasks/chain-run.ts | kept the acceptance after a return | a merge conflict goes back, clears the acceptance and needs a new review |
+| 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |
+| 261219-wwxa-M16 | src/tasks/chain-run.ts | forgot the count of returns when a link passed | a failed check and a major finding count against the same limit; a reply starts it again |
+| 261219-9u6v-M1 | desktop/src/logic/theme.ts | accepted any string as a shadow value | the raised look's tokens > a shadow of words is refused with one line |
+| 261219-9u6v-M2 | desktop/themes/paper-dark.tokens.json | changed paper dark's lift colour by one digit | the raised look's tokens > every theme has lift, well, both shadows and the 20 radius, with the boards' values |
+| 261219-9u6v-M3 | desktop/src/logic/icons.ts | one icon kept the old 2.5 line | the icons are the design's files with the raised look's thinner line: 1.9 (the dots 2.9), was 2.5 (3.5) |
+| 261219-9u6v-M4 | desktop/src/logic/stateicon.ts | a working task at its check step got the plain working icon | a task's state icon > working: by step, every step the server sends |
+| 261219-9u6v-M5 | desktop/src/logic/stateicon.ts | a queued task with a reason got the plain ring, not the dashed one | a task's state icon > queued: a dashed ring when the server gives a reason it waits, a plain ring when it gives none or an empty one |
+| 261219-9u6v-M6 | desktop/app/ui.tsx | the secondary button wore no shadow | light: the primary button is a pill with the highlight, the secondary a raised pill |
+| 261219-9u6v-M7 | desktop/app/ui.tsx | the primary button wore the lift shadow, not the highlight | light: the primary button is a pill with the highlight, the secondary a raised pill |
+| 261219-9u6v-M8 | desktop/app/ui.tsx | the chosen filter pill was not raised | dark: Tasks opens on Active (excluding Done and Closed) with pill filter track and returns to the filter it came from |
+| 261219-9u6v-M9 | desktop/app/ui.tsx | the sheet kept radius 14 | the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20 |
+| 261219-9u6v-M10 | desktop/app/ui.tsx | the group's well drew on fill, not well | dark: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px |
+| 261219-9u6v-M11 | desktop/app/pages.tsx | opening a task did not remember it as the raised row | a task opened from Tasks is the raised row when the page comes back; a new filter clears it |
+| 261219-9u6v-M12 | desktop/app/pages.tsx | choosing a filter kept the remembered raised row | a task opened from Tasks is the raised row when the page comes back; a new filter clears it |
+| 261219-9u6v-M13 | desktop/app/pages.tsx | the row's icon ignored a failed check | light: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px |
+| 261219-9u6v-M14 | desktop/app/theme.ts | the shown theme was not handed to the shadows | a person's theme file sets lift and its shadow: the chosen filter pill takes both |
+| 261219-9u6v-M15 | desktop/app/App.tsx | the sidebar toggle kept radius 8 | the collapsed rail (a narrow window): a round toggle, 40 by 34 items of radius 8, the sheet of radius 20 |
+| 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
+| 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
+| 261219-8qrs-M1 | src/agents/limits.ts | reported no waiting session for a named agent | a task's chat > a message for a round that waits for a free agent is not waited with |
+| 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
+| 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |
+| 261219-9u6v-M16 | desktop/app/pages.tsx | the question card kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M17 | desktop/app/pages.tsx | the question's option rows kept radius 6 | a docked question keeps its typed answer and pick across live events, then sends what was typed |
+| 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-z7wk-M1 | desktop/app/ui.tsx | the selected Inbox row kept the 4% ink tint instead of lift | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M2 | desktop/app/ui.tsx | the selected Inbox row wore no shadow | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M3 | desktop/app/pages.tsx | the question card was not raised (no lift fill) | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M4 | desktop/app/pages.tsx | the question card was not docked under the scrolling part of the Inbox sheet | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M5 | desktop/app/pages.tsx | the Checks, Review and After it card was on fill, not the raised lift | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M6 | desktop/app/pages.tsx | no hairline between the card's rows | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M7 | desktop/app/pages.tsx | the card's rows were 32px, not 44px | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M8 | desktop/app/chat.tsx | the message field kept radius 14 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M9 | desktop/app/chat.tsx | the send button stayed the primary look while the field is empty | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M10 | desktop/app/pages.tsx | the question's answer field kept radius 6 on fill | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M11 | desktop/app/chat.tsx | a code block kept radius 14 | an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named |
+| 261219-z7wk-M12 | desktop/app/chat.tsx | a person's message kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
+| 261219-z7wk-M13 | desktop/app/chat.tsx | a refused call's block kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
+| 261219-z7wk-M14 | desktop/app/App.tsx | the Pair page's sheet had no left margin when no sidebar is beside it | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M15 | desktop/app/App.tsx | This computer on the Pair page was a plain ghost button | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M16 | desktop/app/App.tsx | the Pair form was 400px wide | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M17 | desktop/app/terminal.tsx | a terminal tab's close button was radius 6, not round | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
+| 261219-z7wk-M18 | desktop/app/terminal.tsx | a terminal tab was 26px tall, not 30 | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
+| 261219-nfre-M13 | scripts/stress.ts | left out the indented error line after a `(fail)` line | scripts/stress.ts report > reads a timeout failure's line after the failed line |
+| 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
+| 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
+| 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
+| 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |
+| 261219-z7wk-M19 | desktop/app/pages.tsx | the project page drew no chat beside its list | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M20 | desktop/app/terminal.tsx | the terminal screen sat 16px in from the sides, not 26 | the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in |
+| 261219-z7wk-M21 | desktop/app/chat.tsx | a session or server message kept radius 14 | speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header |
+| 261219-z7wk-M22 | desktop/app/ui.tsx | an Inbox row kept radius 6 | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M23 | desktop/app/chat.tsx | the message field kept a 1px edge outline | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M24 | desktop/app/chat.tsx | the message field wore no shadow | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M25 | desktop/app/ui.tsx | the send button was 30px, not 32 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M26 | desktop/app/pages.tsx | the project's chat beside its list kept its own toolbar and large title | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M27 | desktop/app/pages.tsx | the chat beside the project list did not tell the app it was reconnecting | the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does |
+| 261219-z7wk-M28 | desktop/app/App.tsx | the Pair page drew no mark | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M29 | desktop/app/ui.tsx | form fields took the 30px control height, not the 38px field token | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M30 | desktop/app/pages.tsx | the Inbox question dock kept px-8 on the 600px view, making a 536px card | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M31 | desktop/src/logic/icons.ts | the mark kept currentColor instead of the colour given | the operad mark is the Pair board's drawing, in the colour given |

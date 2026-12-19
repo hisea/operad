@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentSessions,
-  FakeAdapter,
   openBots,
   openChats,
   openStore,
@@ -32,6 +31,7 @@ import type {
   TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
 import { writeTelegramToken } from "../../../src/connection/telegram/index.ts";
+import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 import { tempRoot } from "../../support.ts";
 
 /** A fake Bot API: updates, files, and every request it was given. Never the network. */
@@ -238,7 +238,7 @@ export interface TelegramTestWorld {
   readonly chats: Chats;
   readonly tasks: Tasks;
   readonly bots: Bots;
-  readonly adapter: FakeAdapter;
+  readonly adapter: AwaitedAdapter;
   close(): void;
 }
 
@@ -257,7 +257,7 @@ export async function createTelegramWorld(options: {
   const bots = openBots({ store, home, clock: () => 1_700_000_000_000 });
   const createdName = options.withBot === null ? undefined : (options.withBot ?? botName);
   if (createdName !== undefined) bots.create({ name: createdName, agent: "fake" });
-  const adapter = new FakeAdapter("fake");
+  const adapter = new AwaitedAdapter("fake");
   const agentsSettings = { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } };
   const chats = openChats({
     store,

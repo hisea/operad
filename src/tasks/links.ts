@@ -31,6 +31,8 @@ export interface TaskLink {
   readonly commit?: string | undefined;
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string | undefined;
+  /** The task running a read-only agent link. */
+  readonly taskId?: string | undefined;
   /** When the same link was entered again after a return. */
   readonly reenteredAt?: readonly number[] | undefined;
   /** The link number a return went to. */
@@ -43,9 +45,131 @@ export function taskLinks(task: Task): readonly TaskLink[] {
   return task.links ?? [];
 }
 
+/**
+ * The link the chain task's own agent runs in the task's own chat: the first
+ * agent link that changes files. Every other agent link runs as a task of its
+ * own; -1 says the chain has no such link, so all of them do.
+ */
+export function ownLinkPosition(chain: readonly ChainLink[]): number {
+  return chain.findIndex((link) => link.doer === "agent" && link.changes && !link.reviews);
+}
+
+/** A chain link and whether a separate task runs it. */
+interface NextLink {
+  readonly link: ChainLink;
+  readonly ownTask: boolean;
+}
+
+/** The next chain link and whether a separate task runs it. */
+export function nextLinkToRun(task: Task): NextLink | undefined {
+  const chain = linkChainOf(task);
+  const work = ownLinkPosition(chain);
+  if (task.chainRun !== undefined) {
+    const { position } = task.chainRun;
+    const current = chain[position];
+    if (current === undefined) return undefined;
+    return { link: current, ownTask: current.doer === "agent" && !current.reviews && position !== work };
+  }
+  if (work < 0) return undefined;
+  for (const link of chain.slice(0, work)) {
+    const last = taskLinks(task).findLast((item) => item.kind === link.kind);
+    if (last?.state !== "passed") return { link, ownTask: true };
+  }
+  const step = task.step;
+  const kind = step === "check" || step === "review" ? expectedLinkKind(task, step) : chain[work]?.kind;
+  const link = chain.find((item) => item.kind === kind);
+  return link === undefined ? undefined : { link, ownTask: false };
+}
+
+/** Opens a read-only link for a separate task. */
+export function beginAgentLink(task: Task, kind: string, taskId: string | undefined, at: number, commit: string | undefined): Task {
+  if (!hasTaskLinks(task)) return task;
+  const links = taskLinks(task);
+  const number = links.reduce((max, link) => Math.max(max, link.number), 0) + 1;
+  return { ...task, links: [...links, { id: `${task.id}-${number}`, number, kind, state: "open", startedAt: at, ...(taskId === undefined ? {} : { taskId }), ...(commit === undefined ? {} : { commit }) }] };
+}
+
+/** Whether the next work runs in a separate task. */
+export function startsWithoutPlace(task: Task): boolean {
+  if (task.chainRun !== undefined) {
+    // Only the task's own link takes a place in its queue: a check takes one in
+    // the checks queue, and a separate link's task takes its own.
+    const chain = linkChainOf(task);
+    return task.chainRun.position < chain.length && task.chainRun.position !== ownLinkPosition(chain);
+  }
+  return hasTaskLinks(task) && nextLinkToRun(task)?.ownTask === true;
+}
+
+/** Whether a read-only link has already used the prepared tree. */
+export function preparedReadOnly(task: Task): boolean {
+  if (task.chainRun !== undefined && startsWithoutPlace(task) && taskLinks(task).length > 0) return true;
+  return linkChainOf(task).some((item) => item.doer === "agent" && !item.changes && !item.reviews &&
+    taskLinks(task).some((link) => link.kind === item.kind && link.state === "passed"));
+}
+
+/** Begin the next read-only link or the task's work link. */
+export function beginNextWorkLink(task: Task, at: number): Task {
+  const next = nextLinkToRun(task);
+  if (task.chainRun !== undefined && next !== undefined) return beginChainLink(task, next, at);
+  if (hasTaskLinks(task) && next?.ownTask === true) {
+    return beginAgentLink(task, next.link.kind, undefined, at, undefined);
+  }
+  return beginWorkLink(task, at);
+}
+
+/**
+ * Begin the agent link a chain stands at, from its queue. One that passed before
+ * is here by a return and is entered again, with its number; links after it are
+ * opened as new ones when the chain goes on. A separate link that failed gets a
+ * new number; the task's own link keeps its number, since its chat goes on.
+ */
+function beginChainLink(task: Task, next: NextLink, at: number): Task {
+  const links = taskLinks(task);
+  const last = links.findLast((link) => link.kind === next.link.kind);
+  if (last?.state === "open") return task;
+  return last !== undefined && (last.state === "passed" || !next.ownTask)
+    ? reenterLink(task, last, at)
+    : appendLink(task, links, next.link.kind, at);
+}
+
+/** Opens an ended link once more: the same number, with the time it was entered again. */
+function reenterLink(task: Task, existing: TaskLink, at: number): Task {
+  const {
+    endedAt: _endedAt,
+    commit: _commit,
+    returnedTo: _returnedTo,
+    returnedBy: _returnedBy,
+    reviewTaskId: _reviewTaskId,
+    taskId: _taskId,
+    ...rest
+  } = existing;
+  const reopened: TaskLink = {
+    ...rest,
+    state: "open",
+    reenteredAt: [...(existing.reenteredAt ?? []), Math.max(at, existing.startedAt)],
+  };
+  return {
+    ...task,
+    links: taskLinks(task).map((link) => (link.number === existing.number ? reopened : link)),
+  };
+}
+
+/** Name the task running the open read-only link. */
+export function attachAgentLink(task: Task, taskId: string, commit: string): Task {
+  return { ...task, links: taskLinks(task).map((link) => link.state === "open" ? { ...link, taskId, commit } : link) };
+}
+
+/** End a read-only link and begin the next one, when another is needed. */
+export function finishAgentLink(task: Task, at: number, state: "passed" | "failed" | "stoppedByPerson", commit?: string): Task {
+  const ended = endOpenLink(task, at, state, { commit });
+  if (state !== "passed") return ended;
+  const next = nextLinkToRun(ended);
+  return next?.ownTask === true ? beginAgentLink(ended, next.link.kind, undefined, at, undefined) : ended;
+}
+
 /** Only a project chain task has links; bot, review and pre-chain records do not. */
 export function hasTaskLinks(task: Task): boolean {
-  return task.owner.type === "project" && task.review === undefined && task.chain !== undefined;
+  return task.owner.type === "project" && task.review === undefined && task.treeOf === undefined && task.chain !== undefined;
 }
 
 /** The chain used to read a task's links: its stored chain, or the default steps. */
@@ -125,24 +249,7 @@ export function beginWorkLink(task: Task, at: number): Task {
   const existing = links[index];
   if (existing === undefined) return appendLink(task, links, kind, at);
   if (existing.state === "open") return task;
-  const {
-    endedAt: _endedAt,
-    commit: _commit,
-    returnedTo: _returnedTo,
-    returnedBy: _returnedBy,
-    reviewTaskId: _reviewTaskId,
-    ...rest
-  } = existing;
-  const reopenedAt = Math.max(at, existing.startedAt);
-  const reopened: TaskLink = {
-    ...rest,
-    state: "open",
-    reenteredAt: [...(existing.reenteredAt ?? []), reopenedAt],
-  };
-  return {
-    ...task,
-    links: links.map((link, current) => (current === index ? reopened : link)),
-  };
+  return reenterLink(task, existing, at);
 }
 
 /** Starts a new check link. */
@@ -273,7 +380,7 @@ export function beginStepLink(
   reviewTaskId?: string,
   reviewCommit?: string,
 ): Task {
-  if (step === "work") return beginWorkLink(task, at);
+  if (step === "work") return beginNextWorkLink(task, at);
   if (step === "check") return beginCheckLink(task, at);
   if (step === "review") return beginReviewLink(task, at, reviewTaskId, reviewCommit);
   return task;
@@ -322,14 +429,14 @@ export function chainForNewTask(
   settings: ProjectSettings | undefined,
   rules: TaskRules,
 ): ReturnType<typeof openingChain> | undefined {
-  if (input.owner.type !== "project" || input.review !== undefined) return undefined;
+  if (input.owner.type !== "project" || input.review !== undefined || input.treeOf !== undefined) return undefined;
   const base =
     settings ?? {
       defaultQueue: rules.queue,
       queues: {},
       checks: [...rules.checks],
     };
-  return openingChain(base, input.kind, rules.queue);
+  return openingChain(base, input.kind, rules.queue, input.then);
 }
 
 /** The working records whose open link a server restart stops and replaces. */
@@ -341,6 +448,7 @@ export function restartedTaskLinks(
   const changed: Task[] = [];
   for (const task of tasks.values()) {
     if (!hasTaskLinks(task) || task.state !== "working") continue;
+    if (task.step === "work" && startsWithoutPlace(task)) continue;
     if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
     const review =
       task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;

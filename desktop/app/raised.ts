@@ -1,0 +1,22 @@
+// The raised look's shadows. nsh's theme tokens carry colors, lengths, numbers
+// and fonts, not a `box-shadow` (and a `var()` of one reaches no view), so a
+// view takes the shadow's text from the theme in force: the one `applyTheme`
+// shows (./theme.ts), or the built-in theme of the appearance before it has.
+import { colorScheme, signal } from "nsh";
+import { builtInThemes } from "../src/logic/builtin-themes";
+import { loadThemes, type ResolvedTheme, type ThemeSet } from "../src/logic/theme";
+
+const shown = signal<ResolvedTheme | undefined>(undefined);
+const builtIns: ThemeSet = loadThemes(builtInThemes(), new Map());
+
+/** The theme the app shows now; ./theme.ts calls this whenever it changes. */
+export function showTheme(theme: ResolvedTheme): void {
+  shown.set(theme);
+}
+
+/** A shadow of the theme shown, as CSS `box-shadow` text: `lift` for controls, the selected row and cards; `pri` for the primary button. */
+export function shadow(name: "lift" | "pri"): string {
+  const theme = shown() ?? builtIns.themes.get(colorScheme());
+  if (theme === undefined) throw new Error("no built-in theme");
+  return theme.shadow[name];
+}

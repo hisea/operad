@@ -341,25 +341,42 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 }
 
 /**
- * The chain stored when a project task opens. Anything but the generated
- * default is refused: the runner does not follow it yet.
+ * The chain stored when a project task opens: agent links in any order, the
+ * project's check and its automatic review. It starts with an agent link, so a
+ * reply always has a link to go to, and no link changes files after the review,
+ * so the review reads everything that merges. `then` replaces the kinds' own order for
+ * this task.
  */
 export function openingChain(
   settings: ProjectSettings,
   kind: string | undefined,
   taskQueue: string,
+  then?: readonly string[],
 ): readonly ChainLink[] {
   const generated = generatedDefaultChain(settings, taskQueue).links;
-  if (settings.kinds === undefined) {
+  if (settings.kinds === undefined && then === undefined) {
     if (kind === undefined || kind === GENERATED_DEFAULT_FIRST_KIND) return generated;
   }
   let expanded: readonly ChainLink[];
   try {
-    expanded = expandChain(settings, kind, undefined, taskQueue);
+    expanded = expandChain(settings, kind, then, taskQueue);
   } catch (error) {
     if (error instanceof ProjectSettingsError) throw new TaskRuleError(error.message);
     throw error;
   }
-  if (!chainEqual(expanded, generated)) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+  if (chainEqual(expanded, generated)) return expanded;
+  const isWork = (link: ChainLink): boolean =>
+    link.doer === "agent" && !link.reviews && link.commit === undefined;
+  const tail = generated.slice(1);
+  const first = expanded[0];
+  const review = expanded.findIndex((link) => link.reviews);
+  if (
+    first === undefined ||
+    !isWork(first) ||
+    (review >= 0 && expanded.slice(review).some((link) => isWork(link) && link.changes)) ||
+    !expanded.every((link) => isWork(link) || tail.some((known) => chainEqual([link], [known])))
+  ) {
+    throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+  }
   return expanded;
 }
