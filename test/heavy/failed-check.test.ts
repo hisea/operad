@@ -245,8 +245,11 @@ describe("a failed check judged by the task's change", () => {
       prepareTask(projects, "t1", "docs/note.md");
       const checked = await projects.runChecks("t1");
       expect(checked.state).toBe("pending");
-      expect(checked.reason).toContain("other > shape");
-      expect(checked.reason).toContain("did not touch");
+      expect(checked.reason).toStartWith(
+        'check failed 2 times: the failed test "other > shape"',
+      );
+      expect(checked.reason).not.toContain("did not touch");
+      expect(checked.reason).not.toContain("unknown");
       expect(checked.fails).toBe(0);
       expect(checked.failures ?? 0).toBe(0);
       expect(invokeCount(root)).toBe(4);

@@ -411,14 +411,7 @@ export async function runProjectChecks(
         record.mode === "not-code" && isTimeoutOutcome(second);
       if (verdict.action === "pass") return second;
       if (verdict.action === "code" && !repeatedTimeout) return second;
-      const testName =
-        verdict.action === "wait-code" || verdict.action === "wait-untouched"
-          ? verdict.testName ?? record.testName
-          : record.testName;
-      const reason =
-        verdict.action === "wait-untouched"
-          ? `check failed 2 times: the failed test "${testName ?? "unknown"}" failed again when run alone; the task did not touch it`
-          : `check failed 2 times: ${second.reason}`;
+      const reason = `check failed 2 times: ${second.reason}`;
       return { ...second, passed: false, reason, waitForPerson: true };
     };
 
