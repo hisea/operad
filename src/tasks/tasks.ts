@@ -66,7 +66,7 @@ import {
   returnLimit,
   withoutCheck,
 } from "./chain-run.ts";
-import { execLinkEnded, workTreeLink } from "./exec-link.ts";
+import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -1872,7 +1872,8 @@ class TaskService implements Tasks {
     }
     const task = this.requireTask(id);
     const inReview = task.state === "working" && task.step === "review";
-    if (task.state !== "pending" && !inReview) {
+    const stopsExec = by === "person" && execRuns(task);
+    if (task.state !== "pending" && !inReview && !stopsExec) {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
     if (task.proposed === true) {
@@ -1905,6 +1906,7 @@ class TaskService implements Tasks {
     const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
     const passed =
       noChecks ||
+      (stopsExec && task.changed !== true) ||
       (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
     const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
     if (failed && by !== "person") {
@@ -1926,6 +1928,10 @@ class TaskService implements Tasks {
     }
     this.assertDependenciesDone(task);
     if (inReview) this.closeLinkTasks(id);
+    if (stopsExec) {
+      clearCheckWait(this.store, id);
+      this.abortActive(id);
+    }
     const now = this.clock();
     const ended = endOpenLink(task, now, by === "server" ? "passed" : "stoppedByPerson");
     const accepted = changeTask(ended, now, {
@@ -1933,6 +1939,7 @@ class TaskService implements Tasks {
       acceptedBy: by,
       reason: undefined,
       unchecked: passed ? undefined : task.head,
+      ...(stopsExec ? { changed: task.changed === true } : {}),
     });
     if (!needsMerge(accepted)) {
       const next = changeTask(accepted, now, {

@@ -4,6 +4,7 @@
  */
 
 import { TaskStateError } from "../tasks/errors.ts";
+import { execRuns } from "../tasks/exec-link.ts";
 import {
   fileMatchesAcceptByPerson,
   loadProjectSettingsSync,
@@ -417,6 +418,8 @@ export function acceptProjectTask(
     if (read !== undefined) {
       const now = taskCommit(projectPath, taskId);
       if (now === undefined || !sameTaskChange(projectPath, settings, read, now)) {
+        // The review of an earlier commit, before a chain returned: it neither stops nor allows the person's Done.
+        if (now !== undefined && by === "person" && execRuns(task)) return tasks.accept(taskId, by, options);
         throw new TaskStateError(
           `the latest review of task "${taskId}" read commit ${read.slice(0, 12)}, but the commit to be merged is ${
             now?.slice(0, 12) ?? "missing"

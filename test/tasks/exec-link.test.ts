@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src/index.ts";
 import { atCheckAgain } from "../../src/tasks/chain-run.ts";
-import { execLinkEnded, execStartCommit, workTreeLink } from "../../src/tasks/exec-link.ts";
+import { execLinkEnded, execRuns, execStartCommit, workTreeLink } from "../../src/tasks/exec-link.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q", brief: "code.md" };
 const pack: ChainLink = { kind: "package", doer: "exec", changes: false, reviews: false, commands: ["pack"], queue: "build", inWorkTree: true };
@@ -68,6 +68,14 @@ describe("an exec link", () => {
     expect(atCheckAgain(AT_PACKAGE)).toBeUndefined();
     const after = standing(2, [link(1, "code", "passed"), link(2, "check", "passed"), link(3, "package", "open")], { chain: [code, check, pack] });
     expect(atCheckAgain(after)?.chainRun?.position).toBe(1);
+  });
+
+  test("is where the person may end a chain, and a task on the fixed steps is not", () => {
+    expect(execRuns(AT_PACKAGE)).toBe(true);
+    expect(execRuns(AT_CHECK)).toBe(true);
+    expect(execRuns({ ...AT_CHECK, chainRun: undefined })).toBe(false);
+    expect(execRuns({ ...AT_PACKAGE, step: "merge" })).toBe(false);
+    expect(execRuns({ ...AT_PACKAGE, state: "queued", step: undefined })).toBe(false);
   });
 
   test("has no task of its own, is not entered again and passes no checks", () => {

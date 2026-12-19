@@ -20,6 +20,16 @@ export function workTreeLink(
   return link?.inWorkTree === true && record !== undefined ? { link, record } : undefined;
 }
 
+/**
+ * Whether a chain stands at an exec link, the project's check included, whose
+ * commands run or wait for a place. The person may end the chain there: the
+ * link is stopped, the links after it are left out, and the merge still runs
+ * the project's checks on what it merges.
+ */
+export function execRuns(task: Task): boolean {
+  return task.chainRun !== undefined && task.state === "working" && task.step === "check";
+}
+
 /** The commit an exec link starts on: the one the link before it ended on. */
 export function execStartCommit(task: Task): string | undefined {
   const before = linkChainOf(task)[(task.chainRun?.position ?? 0) - 1];
