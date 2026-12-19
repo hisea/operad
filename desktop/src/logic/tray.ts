@@ -1,6 +1,7 @@
 import type { Inbox, InboxItem, TaskList, TaskSummary, Usage, UsageList, UsageWindow } from "../api/operad-api";
 import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
+import { chainRows } from "./chain";
 import { isReviewStep, taskNote, withoutReviews } from "./tasks";
 import { STATE_WORDS, WORDS } from "./words";
 
@@ -100,11 +101,12 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
   });
 }
 
-/** The menu line of one inbox item and the chat it opens. */
+/** The menu line of one inbox item and the chat it opens: a chain's says what it waits for, as its row does. */
 export function itemEntry(item: InboxItem): TrayEntry {
   if (item.kind === "task") {
     const title = item.task.title ?? item.task.id;
-    const reason = item.task.reason === undefined ? "" : ` · ${item.task.reason}`;
+    const note = item.task.progress === undefined ? item.task.reason : taskNote(item.task);
+    const reason = note === undefined ? "" : ` · ${note}`;
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
   if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-login" };
@@ -329,7 +331,7 @@ export class MenuBar {
             ...(this.usage.length > 0 ? [{ type: "normal" as const, label: WORDS.resetsIn, enabled: false }] : []),
             ...usage,
           ];
-    const reviewing = this.working.filter((task) => isReviewStep(task));
+    const reviewing = chainRows(this.working).filter((task) => isReviewStep(task));
     const workingSection: TrayEntry[] =
       reviewing.length === 0
         ? []
@@ -337,7 +339,7 @@ export class MenuBar {
             { type: "normal", label: STATE_WORDS.working, enabled: false },
             ...reviewing.slice(0, TRAY_ITEMS).map((task): TrayEntry => {
               const title = task.title ?? task.id;
-              const note = taskNote(task);
+              const note = taskNote(task, now);
               return {
                 type: "normal",
                 label: cut(note === undefined || note === "" ? title : `${title} · ${note}`),

@@ -4,6 +4,7 @@
  * model's short name, the Tasks table's columns, and its groups by state.
  */
 import type { CheckResult, TaskDetail, TaskState, TaskSummary } from "../api/operad-api";
+import { chainBars } from "./chain";
 import { WORDS } from "./words";
 
 export type Bar = "done" | "now" | "todo" | "bad";
@@ -17,8 +18,14 @@ const BAR_STEP: Readonly<Record<NonNullable<TaskSummary["step"]>, (typeof ORDER)
   review: "merge",
 };
 
-/** Whether a pending task's latest check failed (from `check.passed`, never from words in `reason`). */
+/**
+ * Whether a pending task's latest check failed (from `check.passed`, never from
+ * words in `reason`). A chain says which link it stopped at: its commands.
+ */
 export function checksFailed(task: TaskSummary, check?: CheckResult): boolean {
+  if (task.progress !== undefined) {
+    return task.state === "pending" && task.progress.some((link) => link.state === "failed" && link.doer === "exec");
+  }
   return task.state === "pending" && check?.passed === false;
 }
 
@@ -33,12 +40,14 @@ export function visibleCheck(task: Pick<TaskSummary, "state">, check?: CheckResu
 }
 
 /**
- * The four bars: a working task's steps before its step are done and its own
+ * A chain's bar has one segment for each of its links. The four bars of a task
+ * with no chain: a working task's steps before its step are done and its own
  * is now; a pending one has done all but the merge, its check broken when its
  * check result says `passed === false`; a done one all four; a queued or
  * closed one none.
  */
 export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[] {
+  if (task.progress !== undefined) return chainBars(task.progress);
   if (task.state === "done") return ["done", "done", "done", "done"];
   if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
   if (task.state !== "working") return ["todo", "todo", "todo", "todo"];

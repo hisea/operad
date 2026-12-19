@@ -49,6 +49,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["1", words.steps(1)],
       ["3", words.steps(3)],
     ],
+    failedTimes: [["3", words.failedTimes(3)]],
+    sentBack: [["3", words.sentBack(3)]],
     failedCount: [["2", words.failedCount(2)]],
     refusedCount: [["1", words.refusedCount(1)]],
     notCurrentLine: [["a reason", words.notCurrentLine("grok is not logged in")]],

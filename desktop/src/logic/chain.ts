@@ -1,0 +1,294 @@
+/**
+ * A task's chain as the desktop shows it: one row for the whole chain in the
+ * lists, with a bar of one segment for each link and a line for the link it
+ * stands at; each link in an opened row; and, in the opened task, which link is
+ * shown and what shows it. All of it is read from the task as the server sends
+ * it. A task with no `progress` (opened before chains, a bot's, or of an older
+ * server) has none of this and is shown as before. Pure; the views draw it.
+ */
+import type { LinkProgress, Review, TaskDetail, TaskFile, TaskLink, TaskSummary } from "../api/operad-api";
+import { ago, formatDuration, type Bar } from "./steps";
+import { namedStateIcon, type StateIcon } from "./stateicon";
+import { STEP_WORDS, WORDS } from "./words";
+
+type ChainState = Pick<TaskSummary, "progress">;
+
+/** An id the server gives to the task that runs a link: the chain's own id with the link's number. */
+const LINK_TASK_ID = /^(\d{6}-[2-9a-z]{4})-\d+$/;
+
+/** The task whose chain a task runs a link of, by the two ids alone. */
+export function chainIdOf(id: string, tasks: readonly Pick<TaskSummary, "id" | "progress">[] = []): string | undefined {
+  const made = LINK_TASK_ID.exec(id)?.[1];
+  if (made !== undefined) return made;
+  const parent = /^(.+)-\d+$/.exec(id)?.[1];
+  return tasks.find((task) => task.id === parent && task.progress !== undefined)?.id;
+}
+
+/** The tasks that are rows: a task that runs a link of a chain is shown in the chain's row and has none of its own. */
+export function chainRows(tasks: readonly TaskSummary[]): readonly TaskSummary[] {
+  return tasks.filter((task) => chainIdOf(task.id, tasks) === undefined);
+}
+
+/** The link a chain stands at, or undefined when it waits for a place, is at its end or has no chain. */
+export function currentLink(task: ChainState): LinkProgress | undefined {
+  return task.progress?.find((link) => link.state === "running" || link.state === "waiting" || link.state === "failed");
+}
+
+/** Whether a chain stopped at a link that failed: its returns are used up, or nothing could return. */
+export function chainFailed(task: Pick<TaskSummary, "state" | "progress">): boolean {
+  return task.state === "pending" && currentLink(task)?.state === "failed";
+}
+
+const LINK_BAR: Readonly<Record<LinkProgress["state"], Bar>> = {
+  passed: "done",
+  running: "now",
+  waiting: "now",
+  failed: "bad",
+  later: "todo",
+};
+
+/** The bar of a chain: one segment for each of its links, in order. */
+export function chainBars(progress: readonly LinkProgress[]): readonly Bar[] {
+  return progress.map((link) => LINK_BAR[link.state]);
+}
+
+/** Whether a reason is the server's line for a full queue. */
+function waitsForPlace(reason: string | undefined): boolean {
+  return reason !== undefined && /^queue ".*" is full$/.test(reason);
+}
+
+/** A link's time as the boards write it: whole minutes for an agent's, with seconds for the others. */
+function timeText(link: Pick<LinkProgress, "doer">, ms: number): string {
+  return link.doer === "agent" && ms >= 60_000 ? ago(ms, 0) : formatDuration(ms);
+}
+
+/** How long a link ran, or has run until now; undefined when it did not begin or its times do not add up. */
+function linkTime(link: LinkProgress, now: number): string | undefined {
+  if (link.startedAt === undefined) return undefined;
+  const until = link.state === "running" ? now : link.endedAt;
+  return until === undefined || until < link.startedAt ? undefined : timeText(link, until - link.startedAt);
+}
+
+/** What is said of a link that ran more than once: the number of returns to it, or of its failures. */
+function againText(link: LinkProgress): string | undefined {
+  if (link.sentBack > 1) return WORDS.sentBack(link.sentBack);
+  if (link.runs === 2) return WORDS.secondTime;
+  return link.runs > 2 && link.failures > 1 ? WORDS.failedTimes(link.failures) : undefined;
+}
+
+const said = (parts: readonly (string | undefined)[]): string =>
+  WORDS.joined(parts.filter((part): part is string => part !== undefined && part !== ""));
+
+/**
+ * The line of a chain's row: the kind of the link that runs with its time, or
+ * what the chain waits for. Undefined for a task with no chain, and for one that
+ * is done or closed.
+ */
+export function chainLine(task: TaskSummary, now: number): string | undefined {
+  if (task.progress === undefined || task.state === "done" || task.state === "closed") return undefined;
+  if (task.state === "queued") return waitsForPlace(task.reason) ? WORDS.waitingForPlace : task.reason;
+  const link = currentLink(task);
+  if (task.state === "pending") {
+    if (link?.state === "failed") return link.failures > 1 ? WORDS.failedTimes(link.failures) : (task.reason ?? WORDS.failed);
+    // The end of a chain waits for the person as a person link does; any other reason says what stopped it.
+    if (link?.state === "waiting" && link.doer === "person") return WORDS.waitingForYou;
+    return task.reason === undefined || task.reason === "waiting for acceptance" ? WORDS.waitingForYou : task.reason;
+  }
+  if (waitsForPlace(task.reason)) return WORDS.waitingForPlace;
+  if (task.step === "prepare" || task.step === "merge" || link === undefined) {
+    return task.step === undefined ? undefined : STEP_WORDS[task.step];
+  }
+  const time = linkTime(link, now);
+  return said([time === undefined ? link.kind : `${link.kind} · ${time}`, againText(link)]);
+}
+
+/** The state of an opened chain beside its bar: the kind of the link that runs, else what it waits for. */
+export function chainStateNote(task: TaskSummary): string | undefined {
+  const link = currentLink(task);
+  if (task.state !== "working" || link === undefined || waitsForPlace(task.reason)) return chainLine(task, 0);
+  return task.step === "prepare" ? STEP_WORDS.prepare : link.kind;
+}
+
+/** One link of a chain in its opened row. */
+export interface ChainRowLink {
+  readonly kind: string;
+  readonly icon: StateIcon;
+  readonly text: string;
+  /** A link that failed for good: its text is drawn as a failure. */
+  readonly failed: boolean;
+  /** A link the chain has not reached: drawn faint. */
+  readonly later: boolean;
+}
+
+function linkIcon(task: TaskSummary, link: LinkProgress): StateIcon {
+  switch (link.state) {
+    case "passed":
+      return namedStateIcon("state-done");
+    case "failed":
+      return namedStateIcon("state-failed");
+    case "waiting":
+      return namedStateIcon("state-pending");
+    case "later":
+      return namedStateIcon("state-later");
+    case "running":
+      if (link.doer === "exec") return namedStateIcon("state-checking");
+      return namedStateIcon(task.step === "review" ? "state-reviewing" : "state-working");
+  }
+}
+
+function rowLinkText(task: TaskSummary, link: LinkProgress, now: number): string {
+  switch (link.state) {
+    case "later":
+      return "";
+    case "waiting":
+      return link.doer === "person" ? WORDS.waitingForYou : (task.reason ?? "");
+    case "failed":
+      return task.reason ?? WORDS.failed;
+    case "passed":
+      return link.doer === "person" ? WORDS.approvedByYou : said([linkTime(link, now), againText(link)]);
+    case "running":
+      return waitsForPlace(task.reason) ? WORDS.waitingForPlace : said([linkTime(link, now), againText(link)]);
+  }
+}
+
+/** Every link of a chain, for its opened row. */
+export function chainRowLinks(task: TaskSummary, now: number): readonly ChainRowLink[] {
+  return (task.progress ?? []).map((link) => ({
+    kind: link.kind,
+    icon: linkIcon(task, link),
+    text: rowLinkText(task, link, now),
+    failed: link.state === "failed",
+    later: link.state === "later",
+  }));
+}
+
+/** Whether a waiting chain came to its commands, so they can be run again; a task with no chain always may. */
+export function mayCheckAgain(task: ChainState): boolean {
+  return task.progress === undefined || task.progress.some((link) => link.doer === "exec" && link.state !== "later");
+}
+
+// --- the opened task ------------------------------------------------------
+
+type ChainDetail = Pick<TaskDetail, "chain" | "links">;
+
+/** What shows a link: the task's own chat, another task's chat, the output of commands, an approval or findings. */
+export type LinkView = "own" | "agent" | "exec" | "person" | "review";
+
+/** What shows a link, from the chain fixed when the task opened. */
+export function linkView(detail: ChainDetail, link: TaskLink): LinkView {
+  const chain = detail.chain ?? [];
+  const at = chain.findIndex((item) => item.kind === link.kind);
+  const kind = chain[at];
+  if (kind === undefined) return "own";
+  if (kind.reviews) return "review";
+  if (kind.doer === "exec") return "exec";
+  if (kind.doer === "person") return "person";
+  // The task's own agent runs the first agent link that changes files; each other one is a task of its own.
+  const own = chain.findIndex((item) => item.doer === "agent" && item.changes && !item.reviews);
+  return at === own && link.taskId === undefined ? "own" : "agent";
+}
+
+/**
+ * The link shown until another is chosen: the one that runs or waits for the
+ * person, the one the chain failed at, and otherwise the last one an agent
+ * worked in, whose chat holds the result. Undefined before the first link.
+ */
+export function presentLink(detail: ChainDetail): TaskLink | undefined {
+  const links = detail.links ?? [];
+  const open = links.findLast((link) => link.state === "open");
+  if (open !== undefined) return open;
+  const last = links.at(-1);
+  if (last?.state === "failed") return last;
+  const worked = links.findLast((link) => {
+    const view = linkView(detail, link);
+    return view === "own" || view === "agent";
+  });
+  return worked ?? last;
+}
+
+/** The link an opened chain shows: the chosen one, else the present one. */
+export function shownLink(detail: ChainDetail, chosen: number | undefined): TaskLink | undefined {
+  return detail.links?.find((link) => link.number === chosen) ?? presentLink(detail);
+}
+
+/** One entry of the list of links over an opened chain. */
+export interface LinkPill {
+  readonly kind: string;
+  /** Absent for a link the chain has not reached. */
+  readonly number?: number;
+  readonly dot?: "now" | "failed";
+}
+
+function pillDot(detail: ChainDetail, link: TaskLink): LinkPill["dot"] {
+  if (link.state === "open") return "now";
+  if (link.state === "failed") return "failed";
+  return link.state === "returned" && link.returnedBy === "failure" && linkView(detail, link) !== "person" ? "failed" : undefined;
+}
+
+/** The links a chain ran in the order they ran, each run of a link its own, then the kinds still to come. */
+export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail: ChainDetail): readonly LinkPill[] {
+  const links = detail.links ?? [];
+  const ran = links.map((link): LinkPill => {
+    const dot = pillDot(detail, link);
+    return { kind: link.kind, number: link.number, ...(dot === undefined ? {} : { dot }) };
+  });
+  if (task.state === "done" || task.state === "closed") return ran;
+  const records = new Set(links.map((link) => link.kind));
+  const later = (task.progress ?? []).filter(
+    // An agent's link that waits for a place to go on keeps its number: it is in the list already.
+    (link) => link.state === "later" && !(task.state === "queued" && link.doer === "agent" && records.has(link.kind)),
+  );
+  return [...ran, ...later.map((link) => ({ kind: link.kind }))];
+}
+
+/** The commands of a link, as one line. */
+export function linkCommand(detail: ChainDetail, link: TaskLink): string | undefined {
+  const commands = detail.chain?.find((item) => item.kind === link.kind)?.commands ?? [];
+  return commands.length === 0 ? undefined : commands.join(" && ");
+}
+
+/** How long a link's last run took, or has run until now. */
+export function linkRunTime(detail: ChainDetail, link: TaskLink, now: number): string | undefined {
+  const doer = detail.chain?.find((item) => item.kind === link.kind)?.doer ?? "agent";
+  const startedAt = link.reenteredAt?.at(-1) ?? link.startedAt;
+  const until = link.state === "open" ? now : link.endedAt;
+  // What waits for the person has no time worth reading.
+  if (doer === "person" || until === undefined || until < startedAt) return undefined;
+  return timeText({ doer }, until - startedAt);
+}
+
+/** A link's review as the Review row takes it. */
+export function reviewOfLink(link: TaskLink): Review | undefined {
+  if (link.reviewTaskId === undefined) return undefined;
+  return {
+    id: link.reviewTaskId,
+    state: link.state === "open" ? "working" : "done",
+    commit: link.commit ?? "",
+    ...(link.findings === undefined ? {} : { findings: link.findings }),
+  };
+}
+
+/** The open person link of a task and what it asks approval of. */
+export function askedApproval(detail: ChainDetail | undefined): TaskLink["asks"] {
+  return detail?.links?.find((link) => link.state === "open")?.asks;
+}
+
+const IMAGE_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+/** The media type of a file shown as an image, from its name; undefined for any other file. */
+export function imageType(path: string): string | undefined {
+  const ending = /\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase();
+  return ending !== undefined && Object.hasOwn(IMAGE_TYPES, ending) ? IMAGE_TYPES[ending] : undefined;
+}
+
+/** A read image as the source of a picture, or undefined for a file that is not one. */
+export function imageSource(file: TaskFile): string | undefined {
+  const type = imageType(file.path);
+  return type === undefined || file.data === "" ? undefined : `data:${type};base64,${file.data}`;
+}

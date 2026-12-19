@@ -4,6 +4,7 @@
  * The Native Shell app uses it.
  */
 import type { Answer, Done, Inbox, InboxItem, Question, Review, TaskSummary } from "../api/operad-api";
+import { chainIdOf, chainLine, chainStateNote, mayCheckAgain } from "./chain";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
@@ -11,9 +12,32 @@ export function isReviewStep(task: Pick<TaskSummary, "state" | "step">): boolean
   return task.state === "working" && task.step === "review";
 }
 
-/** The inbox without the tasks in review: they show under Working, so they are neither listed nor counted. */
+/**
+ * The inbox without the tasks in review: they show under Working, so they are
+ * neither listed nor counted. A waiting task that runs a link of a chain is not
+ * an item either: its chain waits with it, and is the one the person answers.
+ */
 export function withoutReviews(inbox: Inbox): Inbox {
-  return { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
+  const tasks = inbox.items.flatMap((item) => (item.kind === "task" ? [item.task] : []));
+  return {
+    items: inbox.items.filter(
+      (item) => !(item.kind === "task" && (isReviewStep(item.task) || chainIdOf(item.task.id, tasks) !== undefined)),
+    ),
+  };
+}
+
+/** An inbox item with a question of a link's agent under its chain, when `tasks` has it; the question keeps its own chat. */
+export function underChain(item: InboxItem, tasks: readonly TaskSummary[]): InboxItem {
+  if (item.kind !== "question" || item.task === undefined) return item;
+  const id = chainIdOf(item.task.id, tasks);
+  const chain = tasks.find((task) => task.id === id);
+  return chain === undefined ? item : { ...item, task: chain };
+}
+
+/** The chat an inbox item opens: a question of a link's agent opens its chain, which shows the link. */
+export function itemChat(item: Extract<InboxItem, { readonly kind: "task" | "question" }>): string {
+  if (item.kind === "task") return item.task.chat;
+  return item.task !== undefined && item.task.progress !== undefined ? item.task.chat : item.chat;
 }
 
 /** The key of an inbox item: the same for the Inbox page and for the inbox the app holds. */
@@ -44,13 +68,15 @@ export interface AskingSources {
  * answers it for every place that draws `Steps`: an open chat's questions, or
  * the inbox the app holds (its questions name their task and its chat).
  */
-export function taskIsAsking(task: Pick<TaskSummary, "id" | "chat">, sources: AskingSources = {}): boolean {
+export function taskIsAsking(task: Pick<TaskSummary, "id" | "chat" | "progress">, sources: AskingSources = {}): boolean {
   if ((sources.chatQuestions?.length ?? 0) > 0) return true;
   const inbox = sources.inbox;
   if (inbox === undefined) return false;
   return inbox.items.some((item) => {
     if (item.kind !== "question") return false;
-    if (item.task !== undefined) return item.task.id === task.id || item.task.chat === task.chat;
+    if (item.task !== undefined) {
+      return item.task.id === task.id || item.task.chat === task.chat || chainIdOf(item.task.id, [task]) === task.id;
+    }
     return item.chat === task.chat || item.chat === task.id;
   });
 }
@@ -60,8 +86,12 @@ export function reviewIsOpen(review: Pick<Review, "state">): boolean {
   return review.state === "queued" || review.state === "working";
 }
 
-/** The reason beside a queued or pending task, or the step and reason beside a working one (ADR 0002 D3). */
-export function taskNote(task: TaskSummary): string | undefined {
+/**
+ * The reason beside a queued or pending task, or the step and reason beside a
+ * working one (ADR 0002 D3); for a chain, the line of the link it stands at.
+ */
+export function taskNote(task: TaskSummary, now: number = Date.now()): string | undefined {
+  if (task.progress !== undefined) return chainLine(task, now);
   if (task.state === "working") {
     const step = task.step === undefined ? undefined : STEP_WORDS[task.step];
     if (task.reason === undefined || task.reason === "") return step;
@@ -78,6 +108,13 @@ export function taskNote(task: TaskSummary): string | undefined {
  * word otherwise with the reason after a comma when present.
  */
 export function taskStateLine(task: TaskSummary): string {
+  if (task.progress !== undefined) {
+    const note = chainStateNote(task);
+    if (note === undefined) return STATE_WORDS[task.state];
+    // The step's word already says that it works.
+    if (task.state === "working" && (note === STEP_WORDS.prepare || note === STEP_WORDS.merge)) return note;
+    return WORDS.joined([STATE_WORDS[task.state], note]);
+  }
   if (task.state === "working") {
     if (task.step === "review") {
       const line = WORDS.joined([STATE_WORDS.working, STEP_WORDS.review]);
@@ -127,15 +164,19 @@ export type TaskAction = "done" | "runChecksAgain" | "moveToFront" | "close";
 /**
  * The actions a task in `state` offers, as the window offers them: Done and
  * Run checks again while it is pending, Done while its review is open, Move to
- * front while it is queued, and Close until it is done or closed.
+ * front while it is queued, and Close until it is done or closed. A chain adds
+ * Done while its commands run (`mayAccept`, as the server says), and offers Run
+ * checks again only once it came to commands.
  */
 export function taskActions(
   state: TaskSummary["state"],
   step?: TaskSummary["step"],
+  chain: Pick<TaskSummary, "progress"> & { readonly mayAccept?: boolean } = {},
 ): readonly TaskAction[] {
   const actions: TaskAction[] = [];
-  if (state === "pending") actions.push("done", "runChecksAgain");
-  if (state === "working" && step === "review") actions.push("done");
+  if (state === "pending") actions.push("done");
+  if (state === "pending" && mayCheckAgain(chain)) actions.push("runChecksAgain");
+  if (state === "working" && (step === "review" || chain.mayAccept === true)) actions.push("done");
   if (state === "queued") actions.push("moveToFront");
   if (state !== "done" && state !== "closed") actions.push("close");
   return actions;

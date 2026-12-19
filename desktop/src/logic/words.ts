@@ -188,6 +188,14 @@ const en = {
   editing: "Editing",
   running: "Running",
 
+  // ADR 0002 D2: the words of a chain (owner, 2026-12-19). A kind's name is the project's own.
+  waitingForYou: "waiting for you",
+  waitingForPlace: "waiting for a place",
+  secondTime: "second time",
+  failedTimes: (count: number): string => `failed ${count} times`,
+  sentBack: (count: number): string => `sent back ${count} times`,
+  approvedByYou: "approved by you",
+
   // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
   language: "Language",
@@ -354,6 +362,13 @@ const zhHans: Words = {
   searching: "搜索",
   editing: "编辑",
   running: "运行",
+
+  waitingForYou: "等你处理",
+  waitingForPlace: "等待空位",
+  secondTime: "第二次",
+  failedTimes: (count) => `失败 ${count} 次`,
+  sentBack: (count) => `退回 ${count} 次`,
+  approvedByYou: "你已批准",
 
   settings: "设置",
   language: "语言",
