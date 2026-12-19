@@ -120,8 +120,8 @@ The owner's decisions after the raised look, each on the boards named.
 - A row of the list beside the sheet has one height: the title, one line
   of text, the steps.
 - The edge between that list and the sheet can be dragged (`InboxDrag`).
-  Proposed and not yet confirmed number by number: 260px to 420px, a
-  double click returns it to 316px.
+  The list is 260px to 420px wide and 316px to begin with; a double click
+  on the edge returns it to 316px.
 - Finished steps have a colour of their own, `past`: `#7E7E88` in light
   and `#85858F` in dark, so the current step is the one bar with a hue;
   in the two paper themes it is the value of `ink`, because the ochre step
