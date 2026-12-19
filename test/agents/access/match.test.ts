@@ -287,6 +287,12 @@ test("a find redirection is skipped while its target stays judged as a path", ()
   for (const command of [
     "find . -maxdepth 4 2>/dev/null -path '*/node_modules/*'",
     "find . -maxdepth 4 2> /dev/null -not -path '*/node_modules/*'",
+    "find . -path 2>/dev/null '*/node_modules/*'",
+    "find . -path 2> /dev/null '*/node_modules/*'",
+    "find . -name 2>/dev/null '*.ts'",
+    "find . -maxdepth 4 <<< word -path '*/node_modules/*'",
+    "find . -maxdepth 4 <<EOF -path '*/node_modules/*'",
+    "find . -maxdepth 4 << EOF -path '*/node_modules/*'",
   ]) {
     expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
   }

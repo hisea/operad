@@ -118,7 +118,9 @@ export function linkProblem(task: Task): string | undefined {
       return `task ${task.id} has an agent while link ${link.id} runs separately`;
     }
     if (!separate && link.taskId !== undefined) return `link ${link.id} names another task`;
-    if (step === "review" && (link.reviewTaskId === undefined || link.reviewTaskId.length === 0)) {
+    // A chain begins its review link before the review's task is opened, and reads no commit until then.
+    const opening = task.chainRun !== undefined && link.reviewTaskId === undefined && link.commit === undefined;
+    if (step === "review" && !opening && (link.reviewTaskId === undefined || link.reviewTaskId.length === 0)) {
       return `review link ${link.id} does not name its review task`;
     }
   }
@@ -173,6 +175,28 @@ function chainRunProblem(task: Task, run: ChainRun): string | undefined {
   }
   if (open !== undefined && lastBegun(open) < begun) {
     return `open link ${open.id} began before the link it follows`;
+  }
+  return reviewLinkProblem(task);
+}
+
+/** Why a chain's review links disagree with the review tasks they name. */
+function reviewLinkProblem(task: Task): string | undefined {
+  const reviews = new Set(linkChainOf(task).filter((link) => link.reviews).map((link) => link.kind));
+  for (const link of taskLinks(task)) {
+    if (!reviews.has(link.kind)) {
+      if (link.reviewTaskId !== undefined) return `link ${link.id} names a review but is none`;
+      continue;
+    }
+    if (link.taskId !== undefined) return `review link ${link.id} names a task that is not its review`;
+    if (link.state === "passed" && link.reviewTaskId === undefined) {
+      return `review link ${link.id} passed without a review task`;
+    }
+    if (link.reviewTaskId !== undefined && link.commit === undefined) {
+      return `review link ${link.id} does not say which commit it reads`;
+    }
+    if (link.reviewTaskId?.startsWith(`${task.id}-`) === true && link.reviewTaskId !== link.id) {
+      return `review link ${link.id} names the review of another link, ${link.reviewTaskId}`;
+    }
   }
   return undefined;
 }

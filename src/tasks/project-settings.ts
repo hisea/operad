@@ -78,12 +78,10 @@ export interface QueueSettings {
   readonly workerNode?: string | undefined;
 }
 
-/** A project's automatic review: its queue, rounds with majors and clean acceptance. */
+/** A project's automatic review: its queue and rounds with majors. */
 export interface ReviewSettings {
   readonly queue: string;
   readonly rounds: number;
-  /** Whether the server accepts a reviewed task when its review is clean. */
-  readonly acceptWhenClean: boolean;
 }
 
 /** The check of the merged main branch and how many tasks it covers at once. */
@@ -211,7 +209,12 @@ export interface ResolvedProjectSettings extends ProjectSettings {
 
 /** What reading a project's settings returned. */
 export type ProjectSettingsRead =
-  | { readonly ok: true; readonly settings: ResolvedProjectSettings }
+  | {
+      readonly ok: true;
+      readonly settings: ResolvedProjectSettings;
+      /** Settings the file has that the server no longer reads, as dotted names. */
+      readonly ignored?: readonly string[] | undefined;
+    }
   | {
       readonly ok: false;
       readonly settings: ResolvedProjectSettings;
@@ -392,7 +395,6 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
           review: {
             queue: settings.review.queue,
             rounds: settings.review.rounds,
-            acceptWhenClean: settings.review.acceptWhenClean === true,
           },
         }),
     doneBy: settings.doneBy ?? defaults.doneBy,
@@ -1101,14 +1103,11 @@ export function validateProjectSettings(
     if (queues[queue]?.agents.length === 0) {
       fail("review.queue", `"${queue}" is a queue with no agents`);
     }
-    let acceptWhenClean = false;
-    if (given["acceptWhenClean"] !== undefined) {
-      if (typeof given["acceptWhenClean"] !== "boolean") {
-        fail("review.acceptWhenClean", "must be true or false");
-      }
-      acceptWhenClean = given["acceptWhenClean"];
+    // Read by nobody any more; an old file that has it still loads (`ignoredSettings` names it).
+    if (given["acceptWhenClean"] !== undefined && typeof given["acceptWhenClean"] !== "boolean") {
+      fail("review.acceptWhenClean", "must be true or false");
     }
-    review = { queue, rounds, acceptWhenClean };
+    review = { queue, rounds };
   }
   const { kinds, defaultKind } = kindsOf(raw, queues, options.projectPath);
   return {
@@ -1159,6 +1158,19 @@ export function projectSettingsFromText(
   );
 }
 
+/** The settings of a valid file that the server no longer reads. */
+function ignoredSettings(text: string): readonly string[] {
+  const raw: unknown = JSON.parse(text);
+  const review = isRecord(raw) ? raw["review"] : undefined;
+  return isRecord(review) && review["acceptWhenClean"] !== undefined ? ["review.acceptWhenClean"] : [];
+}
+
+function validRead(text: string, path: string, projectPath: string): ProjectSettingsRead {
+  const settings = projectSettingsFromText(text, path, projectPath);
+  const ignored = ignoredSettings(text);
+  return { ok: true, settings, ...(ignored.length === 0 ? {} : { ignored }) };
+}
+
 function invalid(path: string, detail: string): ProjectSettingsRead {
   return {
     ok: false,
@@ -1190,7 +1202,7 @@ export async function readProjectSettings(projectPath: string): Promise<ProjectS
     return { ok: true, settings: defaultProjectSettings() };
   }
   try {
-    return { ok: true, settings: projectSettingsFromText(text, path, projectPath) };
+    return validRead(text, path, projectPath);
   } catch (error) {
     return invalid(path, messageOf(error).replace(`${path}: `, ""));
   }
@@ -1215,7 +1227,7 @@ export function readProjectSettingsSync(projectPath: string): ProjectSettingsRea
     return { ok: true, settings: defaultProjectSettings() };
   }
   try {
-    return { ok: true, settings: projectSettingsFromText(text, path, projectPath) };
+    return validRead(text, path, projectPath);
   } catch (error) {
     return invalid(path, messageOf(error).replace(`${path}: `, ""));
   }

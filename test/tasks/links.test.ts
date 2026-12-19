@@ -43,7 +43,7 @@ const SETTINGS: ProjectSettings = {
   },
   checks: ["bun test"],
   checksQueue: "checks",
-  review: { queue: "review", rounds: 2, acceptWhenClean: false },
+  review: { queue: "review", rounds: 2 },
 };
 
 async function setup(settings: ProjectSettings = SETTINGS): Promise<{

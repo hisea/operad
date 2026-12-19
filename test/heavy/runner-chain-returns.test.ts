@@ -388,13 +388,13 @@ describe("a reply", () => {
   });
 
   test("after a clean review makes the review stale: a new one runs on the new commit", async () => {
-    const w = await chainWorld({ chain: ["code", "check", "review"], acceptWhenClean: false });
+    const w = await chainWorld({ chain: ["code", "check", "review"], settings: { acceptByPerson: ["a.txt"] } });
     try {
       const task = w.open("one");
       commits(await w.adapter.session(), "a.txt", "Written.");
       findsNothing(await w.adapter.session());
       const clean = await w.waiting(task.id);
-      expect(clean.reason).toBe("review is clean");
+      expect(clean.reason).toBe("changes files only the person accepts: a.txt");
       await w.runner.reply(task.id, "one more file");
       const again = await w.adapter.session();
       commitFile(again.request.cwd, "b.txt");
@@ -404,7 +404,7 @@ describe("a reply", () => {
       // The older clean review does not answer for the new commit.
       findsNothing(await w.adapter.session());
       const second = await w.waiting(task.id);
-      expect(second.reason).toBe("review is clean");
+      expect(second.reason).toBe("changes files only the person accepts: a.txt");
       w.accept(task.id);
       await w.done(task.id);
       expect(w.links(task.id).filter((link) => link.includes("review"))).toEqual([

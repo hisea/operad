@@ -1784,6 +1784,17 @@ merge.
 | 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
 | 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
 | 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |
+| 261219-u4vf-M1 | src/tasks/chain-run.ts | left the chain pending, waiting for acceptance, when it came to its review | a chain's review link > runs as a task with the link's id, read-only, and the chain never waits for a person before it |
+| 261219-u4vf-M2 | src/tasks/links.ts | let any review task end the chain's open review link | a server killed during a chain's review > an earlier review that ended does not end the link that waits for its own |
+| 261219-u4vf-M3 | src/tasks/tasks.ts | did not stop the running review when the chain was accepted | accepting a chain > a chain accepted during its review stops the review |
+| 261219-u4vf-M4 | src/tasks/links.ts | did not recognise a review task as its chain's link task | accepting a chain > a chain closed during its review stops the review |
+| 261219-u4vf-M5 | src/tasks/links.ts | replaced the open review link at every restart | a server killed during a chain's review > while it runs goes on with the same link and one review |
+| 261219-u4vf-M6 | src/tasks/links.ts | kept a review link whose review has an id of its own | a server killed during a chain's review > a review stored before reviews were links ends its chain by the old path |
+| 261219-u4vf-M7 | src/tasks/tasks.ts | restored a review link with no review task yet as if its review was lost | a server killed during a chain's review > before it was opened goes on with the same link and one review |
+| 261219-u4vf-M8 | src/tasks/chain-run.ts | refused a new review on a chain that had come to its review | open_review on a chain > opens the next review link, whose findings the chain acts on, and read_task shows both |
+| 261219-u4vf-M9 | src/tasks/link-check.ts | did not check review links against the reviews they name | the link check > refuses a review link that disagrees with its review |
+| 261219-u4vf-M10 | src/connection/tools.ts | left the findings off a review link in read_task | open_review on a chain > opens the next review link, whose findings the chain acts on, and read_task shows both |
+| 261219-u4vf-M11 | src/projects/review-link.ts | recorded the merge base as the commit the review reads | a chain's review link > runs as a task with the link's id, read-only, and the chain never waits for a person before it |
 | 261219-z7wk-M19 | desktop/app/pages.tsx | the project page drew no chat beside its list | a page's link to a chat opens the chat page, read and then live |
 | 261219-z7wk-M20 | desktop/app/terminal.tsx | the terminal screen sat 16px in from the sides, not 26 | the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in |
 | 261219-z7wk-M21 | desktop/app/chat.tsx | a session or server message kept radius 14 | speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header |
@@ -1838,6 +1849,7 @@ merge.
 | 261218-9w9c-M22 | src/tasks/links.ts | did not return a review major finding to the same code link | links record what each step ran > a review's major finding returns to the same code link, then new check and review links follow |
 | 261219-nfre-M17 | scripts/stress.ts | dropped the first failure's error lines (replaces M4's old test name) | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M18 | scripts/stress.ts | left out the indented error line after a `(fail)` line (replaces M13's old test name) | scripts/stress.ts report > reads a real timeout failure's line with rerun-each 2 and once |
+| 261219-wadz-M2 | src/agents/access/command.ts | left redirections and their targets in the find expression instead of parsing over the cleaned token list | match.test.ts › a find redirection is skipped while its target stays judged as a path |
 | 261219-am3t-M1 | src/connection/stream.ts | closed a stream as soon as the unread backlog passed the limit, even with a large output event in flight | a chat's stream > a large reply stays open for a slower reader across a heartbeat |
 | 261217-x2fz-M1 | src/projects/log.ts | put task logs back in the project checkout instead of under the server home | project checks > a task's prepare, check and merge logs are written under the home, none under the project |
 | 261217-x2fz-M2 | src/cli/home.ts | made the default home ~/.operad instead of ~/.operad-next | home and port > the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766 |
@@ -1885,3 +1897,18 @@ merge.
 | 261219-nxuz-M14 | desktop/src/logic/theme.ts | left radius-pill out of nsh's tokens | the raised look's tokens > nsh gets lift and well as colors and the shadows as shadow-lift and shadow-pri |
 | 261219-nxuz-M17 | desktop/themes/dark.tokens.json | kept dark's old weak value #92929D | built-in themes > load, and every contrast pair passes in all four |
 | 261219-nxuz-M18 | desktop/themes/paper-dark.tokens.json | kept paper-dark's old weak value #A89A88 | built-in themes > load, and every contrast pair passes in all four |
+| 261219-u4vf-M12 | src/tasks/chain-run.ts | made a chain wait for acceptance after a clean review | a clean review > merges the chain, with no other setting |
+| 261219-u4vf-M13 | src/tasks/runner.ts | made a task on the fixed steps wait after a clean review | automatic review > acceptWhenClean off in an old file changes nothing: a clean review merges |
+| 261219-u4vf-M14 | src/tasks/chain-run.ts | merged a chain after its review in a project with no review setting | a chain's end merges by itself after a review only in a project that has the review setting |
+| 261219-u4vf-M15 | src/tasks/project-settings.ts | did not name the ignored setting of an old file | review.acceptWhenClean: false is read past and named |
+| 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
+| 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
+| 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-77ww-M1 | desktop/src/logic/settings.ts | wrote a theme choice without the other appearance's choice and the theme's other keys | withThemeChoice > sets one appearance, keeps the other one and every other key |
+| 261219-77ww-M2 | desktop/app/theme.ts | chose a theme in the file only, so the window kept the old one | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
+| 261219-77ww-M3 | desktop/app/theme.ts | marked the chosen but missing or refused theme as the one in use instead of the built-in one | a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line |
+| 261219-77ww-M4 | desktop/src/logic/settingspage.ts | kept the file name in the not-used line | notUsedLine > drops the file name and keeps the reason |
+| 261219-77ww-M5 | desktop/src/logic/settingspage.ts | offered only the four built-in themes, not the theme files | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
+| 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
+| 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |

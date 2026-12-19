@@ -130,9 +130,15 @@ export const WORDS = {
   refused: "refused",
   thinking: "Thinking",
 
-  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18).
-  unpair: "Unpair",
+  // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
+  theme: "Theme",
+  whenSystemLight: "When the system is light",
+  whenSystemDark: "When the system is dark",
+  notUsed: "Not used:",
+
+  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); "Settings" is above.
+  unpair: "Unpair",
   connected: "Connected",
 } as const;
 

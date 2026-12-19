@@ -1456,8 +1456,8 @@ test("keyboard Return opens a focused list row", async () => {
   const app = await openApp(w);
   await app.waitFor("id:row:task:t2");
   expect(app.shows("id:detail >> text:First item")).toBe(true);
-  // Tab past the 7 sidebar buttons (toggle, Inbox, Tasks, Terminal, Alpha, Scout, Server) and row 1 to focus row 2, then press Return.
-  for (let i = 0; i < 9; i += 1) {
+  // Tab past the 7 sidebar buttons (toggle, Inbox, Tasks, Terminal, Alpha, Scout, Settings, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 10; i += 1) {
     await app.keyboard.press("tab");
   }
   await app.keyboard.press("enter");
@@ -2510,4 +2510,122 @@ test("a person's theme file sets lift and its shadow: the chosen filter pill tak
   await app.waitUntil(() => app.viewStyle("id:filter:active")?.backgroundColor === "#fafafaff");
   expect(app.viewStyle("id:filter:active")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
   expect(app.viewStyle("id:more:t1")?.boxShadow).toBeUndefined();
+});
+
+// --- The settings page: the page and the choice of theme ---------------------
+
+test("Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await app.waitFor("id:nav:settings");
+  expect(app.shows("id:nav:settings >> text:Settings")).toBe(true);
+  const settings = app.layout("id:nav:settings");
+  const server = app.layout("id:nav:server");
+  expect(settings !== null && server !== null && settings.y < server.y).toBe(true);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:settings-bar");
+  expect(app.shows("id:settings-bar >> text:Settings")).toBe(true);
+  expect(app.accessibility("id:nav:settings")?.selected).toBe(true);
+  expect(app.accessibility("id:section:theme:item")?.selected).toBe(true);
+  expect(app.layout("id:settings-list")?.width).toBe(200);
+  expect(app.layout("id:settings-column")?.width).toBe(680);
+  // The list holds only the sections built so far.
+  expect(app.shows("id:section:fonts:item")).toBe(false);
+
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  expect(app.accessibility("id:nav:settings")?.label).toBe("Settings");
+  expect(app.accessibility("id:nav:settings")?.selected).toBe(true);
+  await app.press("id:nav:inbox");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:settings-bar");
+});
+
+test("in a narrow window the list of sections shows alone, and a back button leads to it", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w, { width: 760 });
+  await app.waitFor("id:nav:settings");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:theme:item");
+  expect(app.shows("id:section:theme")).toBe(false);
+  await app.press("id:section:theme:item");
+  await app.waitFor("id:section:theme");
+  expect(app.shows("id:section:theme:item")).toBe(false);
+  await app.press("id:back");
+  await app.waitFor("id:section:theme:item");
+});
+
+test("one row of swatches for each appearance: the four built-in themes and each theme file, each drawn in its own colours", async () => {
+  const w = themed({ light: "dawn" });
+  w.files.set(`${THEMES}/dawn.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { sheet: { $value: "#FFFDF8" } } }));
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:theme-row:dark");
+  expect(app.shows("id:theme-row:light >> text:When the system is light")).toBe(true);
+  expect(app.shows("id:theme-row:dark >> text:When the system is dark")).toBe(true);
+  for (const scheme of ["light", "dark"]) {
+    for (const id of ["light", "dark", "paper", "paper-dark", "dawn"]) expect(app.shows(`id:swatch:${scheme}:${id}`)).toBe(true);
+  }
+  expect(app.viewStyle("id:swatch-box:light:paper")?.backgroundColor).toBe(FOUR[2].sheet);
+  expect(app.viewStyle("id:swatch-box:dark:paper-dark")?.backgroundColor).toBe(FOUR[3].sheet);
+  expect(app.viewStyle("id:swatch-box:light:dawn")?.backgroundColor).toBe("#fffdf8ff");
+  expect(app.accessibility("id:swatch:light:dawn")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:light:light")?.selected).toBe(false);
+  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:dark:paper")?.label).toBe("Paper");
+  expect(app.accessibility("id:swatch:dark:paper-dark")?.label).toBe("Paper dark");
+  expect(app.accessibility("id:swatch:light:dawn")?.label).toBe("dawn");
+  expect(app.shows("id:swatch:light:paper-dark >> text:Paper dark")).toBe(true);
+});
+
+test("picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys", async () => {
+  const w = themed({ light: "paper", dark: "paper-dark" });
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], theme: { light: "paper", dark: "paper-dark" } }));
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:swatch:light:light");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[2].sheet);
+  // The dark row is not the appearance now: the window stays.
+  await app.press("id:swatch:dark:dark");
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.dark === "dark");
+  expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[2].sheet);
+  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  // The light row is: the window changes.
+  await app.press("id:swatch:light:dark");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[1].sheet);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], theme: { light: "dark", dark: "dark" } });
+  // The dark appearance now shows the chosen dark row's theme.
+  await app.press("id:swatch:dark:paper-dark");
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[3].sheet);
+  const restarted = await openApp(w);
+  await restarted.waitFor("id:nav:inbox");
+  await restarted.waitUntil(() => restarted.viewStyle("id:sheet")?.backgroundColor === FOUR[1].sheet);
+});
+
+test("a swatch is reached and chosen from the keyboard", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:swatch:light:paper");
+  // Tab past the 8 sidebar buttons and the Theme item to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 12; i += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.accessibility("id:swatch:light:paper")?.selected).toBe(true);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[2].sheet);
+});
+
+test("a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line", async () => {
+  const w = themed({ light: "dim", dark: "ghost" });
+  w.files.set(`${THEMES}/dim.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }));
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:not-used:light");
+  expect(app.shows("text:Not used: weak on ground is 2.10:1, below 4.5:1")).toBe(true);
+  expect(app.shows("text:Not used: there is no such theme")).toBe(true);
+  expect(app.accessibility("id:swatch:light:light")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  expect(app.shows("id:swatch:light:dim")).toBe(false);
+  expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
 });
