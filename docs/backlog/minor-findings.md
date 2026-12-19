@@ -38,3 +38,9 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - ADR 0002 D3 wording about a check waiting for a place.
 - `src/projects/check-queue.ts:85`: a capacity race when the queue's places change while runs wait.
 - The `list_tasks` tool description does not mention the waiting reason on a working task.
+
+## A failed check on an untouched test (review of task 261218-x5vj, 2026-12-18)
+
+- `src/tasks/tasks.ts:183`: a task waiting for a quiet machine still holds its queue place (`holdsPlace` is true at the check step); ADR 0002 D3 says the wait holds no queue place. Make the stored wait not hold a place, or say "checks queue place" in D3.
+- `src/projects/flaky.ts:229`: `isFlaky` compares the load with `cores * 2`, `judgeCheck` with `check.flakyLoadLimit`; use one.
+- Wording the task wanted and did not ship (a new line a person sees, owner to decide): "the task did not touch it".
