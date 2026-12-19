@@ -1663,6 +1663,11 @@ merge.
 | 261219-nfre-M10 | scripts/stress.ts | ignored the working folder when matching a check process | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
 | 261219-nfre-M11 | scripts/stress.ts | left the scratch folder behind instead of removing it | scripts/stress.ts running files > runs each file through the preload in its own temporary folder and removes it |
 | 261219-nfre-M12 | scripts/stress.ts | let a runner's exception escape instead of reporting a failed file | scripts/stress.ts running files > a runner that throws is reported as a failed file and still removes scratch |
+| 261219-zzup-M1 | src/projects/cleanup.ts | deleted the branch without checking it is in main | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M2 | src/projects/cleanup.ts | deleted with `git branch -d`, which depends on upstream and HEAD | a merged task's branch is deleted in every case git's own check could refuse |
+| 261219-zzup-M3 | src/projects/cleanup.ts | skipped the branch when the work tree is already gone | git branch -d refuses a merged branch when the checked-out branch does not hold it |
+| 261219-zzup-M4 | src/projects/cleanup.ts | gave the wrong reason for an unmerged branch | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M5 | src/projects/cleanup.ts | left the reason out of the log line | the log line says why a branch was kept |
 | 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
 | 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
 | 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
