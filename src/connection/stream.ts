@@ -1,10 +1,10 @@
 /**
  * The live stream of one chat as server-sent events (`chatEvents` in
  * `api.json`): its messages, the questions its agent asks and their ends, its
- * task's state and step, and the agent's reply as it comes. Every event but
- * the reply's output carries the store's sequence number as its id, so a
- * client that reconnects with `Last-Event-ID` gets exactly what it missed.
- * The output is not stored until the reply ends; each connect sends it again
+ * task's state and step, and the agent's reply as it comes. Every stored event
+ * carries the store's sequence number as its id, so a client that reconnects
+ * with `Last-Event-ID` gets exactly what it missed. The reply's output and
+ * its steps are not stored until the reply ends; each connect sends them again
  * from the start of the reply.
  *
  * A stream holds at most `streamLimitBytes` its client has not read: before
@@ -170,21 +170,6 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         forget = input.track({ close });
         write([": open\n\n"], false);
         beat = clock.setTimeout(heartbeat, heartbeatMs);
-        const stopOutputNow = options.chats.watchOutput(chat, (output) => {
-          const frames: string[] = [];
-          for (let at = 0; at < output.text.length || at === 0; at += piece) {
-            frames.push(frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + piece) }));
-          }
-          write(frames, true);
-        });
-        // A close during the replay inside the call ran before the stop was known.
-        if (open) stopOutput = stopOutputNow;
-        else stopOutputNow();
-        const stopItemsNow = options.chats.watchItems(chat, (item) => {
-          send({ type: "item", item }, undefined);
-        });
-        if (open) stopItems = stopItemsNow;
-        else stopItemsNow();
         const stopWatchNow = options.store.watch(
           (fact) => {
             // The rest of a replay after a close is not sent.
@@ -237,6 +222,22 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         );
         if (open) stopWatch = stopWatchNow;
         else stopWatchNow();
+        const stopOutputNow = options.chats.watchOutput(chat, (output) => {
+          const frames: string[] = [];
+          for (let at = 0; at < output.text.length || at === 0; at += piece) {
+            frames.push(frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + piece) }));
+          }
+          write(frames, true);
+        });
+        // A close during the replay inside the call ran before the stop was known.
+        if (open) stopOutput = stopOutputNow;
+        else stopOutputNow();
+        const stopItemsNow = options.chats.watchItems(chat, (item) => {
+          // Steps of the running reply are paced like its output, never closed for their backlog.
+          write([frame({ type: "item", index: item.index, at: item.at, item: item.item })], true);
+        });
+        if (open) stopItems = stopItemsNow;
+        else stopItemsNow();
       },
       pull(controller) {
         if (queuedBytes(controller) === 0) pump(controller);

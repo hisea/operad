@@ -481,6 +481,15 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
       .map((message, index) => ({ message, text: index === 0 ? (task.openerText ?? message.text) : message.text }))
       .filter(({ message }) => message.note !== true)
       .map(({ text }) => text),
+    instructionMessages: task.messages
+      .filter((message) => message.note !== true)
+      .map((message) => ({
+        from: "person",
+        text: message.text,
+        ...optional("added", message.added),
+        ...(message.sender === undefined ? {} : { sender: message.sender.type === "session" ? { type: "session", id: message.sender.id } : { type: message.sender.type } }),
+        time: message.time,
+      })),
     ...optional("brief", task.brief),
     reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent, time: report.time })),
     ...optional("result", task.result),

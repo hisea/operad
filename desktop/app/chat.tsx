@@ -26,6 +26,7 @@ import {
   isFindings,
   parseFindings,
   replyStats,
+  instructionMessages,
   senderLabel,
   speakerKindOf,
   splitMessageBrief,
@@ -36,7 +37,7 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { visibleCheck } from "../src/logic/steps";
+import { checkDuration, visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -50,6 +51,7 @@ import {
   TaskBreadcrumb,
   TaskMetadata,
   Title,
+  hasTaskMetadata,
   useTaskControls,
   type ChatOrigin,
   type RiskKind,
@@ -70,7 +72,6 @@ export interface ChatPageProps {
   readonly initialRisk?: RiskKind;
   readonly onConnectionChange?: (state: FollowState) => void;
   readonly onRefusal?: (message: string) => void;
-  readonly besideList?: boolean;
   /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
   readonly bare?: boolean;
 }
@@ -469,7 +470,7 @@ function MessageRow(props: {
         {brief}
         <View testID={`message:${message.id}`} class="w-full gap-[7px]">
           <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>
+            {label === "" ? null : <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>}
             <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
           <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
@@ -535,7 +536,7 @@ function ChatFoot(props: {
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
-          style={{ boxShadow: shadow("lift") }}
+          style={{ boxShadow: shadow("soft") }}
           class="rounded-(--radius-20) bg-lift pt-3.5 pr-2.5 pb-2.5 pl-[18px] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
@@ -578,16 +579,10 @@ type DetailLoad =
 /** The top padding of the scrolling page's content, above the big title, in points. */
 const CHAT_HEADER_TOP = 18;
 
-/** The chat's own messages once it has any; before it begins, the task's instructions as the opener's person messages. */
+/** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(now: ChatView, loaded: DetailLoad): readonly Message[] {
   if (now.messages.length > 0 || loaded.state !== "loaded") return now.messages;
-  return loaded.value.instructions.map((text, index) => ({
-    id: `instruction:${index}`,
-    from: "person",
-    text,
-    attachments: [],
-    time: loaded.value.createdAt,
-  }));
+  return instructionMessages(loaded.value);
 }
 
 /**
@@ -753,7 +748,7 @@ export function ChatPage(props: ChatPageProps) {
     });
   };
 
-  const columnClass = props.besideList === true ? "max-w-(--size-text-column)" : "max-w-(--size-chat-column)";
+  const columnClass = "max-w-(--size-chat-column)";
   // Which briefs, long messages, runs, call groups and thoughts are open.
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const isOpen = (key: string): boolean => openBlocks().has(key);
@@ -874,6 +869,7 @@ export function ChatPage(props: ChatPageProps) {
           const loadedDetail = detailLoad();
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
+          const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
           const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
           const deps = dependents();
           const reconnecting = live() === "reconnecting";
@@ -901,21 +897,35 @@ export function ChatPage(props: ChatPageProps) {
                       {reconnecting ? <Muted text={WORDS.reconnecting} /> : null}
                     </View>
                     {task === undefined ? null : (
-                      <View testID="task" class="gap-3">
+                      <View testID="task">
                         <StateLine task={task} {...(check === undefined ? {} : { check })} />
-                        {controls.notice()}
+                        {() => {
+                          const note = controls.noticeContent();
+                          return note === null ? null : <View class="mt-[26px]">{note}</View>;
+                        }}
                         {() => {
                           const line = status();
-                          return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+                          return line === undefined ? null : (
+                            <View class="mt-[26px]">
+                              <Notice text={line} testID="status-notice" />
+                            </View>
+                          );
                         }}
                         {loadedDetail.state === "failed" ? (
-                          <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                          <View class="mt-[26px]">
+                            <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                          </View>
                         ) : null}
-                        <TaskMetadata
-                          {...(shownCheck === undefined ? {} : { check: shownCheck })}
-                          {...(review === undefined ? {} : { review, onOpenReview: openReview })}
-                          dependents={deps}
-                        />
+                        {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
+                          <View class="mt-[26px]">
+                            <TaskMetadata
+                              {...(shownCheck === undefined ? {} : { check: shownCheck })}
+                              {...(took === undefined ? {} : { checkTook: took })}
+                              {...(review === undefined ? {} : { review, onOpenReview: openReview })}
+                              dependents={deps}
+                            />
+                          </View>
+                        ) : null}
                       </View>
                     )}
                   </View>

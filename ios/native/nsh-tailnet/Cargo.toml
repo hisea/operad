@@ -1,0 +1,35 @@
+[package]
+name = "nsh-tailnet"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Embedded Tailscale userspace node (libtailscale) and authenticated loopback HTTP/SSE forwarder for Native Shell iOS apps."
+repository = "https://github.com/hisea/nsh-tailnet"
+keywords = ["nshm"]
+build = "build.rs"
+exclude = [
+  "/target",
+  "/check/.nsh",
+  "/check/target",
+  "/vendor/*.a",
+  "/vendor/*.h",
+  "/vendor/build.json",
+]
+
+# A crate of its own, not part of a parent workspace.
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.0"
+getrandom = "0.3"
+httparse = "1"
+libc = "0.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+webpki-roots = "1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSError", "NSFileManager", "NSObject", "NSString", "NSURL", "NSValue"] }

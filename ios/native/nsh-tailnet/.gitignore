@@ -1,0 +1,6 @@
+/target
+/check/.nsh/
+/check/target/
+/vendor/*.a
+/vendor/*.h
+/vendor/build.json

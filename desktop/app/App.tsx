@@ -12,6 +12,7 @@ import { Window } from "nsh/desktop";
 import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
+import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { withoutReviews } from "../src/logic/tasks";
@@ -22,6 +23,7 @@ import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
+import { SettingsPage } from "./settings";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
@@ -153,7 +155,12 @@ function ServerPage(props: { readonly alone?: boolean }) {
   const link = signal("");
   const address = signal("");
   const token_ = signal("");
-  const pair = (input: PairInput): void => void connect(() => session.pair(input));
+  // The one Pair button, and Return in any field: the link when it has text, else the address and the token.
+  const input = (): PairInput | undefined => pairInputOf({ link: link(), address: address(), token: token_() });
+  const pair = (): void => {
+    const now = input();
+    if (now !== undefined) void connect(() => session.pair(now));
+  };
   const problem = (): string | undefined => {
     const state = server();
     return state === undefined || state.state === "running" ? undefined : state.message;
@@ -174,19 +181,17 @@ function ServerPage(props: { readonly alone?: boolean }) {
               {` ${WORDS.pairHint}`}
             </Text>
           </View>
-          <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} placeholder="operad://pair?url=…" />
-          <View class="flex-row justify-end">
-            <Button label={WORDS.pair} testID="pair-link" kind="fill" onPress={() => pair({ link: link() })} />
-          </View>
-          <FormField label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} />
-          <FormField label={WORDS.token} testID="token" value={token_} onChange={(value) => token_.set(value)} problem={problem() !== undefined} />
+          <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} onSubmit={pair} placeholder="operad://pair?url=…" />
+          <View class="h-1" />
+          <FormField label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} onSubmit={pair} />
+          <FormField label={WORDS.token} testID="token" value={token_} onChange={(value) => token_.set(value)} onSubmit={pair} problem={problem() !== undefined} />
           {() => {
             const line = problem();
             return line === undefined ? null : <Problem text={line} />;
           }}
           <View class="flex-row justify-between">
             <Button label={WORDS.thisComputer} testID="this-computer" kind="fill" onPress={() => void connect(() => session.useLocal())} />
-            <Button label={WORDS.pair} testID="pair-address" kind="pri" onPress={() => pair({ address: address(), token: token_() })} />
+            {() => <Button label={WORDS.pair} testID="pair-button" kind="pri" disabled={input() === undefined} onPress={pair} />}
           </View>
         </View>
       </View>
@@ -301,6 +306,7 @@ function Sidebar() {
                 </View>
               );
             }}
+            <SidebarItem label={WORDS.settings} testID="nav:settings" icon="gear" rail={rail} on={at("settings")} onPress={() => openPage({ page: "settings" })} />
             <BaseButton
               testID="nav:server"
               accessibilityLabel={isConnected() ? WORDS.server : WORDS.reconnecting}
@@ -393,6 +399,7 @@ function Page(props: { readonly client: OperadClient }) {
             </Sheet>
           );
         }
+        if (now.page === "settings") return <SettingsPage reset={pageReset} />;
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {
           return (

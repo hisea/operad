@@ -1072,28 +1072,6 @@
           },
           "description": "List column width."
         },
-        "text-column": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "$value"
-          ],
-          "properties": {
-            "$value": {
-              "$ref": "#/$defs/dimension"
-            },
-            "$type": {
-              "type": "string"
-            },
-            "$description": {
-              "type": "string"
-            },
-            "$extensions": {
-              "type": "object"
-            }
-          },
-          "description": "Text width in the sheet beside a list."
-        },
         "chat-column": {
           "type": "object",
           "additionalProperties": false,
@@ -1729,6 +1707,28 @@
             }
           },
           "description": "The highlight and shadow of the primary button and the send button."
+        },
+        "soft": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/shadow"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "The larger soft shadow of the message field and the question card, and nowhere else: the lift shadow and a 6px 20px layer, as the boards draw them."
         }
       },
       "description": "The raised look's shadows."

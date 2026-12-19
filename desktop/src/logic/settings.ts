@@ -53,6 +53,13 @@ export function withSidebarClosed(text: string | undefined, closed: boolean): st
   return `${JSON.stringify({ ...parsed(text), sidebarClosed: closed }, null, 2)}\n`;
 }
 
+/** The file's text with the theme chosen for `scheme`, the other scheme's choice and every other key kept. */
+export function withThemeChoice(text: string | undefined, scheme: "light" | "dark", id: string): string {
+  const file = parsed(text);
+  const theme = typeof file.theme === "object" && file.theme !== null && !Array.isArray(file.theme) ? (file.theme as SettingsFile) : {};
+  return `${JSON.stringify({ ...file, theme: { ...theme, [scheme]: id } }, null, 2)}\n`;
+}
+
 /**
  * The old operad-desktop app's settings folder, per system (`platform` as
  * Native Shell names it: macos, windows, linux), under the home folder `home`.

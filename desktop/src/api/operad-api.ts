@@ -147,6 +147,20 @@ export interface LinkOutput {
   readonly output?: string;
 }
 
+/**
+ * One of a task's instructions as a chat message: the text as the chat holds it (the first
+ * with its brief), the text the server added, who sent it and when. A session's secret is
+ * never in it.
+ */
+export interface InstructionMessage {
+  readonly from: MessageFrom;
+  readonly text: string;
+  /** Text the server added to the message for the agent, kept apart from its own text. */
+  readonly added?: string;
+  readonly sender?: Sender;
+  readonly time: number;
+}
+
 export interface TaskDetail {
   readonly id: string;
   readonly title?: string;
@@ -165,6 +179,11 @@ export interface TaskDetail {
   readonly openerMayAccept: boolean;
   /** The task's messages that say what to do, the first as its opener wrote it. */
   readonly instructions: readonly string[];
+  /**
+   * The same messages as the chat will show them once the task starts, one for each of
+   * instructions in the same order: who sent each and when. Absent from older servers.
+   */
+  readonly instructionMessages?: readonly InstructionMessage[];
   /**
    * The project's brief file added to the first message for the agent, relative to the
    * project.
@@ -231,7 +250,11 @@ export interface Attachment {
   readonly caption?: string;
 }
 
-export type MessageToolResult = "ok" | "failed" | "refused";
+/**
+ * How a tool call stands: running while it is open on the live stream, then how it ended.
+ * Stored messages never have running.
+ */
+export type MessageToolResult = "ok" | "failed" | "refused" | "running";
 
 export interface MessageTextItem {
   readonly kind: "text";
@@ -433,10 +456,14 @@ export interface OutputEvent {
 
 /**
  * One step of the agent's running reply as it happens. It is not stored until the message
- * ends. Item events have no id.
+ * ends. index is its place among the reply's steps and stays the same while it grows or
+ * ends; at is the length of the reply's words before it. A client puts the step at its
+ * index, replacing what is there. Item events have no id.
  */
 export interface ItemEvent {
   readonly type: "item";
+  readonly index: number;
+  readonly at: number;
   readonly item: MessageItem;
 }
 
@@ -620,10 +647,10 @@ export interface OperadClient {
   answerQuestion(chat: string, question: string, body: Answer, signal?: AbortSignal): Promise<AnswerReceipt>;
   /**
    * The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
-   * event but output has an id; send the last one as Last-Event-ID to resume after a
-   * reconnect. Without it the stream starts at the chat's first event. An output event carries
-   * the agent's reply as it comes and is sent again from the start of the reply on each
-   * connect.
+   * stored event has an id; output and item events have none. Send the last id as
+   * Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
+   * first event. Output and item events carry the agent's reply as it comes and are sent again
+   * from the start of the reply on each connect.
    */
   chatEvents(chat: string, lastEventId?: string, signal?: AbortSignal): Promise<Response>;
   /** Close: stop the task without finishing it. */

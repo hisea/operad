@@ -8,8 +8,10 @@ import { readdir, readFile } from "fs/promises";
 import { homedir } from "os";
 import { colorScheme, effect, setTheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
+import { swatchesOf, type Swatch } from "../src/logic/settingspage";
 import { settingsFileIn, settingsFolderOf } from "../src/logic/settings";
 import { loadThemes, nshTokens, themeChoiceOf, themeFor, THEME_FILE_SUFFIX, type ResolvedTheme, type ThemeChoice, type ThemeSet } from "../src/logic/theme";
+import { writeThemeChoice } from "./ports";
 import { showTheme } from "./raised";
 import "./fonts/Geist-Regular.ttf";
 import "./fonts/Geist-Medium.ttf";
@@ -56,6 +58,21 @@ export async function loadTheme(): Promise<void> {
     if (text !== undefined) files.set(name, text);
   }
   themes.set(loadThemes(builtIns, files));
+}
+
+/** A swatch for each theme the app can use: the built-in ones, then the person's files. */
+export const themeSwatches = (): readonly Swatch[] => swatchesOf(themes().themes);
+
+/** The theme in use for an appearance, and why the chosen one is not, if it is not. */
+export function themeRow(scheme: "light" | "dark"): { readonly shown: string; readonly problem?: string } {
+  const row = themeFor(scheme, choice(), themes());
+  return row.problem === undefined ? { shown: row.theme.id } : { shown: row.theme.id, problem: row.problem };
+}
+
+/** Chooses a theme for an appearance: the window follows at once, and `desktop.json` keeps the choice. */
+export function chooseTheme(scheme: "light" | "dark", id: string): void {
+  choice.set({ ...choice(), [scheme]: id });
+  void writeThemeChoice(scheme, id);
 }
 
 /** Makes the chosen theme nsh's, again whenever the appearance or the files change. */
