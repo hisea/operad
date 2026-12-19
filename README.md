@@ -24,11 +24,16 @@ system keeps doing the daily work until this one replaces it
 
 A project's settings are in `.operad/project.json` (schema:
 `src/projects/project.schema.json`): `prepare`, `checks`, `mergedCheck`,
-`queues` (each with `agents` and `places`; a queue may list no agents),
-`defaultQueue`, `checksQueue`, `review`, `doneBy`, `openerMayAccept`,
-`acceptByPerson`, `access`, `commandTimeoutSecs` and `stallSecs`.
-`checksQueue` names the queue whose places the project's check runs take
-while they run; absent, check runs are not bounded.
+`queues` (each with `agents` and `places`; a queue may list no agents, and
+may name a `workerNode`), `defaultQueue`, `checksQueue`, `review`, `doneBy`,
+`openerMayAccept`, `acceptByPerson`, `access`, `commandTimeoutSecs` and
+`stallSecs`. `checksQueue` names the queue whose places the project's check
+runs take while they run; absent, check runs are not bounded. A queue's
+`workerNode` names a worker node in the home's `worker-nodes.json` (schema:
+`src/projects/worker-nodes.schema.json`): a name, the ssh destination, the
+folder it may use, and the path of bun there when bun is not on the PATH. A
+checks queue that names one runs its checks there; a queue that names none
+runs on the server's machine.
 
 ## Check
 

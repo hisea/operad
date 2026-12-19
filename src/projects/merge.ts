@@ -23,12 +23,17 @@ import {
   runCheckCommands,
   runPrepareCommands,
   taskCheckDefinitions,
+  type CommandOutcome,
+  type RunLinePayload,
 } from "./commands.ts";
 import {
   acquireCheckPlace,
   checkQueueOf,
+  checksWorkerNode,
   releaseCheckPlace,
 } from "./check-queue.ts";
+import { acquireWorkerPlace } from "./node-check.ts";
+import type { WorkerNodeHost } from "./node-session.ts";
 import { MergeError } from "./errors.ts";
 import {
   baseName,
@@ -73,6 +78,8 @@ export interface MergeContext {
   readonly getSettings?: (() => Promise<ProjectSettings>) | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly attempts?: MergeAttempts | undefined;
+  /** Replaces ssh, so a test can use a fake worker node. */
+  readonly nodes?: WorkerNodeHost | undefined;
 }
 
 /** The merge attempts one merger or runner tracks, so a stop waits only for its own. */
@@ -490,8 +497,38 @@ async function attemptLand(
       const runsCommands =
         prepareCommands.length > 0 || checkCommands.length > 0;
       const checks = checkQueueOf(resolved);
+      const onNode = checksWorkerNode(resolved) !== undefined && runsCommands;
       let heldCheckPlace = false;
-      if (checks !== undefined && runsCommands) {
+      let commandCwd = gate;
+      let commandRunner: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
+      let nodeRelease: (() => void) | undefined;
+      if (onNode) {
+        const mergedHead = headOf(gate);
+        if (mergedHead === undefined) {
+          return { kind: "error", message: "the merged candidate has no commit" };
+        }
+        const wait = waitHooksOf(entries);
+        const ready = await acquireWorkerPlace({
+          home: context.home,
+          projectPath,
+          settings: resolved,
+          repository: gate,
+          commit: mergedHead,
+          kind: "merge",
+          signal: combined.signal,
+          ...(wait === undefined ? {} : { wait }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+          ...(context.nodes === undefined ? {} : { nodes: context.nodes }),
+          ...(context.env === undefined ? {} : { env: context.env }),
+        });
+        if (ready.kind === "cancelled") return cancelledAttempt();
+        if (ready.kind === "failed") return { kind: "error", message: ready.reason };
+        if (ready.kind === "ready") {
+          commandCwd = ready.place.tree;
+          commandRunner = ready.place.run;
+          nodeRelease = ready.release;
+        }
+      } else if (checks !== undefined && runsCommands) {
         const wait = waitHooksOf(entries);
         const acquired = await acquireCheckPlace({
           projectPath,
@@ -507,7 +544,7 @@ async function attemptLand(
       }
       try {
         const prepared = await runPrepareCommands({
-          cwd: gate,
+          cwd: commandCwd,
           commands: prepareCommands,
           logDirectory: contextLogDirectory(context),
           logName: `${logName}-prepare`,
@@ -517,6 +554,7 @@ async function attemptLand(
           ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
           signal: combined.signal,
           readNothingAnswer: false,
+          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
         });
         if (combined.signal.aborted) return cancelledAttempt();
         if (prepared.kind === "failed") {
@@ -531,7 +569,7 @@ async function attemptLand(
         }
 
         const check = await runCheckCommands({
-          cwd: gate,
+          cwd: commandCwd,
           commands: checkCommands,
           logDirectory: contextLogDirectory(context),
           logName,
@@ -547,6 +585,7 @@ async function attemptLand(
           taskId: entries[0]?.task.id ?? "merge",
           flakyTask: resolved.check.flakyTask,
           ...(context.clock === undefined ? {} : { now: context.clock }),
+          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
         });
         if (combined.signal.aborted) return cancelledAttempt();
         if (!check.passed) {
@@ -557,6 +596,7 @@ async function attemptLand(
           };
         }
       } finally {
+        nodeRelease?.();
         if (heldCheckPlace) releaseCheckPlace(projectPath);
       }
 
@@ -917,6 +957,7 @@ export function mergeContextOf(options: {
   readonly timerClock?: Clock | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly attempts?: MergeAttempts | undefined;
+  readonly nodes?: WorkerNodeHost | undefined;
 }): MergeContext {
   return {
     projectPath: options.projectPath,
@@ -930,6 +971,7 @@ export function mergeContextOf(options: {
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     ...(options.log === undefined ? {} : { log: options.log }),
     attempts: options.attempts ?? createMergeAttempts(),
+    ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   };
 }
 

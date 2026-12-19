@@ -43,6 +43,11 @@ import {
   type HomeProject,
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
+import type { WorkerNodeHost } from "../projects/node-session.ts";
+import {
+  readWorkerNodesSync,
+  workerNodeRefusal,
+} from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
@@ -124,6 +129,8 @@ export interface RunnerOptions {
   readonly clock?: (() => number) | Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /** Replaces ssh, so a test can use a fake worker node. */
+  readonly nodes?: WorkerNodeHost | undefined;
 }
 
 export interface RunnerDoneOptions {
@@ -349,6 +356,7 @@ class TaskRunner implements Runner {
   private readonly clock: (() => number) | undefined;
   private readonly timers: Clock;
   private readonly timerClock: Clock | undefined;
+  private readonly nodes: WorkerNodeHost | undefined;
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -384,6 +392,7 @@ class TaskRunner implements Runner {
     this.home = options.home;
     const watchClock = isClock(options.clock) ? options.clock : undefined;
     this.timerClock = watchClock;
+    this.nodes = options.nodes;
     this.watchOptions = {
       ...(options.watchOptions ?? {}),
       ...(options.watchOptions?.clock === undefined && watchClock !== undefined
@@ -408,6 +417,7 @@ class TaskRunner implements Runner {
     const initial = options.projects.map((project) => {
       const read = readProjectSettingsSync(project.path);
       if (!read.ok) this.reportInvalid(projectSettingsPath(project.path), read.message);
+      else this.reportWorkerNodes(project.path, read.settings);
       return { project, settings: read.settings };
     });
     const settings = Object.fromEntries(
@@ -558,6 +568,7 @@ class TaskRunner implements Runner {
       ...(this.env === undefined ? {} : { env: this.env }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(this.timerClock === undefined ? {} : { timerClock: this.timerClock }),
+      ...(this.nodes === undefined ? {} : { nodes: this.nodes }),
     });
     return { id: project.id, projects };
   }
@@ -602,6 +613,11 @@ class TaskRunner implements Runner {
     const previous = this.projectUnwatches.get(served.id);
     if (previous !== undefined) previous();
     this.projectUnwatches.set(served.id, stop);
+  }
+
+  private reportWorkerNodes(projectPath: string, settings: ResolvedProjectSettings): void {
+    const refusal = workerNodeRefusal(settings, readWorkerNodesSync(this.home));
+    if (refusal !== undefined) this.reportInvalid(projectSettingsPath(projectPath), refusal);
   }
 
   private clearStopMarker(id: string): void {
@@ -712,7 +728,9 @@ class TaskRunner implements Runner {
       this.reportInvalid(path, read.message);
       return;
     }
-    this.noteGoodRead(path);
+    const refusal = workerNodeRefusal(read.settings, readWorkerNodesSync(this.home));
+    if (refusal !== undefined) this.reportInvalid(path, refusal);
+    else this.noteGoodRead(path);
     if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;
     served.projects.applySettings(read.settings);
     this.tasks.setProjectSettings(served.id, read.settings);
@@ -781,6 +799,8 @@ class TaskRunner implements Runner {
       const settingsRead = readProjectSettingsSync(project.path);
       if (!settingsRead.ok) {
         this.reportInvalid(projectSettingsPath(project.path), settingsRead.message);
+      } else {
+        this.reportWorkerNodes(project.path, settingsRead.settings);
       }
       try {
         ensureProjectBriefs(project.path, this.log);

@@ -43,9 +43,12 @@ import { projectLogDirectoryFor } from "./log.ts";
 import {
   acquireCheckPlace,
   checkQueueOf,
+  checksWorkerNode,
   releaseCheckPlace,
   setCheckQueueForProject,
 } from "./check-queue.ts";
+import { acquireWorkerPlace } from "./node-check.ts";
+import type { WorkerNodeHost } from "./node-session.ts";
 import {
   createMergeAttempts,
   createProjectMerger,
@@ -90,6 +93,8 @@ export interface ProjectRunnerOptions {
   readonly timerClock?: Clock | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly mergeAttempts?: MergeAttempts | undefined;
+  /** Replaces ssh, so a test can use a fake worker node. */
+  readonly nodes?: WorkerNodeHost | undefined;
 }
 
 function resolveContext(options: ProjectRunnerOptions): MergeContext {
@@ -111,6 +116,7 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.mergeAttempts === undefined ? {} : { attempts: options.mergeAttempts }),
+    ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   });
 }
 
@@ -273,30 +279,64 @@ export async function runProjectChecks(
     saveRecord({ revision: task.head, commit: "", passed: false, reason });
     return failedCheck(reason);
   }
-  const parentGate = gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
-  await clearCheckGates(options.projectPath, parentGate, context.home, runId);
-  const gate = join(parentGate, `run-${runId}`);
-  const recreated = await recreateGateWorktree(
-    options.projectPath,
-    gate,
-    commit,
-    context.home,
-  );
-  if (recreated !== undefined) {
-    saveRecord({ revision: task.head, commit, passed: false, reason: recreated });
-    return failedCheck(recreated);
+  const onNode = checksWorkerNode(settings) !== undefined;
+  const parentGate = onNode
+    ? undefined
+    : gateWorktreePath(options.projectPath, settings, `task-${task.id}`);
+  const gate = parentGate === undefined ? undefined : join(parentGate, `run-${runId}`);
+  if (parentGate !== undefined && gate !== undefined) {
+    await clearCheckGates(options.projectPath, parentGate, context.home, runId);
+    const recreated = await recreateGateWorktree(
+      options.projectPath,
+      gate,
+      commit,
+      context.home,
+    );
+    if (recreated !== undefined) {
+      saveRecord({ revision: task.head, commit, passed: false, reason: recreated });
+      return failedCheck(recreated);
+    }
+  }
+  const signal = options.signal ?? new AbortController().signal;
+  let nodeRelease: (() => void) | undefined;
+  let commandCwd = gate;
+  let commandRunner: ((payload: import("./commands.ts").RunLinePayload) => Promise<import("./commands.ts").CommandOutcome>) | undefined;
+  if (onNode) {
+    const ready = await acquireWorkerPlace({
+      home: context.home,
+      projectPath: options.projectPath,
+      settings,
+      repository: options.projectPath,
+      commit,
+      kind: "task",
+      signal,
+      ...(options.wait === undefined ? {} : { wait: options.wait }),
+      ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+      ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
+      ...(context.env === undefined ? {} : { env: context.env }),
+    });
+    if (ready.kind === "cancelled") return failedCheck("cancelled");
+    if (ready.kind === "failed") {
+      saveRecord({ revision: task.head, commit, passed: false, reason: ready.reason });
+      return failedCheck(ready.reason);
+    }
+    if (ready.kind === "ready") {
+      commandCwd = ready.place.tree;
+      commandRunner = ready.place.run;
+      nodeRelease = ready.release;
+    }
   }
   try {
     const checkCommands = taskCheckDefinitions(task, settings);
     const checks = checkQueueOf(settings);
     let heldCheckPlace = false;
-    if (checks !== undefined) {
+    if (!onNode && checks !== undefined) {
       const acquired = await acquireCheckPlace({
         projectPath: options.projectPath,
         queue: checks.queue,
         places: checks.places,
         kind: "task",
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        signal,
         ...(options.wait?.onWait === undefined ? {} : { onWait: options.wait.onWait }),
         ...(options.wait?.onStart === undefined ? {} : { onStart: options.wait.onStart }),
       });
@@ -305,8 +345,12 @@ export async function runProjectChecks(
     }
     let outcome: CheckRunOutcome;
     try {
+      const cwd = commandCwd ?? gate;
+      if (cwd === undefined) {
+        outcome = failedCheck("the task branch has no tree to check");
+      } else {
       const prepared = await runPrepareCommands({
-        cwd: gate,
+        cwd,
         commands: settings.prepare,
         logDirectory,
         logName: `task-${task.id}-r${task.head}-check-prepare`,
@@ -314,14 +358,15 @@ export async function runProjectChecks(
         ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
         ...(context.env === undefined ? {} : { env: context.env }),
         ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        signal,
         readNothingAnswer: false,
+        ...(commandRunner === undefined ? {} : { runner: commandRunner }),
       });
       if (prepared.kind === "failed") {
         outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
       } else {
         outcome = await runCheckCommands({
-          cwd: gate,
+          cwd,
           commands: checkCommands,
           logDirectory,
           logName: `task-${task.id}-r${task.head}-check`,
@@ -330,16 +375,19 @@ export async function runProjectChecks(
           rerun: settings.check.rerun,
           ...(context.env === undefined ? {} : { env: context.env }),
           ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          signal,
           ...(context.store === undefined ? {} : { store: context.store }),
           repository: options.projectPath,
           projectPath: options.projectPath,
           taskId: task.id,
           flakyTask: settings.check.flakyTask,
           ...(context.clock === undefined ? {} : { now: context.clock }),
+          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
         });
       }
+      }
     } finally {
+      nodeRelease?.();
       if (heldCheckPlace) releaseCheckPlace(options.projectPath);
     }
     let work: readonly string[] = [];
@@ -375,11 +423,15 @@ export async function runProjectChecks(
     });
     return changedNothing ? { ...outcome, changed: false } : outcome;
   } finally {
-    await removeGate(options.projectPath, gate, context.home);
-    try {
-      rmdirSync(parentGate);
-    } catch {
-      // A newer run of this task still holds its own gate under the folder.
+    if (gate !== undefined) {
+      await removeGate(options.projectPath, gate, context.home);
+    }
+    if (parentGate !== undefined) {
+      try {
+        rmdirSync(parentGate);
+      } catch {
+        // A newer run of this task still holds its own gate under the folder.
+      }
     }
   }
 }
@@ -399,6 +451,7 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         ...(context.env === undefined ? {} : { env: context.env }),
         ...(context.clock === undefined ? {} : { clock: context.clock }),
         ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+        ...(context.nodes === undefined ? {} : { nodes: context.nodes }),
         task,
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),
@@ -607,6 +660,8 @@ export interface ProjectsOptions {
   readonly agentSettings?: TasksOptions["agentSettings"] | undefined;
   readonly agentLimiter?: TasksOptions["agentLimiter"] | undefined;
   readonly limiter?: TasksOptions["limiter"] | undefined;
+  /** Replaces ssh, so a test can use a fake worker node. */
+  readonly nodes?: WorkerNodeHost | undefined;
 }
 
 /** The projects module for one project folder, with its tasks module wired in. */
@@ -654,6 +709,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     ...(options.log === undefined ? {} : { log: options.log }),
     attempts: options.mergeAttempts ?? createMergeAttempts(),
+    ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
   };
   const checkRunner: TaskCheckRunner = {
     async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
@@ -667,6 +723,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
+        ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
         task,
         ...(signal === undefined ? {} : { signal }),
         ...(wait === undefined ? {} : { wait }),

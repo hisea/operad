@@ -14,6 +14,8 @@ import { canonicalPath } from "./git.ts";
 export interface CheckQueue {
   readonly queue: string;
   readonly places: number;
+  /** The worker node these runs use; absent means the server's machine. */
+  readonly workerNode?: string | undefined;
 }
 
 /** The checks queue of a project, or undefined when its settings name none. */
@@ -21,7 +23,61 @@ export function checkQueueOf(settings: ProjectSettings): CheckQueue | undefined 
   if (settings.checksQueue === undefined) return undefined;
   const queue = settings.queues[settings.checksQueue];
   if (queue === undefined) return undefined;
-  return { queue: settings.checksQueue, places: queue.places };
+  return {
+    queue: settings.checksQueue,
+    places: queue.places,
+    ...(queue.workerNode === undefined ? {} : { workerNode: queue.workerNode }),
+  };
+}
+
+/**
+ * The checks queue when it names a worker node. Absent means check runs stay
+ * on the server's machine, whether or not they take a place.
+ */
+export function checksWorkerNode(
+  settings: ProjectSettings,
+): { readonly queue: string; readonly places: number; readonly name: string } | undefined {
+  const checks = checkQueueOf(settings);
+  if (checks?.workerNode === undefined) return undefined;
+  return { queue: checks.queue, places: checks.places, name: checks.workerNode };
+}
+
+interface SlotState {
+  free: number[];
+  next: number;
+}
+
+const slots = new Map<string, SlotState>();
+
+/**
+ * One free place index of the checks queue, so each run has its own folder.
+ * Call it only while holding a place. An index at or above `places` is not
+ * handed out again after it is given back.
+ */
+export function takeCheckPlaceSlot(projectPath: string, places: number): number {
+  const key = canonicalPath(projectPath);
+  let state = slots.get(key);
+  if (state === undefined) {
+    state = { free: [], next: 0 };
+    slots.set(key, state);
+  }
+  while (state.next < places) {
+    state.free.push(state.next);
+    state.next += 1;
+  }
+  state.free.sort((left, right) => left - right);
+  const id = state.free.shift();
+  if (id !== undefined) return id;
+  const extra = state.next;
+  state.next += 1;
+  return extra;
+}
+
+/** Gives back a place index taken for a check run. */
+export function giveCheckPlaceSlot(projectPath: string, slot: number, places: number): void {
+  const state = slots.get(canonicalPath(projectPath));
+  if (state === undefined) return;
+  if (slot < places && !state.free.includes(slot)) state.free.push(slot);
 }
 
 type CheckRunKind = "task" | "merge";
