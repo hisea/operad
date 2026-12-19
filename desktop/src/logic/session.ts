@@ -7,7 +7,7 @@
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
 import { messageOf, type Choice, type PairInput, type ServerState } from "./host";
-import { readPairing } from "./pairing";
+import { readPairing, tokensOf, withoutTokens } from "./pairing";
 import { serverFetch, type Fetch } from "./request";
 import type { Keychain, LocalResult } from "./service";
 
@@ -65,18 +65,21 @@ export class Session {
 
   /** Pairs from a pairing link, or an address and a token; keeps the token only once the server takes it. */
   async pair(input: PairInput): Promise<ServerState> {
+    const secrets = tokensOf(input);
     let pairing: Target;
     try {
       pairing = readPairing(input);
     } catch (error) {
-      return { state: "failed", message: messageOf(error) };
+      return { state: "failed", message: withoutTokens(messageOf(error), secrets) };
     }
     const checked = await this.check(pairing);
+    if (checked.state === "unpaired" && checked.message !== undefined) return { ...checked, message: withoutTokens(checked.message, secrets) };
+    if (checked.state === "failed") return { ...checked, message: withoutTokens(checked.message, secrets) };
     if (checked.state !== "running") return checked;
     try {
       await this.ports.keychain.set(pairing.url, pairing.token);
     } catch (error) {
-      return { state: "failed", message: messageOf(error) };
+      return { state: "failed", message: withoutTokens(messageOf(error), secrets) };
     }
     const previous = await this.ports.readChoice();
     await this.ports.writeChoice({ kind: "remote", address: pairing.url });
