@@ -19,10 +19,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - minor `src/agents/access/command.ts:346` A redirection between a find primary and its operand (`find . -path 2>/dev/null '*/node_modules/*'`) is taken as the operand, so the pattern is judged as a path and the command is refused though it is harmless; `<<< word` is read as a glued redirection. Parse find positions over the words with redirections and their targets removed.
   Waits for a task that may change `src/agents/access/`.
 
-## Worker nodes, step 1 (review 261218-tc9f of task 261218-vrrg, 2026-12-18)
-
-- `MUTATIONS.md`: rows 261218-vrrg-M1 to M12 were inserted in the middle; rows are appended only.
-
 ## Checks queue (reviews 261218-7g6p of task 261218-3rkr, 2026-12-18)
 
 - ADR 0002 D3 wording about a check waiting for a place.
