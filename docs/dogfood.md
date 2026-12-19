@@ -175,6 +175,29 @@ through the operad tools. The server also opens an event stream on the same
 URL: tasks the session opened report pending, done, closed and reports as
 channel messages.
 
+## Ask about and change the project's settings
+
+There is no settings page. Ask the project's own chat, or a bot that works on
+the project, and it answers from the settings in force ("how does an image task
+go now?", "which queues are there?"); ask it to change one and it proposes the
+change. Give the agent of that chat a token whose session is the chat's id, so
+the server offers it the two settings tools (`read_project_settings` and
+`propose_settings_change`) and no other session gets them:
+
+```sh
+TOKEN=$(bun bin/operad.ts serve token --home ~/.operad-next --project operad-next --session project-operad-next)
+```
+
+A bot's chat uses `--session bot-<name>`. A proposal writes nothing: the chat
+shows a question with the changed lines (and, for a chain, the chain before and
+after), and only your answer applies it. The file is changed line by line, so
+its formatting and key order stay; the settings watcher takes the change into
+force without a restart. If you edit the file between the proposal and your
+answer, the proposal is out of date and nothing is written; ask again. A change
+that would loosen a limit (`acceptByPerson`, `access`, `openerMayAccept`, the
+checks and the merged check, a person or review link in a chain, review
+`rounds`, `doneBy`, a queue's worker node) is refused: edit the file yourself.
+
 ## Move a task over
 
 1. Pick one task that is waiting in the old system and has no half-finished
