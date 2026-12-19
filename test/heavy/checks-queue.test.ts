@@ -287,6 +287,21 @@ describe("the project's checks queue", () => {
     const cases = ["fails", "stopped", "closed"] as const;
     const results = await Promise.allSettled(
       cases.map(async (how) => {
+        // Names the wait a case is stuck at, so a hang reads as a case and a step.
+        const at = async <T,>(step: string, wait: Promise<T>): Promise<T> => {
+          let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+          const stuck = new Promise<never>((_, reject) => {
+            timer = globalThis.setTimeout(
+              () => reject(new Error(`case "${how}" is stuck: ${step}`)),
+              20_000,
+            );
+          });
+          try {
+            return await Promise.race([wait, stuck]);
+          } finally {
+            globalThis.clearTimeout(timer);
+          }
+        };
         const { root, repo } = await makeRepo({
           checksQueue: "checks",
           queues: baseQueues(1),
@@ -307,32 +322,35 @@ describe("the project's checks queue", () => {
           prepareCheck(projects, "b", `touch '${startedB}'`);
           const runA = projects.runChecks("a");
           runs.push(runA);
-          await waitUntil(() => existsSync(startedA));
+          await at("A has started", waitForFile(startedA));
           const runB = projects.runChecks("b");
           runs.push(runB);
-          await until(
-            store,
-            () => projects.tasks.get("b"),
-            (task) => task.reason === 'queue "checks" is full',
+          await at(
+            "B waits for a place",
+            until(
+              store,
+              () => projects.tasks.get("b"),
+              (task) => task.reason === 'queue "checks" is full',
+            ),
           );
           expect(existsSync(startedB)).toBe(false);
           if (how === "fails") {
             writeFileSync(releaseA, "go\n");
-            await runA;
-            await waitUntil(() => existsSync(startedB));
-            await runB;
+            await at("run of A ends", runA);
+            await at("B has started", waitForFile(startedB));
+            await at("run of B ends", runB);
           } else if (how === "stopped") {
             projects.tasks.stopActive();
-            await Promise.all([runA, runB]);
+            await at("runs of A and B end", Promise.all([runA, runB]));
             const rerun = projects.runChecks("b");
             runs.push(rerun);
-            await waitUntil(() => existsSync(startedB));
-            await rerun;
+            await at("B has started", waitForFile(startedB));
+            await at("rerun of B ends", rerun);
           } else {
             projects.tasks.close("a");
-            await runA;
-            await waitUntil(() => existsSync(startedB));
-            await runB;
+            await at("run of A ends", runA);
+            await at("B has started", waitForFile(startedB));
+            await at("run of B ends", runB);
           }
           expect(existsSync(startedB)).toBe(true);
           expect(projects.tasks.get("b")?.checked).toBe(1);
