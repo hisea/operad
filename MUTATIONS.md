@@ -2018,3 +2018,13 @@ merge.
 | 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
 | 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
 | 261219-9puu-M10 | desktop/app/chat.tsx | the task controls read the whole view for the task again, so their toolbar actions and notice were made again by every event of the reply | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |
+| 261219-bqpa-M1 | src/platform/process-group.ts | dropped the newline when flushing complete lines | a command's output log > a cut at 16 KB keeps the newline between two lines |
+| 261219-bqpa-M2 | src/platform/process-group.ts | made the one-second flush write nothing instead of the waiting complete lines | a command's output log > a waiting line is written after one second and no timer runs before output |
+| 261219-bqpa-M3 | src/platform/process-group.ts | left the flush timer armed when the command ended | a command's output log > a command that ends before the second clears its flush timer |
+| 261219-bqpa-M4 | src/platform/process-group.ts | armed another timer for a trailing partial line after flushing | a command's output log > a partial line waits without a timer until more is written |
+| 261219-bqpa-M5 | src/platform/process-group.ts | wrote each complete line as its own write | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M6 | src/platform/process-group.ts | stopped flushing complete lines at 16 KB while the command ran | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M7 | src/platform/process-group.ts | dropped output without a last newline at the end | a command's output log > the log is exactly what the command wrote with or without a last newline |
+| 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
+| 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
+| 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |

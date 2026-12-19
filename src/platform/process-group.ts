@@ -84,6 +84,9 @@ const TAIL_LIMIT = 64 * 1024;
 /** How much complete output is buffered before it is written to the log. */
 const FLUSH_AT = 16 * 1024;
 
+/** How long complete lines wait before they are written to the log. */
+const FLUSH_AFTER_MS = 1000;
+
 export interface LineRunOptions {
   readonly line: string;
   readonly cwd: string;
@@ -146,11 +149,15 @@ class Output {
   private buffer = "";
   private wrote = false;
   private chain: Promise<void> = Promise.resolve();
+  private flushArmed = false;
+  private flushTimer: unknown;
   private readonly logger: StepLogger | undefined;
+  private readonly clock: Clock;
   private readonly onOutput: (() => void) | undefined;
 
-  constructor(logger: StepLogger | undefined, onOutput?: () => void) {
+  constructor(logger: StepLogger | undefined, clock: Clock, onOutput?: () => void) {
     this.logger = logger;
+    this.clock = clock;
     this.onOutput = onOutput;
   }
 
@@ -162,18 +169,23 @@ class Output {
 
     this.buffer += text;
     const newline = this.buffer.lastIndexOf("\n");
-    if (newline >= 0 && newline >= FLUSH_AT) {
-      const complete = this.buffer.slice(0, newline);
-      this.buffer = this.buffer.slice(newline + 1);
-      this.enqueue(complete);
+    if (newline >= 0 && newline + 1 >= FLUSH_AT) {
+      this.cancelFlush();
+      this.flushLines();
+      if (this.buffer.length >= FLUSH_AT * 4) {
+        this.cancelFlush();
+        this.flushRaw();
+      }
     } else if (this.buffer.length >= FLUSH_AT * 4) {
-      const complete = this.buffer;
-      this.buffer = "";
-      this.enqueue(complete);
+      this.cancelFlush();
+      this.flushRaw();
+    } else if (newline >= 0) {
+      this.armFlush();
     }
   }
 
   async end(): Promise<void> {
+    this.cancelFlush();
     if (this.logger !== undefined) {
       if (this.buffer.length > 0) {
         const complete = this.buffer;
@@ -188,6 +200,43 @@ class Output {
 
   tailLines(count: number): readonly string[] {
     return lastLines(this.tail, count);
+  }
+
+  /** Writes the complete lines waiting in the buffer, newline included. */
+  private flushLines(): void {
+    const newline = this.buffer.lastIndexOf("\n");
+    if (newline < 0) return;
+    const complete = this.buffer.slice(0, newline + 1);
+    this.buffer = this.buffer.slice(newline + 1);
+    this.enqueue(complete);
+  }
+
+  /** Writes everything waiting, for output that holds no newline. */
+  private flushRaw(): void {
+    if (this.buffer.length === 0) return;
+    const complete = this.buffer;
+    this.buffer = "";
+    this.enqueue(complete);
+  }
+
+  /** Starts the one flush wait for the first complete line still waiting. */
+  private armFlush(): void {
+    if (this.flushArmed || this.logger === undefined) return;
+    this.flushArmed = true;
+    this.flushTimer = this.clock.setTimeout(() => {
+      this.flushArmed = false;
+      this.flushTimer = undefined;
+      if (this.buffer.lastIndexOf("\n") >= 0) this.flushLines();
+    }, FLUSH_AFTER_MS);
+  }
+
+  /** Stops the flush wait when nothing complete waits, or the command ends. */
+  private cancelFlush(): void {
+    if (!this.flushArmed) return;
+    this.flushArmed = false;
+    const timer = this.flushTimer;
+    this.flushTimer = undefined;
+    this.clock.clearTimeout(timer);
   }
 
   private enqueue(text: string): void {
@@ -501,7 +550,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
           killWindowsTree(options.jobKernel ?? realJobKernel(), pid, signal)
       : undefined;
   let resetStallForOutput = (): void => {};
-  const output = new Output(options.logger, () => resetStallForOutput());
+  const output = new Output(options.logger, clock, () => resetStallForOutput());
   let child: ChildProcess;
   try {
     if (windowsKill === undefined) {
