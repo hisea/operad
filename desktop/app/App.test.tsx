@@ -51,6 +51,8 @@ interface World {
   /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
   readonly chatResponses: Map<string, () => StubResponse>;
   readonly streams: Map<string, StubResponse>;
+  /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
+  readonly chatStreams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
   readonly takes: Map<string, string>;
@@ -67,6 +69,8 @@ interface World {
   askedWith?: string;
   /** The Last-Event-ID of each chat stream opened. */
   readonly lastEventIds: string[];
+  /** Bodies posted to answer a question. */
+  readonly answers: string[];
 }
 
 function world(): World {
@@ -86,6 +90,7 @@ function world(): World {
     chats: new Map(),
     chatResponses: new Map(),
     streams: new Map(),
+    chatStreams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
@@ -94,6 +99,7 @@ function world(): World {
     answer: "yes",
     asked: 0,
     lastEventIds: [],
+    answers: [],
   };
 }
 
@@ -169,6 +175,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       w.lastEventIds.push(request.headers["last-event-id"] ?? "");
+      const streamed = w.chatStreams.get(id);
+      if (streamed !== undefined) return streamed;
       if (id === "chat-p1") {
         const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
         return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
@@ -231,6 +239,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     }),
     [`POST ${origin}/v1/chats/*/questions/*/answer`]: guard((request) => {
       const parts = request.url.split("/");
+      w.answers.push(request.body ?? "");
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
@@ -1581,6 +1590,160 @@ test("a failed readTask shows the error while keeping the brief folded, and read
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
   expect(attempts).toBe(2);
+});
+
+test("an opened Brief stays open across live events and stays closed after it is folded", async () => {
+  const w = running();
+  const workingTask = task("t-live", "working", { title: "Fix the bug", step: "work" });
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-live", {
+    id: "chat-t-live",
+    kind: "task",
+    owner: "t-live",
+    agent: "claude",
+    task: workingTask,
+    messages: [
+      {
+        id: "m1",
+        from: "person",
+        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
+        added: "Commit your changes before finishing.",
+        attachments: [],
+        time: 1_000_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-live", {
+    ...workingTask,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: ["Fix the bug"],
+    brief: ".operad/brief/work.md",
+    reports: [],
+  });
+  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  const laterCall = { type: "item", item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
+  w.chatStreams.set("chat-t-live", {
+    body: "",
+    open: true,
+    parts: [
+      {
+        delay: 1000,
+        body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: liveMessage })}\n\nid: 7\ndata: ${JSON.stringify(liveCall)}\n\n`,
+      },
+      {
+        delay: 1000,
+        body: `id: 8\ndata: ${JSON.stringify(laterCall)}\n\n`,
+      },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-live");
+  await app.press("id:open:t-live");
+  await app.waitFor("id:brief:m1");
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.shows("id:brief-body:m1")).toBe(true);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1", { state: "gone" });
+  await app.waitFor("id:run:2:0 >> text:2 steps");
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+});
+
+test("a docked question keeps its typed answer and pick across live events, then sends what was typed", async () => {
+  const w = running();
+  const workingTask = task("t-ask", "working", { title: "Fix the bug", step: "work" });
+  const question = {
+    id: "q1",
+    text: "Keep old chats?",
+    askedAt: 1,
+    freeText: true,
+    multiple: true,
+    choices: [{ label: "Keep them" }, { label: "Clear them" }],
+  };
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-ask", {
+    id: "chat-t-ask",
+    kind: "task",
+    owner: "t-ask",
+    agent: "claude",
+    task: workingTask,
+    messages: [{ id: "m1", from: "person", text: "Fix the bug", attachments: [], time: 1_000_000 }],
+    questions: [question],
+    answered: [],
+    lastEventId: "1",
+  });
+  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  w.chatStreams.set("chat-t-ask", {
+    body: "",
+    open: true,
+    parts: [
+      {
+        delay: 1000,
+        body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: liveMessage })}\n\nid: 7\ndata: ${JSON.stringify(liveCall)}\n\n`,
+      },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-ask");
+  await app.press("id:open:t-ask");
+  await app.waitFor("id:question-dock");
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:choice:q1:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choices: ["Keep them"], text: "half-written" });
+});
+
+test("an inbox question keeps its typed answer and pick after another item is opened", async () => {
+  const w = running();
+  const asked = task("t2", "working", { title: "Keep going", step: "work" });
+  const other = task("t1", "pending", { title: "Other item" });
+  const question = {
+    id: "q1",
+    text: "Keep old chats?",
+    askedAt: 1,
+    freeText: true,
+    multiple: true,
+    choices: [{ label: "Keep them" }, { label: "Clear them" }],
+  };
+  w.inbox = [
+    { kind: "question", chat: "chat-t2", question, task: asked },
+    { kind: "task", task: other },
+  ];
+  w.tasks = [asked, other];
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:choice:q1:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:question-card:q1", { state: "gone" });
+  await app.press("id:row:question:chat-t2:q1");
+  await app.waitFor("id:question-card:q1");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choices: ["Keep them"], text: "half-written" });
 });
 
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {

@@ -575,10 +575,54 @@ export function TaskMetadata(props: {
  * options `radius-6` (chosen on `fill` with number and check in `now`), and the
  * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
  */
-export function QuestionCard(props: { readonly chat: string; readonly question: Question; readonly client: OperadClient; readonly onAnswered: (shown: string) => void }) {
+export interface QuestionDrafts {
+  readonly text: (id: string) => string;
+  readonly picked: (id: string) => readonly string[];
+  readonly setText: (id: string, value: string) => void;
+  readonly setPicked: (id: string, value: readonly string[]) => void;
+  readonly drop: (id: string) => void;
+}
+
+/** Typed answer and picked options for open questions, keyed by question id. */
+export function useQuestionDrafts(): QuestionDrafts {
+  const drafts = signal<ReadonlyMap<string, { readonly text: string; readonly picked: readonly string[] }>>(new Map());
+  const get = (id: string): { readonly text: string; readonly picked: readonly string[] } =>
+    drafts().get(id) ?? { text: "", picked: [] };
+  const write = (id: string, patch: { readonly text?: string; readonly picked?: readonly string[] }): void => {
+    drafts.update((now) => {
+      const current = now.get(id) ?? { text: "", picked: [] };
+      const next = new Map(now);
+      next.set(id, { text: patch.text ?? current.text, picked: patch.picked ?? current.picked });
+      return next;
+    });
+  };
+  return {
+    text: (id) => get(id).text,
+    picked: (id) => get(id).picked,
+    setText: (id, value) => write(id, { text: value }),
+    setPicked: (id, value) => write(id, { picked: value }),
+    drop: (id) => {
+      drafts.update((now) => {
+        if (!now.has(id)) return now;
+        const next = new Map(now);
+        next.delete(id);
+        return next;
+      });
+    },
+  };
+}
+
+export function QuestionCard(props: {
+  readonly chat: string;
+  readonly question: Question;
+  readonly client: OperadClient;
+  readonly text: () => string;
+  readonly picked: () => readonly string[];
+  readonly onText: (value: string) => void;
+  readonly onPicked: (picked: readonly string[]) => void;
+  readonly onAnswered: (shown: string) => void;
+}) {
   const { question } = props;
-  const text = signal("");
-  const picked = signal<readonly string[]>([]);
   const refusal = signal<string | undefined>(undefined);
   let inputRef: InputRef | undefined;
   const choices = question.choices ?? [];
@@ -607,15 +651,18 @@ export function QuestionCard(props: { readonly chat: string; readonly question: 
       {choices.length === 0 ? null : (
         <View class="gap-0.5">
           {choices.map((choice, index) => {
-            const on = (): boolean => picked().includes(choice.label);
+            const on = (): boolean => props.picked().includes(choice.label);
             return (
               <BaseButton
+                testID={`choice:${question.id}:${index}`}
                 role={question.multiple === true ? "checkbox" : "button"}
                 accessibilityState={{ checked: on() }}
                 selected={on()}
                 onPress={() => {
-                  if (question.multiple === true) picked.update((now) => (on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]));
-                  else void send({ choice: choice.label, text: text() });
+                  if (question.multiple === true) {
+                    const now = props.picked();
+                    props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
+                  } else void send({ choice: choice.label, text: props.text() });
                 }}
                 class={`w-full flex-row items-center gap-3.5 rounded-(--radius-6) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
@@ -643,16 +690,16 @@ export function QuestionCard(props: { readonly chat: string; readonly question: 
             testID={`answer:${question.id}`}
             accessibilityLabel={WORDS.answer}
             placeholder={WORDS.orWriteAnswer}
-            value={text()}
-            onChange={({ value }) => text.set(value)}
-            onSubmit={() => void send({ choices: picked(), text: text() })}
+            value={props.text()}
+            onChange={({ value }) => props.onText(value)}
+            onSubmit={() => void send({ choices: props.picked(), text: props.text() })}
             class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
           />
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : question.multiple === true ? (
         <View class="flex-row justify-end px-1">
-          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: picked(), text: text() })} />
+          <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" nested onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : null}
       {() => {
@@ -821,6 +868,7 @@ function InboxTaskSheet(props: {
   readonly nameOf: (owner: Owner) => string;
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
+  readonly drafts: QuestionDrafts;
   readonly onReplace: (task: TaskSummary) => void;
   readonly onRemove: () => void;
   readonly onStatus: (line: string) => void;
@@ -924,7 +972,12 @@ function InboxTaskSheet(props: {
                 chat={item.chat}
                 question={item.question}
                 client={props.client}
+                text={() => props.drafts.text(item.question.id)}
+                picked={() => props.drafts.picked(item.question.id)}
+                onText={(value) => props.drafts.setText(item.question.id, value)}
+                onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
                 onAnswered={() => {
+                  props.drafts.drop(item.question.id);
                   if (item.task !== undefined) {
                     const known = agent();
                     if (known !== undefined) {
@@ -951,6 +1004,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   const chosen = signal<string | undefined>(undefined);
   const opened = signal(false);
   const statusBanner = signal<{ readonly key: string; readonly text: string } | undefined>(undefined);
+  const drafts = useQuestionDrafts();
   const nameOf = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
   const checks = useCheckCache(props.client);
 
@@ -1097,6 +1151,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             nameOf={nameOf}
             client={props.client}
             go={props.go}
+            drafts={drafts}
             onReplace={(changed) => replace(key, changed)}
             onRemove={() => without(key)}
             onStatus={(line) => statusBanner.set({ key, text: line })}

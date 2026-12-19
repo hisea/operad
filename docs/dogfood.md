@@ -10,14 +10,22 @@ the old system, until the switch is complete. The old system keeps its home in
 - `.operad/project.json` on the new format: prepare `bun install`, check
   `bash scripts/verify.sh` (which runs the checks of the parts the change
   touches; a server change runs light and heavy tests in parallel processes,
-  with `test/heavy/serve-launchd.test.ts` in a serial step after them, and
-  `OPERAD_CHECK_ALL=1` runs all of them), a `default` queue with `pi`,
+  with `test/heavy/serve-launchd.test.ts` in a serial step after them;
+  `test/agents/*/real-*.test.ts` are not in the check, including with
+  `OPERAD_CHECK_ALL=1`, and run by hand with `bun run test:real`; a change
+  under `src/agents/<agent>/` should be followed by `bun run test:real` by the
+  person or the lead, by hand), a `default` queue with `pi`,
   a `review` queue with `claude`, and `doneBy: "accept"` with
   `openerMayAccept: true` so a lead may accept after a clean review. `remote:
   null` keeps merges on the local `main`. A project may set `checksQueue` to a
   queue (one with no agents is valid, for example `"checks": { "places": 1 }`)
   to bound how many of its check commands run at once; this repository does not
-  set it yet.
+  set it yet. A queue may also name a `workerNode`. The name is one the home
+  knows in `worker-nodes.json` (schema: `src/projects/worker-nodes.schema.json`),
+  which holds the ssh destination, the folder the node may use, and the path of
+  bun there when bun is not on the PATH. A checks queue that names one runs its
+  checks on that worker node; a queue that names none runs on the server's
+  machine. This repository does not name one.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
 - `.operad/brief/work.md` and `.operad/brief/review.md` for this repository:
   the brief the server adds to each task's first message. A project with none
@@ -177,7 +185,7 @@ channel messages.
    full brief into `text`, and give any tasks it must wait for in `after`.
    Omit `queue` for the default queue; use `"review"` for a review. A project
    whose settings set `checksQueue` runs each check in that queue's places and
-   shows `queue "checks" is full` while a check waits for a place.
+   shows `queue "checks" is full` while a check waits for a place. A checks queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run the check on the server's machine.
 3. Note the new task id and whether the receipt says it is working or queued.
    If the task needed to keep a dependency in the old system, finish that
    dependency first or open it too and put its new id in `after`.

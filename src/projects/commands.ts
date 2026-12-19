@@ -169,6 +169,8 @@ export interface RunLinePayload {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal: AbortSignal;
   readonly timerClock?: Clock | undefined;
+  /** Replaces the local line, so a worker node runs the same command. */
+  readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
 function stringEnv(
@@ -373,6 +375,8 @@ export interface RunPrepareOptions {
   readonly timerClock?: Clock | undefined;
   /** Whether a prepare command may answer that there is nothing to do. */
   readonly readNothingAnswer?: boolean | undefined;
+  /** Replaces the local line, so a worker node runs the same command. */
+  readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
 /** Runs prepare commands in order; the first failure or nothing-to-do answer stops them. */
@@ -386,7 +390,8 @@ export async function runPrepareCommands(options: RunPrepareOptions): Promise<Pr
       return { kind: "failed", reason: "cancelled", log: logger.path, line };
     }
     const start = await logMark(logger);
-    const outcome = await runCommandLine({
+    const run = options.runner ?? runCommandLine;
+    const outcome = await run({
       line,
       cwd: options.cwd,
       logger,
@@ -464,6 +469,8 @@ export interface RunChecksOptions {
   readonly flakyTask?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly secrets?: readonly string[] | undefined;
+  /** Replaces the local line, so a worker node runs the same command. */
+  readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
 /** The check definitions a task gets: its command strings matched to the project's rerun settings. */
@@ -510,7 +517,8 @@ async function once(
   signal: AbortSignal,
 ): Promise<{ readonly outcome: CommandOutcome; readonly start: number }> {
   const start = await logMark(logger);
-  const outcome = await runCommandLine({
+  const run = base.runner ?? runCommandLine;
+  const outcome = await run({
     line,
     cwd: base.cwd,
     logger,

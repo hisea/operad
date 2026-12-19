@@ -1448,6 +1448,18 @@ merge.
 | 261218-bwt4-M6 | src/tasks/findings.ts | stopped reading a findings array after a findings line with no fence | automatic review > a findings array after a findings line with no fence is read |
 | 261218-bwt4-M7 | src/tasks/findings.ts | treated an unparsable findings array as an empty valid list | automatic review > a wrapper with a broken findings array is not read and the task is not accepted |
 | 261218-bwt4-M8 | src/projects/review.ts | included the server's messages, such as earlier review findings, in the instructions | automatic review > a major finding is replied to the task and a second review opens after the rework |
+| 261218-vrrg-M1 | src/projects/node-check.ts | took no place in the checks queue before a run on a worker node | a check on a worker node > places stay in order, and a later run of a place uses its own tree |
+| 261218-vrrg-M2 | src/projects/node-check.ts | treated every exit code from the worker node as a pass | a check on a worker node > a failing exit code comes back and nothing runs on this machine |
+| 261218-vrrg-M3 | src/projects/commands.ts | did not run the failed-test rerun | a check on a worker node > output and the exit code come back, and the failed-test rerun runs on the node |
+| 261218-vrrg-M4 | src/projects/node-check.ts | did not end the node command when the run was aborted | a check on a worker node > closing, replying, a command limit, a stall and a dropped connection end the run and give the place back |
+| 261218-vrrg-M5 | src/projects/node-check.ts | failed the check at once when the worker node did not answer, instead of waiting | a check on a worker node > an unreachable node waits, then starts when it answers, and never runs here |
+| 261218-vrrg-M6 | src/projects/worker-nodes.ts | never refused a queue naming a worker node the home does not know | worker node settings > a queue names a worker node, and an unknown name is refused |
+| 261218-vrrg-M7 | src/projects/node-check.ts | kept the first reading of the home's worker nodes for later runs | a check on a worker node > a changed home setting applies to the next run |
+| 261218-vrrg-M8 | src/projects/node-session.ts | ran the command without the watcher that ends it when the server dies | killing the server ends the watched command |
+| 261218-vrrg-M9 | src/projects/node-session.ts | left out the watcher that ends the command group when the connection drops | the connection dropping ends the command group on the node |
+| 261218-vrrg-M10 | src/projects/node-session.ts | did not kill a place's leftover process group before resetting its tree | a later run kills a leftover of that place before it resets the tree |
+| 261218-vrrg-M11 | src/projects/merge.ts | took a task place for a merge's check, so it did not go first | a check on a worker node > a merge's check runs on the node, before a task's check, and main is not written there |
+| 261218-vrrg-M12 | src/projects/node-session.ts | did not put bun's directory on PATH | a check on a worker node > the run script puts bun's directory on PATH |
 | 261218-r3pm-M1 | scripts/check.ts | sorted an unknown path into documents instead of server | scripts/check.ts path table > sorts paths into parts, with unknown paths as server |
 | 261218-r3pm-M2 | scripts/check.ts | removed the HTTP description from the shared files that trigger both client checks | scripts/check.ts changed files > a change to the HTTP description runs server, desktop and phone |
 | 261218-r3pm-M3 | scripts/check.ts | dropped deleted paths from the diff, so a rename lost the old part | scripts/check.ts changed files > a rename across parts counts both the old and the new path |
@@ -1541,3 +1553,12 @@ merge.
 | 261218-8cw3-M14 | desktop/design/system/components/bundle.css | restored `max-height:312px;overflow-y:auto` on `.op-calls` | desktop/test/logic/design-system.test.ts › an opened calls list has no height limit or inner scroll and its run line sticks to the sheet |
 | 261218-8cw3-M15 | desktop/design/system/components/bundle.css | removed the sticky positioning from `.op-run` | desktop/test/logic/design-system.test.ts › an opened calls list has no height limit or inner scroll and its run line sticks to the sheet |
 | 261218-zmyy-M1 | desktop/src/logic/sidebar.ts | set `controlsOffset.y` from the sheet toolbar centre (37) instead of the sidebar title row | desktop/test/logic/sidebar.test.ts › sidebar state > the buttons' centre equals the toggle row's centre and the group is centred in the rail |
+| 261218-vrrg-M13 | src/projects/node-session.ts | left the place's process file after a clean exit | a finished command removes the place's process file |
+| 261218-vrrg-M14 | src/projects/node-session.ts | always waited a second on reset even when the leftover pid was already gone | a reset does not wait when the leftover pid is already gone |
+| 261218-6jyg-M1 | desktop/app/chat.tsx | kept BriefFold open state in a local `signal(false)` instead of the chat's `open`/`toggle` | App.test.tsx › an opened Brief stays open across live events and stays closed after it is folded |
+| 261218-28pr-M1 | scripts/check.ts | ran real-agent test files in light or serial instead of leaving them out | the test runner > a server suite lists no real-* file in any step, including when everything is forced |
+| 261218-28pr-M2 | scripts/check.ts | omitted bun run test:real from the skipped plan | scripts/check.ts changed files > the printed plan leaves real agent tests out and names bun run test:real |
+| 261218-28pr-M3 | scripts/test-real.ts | listed every test file under test/agents instead of only real-* | the real agent test command > the real command's file list is exactly the real-* files |
+| 261218-28pr-M4 | scripts/test-real.ts | treated a skipped real-agent file as ran | the real agent test command > runs each real-* file one after another and prints ran or skipped |
+| 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
+| 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |

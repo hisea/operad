@@ -515,6 +515,6 @@ describe("rework 3: owned places, template reasons and defaults", () => {
     const fields = Object.keys(
       parsed.properties?.queues?.additionalProperties?.properties ?? {},
     ).sort();
-    expect(fields).toEqual(["agents", "places"]);
+    expect(fields).toEqual(["agents", "places", "workerNode"]);
   });
 });

@@ -1,3 +1,4 @@
+// Runs only through bun run test:real; a plain bun test skips this file.
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -28,7 +29,7 @@ function grokReady(): boolean {
   return ran.exitCode === 0 && /logged in as|✓/i.test(printed);
 }
 
-const ready = grokReady();
+const ready = process.env.OPERAD_TEST_REAL === "1" && grokReady();
 
 describe("the real grok", () => {
   test.skipIf(!ready)(
