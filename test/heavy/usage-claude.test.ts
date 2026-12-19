@@ -31,6 +31,7 @@ import {
   manualClock,
   tempRoot,
   waitForFile,
+  waitForGone,
   waitForPid,
 } from "../support.ts";
 
@@ -285,5 +286,5 @@ test("on Windows the reading starts claude in a job and its close ends that job"
     if (alive(pid)) process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
     await waitForFile(doneFile);
   }
-  expect(alive(pid)).toBe(false);
+  await waitForGone(pid);
 }, 20_000);

@@ -1499,3 +1499,5 @@ merge.
 | 261218-744y-M7 | desktop/src/logic/tray.ts | showed only the first usage row | desktop/test/logic/tray.test.ts › the menu bar > a subscription added through a project queue shows as its own row |
 | 261218-744y-M8 | src/connection/resources.ts | left project queue models out of an agent's settings usage ids | the agents' settings > a project queue's model adds its usage row to the agent's settings row |
 | 261218-744y-M9 | src/connection/api.json | changed an agent's usage ids back to one string without regenerating the clients | the generated files > are up to date with the description |
+| 261218-vwzu-M1 | src/tasks/runner.ts | skipped stopping active task commands and waiting for their drivers in stop | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
+| 261218-vwzu-M2 | src/tasks/runner.ts | made stop wait past the kill and drain grace on the injected clock | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
