@@ -624,7 +624,7 @@ describe("a killed server and the links it stored", () => {
     const root = await tempRoot();
     const started = join(root, "check-started");
     makeProject(join(root, "p"), {
-      checks: [`if [ -f '${started}' ]; then exit 0; fi; touch '${started}'; sleep 60`],
+      checks: [`if [ -f '${started}' ]; then exit 0; fi; touch '${started}'; sleep 5`],
       doneBy: "accept",
     });
     const child = Bun.spawn({
