@@ -1588,23 +1588,23 @@ merge.
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
-| 261218-fk3v-M1 | src/tasks/tasks.ts | did not store the chain on a newly opened task | a task's chain is fixed at opening > a project task stores the generated default, and later settings do not change it |
-| 261218-fk3v-M2 | src/tasks/chain.ts | stored a chain that is not the generated default | a task's chain is fixed at opening > kind code is accepted, and any other kind is refused |
-| 261218-fk3v-M3 | src/tasks/tasks.ts | gave a bot task a chain | a task's chain is fixed at opening > a bot task and a review task store no chain |
-| 261218-fk3v-M4 | src/tasks/persistence.ts | refused to load a stored task that has no chain | a task's chain is fixed at opening > a stored task with no chain loads and finishes by today's steps |
-| 261218-fk3v-M5 | src/tasks/persistence.ts | dropped a check command's failed-test rerun when storing a chain | a task's chain is fixed at opening > a stored chain keeps a check command's failed-test rerun |
-| 261218-fk3v-M6 | src/connection/tools.ts | ignored the kind the MCP open_task call named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
-| 261218-fk3v-M7 | src/connection/resources.ts | ignored the kind the HTTP open task body named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
-| 261218-fk3v-M8 | src/tasks/links.ts | appended a new code link on a return instead of entering the same code link again | links record what each step ran > numbering through a pass, a failed check and its return to the same code link |
-| 261218-fk3v-M9 | src/tasks/links.ts | left a task's open link running after a restart instead of stopping it and opening the next | links record what each step ran > a restart in each step stops the open link and opens the right next one |
-| 261218-fk3v-M10 | src/tasks/tasks.ts | closed a task without ending its open link by the person | links record what each step ran > closing a task stops its open link by the person |
-| 261218-fk3v-M11 | src/tasks/tasks.ts | wrote the end of a link and the start of the next link in two store writes | links record what each step ran > a link ending and the next opening are one store write |
-| 261218-fk3v-M12 | src/tasks/tasks.ts | a person's reply during a check did not end the check link and enter the code link again | links record what each step ran > a person's reply during a check returns to the same code link |
-| 261218-fk3v-M13 | src/tasks/link-check.ts | ignored two open links on one task | the link check > accepts a good record and names what is broken in a broken one |
-| 261218-fk3v-M14 | src/cli/doctor.ts | did not run the link check on open tasks | the link check > doctor reports an open task whose links are broken |
-| 261218-fk3v-M15 | src/connection/tools.ts | left links out of read_task | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
-| 261218-fk3v-M16 | src/connection/resources.ts | left chain and links out of the HTTP task detail | the chain and links a reader sees > the HTTP task detail carries chain and links, while list_tasks stays a summary |
-| 261218-fk3v-M17 | src/tasks/view.ts | showed a review link without its review task id | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
-| 261218-fk3v-M18 | src/tasks/view.ts | left commands out of the chain a reader sees | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-9w9c-M1 | src/tasks/tasks.ts | did not store the chain on a newly opened task | a task's chain is fixed at opening > a project task stores the generated default, and later settings do not change it |
+| 261218-9w9c-M2 | src/tasks/chain.ts | stored a chain that is not the generated default | a task's chain is fixed at opening > kind code is accepted, and any other kind is refused |
+| 261218-9w9c-M3 | src/tasks/tasks.ts | gave a bot task a chain | a task's chain is fixed at opening > a bot task and a review task store no chain |
+| 261218-9w9c-M4 | src/tasks/persistence.ts | refused to load a stored task that has no chain | a task's chain is fixed at opening > a stored task with no chain loads and finishes by today's steps |
+| 261218-9w9c-M5 | src/tasks/persistence.ts | dropped a check command's failed-test rerun when storing a chain | a task's chain is fixed at opening > a stored chain keeps a check command's failed-test rerun |
+| 261218-9w9c-M6 | src/connection/tools.ts | ignored the kind the MCP open_task call named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
+| 261218-9w9c-M7 | src/connection/resources.ts | ignored the kind the HTTP open task body named | a task's chain is fixed at opening > open_task takes kind over MCP and HTTP, and refuses the others |
+| 261218-9w9c-M8 | src/tasks/links.ts | appended a new code link on a return instead of entering the same code link again | links record what each step ran > numbering through a pass, a failed check and its return to the same code link |
+| 261218-9w9c-M9 | src/tasks/links.ts | left a task's open link running after a restart instead of stopping it and opening the next | links record what each step ran > a restart in each step stops the open link and opens the right next one |
+| 261218-9w9c-M10 | src/tasks/tasks.ts | closed a task without ending its open link by the person | links record what each step ran > closing a task stops its open link by the person |
+| 261218-9w9c-M11 | src/tasks/tasks.ts | wrote the end of a link and the start of the next link in two store writes | links record what each step ran > a link ending and the next opening are one store write |
+| 261218-9w9c-M12 | src/tasks/tasks.ts | a person's reply during a check did not end the check link and enter the code link again | links record what each step ran > a person's reply during a check returns to the same code link |
+| 261218-9w9c-M13 | src/tasks/link-check.ts | ignored two open links on one task | the link check > accepts a good record and names what is broken in a broken one |
+| 261218-9w9c-M14 | src/cli/doctor.ts | did not run the link check on open tasks | the link check > doctor reports an open task whose links are broken |
+| 261218-9w9c-M15 | src/connection/tools.ts | left links out of read_task | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-9w9c-M16 | src/connection/resources.ts | left chain and links out of the HTTP task detail | the chain and links a reader sees > the HTTP task detail carries chain and links, while list_tasks stays a summary |
+| 261218-9w9c-M17 | src/tasks/view.ts | showed a review link without its review task id | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-9w9c-M18 | src/tasks/view.ts | left commands out of the chain a reader sees | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
