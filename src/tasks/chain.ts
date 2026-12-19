@@ -373,7 +373,7 @@ export function openingChain(
   }
   if (chainEqual(expanded, generated)) return expanded;
   const isWork = (link: ChainLink): boolean =>
-    link.doer === "agent" && !link.reviews && link.commit === undefined;
+    link.doer === "agent" && !link.reviews && (link.commit === undefined || link.changes);
   const tail = generated.slice(1);
   const isGenerated = (link: ChainLink): boolean =>
     tail.some((known) => chainEqual([link], [known]));
