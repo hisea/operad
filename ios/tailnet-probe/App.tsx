@@ -227,7 +227,7 @@ function ServerCard() {
           return (
             <View class="gap-3">
               <Text testID="server-status" class="text-sm text-ok">
-                {`${WORDS.connected} · ${current.url}`}
+                {`${TAILNET_WORDS.connected} · ${current.url}`}
               </Text>
               <View
                 role="button"
@@ -235,7 +235,7 @@ function ServerCard() {
                 onPress={() => void unpairNow()}
                 class="h-10 items-start justify-center active:opacity-60"
               >
-                <Text class="text-sm font-medium text-err">{WORDS.unpair}</Text>
+                <Text class="text-sm font-medium text-err">{TAILNET_WORDS.unpair}</Text>
               </View>
             </View>
           );

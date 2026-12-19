@@ -1,28 +1,43 @@
 /**
- * Every word a person sees in the app, in one place: ADR 0002 D2's words, as
- * the owner approved them on 2026-12-17.
+ * Every word a person sees in the app, in one place, by language: ADR 0002
+ * D2's words, as the owner approved them (English, 2026-12-17 to 2026-12-19)
+ * and the Chinese of docs/backlog/i18n.md. `en` and `zh-Hans` have the same
+ * keys: a key missing in one does not compile. A line with numbers or names is
+ * a function per language, and a sentence English builds from pieces is one
+ * whole sentence per language.
+ *
+ * `WORDS`, `STATE_WORDS` and `STEP_WORDS` read the language in use at each
+ * read, so a view that reads a word inside its own reactive scope follows a
+ * change of language at once. The app gives its language signal with
+ * `wordsFrom` (app/language.ts); logic tests run in English until they set a
+ * language.
  */
 import type { TaskState, TaskStep } from "../api/operad-api";
 
-/** A task's five states (D2). */
-export const STATE_WORDS: Readonly<Record<TaskState, string>> = {
-  queued: "Queued",
-  working: "Working",
-  pending: "Pending",
-  done: "Done",
-  closed: "Closed",
-};
+/** The languages the app is in. */
+export type Language = "en" | "zh-Hans";
+export const LANGUAGES: readonly Language[] = ["en", "zh-Hans"];
 
-/** The steps of ADR 0002 D5, shown beside a working task. */
-export const STEP_WORDS: Readonly<Record<TaskStep, string>> = {
-  prepare: "Preparing",
-  work: "Working",
-  check: "Running checks",
-  merge: "Merging",
-  review: "in review",
-};
+/** A short time span ahead or behind, by the units it has (a unit left out is not said). */
+export interface SpanParts {
+  readonly days?: number;
+  readonly hours?: number;
+  readonly minutes?: number;
+}
 
-export const WORDS = {
+/** A length of time, by the units it has (a unit left out is not said). */
+export interface DurationParts {
+  readonly hours?: number;
+  readonly minutes?: number;
+  readonly seconds?: number;
+}
+
+const en = {
+  // A task's five states (D2).
+  states: { queued: "Queued", working: "Working", pending: "Pending", done: "Done", closed: "Closed" } satisfies Record<TaskState, string>,
+  // The steps of ADR 0002 D5, shown beside a working task.
+  stepNames: { prepare: "Preparing", work: "Working", check: "Running checks", merge: "Merging", review: "in review" } satisfies Record<TaskStep, string>,
+
   // ADR 0002 D2: nouns and actions.
   bots: "Bots",
   bot: "Bot",
@@ -53,8 +68,9 @@ export const WORDS = {
   answer: "Answer",
   yes: "Yes",
   no: "No",
-  answered: "Answered",
-  noLongerOpen: "No longer open",
+  /** The line of a question that is over: `Answered: yes`, `Answered`, or `No longer open`. */
+  questionEnded: (answered: boolean, answer: string | undefined): string =>
+    answered ? (answer === undefined ? "Answered" : `Answered: ${answer}`) : "No longer open",
   confirmDone: "Done anyway",
   checks: "Checks",
   passed: "passed",
@@ -69,12 +85,42 @@ export const WORDS = {
   you: "You",
 
   // ADR 0002 D2: the menu bar's usage rows.
-  left: "left",
+  /** `5h 60% left · resets in 2h 5m`: the window's name, its share left and, when known, the time to its reset. */
+  usageLine: (name: string, percent: number, reset: string | undefined): string =>
+    `${name} ${percent}% left${reset === undefined ? "" : ` · resets in ${reset}`}`,
+  /** The heading row over the usage rows. */
   resetsIn: "resets in",
-  lastRead: "read",
-  ago: "ago",
-  notCurrent: "Not current",
+  /** `read 5m ago`. */
+  readAgo: (span: string): string => `read ${span} ago`,
+  /** `5m ago`, in the Tasks list. */
+  agoLine: (span: string): string => `${span} ago`,
+  /** A short time span ahead or behind, as one text: `45m`, `2h 5m`, `3d 4h`. */
+  spanText: (parts: SpanParts): string =>
+    [
+      parts.days === undefined ? undefined : `${parts.days}d`,
+      parts.hours === undefined ? undefined : `${parts.hours}h`,
+      parts.minutes === undefined ? undefined : `${parts.minutes}m`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  /** A length of time (how long a reply or a check took), as one text: `48s`, `3m 48s`, `1h 5m`. */
+  durationText: (parts: DurationParts): string =>
+    [
+      parts.hours === undefined ? undefined : `${parts.hours}h`,
+      parts.minutes === undefined ? undefined : `${parts.minutes}m`,
+      parts.seconds === undefined ? undefined : `${parts.seconds}s`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  /** A length of time under half a second. */
+  underSecond: "<1s",
+  /** What a reply used: `86k tokens` (`amount` is `86k`, `count` the number). */
+  tokenCount: (amount: string, count: number): string => `${amount} ${count === 1 ? "token" : "tokens"}`,
+  /** `Not current: grok is not logged in`: why a row's numbers are not current. */
+  notCurrentLine: (reason: string): string => `Not current: ${reason}`,
   noNumbers: "no numbers yet",
+  /** The menu's first row: `Inbox`, or `Inbox (3)`. */
+  inboxCount: (count: number): string => `Inbox (${count})`,
 
   // ADR 0002 D2: the Terminal page.
   terminal: "Terminal",
@@ -83,8 +129,10 @@ export const WORDS = {
   shell: "Login shell",
   home: "Home folder",
   closeTerminal: "Close terminal",
-  ended: "ended",
-  exitCode: "exit code",
+  /** `ended`, or `ended (exit code 1)`. */
+  endedLine: (exitCode: number | undefined): string => (exitCode === undefined ? "ended" : `ended (exit code ${exitCode})`),
+  /** The name of a terminal's close button: `Close terminal main`. */
+  closeTerminalNamed: (name: string): string => `Close terminal ${name}`,
 
   // ADR 0002 D2: the desktop design's words (owner, 2026-12-17).
   themeLight: "Light",
@@ -94,12 +142,16 @@ export const WORDS = {
   keepRunning: "Keep operad running on this computer?",
   keepRunningDetail:
     "Tasks and bots go on after you close the window, and start again when you log in. You can turn this off in System Settings.",
-  // Pairing (Pair board): "Run `operad pair` on the computer with the server, then paste its link here."
-  pairRun: "Run",
-  pairCommand: "operad pair",
-  pairHint: "on the computer with the server, then paste its link here.",
+  /** Pairing (Pair board); the command between backticks is shown as code. */
+  pairLine: "Run `operad pair` on the computer with the server, then paste its link here.",
   cancel: "Cancel",
   back: "Back",
+  /** The name of a back button: `Back: Inbox`. */
+  backTo: (label: string): string => `Back: ${label}`,
+  /** Parts of one line, `Working, in review`. */
+  joined: (parts: readonly string[]): string => parts.join(", "),
+  /** The reason a Done goes past failed checks, when the server gives none. */
+  checksFailed: "Checks failed",
 
   // ADR 0002 D2: the desktop task view's words (owner, 2026-12-17, 2026-12-18).
   closeNotice: "A closed task cannot be opened again.",
@@ -132,18 +184,256 @@ export const WORDS = {
 
   // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
+  language: "Language",
+  followSystem: "Follow the system",
+  english: "English",
+  simplifiedChinese: "简体中文",
   theme: "Theme",
+  fonts: "Fonts",
   whenSystemLight: "When the system is light",
   whenSystemDark: "When the system is dark",
-  notUsed: "Not used:",
+  themeFiles: "Theme files",
+  importTheme: "Import a theme…",
+  remove: "Remove",
+  /** The line under a theme that is not used, with its reason. */
+  notUsed: (reason: string): string => `Not used: ${reason}`,
+  themeFileHint: "A .tokens file or a VS Code theme. It is checked before it is used.",
+  vsCodeTheme: "VS Code theme",
+  fontInterface: "Interface",
+  fontReading: "Reading",
+  fontCode: "Code",
+  fontInterfaceHint: "Lists, buttons and menus",
+  fontReadingHint: "Titles, questions and chat text",
+  fontCodeHint: "Code, commands and the terminal",
+  size: "Size",
+  smaller: "Smaller",
+  larger: "Larger",
+  weight: "Weight",
+  weightLight: "Light",
+  weightRegular: "Regular",
+  weightMedium: "Medium",
+  weightSemibold: "Semibold",
+  useThemeFonts: "Use the theme's fonts",
+  interfaceScale: "Interface scale",
+  textAndSpacing: "Text and spacing together",
+  sample: "Sample",
+  /** The ring of a chat's message field: `Context used: 38%`. */
+  contextUsed: (percent: number): string => `Context used: ${percent}%`,
+};
 
-  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); "Settings" is above.
-  unpair: "Unpair",
-  connected: "Connected",
+/** The words of one language: the same keys in every language. */
+export type Words = typeof en;
 
-  // ADR 0002 D2: the context ring of a chat's message field (owner, 2026-12-19).
-  contextUsed: "Context used",
-} as const;
+const zhHans: Words = {
+  states: { queued: "排队中", working: "工作中", pending: "待处理", done: "完成", closed: "已关闭" },
+  stepNames: { prepare: "准备中", work: "工作中", check: "检查中", merge: "合并中", review: "审查中" },
+
+  bots: "Bot",
+  bot: "Bot",
+  projects: "项目",
+  project: "项目",
+  chat: "聊天",
+  tasks: "任务",
+  task: "任务",
+  queue: "队列",
+  inbox: "收件箱",
+  model: "模型",
+  brief: "说明",
+  report: "报告",
+  done: "完成",
+  close: "关闭",
+  moveToFront: "移到最前",
+  runChecksAgain: "重新检查",
+
+  agent: "Agent",
+  server: "服务器",
+  thisComputer: "这台电脑",
+  pair: "配对",
+  pairingLink: "配对链接",
+  address: "地址",
+  token: "Token",
+  send: "发送",
+  answer: "回答",
+  yes: "是",
+  no: "否",
+  questionEnded: (answered, answer) => (answered ? (answer === undefined ? "已回答" : `已回答：${answer}`) : "已不再等待"),
+  confirmDone: "仍然完成",
+  checks: "检查",
+  passed: "通过",
+  failed: "失败",
+  openApp: "打开 operad",
+  openLink: "打开链接",
+  quit: "退出 operad",
+  restartToUpdate: "重启以更新",
+  reconnecting: "正在重新连接…",
+  empty: "这里没有内容",
+  active: "进行中",
+  you: "你",
+
+  usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${reset}后重置`}`,
+  resetsIn: "重置时间",
+  readAgo: (span) => `${span}前读取`,
+  agoLine: (span) => `${span}前`,
+  spanText: (parts) =>
+    [
+      parts.days === undefined ? undefined : `${parts.days} 天`,
+      parts.hours === undefined ? undefined : `${parts.hours} 小时`,
+      parts.minutes === undefined ? undefined : `${parts.minutes} 分钟`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  durationText: (parts) =>
+    [
+      parts.hours === undefined ? undefined : `${parts.hours} 小时`,
+      parts.minutes === undefined ? undefined : `${parts.minutes} 分`,
+      parts.seconds === undefined ? undefined : `${parts.seconds} 秒`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" "),
+  underSecond: "不到 1 秒",
+  tokenCount: (amount) => `${amount} Token`,
+  notCurrentLine: (reason) => `数据不是最新：${reason}`,
+  noNumbers: "还没有数据",
+  inboxCount: (count) => `收件箱（${count}）`,
+
+  terminal: "终端",
+  newTerminal: "新建终端",
+  command: "命令",
+  shell: "登录 shell",
+  home: "主目录",
+  closeTerminal: "关闭终端",
+  endedLine: (exitCode) => (exitCode === undefined ? "已结束" : `已结束（退出码 ${exitCode}）`),
+  closeTerminalNamed: (name) => `关闭终端 ${name}`,
+
+  themeLight: "浅色",
+  themeDark: "深色",
+  themePaper: "纸张",
+  themePaperDark: "纸张深色",
+  keepRunning: "让 operad 在这台电脑上保持运行？",
+  keepRunningDetail: "关闭窗口后任务和 Bot 继续运行，登录时自动启动。可以在系统设置里关闭。",
+  pairLine: "在运行服务器的电脑上执行 `operad pair`，然后把链接粘贴到这里。",
+  cancel: "取消",
+  back: "返回",
+  backTo: (label) => `返回：${label}`,
+  joined: (parts) => parts.join("，"),
+  checksFailed: "检查失败",
+
+  closeNotice: "关闭的任务不能再打开。",
+  severityCritical: "严重",
+  severityMajor: "重要",
+  severityMinor: "次要",
+  severityNit: "细节",
+  oneTaskWaits: "有 1 个任务在等它",
+  tasksWait: (count) => `有 ${count} 个任务在等它`,
+  afterIt: "之后",
+  review: "审查",
+  noFindings: "没有发现问题",
+  orWriteAnswer: "或者写一个回答",
+  hideSidebar: "隐藏侧边栏",
+  showSidebar: "显示侧边栏",
+  copy: "复制",
+  tryAgain: "重试",
+  messageAgent: (agent) => `给 ${agent} 发消息…`,
+  sentGoesOn: (agent) => `已发给 ${agent}。任务继续。`,
+  sentWorkingAgain: (agent) => `已发给 ${agent}。任务重新开始工作。`,
+  mergingStarts: (next) => `正在合并。合并后 ${next} 开始。`,
+
+  steps: (count) => `${count} 步`,
+  failedCount: (count) => `${count} 个失败`,
+  refusedCount: (count) => `${count} 个被拒绝`,
+  refused: "被拒绝",
+  thinking: "思考中",
+
+  settings: "设置",
+  language: "语言",
+  followSystem: "跟随系统",
+  english: "English",
+  simplifiedChinese: "简体中文",
+  theme: "主题",
+  fonts: "字体",
+  whenSystemLight: "系统为浅色时",
+  whenSystemDark: "系统为深色时",
+  themeFiles: "主题文件",
+  importTheme: "导入主题…",
+  remove: "移除",
+  notUsed: (reason) => `未使用：${reason}`,
+  themeFileHint: ".tokens 文件或 VS Code 主题，检查通过后才会使用。",
+  vsCodeTheme: "VS Code 主题",
+  fontInterface: "界面",
+  fontReading: "阅读",
+  fontCode: "代码",
+  fontInterfaceHint: "列表、按钮和菜单",
+  fontReadingHint: "标题、问题和聊天文字",
+  fontCodeHint: "代码、命令和终端",
+  size: "字号",
+  smaller: "缩小",
+  larger: "放大",
+  weight: "字重",
+  weightLight: "细体",
+  weightRegular: "常规",
+  weightMedium: "中等",
+  weightSemibold: "半粗",
+  useThemeFonts: "使用主题的字体",
+  interfaceScale: "界面缩放",
+  textAndSpacing: "文字和间距一起缩放",
+  sample: "示例",
+  contextUsed: (percent) => `已用上下文：${percent}%`,
+};
+
+/** The words of each language, for a test or a table to read whole. */
+export const WORD_TABLES: Readonly<Record<Language, Words>> = { en, "zh-Hans": zhHans };
+
+let language: Language = "en";
+let source: (() => Language) | undefined;
+
+/** The language the words are in now. */
+export function wordsLanguage(): Language {
+  return source === undefined ? language : source();
+}
+
+/** Puts the words in `next` (and takes the words off their source). */
+export function setWordsLanguage(next: Language): void {
+  source = undefined;
+  language = next;
+}
+
+/**
+ * Gives the words their language by a function, read at each word: the app's
+ * reads a signal there, so a reactive scope that reads a word follows it.
+ */
+export function wordsFrom(read: () => Language): void {
+  source = read;
+}
+
+/** An object whose properties are `pick`ed from the words of the language in use, at each read. */
+function reading<T extends object>(pick: (words: Words) => T): T {
+  const found: Record<string, unknown> = {};
+  for (const key of Object.keys(pick(en))) {
+    Object.defineProperty(found, key, {
+      enumerable: true,
+      get: () => {
+        return Reflect.get(pick(WORD_TABLES[wordsLanguage()]), key);
+      },
+    });
+  }
+  return found as T;
+}
+
+/** A task's five states (D2), in the language in use. */
+export const STATE_WORDS: Readonly<Record<TaskState, string>> = reading((words) => words.states);
+
+/** The steps of ADR 0002 D5, shown beside a working task, in the language in use. */
+export const STEP_WORDS: Readonly<Record<TaskStep, string>> = reading((words) => words.stepNames);
+
+/** Every other word, in the language in use. */
+export const WORDS: Readonly<Omit<Words, "states" | "stepNames">> = reading((words) => words);
+
+/** A review finding's severity, in the language in use. */
+export function severityWord(severity: "critical" | "major" | "minor" | "nit"): string {
+  if (severity === "critical") return WORDS.severityCritical;
+  if (severity === "major") return WORDS.severityMajor;
+  return severity === "minor" ? WORDS.severityMinor : WORDS.severityNit;
+}
 
 /** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */
 export const TAILNET_WORDS = {
@@ -151,6 +441,8 @@ export const TAILNET_WORDS = {
   caption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
   logIn: "Log in",
   logOut: "Log out",
+  connected: "Connected",
+  unpair: "Unpair",
   stopped: "stopped",
   needsLogin: "needs login",
   running: "running",

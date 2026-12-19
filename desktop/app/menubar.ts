@@ -4,10 +4,11 @@
 // clock (`setTimeout`, which `nsh test` runs on a manual clock), and again
 // when the app is reopened. nsh's tray tells the app of a primary click only
 // in place of opening the menu, so the menu does not read again as it opens.
-import { host, openUrl } from "nsh";
+import { effect, host, openUrl } from "nsh";
 import { Application, Tray, windows } from "nsh/desktop";
 import type { OperadClient } from "../src/api/operad-api";
 import type { OpenTarget } from "../src/logic/host";
+import { shownLanguage } from "./language";
 import { MenuBar, nativeMenu, systemMenuClock } from "../src/logic/tray";
 
 /** Shows the app's window in front. */
@@ -51,5 +52,10 @@ export function startMenuBar(options: { readonly client: () => OperadClient | un
     if (typeof action === "string") bar.choose(action, fields["data"]);
   });
   bar.start();
+  // The menu and its title are words: draw them again when the language changes.
+  effect(() => {
+    shownLanguage();
+    bar.show();
+  });
   return bar;
 }

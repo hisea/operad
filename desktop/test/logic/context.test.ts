@@ -12,7 +12,7 @@ describe("the context ring", () => {
       nearlyUsedUp: false,
       label: "Context used: 38%",
     });
-    expect(WORDS.contextUsed).toBe("Context used");
+    expect(WORDS.contextUsed(38)).toBe("Context used: 38%");
     expect(contextRing({ used: 1, window: 3 })?.percent).toBe(33);
   });
 

@@ -53,8 +53,9 @@ Where the phone differs from the desktop:
 - **A pending task.** Run checks again and Done are two buttons above the
   message field; Close is in the More menu.
 - **The Tasks filter.** The desktop's pill tabs in a `well` track, with a
-  track radius of 25 and 44px buttons of radius 22; the active one is raised. "Active" is first and is
-  the default (canvas version 1797569155-b93a).
+  track radius of 25 and 44px buttons of radius 22; the active one is raised. There are three:
+  Active, Done, Closed (owner, 2026-12-19); "Active" is first and is the
+  default, and holds the Pending, Working and Queued groups.
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.

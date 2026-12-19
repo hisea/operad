@@ -609,7 +609,7 @@ function MessageRow(props: {
               <BaseButton
                 testID={foldKey}
                 expanded={props.open(foldKey)}
-                accessibilityLabel={`${label}, ${formatMessageTime(message.time)}`}
+                accessibilityLabel={WORDS.joined([label, formatMessageTime(message.time)])}
                 onPress={() => props.toggle(foldKey)}
                 class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               >
@@ -1011,11 +1011,11 @@ export function ChatPage(props: ChatPageProps) {
         }
         if (current.kind === "output") return null;
         const { ended } = current;
-        const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
+        const line = WORDS.questionEnded(ended.reason === "answered", ended.answer);
         return (
           <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
             <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
-            <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
+            <Text class="text-base leading-6 font-semibold text-ink">{line}</Text>
           </View>
         );
       }}
