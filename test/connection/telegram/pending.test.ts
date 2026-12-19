@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cleanupTempRoots, waitUntil } from "../../support.ts";
+import { cleanupTempRoots } from "../../support.ts";
 import {
   InboxSender,
   PENDING_STATE_MAX,
@@ -37,7 +37,7 @@ async function setupQuestion(question: {
   });
   api.updates = [update(100, 42, 42, "start")];
   await source.poll();
-  await waitUntil(() => w.adapter.sessions.length === 1);
+  await w.adapter.session();
   const session = w.adapter.lastSession;
   if (session === undefined) throw new Error("no session");
   const asked = w.chats.stream("bot-default", { after: w.store.lastSeq() });
@@ -191,14 +191,14 @@ describe("inbox messages in Telegram", () => {
     });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
-    await waitUntil(() => w.adapter.sessions.length === 1);
+    await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     const inbox = makeInbox(w, api);
     const handle = inbox.start();
     await handle.ready;
     session.ask({ id: "q1", prompt: "Anything?", freeText: true });
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     await handle.stop();
     const again = makeInbox(w, api);
     await again.sync();
@@ -277,9 +277,9 @@ describe("inbox messages in Telegram", () => {
     const inbox = makeInbox(w, api);
     const handle = inbox.start();
     await handle.ready;
-    await waitUntil(() => api.sent.length === 1);
+    await api.until(() => api.sent.length === 1);
     session.ask({ id: "q2", prompt: "Two?", freeText: true });
-    await waitUntil(() => api.sent.length === 2);
+    await api.until(() => api.sent.length === 2);
     expect(api.sent[1]?.text).toContain("Two?");
     await handle.stop();
     session.end("done");
