@@ -376,7 +376,7 @@ export class GrokAdapter implements AgentAdapter {
         stopLevelWatch?.();
       },
       stopImmediately: () => lowered !== undefined,
-      mapEnd: ({ end, exit, context, stopRequested, permissionRefused }): AcpEndMapping => {
+      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
         const sessionId = sessionIdOf(end, resumeSession);
         const endContext = contextOf(end) ?? context;
         if (lowered !== undefined) {
@@ -416,15 +416,6 @@ export class GrokAdapter implements AgentAdapter {
         const usage = usageFor(end, endContext);
         const refused = refusedCallOf(end);
         if (refused !== undefined) {
-          if (!permissionRefused) {
-            // Grok's own deny rule refused the call and ended the turn; the
-            // client gave no permission answer, so the run ended normally.
-            return {
-              reason: "done",
-              sessionId,
-              ...(usage === undefined ? {} : { usage }),
-            };
-          }
           return {
             reason: "failed",
             sessionId,

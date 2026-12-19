@@ -481,8 +481,6 @@ export interface AcpRunOptions {
     readonly text: string;
     readonly context: { readonly used: number; readonly window?: number } | undefined;
     readonly stopRequested: boolean;
-    /** True when the ACP client refused a permission request in this run. */
-    readonly permissionRefused: boolean;
     readonly client: AcpClient;
   }) => AcpEndMapping;
   readonly mapEndText?: ((text: string) => string) | undefined;
@@ -507,7 +505,6 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
   const runtime = options.runtime;
   const secrets = options.secrets ?? [];
   let finalText = "";
-  let permissionRefused = false;
   const tracker = new AcpUpdateTracker({
     runtime,
     profile: options.profile,
@@ -601,11 +598,10 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
         }
         const name = acpToolNameOf(request.toolCall);
         if (name === undefined) {
-          permissionRefused = true;
           tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
           return false;
         }
-        const allowed = await answerAcpPermission({
+        return await answerAcpPermission({
           request,
           profile: options.profile,
           cwd: options.cwd,
@@ -618,8 +614,6 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
           useGrant: options.useGrant,
           runtime,
         });
-        if (!allowed) permissionRefused = true;
-        return allowed;
       },
     });
     const startedClient = client;
@@ -661,7 +655,6 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
         text: (options.mapEndText ?? ((value: string) => value))(finalText),
         context: tracker.context,
         stopRequested: true,
-        permissionRefused,
         client: startedClient,
       });
       runtime.end(mapped.reason, {
@@ -700,7 +693,6 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
       text: (options.mapEndText ?? ((value: string) => value))(finalText),
       context: tracker.context,
       stopRequested: false,
-      permissionRefused,
       client: startedClient,
     });
     if (hasUsage(mapped.usage)) runtime.emit({ type: "usage", usage: mapped.usage });
