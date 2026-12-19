@@ -1,6 +1,6 @@
 /** Tasks run end to end over a real git repository, with the fake agent. */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -35,6 +35,8 @@ import {
   waitForPid,
 } from "../support.ts";
 
+// A test that times out leaves its roots; clearing them after each test keeps the end of the file short.
+afterEach(cleanupTempRoots);
 afterAll(cleanupTempRoots);
 
 async function world(
