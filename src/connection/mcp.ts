@@ -3,7 +3,8 @@
 import { isRecord, messageOf } from "../platform/support.ts";
 import { InvalidToolArguments, validateArguments } from "./arguments.ts";
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS } from "./events.ts";
-import { isRefusal, TOOLS, type ToolContext } from "./tools.ts";
+import { toolsOffered } from "./offered.ts";
+import { isRefusal, type ToolContext } from "./tools.ts";
 
 export const PROTOCOL_VERSION = "2025-06-18";
 
@@ -45,7 +46,7 @@ async function callTool(params: unknown, context: ToolContext): Promise<unknown>
     throw new RpcError(RPC_ERRORS.params, "tools/call needs a tool name");
   }
   const name = params.name;
-  const tool = TOOLS.find((item) => item.name === name);
+  const tool = toolsOffered(context.grant).find((item) => item.name === name);
   if (tool === undefined) throw new RpcError(RPC_ERRORS.params, `unknown tool "${name}"`);
   let args: Record<string, unknown>;
   try {
@@ -79,7 +80,11 @@ async function dispatch(method: string, params: unknown, context: ToolContext): 
       return {};
     case "tools/list":
       return {
-        tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        tools: toolsOffered(context.grant).map(({ name, description, inputSchema }) => ({
+          name,
+          description,
+          inputSchema,
+        })),
       };
     case "tools/call":
       return callTool(params, context);

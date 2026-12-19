@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
 import { holdFolder } from "../../src/platform/index.ts";
 import { removeWorktree } from "../../src/projects/worktree.ts";
-import { removeTaskWorktree } from "../../src/projects/cleanup.ts";
+import { branchRefusedLine, removeTaskWorktree } from "../../src/projects/cleanup.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -152,4 +152,85 @@ test("explicit removal falls back when Git refuses a locked tree", async () => {
   git(root, ["worktree", "lock", tree]);
   await removeWorktree(options(root, false));
   expect(existsSync(tree)).toBe(false);
+});
+
+type Upstream = "none" | "stale";
+
+// A task branch merged into main with `--no-ff`, as the server merges.
+async function mergedRepo(later: boolean, upstream: Upstream, headOn: "main" | "other"): Promise<{ root: string; tree: string }> {
+  const { root, tree } = await repo();
+  git(root, ["branch", "other"]);
+  if (upstream === "stale") {
+    const remote = join(root, "remote.git");
+    git(root, ["init", "-q", "--bare", remote]);
+    git(root, ["remote", "add", "origin", remote]);
+    git(root, ["push", "-q", "origin", "main"]);
+    git(root, ["fetch", "-q", "origin"]);
+    git(root, ["branch", "--set-upstream-to=origin/main", "work/task"]);
+  }
+  writeFileSync(join(tree, "work"), "work\n");
+  git(tree, ["add", "work"]);
+  git(tree, ["commit", "-qm", "work"]);
+  if (later) {
+    writeFileSync(join(root, "later"), "later\n");
+    git(root, ["add", "later"]);
+    git(root, ["commit", "-qm", "later main"]);
+    git(tree, ["merge", "-q", "--no-ff", "--no-edit", "main"]);
+  }
+  git(root, ["merge", "-q", "--no-ff", "-m", "Merge work/task", "work/task"]);
+  if (headOn === "other") git(root, ["checkout", "-q", "other"]);
+  return { root, tree };
+}
+
+test("a merged task's branch is deleted in every case git's own check could refuse", async () => {
+  for (const later of [false, true]) {
+    for (const upstream of ["none", "stale"] as const) {
+      for (const headOn of ["main", "other"] as const) {
+        const { root } = await mergedRepo(later, upstream, headOn);
+        expect(removeTaskWorktree(options(root, true))).toBe("removed");
+        expect(git(root, ["branch", "--list", "work/task"])).toBe("");
+      }
+    }
+  }
+});
+
+test("git branch -d refuses a merged branch when the checked-out branch does not hold it", async () => {
+  for (const upstream of ["none", "stale"] as const) {
+    const { root, tree } = await mergedRepo(true, upstream, "other");
+    git(root, ["worktree", "remove", tree]);
+    expect(() => git(root, ["branch", "-d", "work/task"])).toThrow("not fully merged");
+    // The tree is already gone: the next pass finishes the branch.
+    expect(removeTaskWorktree(options(root, true))).toBe("absent");
+    expect(git(root, ["branch", "--list", "work/task"])).toBe("");
+  }
+});
+
+test("an absent tree with an unmerged branch keeps the branch", async () => {
+  const { root, tree } = await repo();
+  writeFileSync(join(tree, "work"), "work\n");
+  git(tree, ["add", "work"]);
+  git(tree, ["commit", "-qm", "unmerged"]);
+  git(root, ["worktree", "remove", tree]);
+  const reasons: string[] = [];
+  expect(removeTaskWorktree({ ...options(root, true), refused: (reason) => reasons.push(reason) })).toBe("branch-failed");
+  expect(reasons).toEqual(["not merged into main"]);
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+  expect(removeTaskWorktree(options(root, false))).toBe("absent");
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+});
+
+test("a merged branch checked out elsewhere is kept with git's own message", async () => {
+  const { root, tree } = await mergedRepo(false, "none", "main");
+  git(root, ["worktree", "remove", tree]);
+  git(root, ["worktree", "add", "-q", join(root, ".operad-worktrees", "elsewhere"), "work/task"]);
+  const reasons: string[] = [];
+  expect(removeTaskWorktree({ ...options(root, true), refused: (reason) => reasons.push(reason) })).toBe("branch-failed");
+  expect(reasons).toHaveLength(1);
+  expect(reasons[0]).toContain("work/task");
+  expect(reasons[0]).not.toContain("not merged into");
+  expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
+});
+
+test("the log line says why a branch was kept", () => {
+  expect(branchRefusedLine("abcd", "not merged into main")).toBe("task abcd: could not delete branch work/abcd: not merged into main");
 });

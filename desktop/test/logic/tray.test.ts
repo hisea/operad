@@ -293,6 +293,21 @@ describe("the menu bar", () => {
     expect(t.opened).toEqual([{ page: "chat", chat: "t-review" }]);
   });
 
+  test("a task in review is not counted or listed as waiting in the inbox rows", async () => {
+    const inbox: Inbox = {
+      items: [
+        { kind: "task", task: { id: "t-r", title: "Reviewed", owner: { type: "project", id: "web" }, state: "working", step: "review", queue: "default", chat: "t-r", createdAt: 1, updatedAt: 2 } },
+        { kind: "question", chat: "chat-mail", question: { id: "q1", text: "Send the summary now?", askedAt: 1 } },
+      ],
+    };
+    const t = setup({ inbox: () => Promise.resolve(inbox) });
+    await t.bar.refresh();
+    expect(t.titles.at(-1)).toBe("1");
+    expect(labels(t.menu()).slice(0, 2)).toEqual(["Inbox (1)", "Send the summary now?"]);
+    t.bar.inboxRead(inbox);
+    expect(labels(t.menu()).slice(0, 2)).toEqual(["Inbox (1)", "Send the summary now?"]);
+  });
+
   test("with no server nothing waits and no agent is shown", async () => {
     const t = setup({ inbox: () => undefined, usage: () => undefined });
     await t.bar.refresh();

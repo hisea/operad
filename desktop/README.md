@@ -58,7 +58,8 @@ asked).
 - **Themes** (`src/logic/theme.ts`). A theme is a file in the W3C Design
   Tokens format (`$value`, `$type`, `$description`, aliases such as
   `{color.now}`) checked by `theme.schema.json`: the 29 colors, the fonts
-  (`sans`, `read`, `mono`), the sizes, radii, spaces and the disabled
+  (`sans`, `read`, `mono`), the sizes, radii, spaces, the raised look's
+  surfaces (`lift`, `well`) and shadows (`lift`, `pri`) and the disabled
   opacity, and no other names. The four built-in themes (`themes/`, light,
   dark, paper and paper-dark) are the design system's tokens. A person adds
   or overrides one with `<id>.tokens` in the `themes` folder beside
@@ -81,7 +82,8 @@ asked).
   imported for their side effect. PingFang SC and Songti SC come with macOS;
   Noto Sans SC and Noto Serif SC follow them in the lists. The icons are the
   design's set (`design/system/assets/icons`, copied into
-  `src/logic/icons.ts` and kept equal by a test). nsh draws an icon from its
+  `src/logic/icons.ts` and kept equal by a test, with the raised look's
+  thinner strokes: 1.9 on the 24 grid and 2.9 for the dots). nsh draws an icon from its
   SVG text with the theme's colors filled in, so neither color depends on
   its SVG renderer knowing CSS `var()`; the current page's sidebar icon has
   its one marked stroke in `now`.

@@ -22,7 +22,7 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   return (
     <Terminal
       testID={`screen:${id}`}
-      class="flex-1 bg-sheet px-4 pb-2"
+      class="flex-1 bg-sheet"
       palette={terminalPalette(currentTheme())}
       fontFamily={currentTheme().font.mono}
       accessibilityLabel={WORDS.terminal}
@@ -114,13 +114,16 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               const name = terminalName(terminal);
               const selected = terminal.id === shown.id;
               return (
-                <View class={selected ? "max-w-full flex-row items-center rounded-(--radius-8) bg-fill" : "max-w-full flex-row items-center rounded-(--radius-8)"}>
+                <View
+                  testID={`tabcell:${terminal.id}`}
+                  class={selected ? "h-[30px] max-w-full flex-row items-center rounded-(--radius-8) bg-fill" : "h-[30px] max-w-full flex-row items-center rounded-(--radius-8)"}
+                >
                   <View
                     role="tab"
                     accessibilityState={{ selected }}
                     testID={`tab:${terminal.id}`}
                     onPress={() => chosen.set(terminal.id)}
-                    class="min-w-0 shrink px-2 py-1"
+                    class="min-w-0 shrink px-3"
                   >
                     <Text class={selected ? "line-clamp-1 text-[13px] font-medium text-ink" : "line-clamp-1 text-[13px] text-weak"}>
                       {name}
@@ -131,7 +134,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                     testID={`close:${terminal.id}`}
                     accessibilityLabel={`${WORDS.closeTerminal} ${name}`}
                     onPress={() => void props.terminals().close(terminal.id)}
-                    class="px-2 py-1"
+                    class="mr-0.5 size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
                   >
                     <Icon name="x" color={token("weak")} />
                   </View>
@@ -151,7 +154,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               const failure = props.terminals().failureOf(id);
               return failure === undefined ? null : <Refusal text={failure} />;
             }}
-            <TerminalScreenView terminals={props.terminals()} id={id} />
+            <View testID="screen-pad" class="flex-1 px-[26px] py-1.5">
+              <TerminalScreenView terminals={props.terminals()} id={id} />
+            </View>
           </View>
         );
       }}

@@ -67,6 +67,15 @@ export function iconSvg(name: IconName, color: string, mark?: string): string {
   return svgOf(name).replace(MARK, `stroke="${svgColor(mark ?? color)}"`).replaceAll("currentColor", svgColor(color));
 }
 
+/** The operad mark of the Pair board (an inline SVG there), 1.5 line on the 24 grid. */
+export const MARK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 15v-4.6M10 15.7L7.2 10.9M14 15.7l2.8-4.8M5.7 7.6L4.4 5M7.1 7.6L8.4 5"/><circle cx="12" cy="18.2" r="3.2"/><circle cx="6.4" cy="9.2" r="2"/><circle cx="12" cy="8.4" r="2"/><circle cx="17.6" cy="9.2" r="2"/><circle cx="3.8" cy="3.6" r="1.5"/><circle cx="9" cy="3.6" r="1.5"/></svg>';
+
+/** The operad mark as an image source in `color`. */
+export function markSource(color: string): string {
+  return `data:image/svg+xml,${encodeURIComponent(MARK_SVG.replaceAll("currentColor", svgColor(color)))}`;
+}
+
 /** The icon as an image source (a data URI of its SVG text). */
 export function iconSource(name: IconName, color: string, mark?: string): string {
   return `data:image/svg+xml,${encodeURIComponent(iconSvg(name, color, mark))}`;

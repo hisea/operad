@@ -2,33 +2,62 @@
 
 import { existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { branchExists, currentBranch, git, isRegistered } from "./git.ts";
+import { baseRef, branchExists, currentBranch, git, isAncestor, isRegistered } from "./git.ts";
 import { resolveRemote, workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
 
 export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" | "absent";
 
+export interface TaskRemovalOptions extends RemoveWorktreeOptions {
+  /** Called with the reason when a branch deletion was refused and the branch stays. */
+  readonly refused?: ((reason: string) => void) | undefined;
+}
+
+/** Delete a task's branch only when its tip is in the main branch; false when it was kept. */
+function deleteMergedBranch(options: TaskRemovalOptions): boolean {
+  const { projectPath, taskId } = options;
+  const settings = resolveRemote(projectPath, options.settings);
+  const branch = workBranch(taskId);
+  if (currentBranch(projectPath) === branch || !branchExists(projectPath, branch)) return true;
+  const tip = `refs/heads/${branch}`;
+  const mains = [`refs/heads/${settings.mainBranch}`, baseRef(settings)].filter(
+    (ref) => git(projectPath, ["show-ref", "--verify", "--quiet", ref]).ok,
+  );
+  if (!mains.some((main) => isAncestor(projectPath, tip, main))) {
+    options.refused?.(`not merged into ${settings.mainBranch}`);
+    return false;
+  }
+  const deleted = git(projectPath, ["branch", "-D", branch]);
+  if (!deleted.ok) {
+    options.refused?.(deleted.err || deleted.out || "git failed");
+    return false;
+  }
+  const remote = settings.remote;
+  if (remote !== undefined && branchExists(projectPath, branch, remote)) {
+    const pushed = git(projectPath, ["push", remote, "--delete", branch], {
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    if (!pushed.ok) {
+      options.refused?.(pushed.err || pushed.out || "git failed");
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Remove only a registered, clean worktree; never discard files on failure. */
-export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResult {
+export function removeTaskWorktree(options: TaskRemovalOptions): RemovalResult {
   const { projectPath, settings, taskId } = options;
   const path = worktreePath(projectPath, settings, taskId);
-  if (!isRegistered(projectPath, path)) return existsSync(path) ? "failed" : "absent";
+  if (!isRegistered(projectPath, path)) {
+    if (existsSync(path)) return "failed";
+    // The tree is already gone: finish the branch an earlier pass left.
+    return options.branch !== false && !deleteMergedBranch(options) ? "branch-failed" : "absent";
+  }
   const status = git(path, ["status", "--porcelain", "--untracked-files=normal"]);
   if (!status.ok) return "failed";
   if (status.out.length > 0) return "changes";
   if (!git(projectPath, ["worktree", "remove", path]).ok) return "failed";
-  if (options.branch !== false) {
-    const branch = workBranch(taskId);
-    if (currentBranch(projectPath) !== branch && branchExists(projectPath, branch)) {
-      if (!git(projectPath, ["branch", "-d", branch]).ok) return "branch-failed";
-      const remote = resolveRemote(projectPath, settings).remote;
-      if (remote !== undefined && branchExists(projectPath, branch, remote)) {
-        const deleted = git(projectPath, ["push", remote, "--delete", branch], {
-          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-        });
-        if (!deleted.ok) return "branch-failed";
-      }
-    }
-  }
+  if (options.branch !== false && !deleteMergedBranch(options)) return "branch-failed";
   return "removed";
 }
 
@@ -99,7 +128,11 @@ export function cleanupEndedTask(options: {
     inUse: inUse(task.id) || reviews.some((review) => inUse(review.id)),
   });
   if (decision === "wait" || decision === "nothing") return decision;
+  let refusal = "";
   const result = removeTaskWorktree({
+    refused: (reason) => {
+      refusal = reason;
+    },
     projectPath: project.projectPath,
     settings: project.settings(),
     taskId: task.id,
@@ -117,8 +150,13 @@ export function cleanupEndedTask(options: {
   } else if (result === "removed" || result === "branch-failed" || result === "absent") {
     if (store.get(KEPT_TREE_TYPE, task.id) !== undefined) store.remove(KEPT_TREE_TYPE, task.id, "tasks:tree-removed");
   }
-  if (result === "branch-failed") log(`task ${task.id}: could not delete branch ${workBranch(task.id)}`);
+  if (result === "branch-failed") log(branchRefusedLine(task.id, refusal));
   return result;
+}
+
+/** The log line for a branch that was kept, with the reason it was refused. */
+export function branchRefusedLine(taskId: string, reason: string): string {
+  return `task ${taskId}: could not delete branch ${workBranch(taskId)}: ${reason}`;
 }
 
 /** Count recorded trees still present for one project. */

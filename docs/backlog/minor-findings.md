@@ -12,9 +12,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - minor `ios/OperadTests/PairingTests.swift:83` No test shows the pages use the server object the pairing checked. The held-request test only asserts one request and one makeServer call. Fix: Assert that model.server is the FakeServer instance that answered listProjects, and add a mutation row for it.
 - minor `ios/OperadTests/PairingTests.swift:223` The refused list has the mapped forms but not [::ffff:0:8.8.8.8], [::8.8.8.8] or [64:ff9b::808:808]. The code refuses them, but nothing pins that. Fix: Add the three addresses to the https-required list in PairingAddressTests.
 
-## 261217-wzxp A task's chat shows its opener's messages as the opener's, not the person's (review 261217-przn)
-- nit `MUTATIONS.md:607` Ids 261217-x5wp-M4 and 261217-x5wp-M5 appear twice, both in rows that come from main, not from this task. Fix: Leave them here and drop one pair in a later task on main.
-
 ## 261217-x2fz Keep task logs out of git status (review 261217-ewz7)
 - minor `MUTATIONS.md:668` The x2fz-M1 to M7 rows are inserted between main's rows (M1 after vfrf-M8, M2 to M5 among the wzxp rows, M6 and M7 before g9ut) instead of being appended after the last row. Fix: Move the seven x2fz rows to the end of the file, after 261217-g9ut-M2, leaving main's rows in place.
 
@@ -45,8 +42,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## Work trees removed when a task ends (task 261218-57mw, 2026-12-19)
 
-- `src/projects/cleanup.ts:14`: a merged task's branch deletion is not tried again once its work tree is gone (review 261219-umw5).
-- First start with the sweep on the owner's machine: 107 work trees removed, 2 kept with changes; the server printed `could not delete branch work/<id>` for several tasks and 14 `work/*` branches that are ancestors of main are still there. Find why `git branch -d` refused them.
 - Closing a task does not stop its running prepare command; the command runs to its end (found by 57mw's held-command test).
 
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)

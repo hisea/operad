@@ -6,14 +6,14 @@ import { Image, Text, token, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
-import { iconSource, type IconName } from "../src/logic/icons";
+import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
 import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 
-export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet";
+export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
 /** Frame and list surface classes in one place: one glass surface on macOS (solid ground elsewhere), one sheet, tinted rows. */
 export const FRAME = {
@@ -24,8 +24,8 @@ export const FRAME = {
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
   sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-20) border border-edge bg-sheet",
   listDivider: "border-r border-edge",
-  rowSelected: "bg-ink/4 border border-edge",
-  rowIdle: "border border-transparent hover:bg-ink/3",
+  rowSelected: "bg-lift",
+  rowIdle: "hover:bg-ink/3",
 } as const;
 
 type Look = { readonly box: string; readonly text: string; readonly shadow?: "lift" | "pri" };
@@ -36,6 +36,7 @@ const BUTTON: Readonly<Record<ButtonKind, Look>> = {
   gho: { box: "hover:bg-hov", text: "text-mid" },
   dng: { box: "bg-err", text: "text-onerr" },
   quiet: { box: "bg-hov", text: "text-mid" },
+  well: { box: "bg-well", text: "text-weak" },
 };
 
 /** The one soft shadow of a control: `lift` for a raised pill, `pri` (the highlight) for the primary one, none for the rest. */
@@ -76,10 +77,12 @@ export function IconButton(props: {
   readonly onPress: () => void;
   readonly testID?: string;
   readonly sm?: boolean;
+  /** 32px: the message field send button. */
+  readonly big?: boolean;
   readonly kind?: ButtonKind;
   readonly color?: string;
 }) {
-  const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
+  const size = props.sm === true ? "size-(--size-control-sm)" : props.big === true ? "size-8" : "size-(--size-control)";
   const look = props.kind === undefined ? undefined : BUTTON[props.kind];
   const box = look === undefined ? "hover:bg-fill" : look.box;
   const color = props.color ?? (props.kind === "pri" ? token("onpri") : props.kind === "quiet" ? token("mid") : token("weak"));
@@ -116,6 +119,11 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
   );
 }
 
+/** The operad mark (the Pair board's), 44px, in `ink`. */
+export function Mark() {
+  return <Image testID="mark" src={markSource(token("ink"))} class="size-11" />;
+}
+
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
   const dim = props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
@@ -124,8 +132,8 @@ export function Icon(props: { readonly name: IconName; readonly color: string; r
 
 /**
  * A row of the list: title (14px/500) and time, a line of two at most, and a
- * foot (the step bars). Selected is a 4% ink tint with a 1px edge outline,
- * radius-6; hover is 3% tint with no outline. Focusable button: Return opens.
+ * foot (the step bars). Radius 12. Selected is raised on the sheet (`lift` with
+ * its shadow, no well, no outline); hover is a 3% ink tint. Focusable button: Return opens.
  */
 export function Row(props: {
   readonly title: string;
@@ -141,7 +149,8 @@ export function Row(props: {
       testID={props.testID}
       selected={props.on}
       onPress={props.onPress}
-      class={`w-full rounded-(--radius-6) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      style={props.on ? { boxShadow: shadow("lift") } : undefined}
+      class={`w-full rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">

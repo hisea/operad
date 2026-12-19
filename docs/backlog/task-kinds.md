@@ -124,7 +124,11 @@
      - check 环已在同一份内容上通过时,合并仍会再跑一次检查。
 3. exec 环和它的实时输出。
 4. person 环、`commit: "server"`。
-5. 读和改项目设置的工具,给 bot 和项目的聊天用。
+5. [x] 读和改项目设置的工具,给 bot 和项目的聊天用(261219-tbza):`read_project_settings` 和 `propose_settings_change`;只有会话名是 `project-<项目>` 或 `bot-<名字>` 的令牌能看到;写文件只由人的回答触发。还剩:
+   - 项目聊天的 agent 现在要人手工发令牌(`serve token --session project-<项目>`),服务器还没有自动给项目聊天和 bot 聊天接上这两个工具。
+   - 选项"Apply"和"Do not apply"这两个词等 owner 批准(ADR 0002 D2)。
+   - 桌面和手机上多行改前改后的问题卡片还没有设计。
+   - `project.schema.json` 不由代码在运行时校验,读取器是准的;schema 只由现有的测试对照。
 6. 桌面:只做一条链一行、点开看每一环、显示图片(先出设计),不做设置页面。
 7. tkrs 搬过来(等 owner 说)。
 
