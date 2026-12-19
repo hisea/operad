@@ -27,6 +27,7 @@ describe("swatchesOf", () => {
     );
     const swatches = swatchesOf(set.themes);
     expect(swatches.map((swatch) => swatch.id)).toEqual(["light", "dark", "paper", "paper-dark", "dawn"]);
+    expect(swatches.map((swatch) => swatch.name)).toEqual(["Light", "Dark", "Paper", "Paper dark", "dawn"]);
     expect(swatches[0]?.sheet).toBe("#ffffffff");
     expect(swatches[4]?.sheet).toBe("#fffdf8ff");
     expect(swatches[1]?.sheet).not.toBe(swatches[0]?.sheet);

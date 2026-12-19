@@ -2572,7 +2572,10 @@ test("one row of swatches for each appearance: the four built-in themes and each
   expect(app.accessibility("id:swatch:light:dawn")?.selected).toBe(true);
   expect(app.accessibility("id:swatch:light:light")?.selected).toBe(false);
   expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
-  expect(app.accessibility("id:swatch:dark:paper")?.label).toBe("paper");
+  expect(app.accessibility("id:swatch:dark:paper")?.label).toBe("Paper");
+  expect(app.accessibility("id:swatch:dark:paper-dark")?.label).toBe("Paper dark");
+  expect(app.accessibility("id:swatch:light:dawn")?.label).toBe("dawn");
+  expect(app.shows("id:swatch:light:paper-dark >> text:Paper dark")).toBe(true);
 });
 
 test("picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys", async () => {

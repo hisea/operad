@@ -45,7 +45,7 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
       testID={`swatch:${scheme}:${swatch.id}`}
       selected={on}
       role="radio"
-      accessibilityLabel={swatch.id}
+      accessibilityLabel={swatch.name}
       onPress={() => chooseTheme(scheme, swatch.id)}
       class="w-24 items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-now"
     >
@@ -57,7 +57,7 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
         <View style={{ backgroundColor: swatch.ink }} class="h-1 w-[18px] rounded-(--radius-2)" />
         <View style={{ backgroundColor: swatch.now }} class="h-1 w-[18px] rounded-(--radius-2)" />
       </View>
-      <Text class={`text-xs leading-4 ${on ? "font-semibold text-ink" : "text-mid"}`}>{swatch.id}</Text>
+      <Text class={`text-xs leading-4 ${on ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
     </BaseButton>
   );
 }

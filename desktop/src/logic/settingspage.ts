@@ -12,14 +12,25 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = { theme: WORDS.t
 /** What a swatch draws, in its own theme's colours: its sheet, its ink and its accent. */
 export interface Swatch {
   readonly id: string;
+  /** The theme's own name (Light, Paper dark, or the file's `name`), else its id. */
+  readonly name: string;
   readonly sheet: string;
   readonly ink: string;
   readonly now: string;
 }
 
-/** One swatch for each theme, in the order given. The name shown is the theme's id, as a file is named. */
+/**
+ * One swatch for each theme, in the order given, shown by the theme's name. A
+ * file with no name of its own inherits its base's name; when that name is
+ * already shown by an earlier swatch, the file's id tells them apart.
+ */
 export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly Swatch[] {
-  return [...themes.values()].map((theme) => ({ id: theme.id, sheet: hexOf(theme.color.sheet), ink: hexOf(theme.color.ink), now: hexOf(theme.color.now) }));
+  const taken = new Set<string>();
+  return [...themes.values()].map((theme) => {
+    const name = taken.has(theme.name) ? theme.id : theme.name;
+    taken.add(name);
+    return { id: theme.id, name, sheet: hexOf(theme.color.sheet), ink: hexOf(theme.color.ink), now: hexOf(theme.color.now) };
+  });
 }
 
 /**
