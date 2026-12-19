@@ -194,6 +194,7 @@ export function messageFactPayload(message: {
 }
 
 function decodeItemResult(value: unknown): ChatMessageToolResult | undefined {
+  // A stored message never has a running call: a call without an end is stored as ok or refused.
   return value === "ok" || value === "failed" || value === "refused" ? value : undefined;
 }
 
