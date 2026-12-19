@@ -8,6 +8,7 @@ import { TaskRuleError } from "./errors.ts";
 import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
   AcceptedBy,
+  ChainRun,
   OpenerKind,
   Task,
   TaskDoneRule,
@@ -286,6 +287,7 @@ function decodeTask(stored: StoredObject): Task {
   const queueFront = optionalNumber(data.queueFront);
   const chain = decodeChain(data.chain);
   const links = decodeLinks(data.links);
+  const chainRun = decodeChainRun(data.chainRun);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
@@ -352,6 +354,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(queueFront === undefined ? {} : { queueFront }),
     ...(chain === undefined ? {} : { chain }),
     ...(links === undefined ? {} : { links }),
+    ...(chainRun === undefined ? {} : { chainRun }),
     ...(failures === undefined ? {} : { failures }),
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
@@ -387,6 +390,16 @@ function decodeReturnCause(value: unknown): LinkReturnCause | undefined {
   if (value === undefined) return undefined;
   if (value === "failure" || value === "person") return value;
   throw new TaskRuleError("a link return cause in the stored task is not known");
+}
+
+function decodeChainRun(value: unknown): ChainRun | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new TaskRuleError("chainRun in the stored task is not an object");
+  return {
+    position: number(value.position, "chainRun.position"),
+    rounds: number(value.rounds, "chainRun.rounds"),
+    news: number(value.news, "chainRun.news"),
+  };
 }
 
 function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
@@ -511,6 +524,10 @@ function encodeTask(task: Task): JsonObject {
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;
   if (task.chain !== undefined) data.chain = encodeChain(task.chain);
   if (task.links !== undefined) data.links = encodeLinks(task.links);
+  if (task.chainRun !== undefined) {
+    const { position, rounds, news } = task.chainRun;
+    data.chainRun = { position, rounds, news };
+  }
   if (task.failures !== undefined) data.failures = task.failures;
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;

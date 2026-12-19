@@ -12,7 +12,8 @@ import { messageOf } from "../platform/support.ts";
 import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
-import { openingChain } from "../tasks/chain.ts";
+import { GENERATED_WORK_BRIEF, openingChain } from "../tasks/chain.ts";
+import { ownLinkPosition } from "../tasks/links.ts";
 import {
   clearCheckWait,
   readCheckWait,
@@ -946,10 +947,11 @@ export function openProjects(options: ProjectsOptions): Projects {
       const kind = input.review === undefined ? "work" : "review";
       const chain = input.review === undefined && input.treeOf === undefined
         ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue) : undefined;
-      const first = chain?.[0];
-      const work = first?.doer === "agent" && !first.changes && !first.reviews
-        ? chain?.find((link) => link.doer === "agent" && link.changes && !link.reviews) : undefined;
-      const briefName = input.treeOf !== undefined ? input.brief : work?.brief;
+      // The task is in the queue of its own link and starts from its brief.
+      const work = settings.kinds === undefined || chain === undefined
+        ? undefined : (chain[ownLinkPosition(chain)] ?? chain[0]);
+      const workBrief = work?.brief === GENERATED_WORK_BRIEF ? undefined : work?.brief;
+      const briefName = input.treeOf !== undefined ? input.brief : workBrief;
       const brief = briefName !== undefined
         ? { message: `${input.message}${BRIEF_SEPARATOR}${readFileSync(join(projectPath, ".operad", "brief", briefName), "utf8")}`, brief: `.operad/brief/${briefName}` }
         : composeBrief(projectPath, kind, input.message);

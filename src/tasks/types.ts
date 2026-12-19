@@ -114,6 +114,19 @@ export interface TaskFinding {
   readonly fix: string;
 }
 
+/** Where a task's chain stands. */
+export interface ChainRun {
+  /** The chain link that runs now or runs next; the chain's length once every link ran. */
+  readonly position: number;
+  /** How many automatic returns the chain counted since the last reply. */
+  readonly rounds: number;
+  /** The first of the task's messages the link at `position` is still to be given. */
+  readonly news: number;
+}
+
+/** One move of a chain: the task after it, from the task, the time and the limit of returns. */
+export type ChainMove = (task: Task, now: number, limit: number) => Task;
+
 /** A task with its rules, state, current step and revisions. */
 export interface Task {
   readonly id: string;
@@ -189,6 +202,11 @@ export interface Task {
    * review task, and a task opened before chains were stored.
    */
   readonly chain?: readonly ChainLink[] | undefined;
+  /**
+   * Internal: where the chain stands, on a task whose chain came from `kinds` or
+   * `then`. Absent on every other task, which keeps the fixed steps' own rules.
+   */
+  readonly chainRun?: ChainRun | undefined;
   /** The links this task has run, in the order they were opened. */
   readonly links?: readonly TaskLink[] | undefined;
   /** The model named when the task was opened, when it named one. */
@@ -256,7 +274,7 @@ export interface OpenTaskInput {
   readonly reviewSeries?: number | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
-  /** The first kind. Omit for the project's default. Only the generated default chain is accepted. */
+  /** The first kind. Omit for the project's default. */
   readonly kind?: string | undefined;
   readonly rules: TaskRuleInput;
 }
@@ -522,7 +540,9 @@ export interface Tasks {
   /** Moves a task waiting for acceptance into the review step while its review is open. */
   reviewStarted(id: string, reviewTaskId?: string): Task;
   agentLinkStarted(id: string, taskId: string, commit: string): Task;
-  agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string): Task;
+  agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string, work?: WorkResult): Task;
+  /** Stores one move of a chain in one write; `move` is a function of `chain-run.ts`. */
+  moveChain(id: string, cause: string, move: ChainMove): Task;
   closeLinkTasks(id: string, except?: string): void;
   /** Moves a reviewed task to pending with the one-line reason it waits with. */
   reviewWait(id: string, reason: string): Task;

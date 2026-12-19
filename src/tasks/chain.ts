@@ -341,8 +341,9 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 }
 
 /**
- * The chain stored when a project task opens. Only the default and read-only
- * agent links before one changing agent and the default tail are accepted.
+ * The chain stored when a project task opens: agent links in any order, the
+ * project's check and its automatic review. It starts with an agent link, so a
+ * reply always has a link to go to.
  */
 export function openingChain(
   settings: ProjectSettings,
@@ -361,18 +362,16 @@ export function openingChain(
     throw error;
   }
   if (chainEqual(expanded, generated)) return expanded;
-  const work = expanded.findIndex((link) => link.doer === "agent" && link.changes);
-  const prefix = expanded.slice(0, work);
-  const changing = expanded[work];
+  const isWork = (link: ChainLink): boolean =>
+    link.doer === "agent" && !link.reviews && link.commit === undefined;
+  const tail = generated.slice(1);
+  const first = expanded[0];
   if (
-    work < 1 ||
-    changing === undefined ||
-    changing.reviews ||
-    changing.commit !== undefined ||
-    !prefix.every((link) =>
-      link.doer === "agent" && !link.changes && !link.reviews && link.commit === undefined
-    ) ||
-    !chainEqual(expanded.slice(work + 1), generated.slice(1))
-  ) throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+    first === undefined ||
+    !isWork(first) ||
+    !expanded.every((link) => isWork(link) || tail.some((known) => chainEqual([link], [known])))
+  ) {
+    throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
+  }
   return expanded;
 }

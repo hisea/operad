@@ -1679,3 +1679,8 @@ merge.
 | 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
 | 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-wwxa-M1 | src/tasks/runner.ts | gave a second changing link's task read-only access | runs as a task of its own on the chain's branch, and its commits are the chain's |
+| 261219-wwxa-M2 | src/tasks/runner.ts | took the last link's lack of changes for the whole chain's | keeps the changes of the first link when the second changes nothing |
+| 261219-wwxa-M4 | src/tasks/chain-run.ts | never let the merge's check decide for a chain with no check | a chain with no check still merges only when the checks pass on the merged content |
+| 261219-wwxa-M5 | src/tasks/chain-run.ts | ran the check and review of a chain that changed nothing | a chain that changed nothing ends with its last link's message and no check |
+| 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |
