@@ -1673,3 +1673,4 @@ merge.
 | 261219-89vj-M20 | src/tasks/runner.ts | changed a task-service reply while forwarding it | a task-service reply is forwarded to the running link |
 | 261219-89vj-M21 | src/projects/projects.ts | ignored the work kind's queue | plan hands its result to work and the chain reaches review |
 | 261219-89vj-M22 | src/projects/projects.ts | ignored the work kind's brief | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M23 | src/tasks/link-check.ts | reported chain order before checking the open link's step | the link check > accepts a good record and names what is broken in a broken one |

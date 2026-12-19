@@ -79,13 +79,6 @@ export function linkProblem(task: Task): string | undefined {
       const problem = returnProblem(task, link.number);
       if (problem !== undefined) return problem;
     }
-    const chain = linkChainOf(task);
-    const position = chain.findIndex((item) => item.kind === link.kind);
-    for (const earlier of chain.slice(0, Math.max(position, 0))) {
-      const prior = links.find((item) => item.number < link.number && item.kind === earlier.kind &&
-        (item.state === "passed" || (item.reenteredAt?.length ?? 0) > 0));
-      if (prior === undefined) return `link ${link.id} opened before "${earlier.kind}" passed`;
-    }
   }
   const open = links.filter((link) => link.state === "open");
   if (open.length > 1) return `task ${task.id} has ${open.length} open links`;
@@ -118,6 +111,15 @@ export function linkProblem(task: Task): string | undefined {
     if (!separate && link.taskId !== undefined) return `link ${link.id} names another task`;
     if (step === "review" && (link.reviewTaskId === undefined || link.reviewTaskId.length === 0)) {
       return `review link ${link.id} does not name its review task`;
+    }
+  }
+  const chain = linkChainOf(task);
+  for (const link of links) {
+    const position = chain.findIndex((item) => item.kind === link.kind);
+    for (const earlier of chain.slice(0, Math.max(position, 0))) {
+      const prior = links.find((item) => item.number < link.number && item.kind === earlier.kind &&
+        (item.state === "passed" || (item.reenteredAt?.length ?? 0) > 0));
+      if (prior === undefined) return `link ${link.id} opened before "${earlier.kind}" passed`;
     }
   }
   return undefined;
