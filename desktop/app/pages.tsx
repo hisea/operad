@@ -39,6 +39,7 @@ export type Route =
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string; readonly from?: ChatOrigin; readonly risk?: RiskKind }
   | { readonly page: "terminal" }
+  | { readonly page: "settings" }
   | { readonly page: "server" };
 
 export interface PageProps {
