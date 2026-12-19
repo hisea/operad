@@ -50,6 +50,8 @@ interface World {
   /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
   readonly chatResponses: Map<string, () => StubResponse>;
   readonly streams: Map<string, StubResponse>;
+  /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
+  readonly chatStreams: Map<string, StubResponse>;
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
   readonly takes: Map<string, string>;
@@ -85,6 +87,7 @@ function world(): World {
     chats: new Map(),
     chatResponses: new Map(),
     streams: new Map(),
+    chatStreams: new Map(),
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
@@ -168,6 +171,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       w.lastEventIds.push(request.headers["last-event-id"] ?? "");
+      const streamed = w.chatStreams.get(id);
+      if (streamed !== undefined) return streamed;
       if (id === "chat-p1") {
         const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
         return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
@@ -1580,6 +1585,74 @@ test("a failed readTask shows the error while keeping the brief folded, and read
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
   expect(attempts).toBe(2);
+});
+
+test("an opened Brief stays open across live events and stays closed after it is folded", async () => {
+  const w = running();
+  const workingTask = task("t-live", "working", { title: "Fix the bug", step: "work" });
+  w.tasks = [workingTask];
+  w.chats.set("chat-t-live", {
+    id: "chat-t-live",
+    kind: "task",
+    owner: "t-live",
+    agent: "claude",
+    task: workingTask,
+    messages: [
+      {
+        id: "m1",
+        from: "person",
+        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
+        added: "Commit your changes before finishing.",
+        attachments: [],
+        time: 1_000_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-live", {
+    ...workingTask,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: ["Fix the bug"],
+    brief: ".operad/brief/work.md",
+    reports: [],
+  });
+  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveCall = { type: "item", item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
+  const laterCall = { type: "item", item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
+  w.chatStreams.set("chat-t-live", {
+    body: "",
+    open: true,
+    parts: [
+      {
+        delay: 1000,
+        body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: liveMessage })}\n\nid: 7\ndata: ${JSON.stringify(liveCall)}\n\n`,
+      },
+      {
+        delay: 1000,
+        body: `id: 8\ndata: ${JSON.stringify(laterCall)}\n\n`,
+      },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t-live");
+  await app.press("id:open:t-live");
+  await app.waitFor("id:brief:m1");
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.shows("id:brief-body:m1")).toBe(true);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1", { state: "gone" });
+  await app.waitFor("id:run:2:0 >> text:2 steps");
+  expect(app.shows("id:brief-body:m1")).toBe(false);
 });
 
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
