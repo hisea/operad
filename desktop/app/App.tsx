@@ -13,7 +13,7 @@ import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
-import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
+import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import { startMenuBar } from "./menubar";
@@ -246,9 +246,9 @@ function Sidebar() {
         return (
           <View class={`w-full flex-1 ${rail ? "items-center gap-[3px]" : "gap-px"}`}>
             {rail ? (
-              <View class="h-[52px]" />
+              <View class="h-[52px]" style={{ height: TITLE_BAR_HEIGHT }} />
             ) : (
-              <View class="h-[52px] flex-row items-center pl-1.5">
+              <View class="h-[52px] flex-row items-center pl-1.5" style={{ height: TITLE_BAR_HEIGHT }}>
                 <View class="flex-1" />
                 {toggleButton}
               </View>
@@ -420,7 +420,7 @@ function Main() {
 }
 
 mount(() => (
-  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os)} backdrop="sidebar">
+  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os, isSidebarClosed())} backdrop="sidebar">
     {Main}
   </Window>
 ));

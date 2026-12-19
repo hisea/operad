@@ -12,6 +12,12 @@ export const SIDEBAR_RAIL_WIDTH = 72;
 /** The hidden title bar's height, the sidebar's first row (52px). */
 export const TITLE_BAR_HEIGHT = 52;
 
+/** Left padding of the open sidebar (`pl-3` on the nav). */
+export const SIDEBAR_OPEN_PADDING_X = 12;
+
+/** Extra left padding of the open title row (`pl-1.5`). */
+export const TITLE_ROW_PADDING_X = 6;
+
 /**
  * AppKit's traffic lights: three 14px buttons, 23px from one left edge to
  * the next, so the group spans 60px from the close button's left edge to the
@@ -20,9 +26,6 @@ export const TITLE_BAR_HEIGHT = 52;
 export const TRAFFIC_LIGHT_HEIGHT = 14;
 export const TRAFFIC_LIGHTS_WIDTH = 60;
 
-/** The sheet's 8px top inset and 1px edge, then half of the 56px toolbar. */
-export const TOOLBAR_ROW_CENTRE = 8 + 1 + 56 / 2;
-
 export interface WindowTitleBarOptions {
   readonly style: "hidden";
   readonly height: number;
@@ -30,20 +33,34 @@ export interface WindowTitleBarOptions {
 }
 
 /**
- * The window's hidden title bar: 52px tall everywhere, with the centered
- * `controlsOffset` only on macOS. On Windows nsh reads an offset as an inset
- * from the top-right with as much room below the caption buttons, so Windows
- * keeps its own placement until an inset of its own is chosen.
+ * nsh's `controlsOffset` is the close button's top-left corner from the
+ * window's top-left. Vertical centre is the 52px title row that holds the
+ * sidebar toggle when open. Horizontal: the open nav's left padding plus the
+ * title row's, or the 60px group centred in the 72px rail when closed.
  */
-export function windowTitleBar(os: string): WindowTitleBarOptions {
+export function trafficLightsOffset(closed: boolean): { readonly x: number; readonly y: number } {
+  return {
+    x: closed
+      ? (SIDEBAR_RAIL_WIDTH - TRAFFIC_LIGHTS_WIDTH) / 2
+      : SIDEBAR_OPEN_PADDING_X + TITLE_ROW_PADDING_X,
+    y: TITLE_BAR_HEIGHT / 2 - TRAFFIC_LIGHT_HEIGHT / 2,
+  };
+}
+
+/**
+ * The window's hidden title bar: 52px tall everywhere, with the
+ * `controlsOffset` only on macOS. nsh applies a new offset when `titleBar`
+ * changes (`WindowRef.set` / the Window attribute). On Windows nsh reads an
+ * offset as an inset from the top-right with as much room below the caption
+ * buttons, so Windows keeps its own placement until an inset of its own is
+ * chosen.
+ */
+export function windowTitleBar(os: string, closed: boolean): WindowTitleBarOptions {
   const titleBar = { style: "hidden", height: TITLE_BAR_HEIGHT } as const;
   if (os !== "macos") return titleBar;
   return {
     ...titleBar,
-    controlsOffset: {
-      x: (SIDEBAR_RAIL_WIDTH - TRAFFIC_LIGHTS_WIDTH) / 2,
-      y: TOOLBAR_ROW_CENTRE - TRAFFIC_LIGHT_HEIGHT / 2,
-    },
+    controlsOffset: trafficLightsOffset(closed),
   };
 }
 
