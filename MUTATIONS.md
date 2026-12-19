@@ -1599,3 +1599,7 @@ merge.
 | 261218-57mw-M7 | src/projects/cleanup.ts | ignored an in-use tree | cleanup decision 4 |
 | 261218-57mw-M8 | src/projects/cleanup.ts | kept the branch after a merge | cleanup decision 0 |
 | 261218-57mw-M9 | src/projects/cleanup.ts | ignored a failed branch deletion | reports when a branch cannot be deleted |
+| 261218-57mw-M10 | src/projects/cleanup.ts | limited a pass to two tasks at a time | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M11 | src/projects/cleanup.ts | omitted pruning after the pass | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M12 | src/projects/cleanup.ts | omitted kept trees from the count | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M13 | src/projects/cleanup.ts | let a failed removal end the pass | continues the pass when a removal throws |
