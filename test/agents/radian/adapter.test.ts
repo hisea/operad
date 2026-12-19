@@ -17,6 +17,7 @@ import {
   manualClock,
   runSession,
   waitForFile,
+  waitForGone,
   waitForPid,
   waitUntil,
   type ManualClock,
@@ -494,8 +495,7 @@ describe("the radian adapter", () => {
     const { end } = await running;
     expect(end.reason).toBe("cancelled");
     expect(env.recordOf().cancelled).toBe(true);
-    await waitUntil(() => !alive(pid));
-    expect(alive(pid)).toBe(false);
+    await waitForGone(pid, 2_000);
   });
 
   test("a message during a run is steered and counted as taken", async () => {

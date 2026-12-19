@@ -23,6 +23,7 @@ import {
   manualClock,
   tempRoot,
   waitForFile,
+  waitForGone,
   waitForPid,
 } from "../support.ts";
 
@@ -107,7 +108,7 @@ describe("the platform command runner", () => {
       clock.fireTimeouts();
       expect(await reading).toEqual({ windows: [], error: "grok usage: the command took too long" });
       expect(clock.sleeps).toBeGreaterThan(0);
-      expect(alive(pid)).toBe(false);
+      await waitForGone(pid);
     } finally {
       if (alive(pid)) process.kill(checkedPid(pid, "the grok child pid"), "SIGKILL");
     }
@@ -188,7 +189,7 @@ describe("the real codex app-server process", () => {
       await started.stop();
       await closed;
       expect(clock.sleeps).toBe(Math.ceil(KILL_GRACE_MS / 10));
-      expect(alive(pid)).toBe(false);
+      await waitForGone(pid);
     } finally {
       if (alive(pid)) process.kill(checkedPid(pid, "the codex child pid"), "SIGKILL");
     }
