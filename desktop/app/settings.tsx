@@ -35,7 +35,7 @@ import { Button, Icon, Sheet, Toolbar } from "./ui";
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
   return (
-    <Scroll testID="settings-scroll" class="min-h-0 flex-1" contentClass="w-full px-10 pt-[22px] pb-8">
+    <Scroll testID="settings-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*32)]">
       <View testID="settings-column" class="w-full max-w-[680px] self-center">
         {props.children}
       </View>
@@ -45,7 +45,7 @@ function SectionColumn(props: { readonly children?: JSX.Element }) {
 
 function Heading(props: { readonly text: string }) {
   return (
-    <Text role="header" class="px-1 pt-1 pb-2 text-sm leading-[18px] font-semibold text-ink">
+    <Text role="header" class="px-[calc(var(--u)*4)] pt-[calc(var(--u)*4)] pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink">
       {props.text}
     </Text>
   );
@@ -65,12 +65,12 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
       accessibilityState={{ checked: on }}
       accessibilityLabel={swatch.name}
       onPress={() => chooseTheme(scheme, swatch.id)}
-      class="w-24 items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-now"
+      class="w-24 items-center gap-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <View
         testID={`swatch-box:${scheme}:${swatch.id}`}
         style={{ backgroundColor: swatch.sheet, boxShadow: ring }}
-        class="h-[52px] w-full flex-row items-end gap-1 rounded-(--radius-8) p-2"
+        class="h-[52px] w-full flex-row items-end gap-[calc(var(--u)*4)] rounded-(--radius-8) p-[calc(var(--u)*8)]"
       >
         <View style={{ backgroundColor: swatch.ink }} class="h-1 w-[18px] rounded-(--radius-2)" />
         <View style={{ backgroundColor: swatch.step }} class="h-1 w-[18px] rounded-(--radius-2)" />
@@ -83,13 +83,13 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
 /** A row of swatches for one appearance of the system, and why the chosen theme is not used when it is not. */
 function ThemeRow(props: { readonly scheme: "light" | "dark"; readonly label: string; readonly first: boolean }) {
   return (
-    <View role="radiogroup" accessibilityLabel={props.label} testID={`theme-row:${props.scheme}`} class={`py-3.5 ${props.first ? "" : "border-t border-ink/9"}`}>
-      <Text class="mb-3 text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+    <View role="radiogroup" accessibilityLabel={props.label} testID={`theme-row:${props.scheme}`} class={`py-[calc(var(--u)*14)] ${props.first ? "" : "border-t border-ink/9"}`}>
+      <Text class="mb-[calc(var(--u)*12)] text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
       {() => {
         const row = themeRow(props.scheme);
         return (
-          <View class="gap-2">
-            <View class="flex-row flex-wrap gap-3">
+          <View class="gap-[calc(var(--u)*8)]">
+            <View class="flex-row flex-wrap gap-[calc(var(--u)*12)]">
               {themeSwatches().map((swatch) => (
                 <SwatchButton swatch={swatch} scheme={props.scheme} on={swatch.id === row.shown} />
               ))}
@@ -110,7 +110,7 @@ function ThemeSection() {
   return (
     <View testID="section:theme">
       <Heading text={WORDS.theme} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4">
+      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)]">
         <ThemeRow scheme="light" label={WORDS.whenSystemLight} first />
         <ThemeRow scheme="dark" label={WORDS.whenSystemDark} first={false} />
       </View>
@@ -136,7 +136,7 @@ function LanguageSection() {
         accessibilityLabel={WORDS.language}
         testID="language-rows"
         style={{ boxShadow: shadow("lift") }}
-        class="rounded-(--radius-16) bg-lift px-4 py-0.5"
+        class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]"
       >
         {() =>
           LANGUAGE_ROWS.map((choice, at) => {
@@ -148,7 +148,7 @@ function LanguageSection() {
             accessibilityState={{ checked: on }}
             accessibilityLabel={languageName(choice)}
             onPress={() => void chooseLanguage(choice)}
-            class={`min-h-11 w-full flex-row items-center gap-3 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
+            class={`min-h-11 w-full flex-row items-center gap-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
           >
             <Text class="flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{languageName(choice)}</Text>
             {on ? <Icon name="check" color={token("now")} /> : null}
@@ -179,7 +179,7 @@ function PickerPill(props: { readonly testID: string; readonly value: string; re
     <BaseButton
       testID={props.testID}
       style={{ boxShadow: shadow("lift") }}
-      class={`${props.width} h-(--size-control) shrink-0 flex-row items-center gap-2 rounded-full bg-lift pr-2.5 pl-3.5 focus-visible:ring-2 focus-visible:ring-now`}
+      class={`${props.width} h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now`}
     >
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
       <Icon name="down" color={token("weak")} size={14} />
@@ -210,9 +210,9 @@ function Picker(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-lift p-1"
+      popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
       popupStyle={{ boxShadow: shadow("lift") }}
-      itemClass="h-8 rounded-(--radius-8) px-3 text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
+      itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
       trigger={<PickerPill testID={props.testID} value={shown()} width={props.width} />}
     />
   );
@@ -241,7 +241,7 @@ function StepButton(props: { readonly part: FontPart; readonly direction: -1 | 1
 /** Smaller, the size, Larger: a stepper in a well. */
 function SizeStepper(props: { readonly part: FontPart }) {
   return (
-    <View role="group" accessibilityLabel={WORDS.size} class="flex-row items-center gap-0.5 rounded-full bg-well p-0.5">
+    <View role="group" accessibilityLabel={WORDS.size} class="flex-row items-center gap-[calc(var(--u)*2)] rounded-full bg-well p-[calc(var(--u)*2)]">
       <StepButton part={props.part} direction={-1} />
       <View testID={`size:${props.part}`} class="w-7">
         <Text class="text-center text-(length:--fs-ui-13) font-medium tabular-nums text-ink">{`${appliedFonts().size[props.part]}`}</Text>
@@ -257,7 +257,7 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
   const themeFamily = (): string => firstFamily(currentTheme().font[part === "interface" ? "sans" : part === "reading" ? "read" : "mono"]);
   const weightOf = (): FontWeight => (part === "interface" ? 400 : (appliedFonts().weight[part] ?? 400));
   return (
-    <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row items-center gap-3 ${props.first ? "" : "border-t border-ink/9"}`}>
+    <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] ${props.first ? "" : "border-t border-ink/9"}`}>
       <View class="min-w-0 flex-1">
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{words.name()}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.hint()}</Text>
@@ -299,7 +299,7 @@ function ScaleChoice(props: { readonly scale: Scale }) {
       accessibilityLabel={`${scale}%`}
       onPress={() => chooseScale(scale)}
       style={on() ? { boxShadow: shadow("lift") } : undefined}
-      class={`h-7 items-center justify-center rounded-full px-3 focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-lift" : ""}`}
+      class={`h-7 items-center justify-center rounded-full px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-lift" : ""}`}
     >
       <Text class={`text-(length:--fs-ui-13) font-medium tabular-nums ${on() ? "text-ink" : "text-weak"}`}>{`${scale}%`}</Text>
     </BaseButton>
@@ -309,12 +309,12 @@ function ScaleChoice(props: { readonly scale: Scale }) {
 /** The scale's four choices, as the radios of one group. */
 function ScaleRow() {
   return (
-    <View class="min-h-[60px] flex-row items-center gap-3">
+    <View class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)]">
       <View class="min-w-0 flex-1">
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.interfaceScale}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.textAndSpacing}</Text>
       </View>
-      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="flex-row gap-0.5 rounded-full bg-well p-[3px]">
+      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="flex-row gap-[calc(var(--u)*2)] rounded-full bg-well p-[calc(var(--u)*3)]">
         {SCALES.map((scale) => (
           <ScaleChoice scale={scale} />
         ))}
@@ -328,23 +328,23 @@ function FontsSection() {
   return (
     <View testID="section:fonts">
       <Heading text={WORDS.fonts} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4 py-0.5">
+      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         {FONT_PARTS.map((part, at) => (
           <FontRow part={part} first={at === 0} />
         ))}
       </View>
-      <View class="mx-1 mt-3.5 flex-row">
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*14)] flex-row">
         <Button label={WORDS.useThemeFonts} kind="gho" testID="use-theme-fonts" onPress={useThemeFonts} />
       </View>
-      <View class="pt-[26px]">
+      <View class="pt-[calc(var(--u)*26)]">
         <Heading text={WORDS.interfaceScale} />
-        <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4 py-0.5">
+        <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
           <ScaleRow />
         </View>
       </View>
-      <View class="pt-[26px]">
+      <View class="pt-[calc(var(--u)*26)]">
         <Heading text={WORDS.sample} />
-        <View testID="sample" class="rounded-(--radius-16) bg-well px-[18px] py-4">
+        <View testID="sample" class="rounded-(--radius-16) bg-well px-[calc(var(--u)*18)] py-[calc(var(--u)*16)]">
           <Text
             testID="sample-reading"
             style={{ ...readStyle(), fontFamily: appliedFonts().read }}
@@ -352,7 +352,7 @@ function FontsSection() {
           >
             {SAMPLE_READING}
           </Text>
-          <Text testID="sample-code" style={{ ...codeStyle(), fontFamily: appliedFonts().mono }} class="mt-2 text-(length:--fs-code-12) text-mid">
+          <Text testID="sample-code" style={{ ...codeStyle(), fontFamily: appliedFonts().mono }} class="mt-[calc(var(--u)*8)] text-(length:--fs-code-12) text-mid">
             {SAMPLE_CODE}
           </Text>
         </View>
@@ -372,7 +372,7 @@ function SectionList(props: { readonly chosen: () => Section | undefined; readon
       testID="settings-list"
       role="navigation"
       accessibilityLabel={WORDS.settings}
-      class={`gap-0.5 pt-[18px] pr-2.5 pl-3.5 ${isNarrow() ? "flex-1" : "w-[200px] shrink-0 border-r border-edge"}`}
+      class={`gap-[calc(var(--u)*2)] pt-[calc(var(--u)*18)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] ${isNarrow() ? "flex-1" : "w-[200px] shrink-0 border-r border-edge"}`}
     >
       {SECTIONS.map((section) => {
         const on = props.chosen() === section;
@@ -382,7 +382,7 @@ function SectionList(props: { readonly chosen: () => Section | undefined; readon
             selected={on}
             onPress={() => props.onChoose(section)}
             style={on ? { boxShadow: shadow("lift") } : undefined}
-            class={`h-[34px] justify-center rounded-(--radius-10) px-3 focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
+            class={`h-[34px] justify-center rounded-(--radius-10) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
           >
             <Text class={`text-sm ${on ? "font-medium text-ink" : "text-mid"}`}>{SECTION_WORDS[section]}</Text>
           </BaseButton>

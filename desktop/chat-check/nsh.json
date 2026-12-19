@@ -48,6 +48,7 @@
         "pri": "#1a1a1eff",
         "onpri": "#ffffffff",
         "now": "#35569eff",
+        "past": "#7e7e88ff",
         "step": "#35569eff",
         "tint": "#edf1faff",
         "err": "#c3242cff",
@@ -138,6 +139,7 @@
         "shadow-lift": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)",
         "shadow-pri": "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
         "shadow-soft": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04),0 6px 20px rgba(20,20,30,.05)",
+        "shadow-pop": "0 0 0 1px rgba(20,20,30,.07),0 12px 32px rgba(20,20,30,.14)",
         "radius": "8px",
         "fs-read-13": "13px",
         "fs-code-12": "12px",
@@ -148,7 +150,8 @@
         "fs-ui-15": "15px",
         "text-xs": "12px",
         "text-sm": "14px",
-        "text-base": "16px"
+        "text-base": "16px",
+        "u": "1px"
       },
       "dark": {
         "ground": "#09090bff",
@@ -163,6 +166,7 @@
         "pri": "#ededf0ff",
         "onpri": "#141417ff",
         "now": "#8faef0ff",
+        "past": "#85858fff",
         "step": "#8faef0ff",
         "tint": "#202a45ff",
         "err": "#f58086ff",
@@ -253,6 +257,7 @@
         "shadow-lift": "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5)",
         "shadow-pri": "inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.4)",
         "shadow-soft": "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5),0 6px 20px rgba(20,20,30,.05)",
+        "shadow-pop": "0 0 0 1px rgba(255,255,255,.08),0 12px 32px rgba(0,0,0,.5)",
         "radius": "8px",
         "fs-read-13": "13px",
         "fs-code-12": "12px",
@@ -263,7 +268,8 @@
         "fs-ui-15": "15px",
         "text-xs": "12px",
         "text-sm": "14px",
-        "text-base": "16px"
+        "text-base": "16px",
+        "u": "1px"
       }
     }
   }

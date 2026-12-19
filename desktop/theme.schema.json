@@ -202,7 +202,7 @@
               "type": "object"
             }
           },
-          "description": "Titles, body text, finished steps. Reads on ground, sheet, fill, hov, tint and errbg."
+          "description": "Titles and body text. Reads on ground, sheet, fill, hov, tint and errbg."
         },
         "mid": {
           "type": "object",
@@ -313,6 +313,28 @@
             }
           },
           "description": "What is selected or focused: the chosen option, the focus ring, links, code keywords. Reads on ground, sheet, fill and tint."
+        },
+        "past": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/color"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "Finished steps. A bar color, 3:1 or better on the surfaces their bars stand on, not a text color. In both paper themes it is ink."
         },
         "step": {
           "type": "object",
@@ -1729,6 +1751,28 @@
             }
           },
           "description": "The larger soft shadow of the message field and the question card, and nowhere else: the lift shadow and a 6px 20px layer, as the boards draw them."
+        },
+        "pop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/shadow"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "Menus, popovers and dialogs only."
         }
       },
       "description": "The raised look's shadows."

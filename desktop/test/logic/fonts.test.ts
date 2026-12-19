@@ -287,6 +287,14 @@ describe("tokens", () => {
     expect(textScale(125)).toBe(1.25);
   });
 
+  test("the pixel the views' gaps and paddings are written in is 1px, and the scale multiplies it", () => {
+    const light = loadThemes(builtInThemes(), new Map()).themes.get("light");
+    expect(light === undefined ? undefined : nshTokens(light).u).toBe("1px");
+    expect(scaleTokens({ u: "1px" }, 100)).toEqual({ u: "1px" });
+    expect(scaleTokens({ u: "1px" }, 125)).toEqual({ u: "1.25px" });
+    expect(scaleTokens({ u: "1px" }, 90)).toEqual({ u: "0.9px" });
+  });
+
   test("a size is chosen into its limits", () => {
     expect(chooseSize({}, "code", 99)).toEqual({ code: { size: SIZE_LIMITS.code.max } });
     expect(chooseSize({ code: { family: "serif" } }, "code", 14)).toEqual({ code: { family: "serif", size: 14 } });

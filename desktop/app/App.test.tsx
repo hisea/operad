@@ -60,6 +60,8 @@ interface World {
   done: (body: string) => StubResponse;
   /** Optional custom StubResponse handler for `POST /v1/chats/<id>/messages`. */
   sendMessage?: (chatId: string, body: string) => StubResponse;
+  /** Whether the server refuses an answer to a question. */
+  refuseAnswer: boolean;
   readonly sentDone: string[];
   readonly sentClose: string[];
   /** What the person answers when asked about this computer's server, and how often they were asked. */
@@ -91,6 +93,7 @@ function world(): World {
     chatResponses: new Map(),
     streams: new Map(),
     chatStreams: new Map(),
+    refuseAnswer: false,
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
     done: () => ({ body: task("t1", "done") }),
@@ -240,6 +243,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`POST ${origin}/v1/chats/*/questions/*/answer`]: guard((request) => {
       const parts = request.url.split("/");
       w.answers.push(request.body ?? "");
+      if (w.refuseAnswer) return { status: 409, body: { message: "The question is closed." } };
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
@@ -263,6 +267,7 @@ async function openApp(
     readonly platform?: "macos" | "linux" | "windows";
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
+    readonly reducedMotion?: boolean;
   } = {},
 ) {
   const app = await open("./App.tsx", {
@@ -271,6 +276,7 @@ async function openApp(
     width: options.width ?? 1280,
     height: 800,
     colorScheme: options.colorScheme ?? "light",
+    ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
@@ -4094,8 +4100,9 @@ test("fonts: the terminal draws in the Code font and size, and its columns and r
   expect(small.cols).toBeGreaterThan(plain.cols);
   // The interface scale grows the terminal's text once, with the rest of the text: a quarter more is a fifth fewer cells.
   const scaled = await terminalCells({ scale: 125 });
-  expect(Math.abs(scaled.cols - plain.cols / 1.25)).toBeLessThanOrEqual(1);
-  expect(Math.abs(scaled.rows - plain.rows / 1.25)).toBeLessThanOrEqual(1);
+  // The cells also lose the room the scaled paddings around the screen take: 2 at most.
+  expect(Math.abs(scaled.cols - plain.cols / 1.25)).toBeLessThanOrEqual(2);
+  expect(Math.abs(scaled.rows - plain.rows / 1.25)).toBeLessThanOrEqual(2);
   // Another part's choice leaves it alone.
   expect(await terminalCells({ fonts: { reading: { size: 20 }, interface: { size: 16 } } })).toEqual(plain);
 });
@@ -4146,4 +4153,231 @@ test("radios say checked: a language row, a swatch and a scale are radios, as th
   await app.press("id:section:fonts:item");
   await app.waitFor("id:scale:100");
   expect(app.accessibility("id:scale:100")).toMatchObject({ role: "radio", selected: false, checked: "true" });
+});
+
+const PAST_HEX = { light: "#7e7e88ff", dark: "#85858fff", paper: "#2b2722ff", "paper-dark": "#e8e0d4ff" } as const;
+const STEP_HEX = { light: "#35569eff", dark: "#8faef0ff", paper: "#aa7520ff", "paper-dark": "#e3b34fff" } as const;
+
+for (const theme of FOUR) {
+  test(`${theme.id}: finished bars are past, and a done task is four past bars`, async () => {
+    const w = themed(theme.choice);
+    w.tasks = [task("w1", "working", { title: "Working one", step: "work" }), task("d1", "done", { title: "Done one" })];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:group:working");
+    expect(app.count("id:bar:done")).toBe(1);
+    expect(app.viewStyle("id:bar:done")?.backgroundColor).toBe(PAST_HEX[theme.id]);
+    expect(app.viewStyle("id:bar:now")?.backgroundColor).toBe(STEP_HEX[theme.id]);
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:d1");
+    expect(app.count("id:task:d1 >> id:bar:done")).toBe(4);
+  });
+}
+
+test("ten pulsing rows run their pulse natively without view commits, and reduced motion draws them still", async () => {
+  const tasks = Array.from({ length: 10 }, (_, index) => task(`p${index + 1}`, "working", { title: `Working ${index + 1}`, step: "work" }));
+  const w = running();
+  w.tasks = tasks;
+  const app = await openApp(w, { time: 0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:p10");
+  expect(app.count("id:bar:now")).toBe(10);
+  const before = app.workCounts();
+  await app.clock?.runFor(1600);
+  const after = app.workCounts();
+  expect(after.commits).toBe(before.commits);
+  expect(after.ops).toBe(before.ops);
+  expect(app.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
+
+  const calmWorld = running();
+  calmWorld.tasks = tasks;
+  const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
+  await calm.press("id:nav:tasks");
+  await calm.waitFor("id:task:p10");
+  const calmBefore = calm.workCounts();
+  await calm.clock?.runFor(1600);
+  const calmAfter = calm.workCounts();
+  expect(calmAfter.commits).toBe(calmBefore.commits);
+  expect(calm.viewStyle("id:task:p1 >> id:bar:now")?.opacity).toBe(1);
+});
+
+const ASKING_PAGES = [
+  { name: "Tasks", nav: "id:nav:tasks", row: "id:task:t2" },
+  { name: "the project list", nav: "id:nav:project:p1", row: "id:row:t2" },
+  { name: "the bot list", nav: "id:nav:bot:b1", row: "id:row:t2" },
+] as const;
+
+for (const page of ASKING_PAGES) {
+  test(`a working task with an open question stands still on ${page.name}, and moves again once it is answered`, async () => {
+    const w = running();
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+    w.tasks = [asked];
+    w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+    const app = await openApp(w);
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    // The steps' busy state is the pulse: false while the question waits, true once answered.
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(false);
+
+    await app.press("id:nav:inbox");
+    await app.waitFor("id:question-card:q1");
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(true);
+  });
+}
+
+for (const page of ASKING_PAGES) {
+  test(`a question answered in the task's chat leaves the held inbox at once: ${page.name} and the bar move without another read`, async () => {
+    const w = running();
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+    w.tasks = [asked];
+    w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+    w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+    let reads = 0;
+    w.inboxResponse = () => {
+      reads += 1;
+      return { body: { items: w.inbox } };
+    };
+    const app = await openApp(w);
+    await app.waitUntil(() => w.trays.at(-1) === "1");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t2");
+    await app.press("id:open:t2");
+    await app.waitFor("id:question-card:q1");
+    const readsBefore = reads;
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+    await app.waitUntil(() => w.trays.at(-1) === "");
+    await app.press(page.nav);
+    await app.waitFor(page.row);
+    expect(app.accessibility("id:steps:t2")?.busy).toBe(true);
+    expect(reads).toBe(readsBefore);
+  });
+}
+
+function askedWorld() {
+  const w = running();
+  const asked = task("t2", "working", { title: "Keep going", step: "work" });
+  const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+  w.tasks = [asked];
+  w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
+  w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+  return w;
+}
+
+test("a question that ends in an opened chat leaves the held inbox at once", async () => {
+  const w = askedWorld();
+  w.chatStreams.set("chat-t2", {
+    body: "",
+    open: true,
+    parts: [{ delay: 1000, body: `id: 2\ndata: ${JSON.stringify({ type: "question-end", question: "q1", reason: "closed" })}\n\n` }],
+  });
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+  await app.clock?.runFor(1000);
+  await app.waitFor("id:question-card:q1", { state: "gone" });
+  await app.waitUntil(() => w.trays.at(-1) === "");
+});
+
+test("a refused answer keeps the question in the held inbox", async () => {
+  const w = askedWorld();
+  w.refuseAnswer = true;
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitFor("id:question-card:q1");
+  expect(w.trays.at(-1)).toBe("1");
+});
+
+// The gaps and paddings the views write as `calc(var(--u)*N)`, measured in the task list, in a chat and on the settings page at a scale.
+async function spacing(scale: number) {
+  const file = JSON.stringify({ askedService: true, unknown: [1], scale });
+  const list = rowsWorld();
+  list.files.set(SETTINGS, file);
+  const tasks = await openApp(list);
+  await tasks.waitFor("id:row:task:t4");
+  const first = tasks.layout("id:row:task:t1");
+  const title = tasks.layout("id:row:task:t1 >> text:No text");
+  const second = tasks.layout("id:row:question:chat-t2:q1");
+
+  const w = running();
+  openedTask(w);
+  w.files.set(SETTINGS, file);
+  const chat = w.chats.get("chat-t-one") as { messages: unknown[] };
+  chat.messages.push(
+    { id: "m2", from: "person", text: "Ship it", attachments: [], time: 1_100_000 },
+    { id: "m3", from: "person", text: "Now", attachments: [{ name: "plan.md" }], time: 1_200_000 },
+  );
+  const opened = await openApp(w);
+  await opened.press("id:nav:tasks");
+  await opened.press("id:open:t-one");
+  await opened.waitFor("id:message:m3");
+  const m2 = opened.layout("id:message:m2");
+  const m2text = opened.layout("id:message:m2 >> text:Ship it");
+  const m3 = opened.layout("id:message:m3");
+  const column = opened.layout("id:message:m1")?.width;
+
+  const settings = await openFonts(fontsFile({ scale }));
+  const row = settings.layout("id:font-row:interface");
+  return {
+    listGap: (second?.y ?? 0) - (first?.y ?? 0) - (first?.height ?? 0),
+    listPadding: (title?.x ?? 0) - (first?.x ?? 0),
+    chatGap: (m3?.y ?? 0) - (m2?.y ?? 0) - (m2?.height ?? 0),
+    chatPadding: (m2text?.x ?? 0) - (m2?.x ?? 0),
+    pagePadding: (680 - (row?.width ?? 0)) / 2,
+    column,
+  };
+}
+
+const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 1;
+
+test("scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale", async () => {
+  const plain = await spacing(100);
+  expect(plain).toEqual({ listGap: 10, listPadding: 12, chatGap: 24, chatPadding: 16, pagePadding: 16, column: 760 });
+  for (const scale of [125, 90]) {
+    const scaled = await spacing(scale);
+    for (const name of ["listGap", "listPadding", "chatGap", "chatPadding", "pagePadding"] as const) {
+      expect(near(scaled[name], (plain[name] * scale) / 100)).toBe(true);
+    }
+    // The opened task's column is 760 whatever the scale.
+    expect(scaled.column).toBe(760);
+  }
+});
+
+test("scale: a text of two lines or more is as tall as its lines at 125 percent, and none is cut", async () => {
+  const long = "The release plan changes the order of the checks, the reviewers and the notes, so read it twice before you say yes to it.";
+  const heightAt = async (scale: number) => {
+    const w = running();
+    openedTask(w);
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
+    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "person", text: long, attachments: [], time: 1_100_000 });
+    const app = await openApp(w, { width: 1000 });
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-one");
+    await app.waitFor("id:message:m2");
+    const text = app.layout(`id:message:m2 >> text:${long}`);
+    expect(text?.clipped).toBe(false);
+    return text?.height ?? 0;
+  };
+  const plain = await heightAt(100);
+  const big = await heightAt(125);
+  expect(plain).toBeGreaterThanOrEqual(2 * 18);
+  expect(big).toBeGreaterThanOrEqual(plain * 1.25 - 2);
+  expect(big).toBeLessThanOrEqual(plain * 1.25 * 1.5);
 });

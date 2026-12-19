@@ -44,6 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
+import { messageOf } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import {
   REAL_TEST_COMMAND,
@@ -545,7 +546,7 @@ export class RunProcessGuard {
   }
 }
 
-function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
+export function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
   if (found.length === 0) return false;
   for (const one of found) {
     const where = one.testFile === undefined ? "" : ` in ${one.testFile}`;
@@ -632,6 +633,42 @@ export interface ServerSuiteOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
   readonly folderGone?: boolean | undefined;
+  /**
+   * True when the suite failed only by tests it names: every failed step
+   * printed a `(fail) ...` line, and nothing was left behind. Anything else
+   * (a step that died, leftover files or processes) is not a failed test.
+   */
+  readonly testsOnly?: boolean | undefined;
+}
+
+/**
+ * The line `bun test` prints for a failed test. It is the form the server's
+ * `checks[].failed.match` in `.operad/project.json` finds, so it is the form
+ * this script prints for a failure that is not a test (see `failureMarker`).
+ */
+export const FAILED_TEST_LINE = /^\(fail\) (.+?) \[[0-9.]+m?s\]$/m;
+
+/**
+ * The line this script prints when something other than a test failed: a
+ * command, files or processes left behind, or a step that died without naming
+ * a test. It has the form of a failed test line, with the command as its name,
+ * so the server finds it, runs `rerun-test.ts` for that name, and the rerun
+ * finds no test of that name and fails. Without it a failure that names no
+ * test would leave the server nothing to rerun, or nothing but unsteady tests
+ * to rerun, and the check could pass over the real failure.
+ */
+export function failureMarker(name: string): string {
+  return `(fail) ${name.replace(/\s+/g, " ")} [0.00ms]`;
+}
+
+/**
+ * Prints the marker on a line of its own. A command inherits this process's
+ * output and may end without a newline, and the server's pattern only finds a
+ * line that starts with `(fail)`, so an empty line first ends any open one.
+ */
+export function logMarker(log: (line: string) => void, name: string): void {
+  log("");
+  log(failureMarker(name));
 }
 
 export type TestStepName = "light" | "heavy" | "serial";
@@ -761,7 +798,7 @@ async function spawnTestStep(
   };
 }
 
-function removeScratch(path: string): void {
+export function removeScratch(path: string): void {
   try {
     rmSync(path, { recursive: true, force: true });
   } catch {
@@ -774,7 +811,7 @@ function removeScratch(path: string): void {
   }
 }
 
-function leftoverEntries(
+export function leftoverEntries(
   scratch: string,
   testsRoot: string,
 ): {
@@ -857,6 +894,8 @@ export interface RunTestsOutcome {
   readonly exitCode: number;
   readonly tests: readonly TestTime[];
   readonly folderGone?: boolean | undefined;
+  /** See `ServerSuiteOutcome.testsOnly`. */
+  readonly testsOnly?: boolean | undefined;
 }
 
 /**
@@ -926,9 +965,13 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     ]);
     const tests: TestTime[] = [];
     let exitCode = 0;
+    let everyFailureNamed = true;
     const show = (outcome: TestStepOutcome | undefined): void => {
       if (outcome === undefined) return;
       if (outcome.exitCode !== 0 && exitCode === 0) exitCode = outcome.exitCode;
+      if (outcome.exitCode !== 0 && !FAILED_TEST_LINE.test(outcome.output)) {
+        everyFailureNamed = false;
+      }
       if (outcome.junitXml !== undefined) tests.push(...parseJunit(outcome.junitXml));
       if (outcome.output.length > 0) {
         write(outcome.output);
@@ -955,10 +998,12 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       for (const line of leftovers.lines) writeError(`${line}\n`);
       exitCode = 70;
     }
+    let clean = leftovers.total === 0;
     if (reportLeftovers(await guard.findLeftovers(), (line) => writeError(`${line}\n`))) {
       exitCode = LEFTOVER_PROCESS_EXIT;
+      clean = false;
     }
-    return { exitCode, tests };
+    return { exitCode, tests, testsOnly: everyFailureNamed && clean };
   } finally {
     removeScratch(reports);
     removeScratch(scratch);
@@ -973,11 +1018,13 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
 export async function runServerSuite(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
+  output: Pick<RunTestsOptions, "write" | "writeError"> = {},
 ): Promise<ServerSuiteOutcome> {
-  const outcome = await runTests({ cwd, env });
+  const outcome = await runTests({ cwd, env, ...output });
   return {
     exitCode: outcome.exitCode,
     tests: outcome.tests,
+    testsOnly: outcome.testsOnly === true,
     ...(outcome.folderGone === true ? { folderGone: true } : {}),
   };
 }
@@ -993,6 +1040,8 @@ export interface RunOptions {
   readonly git?: GitRunner | undefined;
   readonly run?: CommandRunner | undefined;
   readonly serverSuite?: ServerSuiteRunner | undefined;
+  /** Replaces the search for processes this run left alive. */
+  readonly findLeftovers?: (() => Promise<readonly LeftoverProcess[]>) | undefined;
   readonly phoneNshExists?: boolean | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
@@ -1025,42 +1074,77 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   const commandsRun: string[] = [];
   let serverTests: readonly TestTime[] | undefined;
   let failedCommand: string | undefined;
+  // The first thing that failed and is not a failed test of the server suite.
+  // The one marker at the end names it (see `failureMarker`).
+  let otherFailure: string | undefined;
+  let folderLost = false;
   let exitCode = 0;
   let folderReported = false;
   const reportFolder = (problem: string): void => { if (!folderReported) log(`check: ${problem}`); };
   for (const planned of plan.commands) {
-    const stop = (): void => { exitCode = 2; failedCommand = planned.command; };
+    const stop = (): void => {
+      if (exitCode === 0) exitCode = 2;
+      failedCommand = failedCommand ?? planned.command;
+      folderLost = true;
+    };
     if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     log(`check: $ ${planned.command}`);
     commandsRun.push(planned.command);
     let code: number;
+    let testsOnly = false;
     try {
       if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
         const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
         serverTests = suite.tests;
         code = suite.exitCode;
+        testsOnly = suite.testsOnly === true && suite.folderGone !== true;
         if (suite.folderGone === true) folderReported = true;
       } else {
         code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
     } catch (error) {
-      if (workingFolderProblem(options.cwd) === undefined) throw error;
-      stop();
+      if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
+      // A command that throws is a failure that names no test; its text stays in the log.
+      log(`check: ${planned.command} threw: ${messageOf(error)}`);
+      if (exitCode === 0) exitCode = 1;
+      failedCommand = failedCommand ?? planned.command;
+      otherFailure = otherFailure ?? planned.command;
       break;
     }
     if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     if (code !== 0) {
-      exitCode = code;
-      failedCommand = planned.command;
+      if (exitCode === 0) exitCode = code;
+      failedCommand = failedCommand ?? planned.command;
       log(`check: failed: ${planned.command} (exit ${code})`);
+      // A suite that failed by named tests does not stop the check: the
+      // desktop and phone checks still run, and the server reruns each test.
+      if (planned.command === SERVER_COMMAND && testsOnly) continue;
+      otherFailure = otherFailure ?? planned.command;
       break;
     }
   }
-  if (folderGone(options.cwd, reportFolder)) exitCode = 2;
-  else if (reportLeftovers(await guard.findLeftovers(), log)) {
-    exitCode = LEFTOVER_PROCESS_EXIT;
-    failedCommand = failedCommand ?? "processes started by this run";
+  // A folder that is gone prints no marker: its one line stays the last, and
+  // the server's rerun runs in that folder too, so it cannot pass.
+  if (folderGone(options.cwd, reportFolder)) {
+    exitCode = 2;
+    folderLost = true;
+  } else {
+    try {
+      if (reportLeftovers(await (options.findLeftovers ?? (() => guard.findLeftovers()))(), log)) {
+        exitCode = LEFTOVER_PROCESS_EXIT;
+        failedCommand = failedCommand ?? "processes started by this run";
+        otherFailure = otherFailure ?? "processes started by this run";
+      }
+    } catch (error) {
+      log(`check: the search for processes left by this run threw: ${messageOf(error)}`);
+      if (exitCode === 0) exitCode = 1;
+      failedCommand = failedCommand ?? "processes started by this run";
+      otherFailure = otherFailure ?? "processes started by this run";
+    }
   }
+  // The one place a failure that is not a test leaves its marker: every end of
+  // this function that is not a pass and not a lost folder comes through here.
+  if (otherFailure !== undefined && !folderLost) logMarker(log, otherFailure);
   const totalMs = performance.now() - started;
   if (serverTests !== undefined) {
     for (const line of formatSlowestTests(serverTests)) log(line);

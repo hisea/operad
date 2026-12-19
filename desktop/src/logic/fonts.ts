@@ -286,7 +286,7 @@ export function fontTokens(applied: AppliedFonts): Record<string, string | numbe
 }
 
 /** The tokens the interface scale multiplies: controls, steps, rows, radii and spaces. The window's frame (title bar, sidebar, toolbar) and its columns keep their size. */
-const SCALED = /^(size-(control|control-sm|control-input|table-row|step-w|step-h)|radius-\d+|radius|space-\d+)$/;
+const SCALED = /^(size-(control|control-sm|control-input|table-row|step-w|step-h)|radius-\d+|radius|space-\d+|u)$/;
 
 /** `tokens` with the sizes the scale multiplies multiplied by `scale` percent. */
 export function scaleTokens(tokens: Record<string, string | number>, scale: Scale): Record<string, string | number> {

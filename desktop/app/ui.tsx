@@ -9,9 +9,11 @@ import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
-import { stepBars, type Bar } from "../src/logic/steps";
+import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { codeStyle } from "./typeface";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
@@ -59,7 +61,7 @@ export function Button(props: {
   readonly disabled?: boolean;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-[11px]" : "h-(--size-control) px-3.5";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
   return (
     <BaseButton
       testID={props.testID}
@@ -102,12 +104,20 @@ export function IconButton(props: {
   );
 }
 
-const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-ink", now: "bg-step", todo: "bg-faint" };
+const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };
 
-/** The four step bars; a failed step is broken in two, and the state is said beside it for a screen reader. */
-export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult }) {
+/** The four step bars; a failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
+export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
+  const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });
+  const pulse = pulseOpacity(pulsing);
   return (
-    <View role="image" accessibilityLabel={STATE_WORDS[props.task.state]} testID={`steps:${props.task.id}`} class="shrink-0 flex-row gap-[3px]">
+    <View
+      role="image"
+      accessibilityLabel={STATE_WORDS[props.task.state]}
+      accessibilityState={{ busy: pulsing() }}
+      testID={`steps:${props.task.id}`}
+      class="shrink-0 flex-row gap-[calc(var(--u)*3)]"
+    >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
           <View testID="bar:bad" class="h-(--size-step-h) w-(--size-step-w) flex-row justify-between">
@@ -115,7 +125,11 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
             <View class="h-full w-[9px] rounded-[1px] bg-err" />
           </View>
         ) : (
-          <View testID={`bar:${bar}`} class={`h-(--size-step-h) w-(--size-step-w) rounded-(--radius-2) ${BAR[bar]}`} />
+          <View
+            testID={`bar:${bar}`}
+            style={bar === "now" ? { opacity: pulse } : undefined}
+            class={`h-(--size-step-h) w-(--size-step-w) rounded-(--radius-2) ${BAR[bar]}`}
+          />
         ),
       )}
     </View>
@@ -153,18 +167,18 @@ export function Row(props: {
       selected={props.on}
       onPress={props.onPress}
       style={props.on ? { boxShadow: shadow("lift") } : undefined}
-      class={`h-[88px] w-full shrink-0 rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      class={`h-[88px] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
-      <View class="h-5 w-full flex-row items-baseline gap-2.5">
+      <View class="h-5 w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
           {props.title}
         </Text>
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
-      <View testID="row-line" class="mt-0.5 h-[18px] w-full">
+      <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[18px] w-full">
         {props.line === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
       </View>
-      <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
+      <View class="mt-[calc(var(--u)*9)] h-4 w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>
   );
 }
@@ -172,7 +186,7 @@ export function Row(props: {
 /** A label over a group of rows or sidebar items. */
 export function GroupLabel(props: { readonly text: string; readonly count?: number }) {
   return (
-    <View class="flex-row items-center gap-2 px-2.5 pt-[22px] pb-1.5">
+    <View class="flex-row items-center gap-[calc(var(--u)*8)] px-[calc(var(--u)*10)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*6)]">
       <Text class="text-xs leading-4 text-weak">{props.text}</Text>
       {props.count === undefined ? null : <Text class="text-xs tabular-nums text-weak">{String(props.count)}</Text>}
     </View>
@@ -227,7 +241,7 @@ export function SidebarItem(props: {
             accessibilityLabel={props.label}
             selected={props.on}
             onPress={props.onPress}
-            class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+            class={`h-(--size-control) flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
             <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${props.on ? "font-medium text-ink" : "text-weak"}`}>
@@ -251,7 +265,7 @@ export function Tabs<T extends string>(props: {
   readonly trackTestID?: string;
 }) {
   return (
-    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-0.5 rounded-[18px] bg-well p-[3px]">
+    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]">
       {props.options.map((option) => (
         <BaseButton
           role="tab"
@@ -259,7 +273,7 @@ export function Tabs<T extends string>(props: {
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
           style={props.chosen() === option ? { boxShadow: shadow("lift") } : undefined}
-          class={`h-[30px] justify-center rounded-[15px] px-3.5 focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
+          class={`h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
         >
           <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </BaseButton>
@@ -276,11 +290,11 @@ export function Tabs<T extends string>(props: {
 export function Group(props: { readonly title: string; readonly count: number; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
-      <View class="flex-row items-baseline gap-2 px-1 pt-[22px] pb-2">
+      <View class="flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*8)]">
         <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
         <Text class="text-sm font-normal tabular-nums text-weak">{String(props.count)}</Text>
       </View>
-      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-0.5 rounded-(--radius-16) bg-well p-1">
+      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
         {props.children}
       </View>
     </View>
@@ -295,7 +309,7 @@ export function StateMark(props: { readonly icon: StateIcon }) {
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */
 export function Notice(props: { readonly text: string; readonly risk?: boolean; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
-    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-16) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
+    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-16) py-[calc(var(--u)*8)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*16)] ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
       <Text class="flex-1 text-sm font-medium text-ink">{props.text}</Text>
       {props.children}
     </View>
@@ -314,9 +328,9 @@ export function FormField(props: {
   readonly onSubmit?: () => void;
 }) {
   return (
-    <View class="gap-[7px]">
+    <View class="gap-[calc(var(--u)*7)]">
       <Text class="text-(length:--fs-ui-13) font-medium text-ink">{props.label}</Text>
-      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[13px] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
+      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[calc(var(--u)*13)] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
         <Input
           testID={props.testID}
           accessibilityLabel={props.label}
@@ -324,6 +338,7 @@ export function FormField(props: {
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
           onSubmit={() => props.onSubmit?.()}
+          style={codeStyle()}
           class="font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
         />
       </View>
@@ -348,7 +363,7 @@ export function LoadFailed(props: {
   readonly retryTestID?: string;
 }) {
   return (
-    <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
+    <View testID={props.testID} class="flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
       <Problem text={props.text} />
       {props.onRetry === undefined ? null : (
         <Button
@@ -400,9 +415,9 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
   return (
     <View
       testID={props.testID}
-      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-1 pr-[13px] pl-[26px] ${props.line === true ? "border-b border-edge" : ""}`}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)] ${props.line === true ? "border-b border-edge" : ""}`}
     >
-      <View class="min-w-0 flex-1 flex-row items-center gap-1">{props.children}</View>
+      <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
       {props.actions}
     </View>
   );
@@ -415,7 +430,7 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
  */
 export function Column(props: { readonly children?: JSX.Element }) {
   return (
-    <View class="w-full px-8 pb-8">
+    <View class="w-full px-[calc(var(--u)*32)] pb-[calc(var(--u)*32)]">
       <View class="w-full max-w-(--size-chat-column) self-center">{props.children}</View>
     </View>
   );

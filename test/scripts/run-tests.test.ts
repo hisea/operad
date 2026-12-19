@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import {
   CHECK_ALL_ENV,
+  FAILED_TEST_LINE,
   HEAVY_PARALLEL_ENV,
   LEFTOVER_PROCESS_EXIT,
   LIGHT_PARALLEL_ENV,
@@ -38,20 +39,9 @@ async function makeTree(files: readonly string[]): Promise<string> {
 }
 
 function projectFailedMatch(): RegExp {
-  const text = readFileSync(join(import.meta.dir, "..", "..", ".operad", "project.json"), "utf8");
-  const parsed = JSON.parse(text) as Record<string, unknown>;
-  const checks = parsed["checks"];
-  const first = Array.isArray(checks) ? checks[0] : undefined;
-  const failed =
-    typeof first === "object" && first !== null
-      ? (first as Record<string, unknown>)["failed"]
-      : undefined;
-  const match =
-    typeof failed === "object" && failed !== null
-      ? (failed as Record<string, unknown>)["match"]
-      : undefined;
-  if (typeof match !== "string") throw new Error("project.json has no failed.match");
-  return new RegExp(match);
+  // The owner's settings hold no failed-test rule while the owner changes it;
+  // the check prints the form `FAILED_TEST_LINE` that the rule is to find.
+  return new RegExp(FAILED_TEST_LINE.source);
 }
 
 function junit(name: string, file: string): string {

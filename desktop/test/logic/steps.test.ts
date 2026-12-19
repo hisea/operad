@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, checkDuration, checksFailed, formatDuration, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
+import { ago, barPulses, checkDuration, checksFailed, formatDuration, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -26,6 +26,21 @@ test("the four bars follow the state, the step, and check.passed (never reason w
   expect(stepBars(task("a", "pending", { reason: "Checks failed" }), { passed: true, current: true })).toEqual(["done", "done", "done", "todo"]);
   expect(stepBars(task("a", "done"))).toEqual(["done", "done", "done", "done"]);
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
+});
+
+test("the current bar pulses only while the task is working and not waiting for a person's answer", () => {
+  const steps = ["prepare", "work", "check", "merge", "review"] as const;
+  for (const step of steps) {
+    expect(barPulses(task("a", "working", { step }))).toBe(true);
+    expect(barPulses(task("a", "working", { step }), { asking: true })).toBe(false);
+    expect(barPulses(task("a", "pending", { step }))).toBe(false);
+    expect(barPulses(task("a", "pending", { step }), { asking: true })).toBe(false);
+    expect(barPulses(task("a", "queued", { step }))).toBe(false);
+    expect(barPulses(task("a", "done", { step }))).toBe(false);
+    expect(barPulses(task("a", "closed", { step }))).toBe(false);
+  }
+  expect(barPulses(task("a", "working"))).toBe(true);
+  expect(barPulses(task("a", "pending"), { asking: true })).toBe(false);
 });
 
 test("visibleCheck hides an earlier failed check while the task is working again", () => {

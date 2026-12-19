@@ -279,6 +279,35 @@
         }
       }
     },
+    "/v1/settings/tailnet": {
+      "get": {
+        "operationId": "readTailnetSettings",
+        "summary": "The tailnet node's setting and state: whether it is on, stopped, needs login or running, the login link while it waits, its hostname and address while it runs, and why it cannot run.",
+        "responses": {
+          "200": { "description": "The tailnet node.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TailnetStatus" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "put": {
+        "operationId": "writeTailnetSettings",
+        "summary": "Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node. A change that came through the tailnet is refused.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetTailnetEnabled" } } } },
+        "responses": {
+          "200": { "description": "The tailnet node.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TailnetStatus" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/settings/tailnet/log-out": {
+      "post": {
+        "operationId": "logOutTailnet",
+        "summary": "Log the tailnet node out and forget its identity, then turn it off. A change that came through the tailnet is refused.",
+        "responses": {
+          "200": { "description": "The tailnet node.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TailnetStatus" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/terminals": {
       "get": {
         "operationId": "listTerminals",
@@ -932,6 +961,31 @@
         "type": "object",
         "properties": { "agents": { "type": "array", "items": { "$ref": "#/components/schemas/AgentSetting" } } },
         "required": ["agents"],
+        "additionalProperties": false
+      },
+      "TailnetState": {
+        "type": "string",
+        "description": "The tailnet node's state: stopped, needs login or running.",
+        "enum": ["stopped", "needs login", "running"]
+      },
+      "TailnetStatus": {
+        "type": "object",
+        "description": "The tailnet node's setting and state.",
+        "properties": {
+          "enabled": { "type": "boolean", "description": "Whether the tailnet node is on." },
+          "state": { "$ref": "#/components/schemas/TailnetState" },
+          "loginUrl": { "type": "string", "description": "The login link while the node waits for a login; only in this answer and the inbox item." },
+          "hostname": { "type": "string", "description": "The node's hostname while it runs." },
+          "address": { "type": "string", "description": "The node's tailnet address while it runs." },
+          "note": { "type": "string", "description": "Why the node cannot run, in one line." }
+        },
+        "required": ["enabled", "state"],
+        "additionalProperties": false
+      },
+      "SetTailnetEnabled": {
+        "type": "object",
+        "properties": { "enabled": { "type": "boolean", "description": "Whether the tailnet node runs." } },
+        "required": ["enabled"],
         "additionalProperties": false
       },
       "UsageWindow": {
