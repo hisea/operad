@@ -1600,3 +1600,5 @@ merge.
 | 261218-fk3v-M10 | src/tasks/tasks.ts | closed a task without ending its open link by the person | links record what each step ran > closing a task stops its open link by the person |
 | 261218-fk3v-M11 | src/tasks/tasks.ts | wrote the end of a link and the start of the next link in two store writes | links record what each step ran > a link ending and the next opening are one store write |
 | 261218-fk3v-M12 | src/tasks/tasks.ts | a person's reply during a check did not end the check link and enter the code link again | links record what each step ran > a person's reply during a check returns to the same code link |
+| 261218-fk3v-M13 | src/tasks/link-check.ts | ignored two open links on one task | the link check > accepts a good record and names what is broken in a broken one |
+| 261218-fk3v-M14 | src/cli/doctor.ts | did not run the link check on open tasks | the link check > doctor reports an open task whose links are broken |

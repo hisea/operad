@@ -1,0 +1,109 @@
+/**
+ * Checks a task record's links against its state and step: at most one open
+ * link, its kind matches the step, numbering increases, and a return went to
+ * the link the chain rules name. Used by tests and by doctor for open tasks.
+ */
+
+import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
+import { expectedLinkKind, hasTaskLinks, linkChainOf, taskLinks } from "./links.ts";
+import type { Task } from "./types.ts";
+
+const STATES = new Set([
+  "open",
+  "passed",
+  "failed",
+  "returned",
+  "stoppedByPerson",
+  "stoppedByRestart",
+]);
+
+function returnProblem(task: Task, linkNumber: number): string | undefined {
+  const links = taskLinks(task);
+  const link = links.find((item) => item.number === linkNumber);
+  if (link === undefined) return `link ${linkNumber} is returned but does not exist`;
+  const cause = link.returnedBy;
+  if (cause !== "failure" && cause !== "person") {
+    return `link ${link.id} returned without a cause`;
+  }
+  const chain = linkChainOf(task);
+  const position = chain.findIndex((item) => item.kind === link.kind);
+  if (position < 0) return `link ${link.id} has a kind not in its chain`;
+  const targetPosition =
+    cause === "failure"
+      ? failureReturnTarget(chain, position)
+      : personReplyReturnTarget(chain, position);
+  if (targetPosition === undefined) {
+    return `link ${link.id} returned but the chain names no target`;
+  }
+  const targetKind = chain[targetPosition]?.kind;
+  if (targetKind === undefined) return `link ${link.id} returned to a missing kind`;
+  let targetNumber: number | undefined;
+  for (const item of links) {
+    if (item.kind === targetKind && item.number < link.number) {
+      if (targetNumber === undefined || item.number > targetNumber) targetNumber = item.number;
+    }
+  }
+  if (targetNumber === undefined) {
+    return `link ${link.id} returned to kind "${targetKind}", but no such link ran before it`;
+  }
+  if (link.returnedTo !== targetNumber) {
+    return `link ${link.id} returned to ${link.returnedTo ?? "nothing"} instead of link ${targetNumber}`;
+  }
+  return undefined;
+}
+
+/** Undefined when the task's links agree with its state and step; otherwise why not. */
+export function linkProblem(task: Task): string | undefined {
+  const links = taskLinks(task);
+  let previous = 0;
+  for (const link of links) {
+    if (!Number.isInteger(link.number) || link.number <= previous) {
+      return `link numbers are not strictly increasing at ${link.id}`;
+    }
+    previous = link.number;
+    if (link.id !== `${task.id}-${link.number}`) {
+      return `link id ${link.id} is not ${task.id}-${link.number}`;
+    }
+    if (!STATES.has(link.state)) return `link ${link.id} has state ${link.state}`;
+    if (!Number.isFinite(link.startedAt)) return `link ${link.id} has no start time`;
+    if (link.state === "open") {
+      if (link.endedAt !== undefined) return `open link ${link.id} has an end time`;
+    } else {
+      if (link.endedAt === undefined) return `ended link ${link.id} has no end time`;
+      if (link.endedAt < link.startedAt) return `link ${link.id} ended before it started`;
+    }
+    for (const time of link.reenteredAt ?? []) {
+      if (time < link.startedAt) return `link ${link.id} was entered again before it started`;
+    }
+    if (link.state === "returned") {
+      const problem = returnProblem(task, link.number);
+      if (problem !== undefined) return problem;
+    }
+  }
+  const open = links.filter((link) => link.state === "open");
+  if (open.length > 1) return `task ${task.id} has ${open.length} open links`;
+  const state = task.state;
+  const step = task.step;
+  const activeStep =
+    state === "working" && (step === "work" || step === "check" || step === "review");
+  if (!activeStep && open.length > 0) {
+    return `task ${task.id} has an open link at ${state}${step === undefined ? "" : ` ${step}`}`;
+  }
+  if (!hasTaskLinks(task)) {
+    if (links.length > 0) return `task ${task.id} has no chain but has links`;
+    return undefined;
+  }
+  if (activeStep) {
+    if (open.length === 0) return `task ${task.id} is working at ${step} with no open link`;
+    const link = open[0];
+    if (link === undefined) return `task ${task.id} has no open link`;
+    const kind = expectedLinkKind(task, step);
+    if (link.kind !== kind) {
+      return `open link ${link.id} has kind "${link.kind}", but step ${step} needs "${kind}"`;
+    }
+    if (step === "review" && (link.reviewTaskId === undefined || link.reviewTaskId.length === 0)) {
+      return `review link ${link.id} does not name its review task`;
+    }
+  }
+  return undefined;
+}

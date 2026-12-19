@@ -20,6 +20,7 @@ import {
   saveCheckRecord,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitUntil } from "../support.ts";
+import { hookTaskSaves } from "../fixtures/runner-world.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -80,6 +81,7 @@ function writeSettings(repo: string, value: Record<string, unknown>): void {
 
 function openProject(root: string, repo: string, home = join(root, "home")) {
   const store = openStore({ path: join(root, "store.sqlite") });
+  hookTaskSaves(store);
   const projects = openProjects({
     store,
     projectPath: repo,

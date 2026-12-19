@@ -6,13 +6,15 @@ import {
   KINDS_BEYOND_DEFAULT,
   TaskRuleError,
   generatedDefaultChain,
+  linkProblem,
   openStore,
   openTasks,
   type ProjectSettings,
   type Task,
   type Tasks,
 } from "../../src/index.ts";
-import { TASK_OBJECT_TYPE, readTasks } from "../../src/tasks/persistence.ts";
+import { runDoctor } from "../../src/cli/doctor.ts";
+import { TASK_OBJECT_TYPE, readTasks, saveTask } from "../../src/tasks/persistence.ts";
 import { makeProject, openWorld } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
@@ -304,6 +306,7 @@ describe("links record what each step ran", () => {
     expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
     expect(links(task)[2]).toMatchObject({ state: "passed", endedAt: 1_500 });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(0);
+    expect(linkProblem(task)).toBeUndefined();
   });
 
   test("a review's major finding returns to the same code link, then new check and review links follow", async () => {
@@ -374,6 +377,7 @@ describe("links record what each step ran", () => {
       returnedTo: 1,
       endedAt: 2_700,
     });
+    expect(linkProblem(task)).toBeUndefined();
   });
 
   test("a person's reply during a check returns to the same code link", async () => {
@@ -396,6 +400,7 @@ describe("links record what each step ran", () => {
       returnedBy: "person",
       returnedTo: 1,
     });
+    expect(linkProblem(task)).toBeUndefined();
   });
 
   test("closing a task stops its open link by the person", async () => {
@@ -413,6 +418,7 @@ describe("links record what each step ran", () => {
       endedAt: 4_100,
     });
     expect(links(closed).filter((link) => link.state === "open")).toHaveLength(0);
+    expect(linkProblem(closed)).toBeUndefined();
   });
 
   test("a restart in each step stops the open link and opens the right next one", async () => {
@@ -425,6 +431,7 @@ describe("links record what each step ran", () => {
     expect(links(task)[0]).toMatchObject({ number: 1, kind: "code", state: "stoppedByRestart" });
     expect(links(task)[1]).toMatchObject({ number: 2, kind: "code", state: "open" });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(1);
+    expect(linkProblem(task)).toBeUndefined();
 
     setNow(5_100);
     task = again.finishWork(opened.id, { commit: "c1" });
@@ -434,6 +441,7 @@ describe("links record what each step ran", () => {
     expect(links(task)[2]).toMatchObject({ number: 3, kind: "check", state: "stoppedByRestart" });
     expect(links(task)[3]).toMatchObject({ number: 4, kind: "check", state: "open" });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(1);
+    expect(linkProblem(task)).toBeUndefined();
 
     task = again.checkPassed(opened.id);
     openReview(again, opened.id, "r1", "c1");
@@ -454,6 +462,7 @@ describe("links record what each step ran", () => {
       reviewTaskId: "r1",
     });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(1);
+    expect(linkProblem(task)).toBeUndefined();
   });
 
   test("a restart at prepare or merge opens no link there", async () => {
@@ -474,6 +483,7 @@ describe("links record what each step ran", () => {
     const after = must(again.get(prepared.id));
     expect(after.step).toBe("merge");
     expect(links(after).filter((link) => link.state === "open")).toHaveLength(0);
+    expect(linkProblem(after)).toBeUndefined();
   });
 
   test("a link ending and the next opening are one store write", async () => {
@@ -486,6 +496,126 @@ describe("links record what each step ran", () => {
     const beforeReturn = store.lastSeq();
     tasks.checkFailed(opened.id, "bad");
     expect(await countTaskFacts(store, beforeReturn)).toBe(1);
+  });
+});
+
+describe("the link check", () => {
+  test("accepts a good record and names what is broken in a broken one", async () => {
+    const { tasks, setNow } = await setup();
+    const opened = openWork(tasks);
+    tasks.start(opened.id);
+    const good = tasks.finishWork(opened.id, { commit: "c1" });
+    expect(linkProblem(good)).toBeUndefined();
+    const current = links(good);
+    const openLink = current.find((link) => link.state === "open");
+    if (openLink === undefined) throw new Error("no open link");
+    expect(
+      linkProblem({
+        ...good,
+        links: [...current, { ...openLink, id: `${good.id}-9`, number: 9, startedAt: 9 }],
+      }),
+    ).toContain("open links");
+    expect(
+      linkProblem({
+        ...good,
+        links: current.map((link) =>
+          link.state === "open" ? { ...link, kind: "review" } : link,
+        ),
+      }),
+    ).toContain('needs "check"');
+    expect(linkProblem({ ...good, step: "prepare" })).toContain("open link at working prepare");
+    expect(
+      linkProblem({
+        ...good,
+        links: current.map((link, index) =>
+          index === 1 ? { ...link, number: 1, id: `${good.id}-1` } : link,
+        ),
+      }),
+    ).toContain("strictly increasing");
+    expect(
+      linkProblem({
+        ...good,
+        links: current.map((link) =>
+          link.state === "open" ? { ...link, state: "passed", endedAt: 1_200 } : link,
+        ),
+      }),
+    ).toContain("no open link");
+
+    setNow(7_000);
+    const failed = tasks.checkFailed(opened.id, "bad");
+    const list = links(failed);
+    const returned = list[1];
+    if (returned === undefined) throw new Error("no returned link");
+    expect(returned.state).toBe("returned");
+    expect(
+      linkProblem({
+        ...failed,
+        links: list.map((link) => (link.number === returned.number ? { ...link, returnedTo: 9 } : link)),
+      }),
+    ).toContain("returned to 9");
+
+    tasks.finishWork(opened.id, { commit: "c2" });
+    tasks.checkPassed(opened.id);
+    openReview(tasks, opened.id, "rx", "c2");
+    const reviewing = tasks.reviewStarted(opened.id, "rx");
+    const reviewLink = links(reviewing).find((link) => link.kind === "review");
+    if (reviewLink === undefined) throw new Error("no review link");
+    const { reviewTaskId: _id, ...withoutId } = reviewLink;
+    expect(
+      linkProblem({
+        ...reviewing,
+        links: links(reviewing).map((link) =>
+          link.number === reviewLink.number ? withoutId : link,
+        ),
+      }),
+    ).toContain("does not name its review task");
+  });
+
+  test("doctor reports an open task whose links are broken", async () => {
+    const home = await tempRoot();
+    const store = openStore({ path: join(home, "store.sqlite") });
+    const tasks = openTasks({
+      store,
+      clock: () => 1_000,
+      newId: () => "t1",
+      projectSettings: SETTINGS,
+      queuePlaces: { q: 2, checks: 1, review: 1 },
+      agents: { agents: { fake: { sessions: 4, wallTimeSecs: 60, stallSecs: 10 } } },
+      checks: { run: () => ({ passed: true }) },
+      merge: { merge: () => ({ ok: true }) },
+    });
+    const opened = openWork(tasks);
+    tasks.start(opened.id);
+    const broken = tasks.finishWork(opened.id, { commit: "c1" });
+    const current = links(broken);
+    const open = current.find((link) => link.state === "open");
+    if (open === undefined) throw new Error("no open link");
+    saveTask(
+      store,
+      { ...broken, links: [...current, { ...open, id: `${broken.id}-9`, number: 9 }] },
+      "test:broken-links",
+    );
+    store.close();
+    const lines = await runDoctor({
+      home,
+      port: 8766,
+      service: { platform: "linux", label: "l", program: ["bun", "x"], home, port: 8766, path: "" },
+      host: {
+        platform: "linux",
+        uid: 1,
+        userHome: "/nowhere",
+        run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
+        write: () => undefined,
+        remove: () => undefined,
+        exists: () => false,
+      },
+      path: "",
+      portFree: () => Promise.resolve(true),
+    });
+    const found = lines.find((line) => line.check === "tasks");
+    expect(found?.ok).toBe(false);
+    expect(found?.detail).toContain(broken.id);
+    expect(found?.detail).toContain("open links");
   });
 });
 
@@ -521,6 +651,7 @@ describe("a killed server and the links it stored", () => {
         state: "passed",
         commit: expect.any(String),
       });
+      expect(linkProblem(stored)).toBeUndefined();
     } finally {
       store.close();
     }
@@ -536,7 +667,9 @@ describe("a killed server and the links it stored", () => {
           (link) => link.kind === "check" && link.state === "stoppedByRestart",
         ),
       ).toBe(true);
+      expect(linkProblem(restarted)).toBeUndefined();
       await waitUntil(() => fresh.runner.tasks.get(stored.id)?.state === "pending");
+      expect(linkProblem(must(fresh.runner.tasks.get(stored.id)))).toBeUndefined();
     } finally {
       await fresh.runner.stop();
       fresh.store.close();
