@@ -7,16 +7,19 @@ import SwiftUI
 /// parses it. The camera is not required: on the simulator, or when access was
 /// refused, the view stays blank and the fields below it still work.
 struct QRScannerView: UIViewRepresentable {
+    /// The generated API has a type called `Context` too, so SwiftUI's is named in full.
+    typealias ViewContext = UIViewRepresentableContext<QRScannerView>
+
     let onCode: (String) -> Void
 
-    func makeUIView(context: Context) -> ScannerView {
+    func makeUIView(context: ViewContext) -> ScannerView {
         let view = ScannerView()
         view.onCode = onCode
         view.start()
         return view
     }
 
-    func updateUIView(_ uiView: ScannerView, context: Context) {
+    func updateUIView(_ uiView: ScannerView, context: ViewContext) {
         uiView.onCode = onCode
     }
 

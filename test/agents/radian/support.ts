@@ -119,7 +119,10 @@ export async function waitForJson(path: string): Promise<unknown> {
 /** The fake `radian acp`, written as an executable on PATH for one test. */
 export const FAKE_RADIAN = String.raw`#!/usr/bin/env bun
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
+
+const parentPid = process.ppid;
 
 const argv = process.argv.slice(2);
 const mode = process.env.FAKE_RADIAN_MODE ?? "done";
@@ -241,6 +244,7 @@ async function prompted(id, params) {
   if (mode === "gated") {
     if (marker) writeFileSync(marker, String(process.pid));
     while (release && !existsSync(release)) {
+      if (!existsSync(dirname(release)) || process.ppid !== parentPid) process.exit(0);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }

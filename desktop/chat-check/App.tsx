@@ -6,7 +6,13 @@
 import { cleanup, host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
-import { ChatPage } from "../app/chat";
+import { builds, ChatPage, selectedTexts } from "../app/chat";
+
+host.on("ask-builds", () => host.post("builds", { ...builds }));
+
+host.on("ask-selection", () => {
+  void selectedTexts().then((texts) => host.post("selected", texts));
+});
 
 /** What the test answers a request with. */
 type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string } };

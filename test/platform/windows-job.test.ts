@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -47,6 +47,7 @@ import {
   cleanupTempRoots,
   manualClock,
   tempRoot,
+  waitForFile,
   waitForGone,
   waitForPid,
 } from "../support.ts";
@@ -164,6 +165,9 @@ function jobFor(kernel: FakeKernel, pid: number, members: readonly number[]): Jo
 const FAKE_LAUNCHER = fileURLToPath(
   new URL("../fixtures/windows-launcher-fake.ts", import.meta.url),
 );
+const WAIT_FOR_RELEASE = fileURLToPath(
+  new URL("../fixtures/wait-for-release.ts", import.meta.url),
+);
 
 function lineKernel(options: { readonly createFails?: boolean } = {}): FakeKernel {
   return new FakeKernel({ realProcesses: true, ...options });
@@ -199,6 +203,163 @@ test("a job with more members than the first buffer is read whole", () => {
   expect(calls).toBe(2);
   expect(members).toHaveLength(300);
   expect(members[299]).toEqual({ pid: 1_299, image: "p1299" });
+});
+
+
+describe("a waiting fixture", () => {
+  test("wait-for-release ends when its folder is gone", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const ready = join(root, "ready");
+    const child = Bun.spawn([process.execPath, WAIT_FOR_RELEASE, release, ready], {
+      cwd: root,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const pid = checkedPid(child.pid, "the waiting fixture pid");
+    try {
+      await waitForFile(ready);
+      rmSync(root, { recursive: true, force: true });
+      expect(await child.exited).toBe(0);
+      await waitForGone(pid);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
+  test("wait-for-release ends when its parent is gone", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const ready = join(root, "ready");
+    const pidFile = join(root, "fixture.pid");
+    const hostScript = [
+      'const { spawn } = require("node:child_process");',
+      'const { writeFileSync } = require("node:fs");',
+      `const child = spawn(process.execPath, [${JSON.stringify(WAIT_FOR_RELEASE)}, ${JSON.stringify(release)}, ${JSON.stringify(ready)}], { stdio: "ignore" });`,
+      `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+      "setInterval(() => undefined, 1000);",
+    ].join("\n");
+    const host = Bun.spawn([process.execPath, "-e", hostScript], {
+      cwd: root,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const hostPid = checkedPid(host.pid, "the fixture host pid");
+    let fixturePid: number | undefined;
+    try {
+      await waitForFile(ready);
+      fixturePid = await waitForPid(pidFile);
+      process.kill(hostPid, "SIGKILL");
+      await host.exited;
+      await waitForGone(fixturePid, 5_000);
+    } finally {
+      try {
+        process.kill(hostPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      if (fixturePid !== undefined && alive(fixturePid)) {
+        try {
+          process.kill(fixturePid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  });
+});
+
+describe("the fake launcher's owner", () => {
+  test("it ends with its program when its owner is gone", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "line.pid");
+    const launcherPidFile = join(root, "launcher.pid");
+    const line = `echo $$ > '${marker}'; exec sleep 30`;
+    const hostScript = [
+      'const { spawn } = require("node:child_process");',
+      'const { writeFileSync } = require("node:fs");',
+      `const child = spawn(process.execPath, [${JSON.stringify("--no-env-file")}, ${JSON.stringify("--config=/dev/null")}, ${JSON.stringify(FAKE_LAUNCHER)}, "", "line", String(process.pid), "", "/bin/sh", ${JSON.stringify(line)}], { stdio: "ignore" });`,
+      `writeFileSync(${JSON.stringify(launcherPidFile)}, String(child.pid));`,
+      "setInterval(() => undefined, 1000);",
+    ].join("\n");
+    const host = Bun.spawn([process.execPath, "-e", hostScript], {
+      cwd: root,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const hostPid = checkedPid(host.pid, "the launcher host pid");
+    let launcherPid: number | undefined;
+    let linePid: number | undefined;
+    try {
+      launcherPid = await waitForPid(launcherPidFile);
+      linePid = await waitForPid(marker);
+      process.kill(hostPid, "SIGKILL");
+      await host.exited;
+      await waitForGone(launcherPid, 5_000);
+      await waitForGone(linePid, 5_000);
+    } finally {
+      for (const pid of [hostPid, launcherPid, linePid]) {
+        if (pid === undefined) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  });
+});
+
+describe("the fake launcher's folder", () => {
+  test("it ends with its program when its folder is gone", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "line.pid");
+    const line = `echo $$ > '${marker}'; exec sleep 30`;
+    const launcher = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "--config=/dev/null",
+        FAKE_LAUNCHER,
+        "",
+        "line",
+        String(process.pid),
+        "",
+        "/bin/sh",
+        line,
+      ],
+      {
+        cwd: root,
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    const launcherPid = checkedPid(launcher.pid, "the launcher pid");
+    let linePid: number | undefined;
+    try {
+      linePid = await waitForPid(marker);
+      rmSync(root, { recursive: true, force: true });
+      await waitForGone(launcherPid, 5_000);
+      await waitForGone(linePid, 5_000);
+      expect(await launcher.exited).toBe(0);
+    } finally {
+      for (const pid of [launcherPid, linePid]) {
+        if (pid === undefined) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  });
 });
 
 describe("a Windows launcher", () => {
@@ -334,12 +495,21 @@ describe("a Windows launcher", () => {
       warn: (message) => warnings.push(message),
     });
     const pid = checkedPid(started.child.pid, "the Windows line child");
-    expect(pid).toBeGreaterThan(0);
-    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     const exited = new Promise<void>((resolve) => started.child.once("exit", () => resolve()));
-    expect(killWindowsTree(kernel, pid, "SIGKILL")).toBe(true);
-    await exited;
-    expect(kernel.taskkills).toContain(pid);
+    try {
+      expect(pid).toBeGreaterThan(0);
+      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+      expect(killWindowsTree(kernel, pid, "SIGKILL")).toBe(true);
+      await exited;
+      expect(kernel.taskkills).toContain(pid);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      await waitForGone(pid);
+    }
   }, 20_000);
 
   test("says once when the launcher cannot join a job that exists", async () => {
@@ -389,10 +559,7 @@ describe("a Windows launcher", () => {
     const warned = Promise.withResolvers<void>();
     const started = startWindowsProgram({
       program: process.execPath,
-      args: [
-        "-e",
-        `const { existsSync } = require("node:fs"); while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);`,
-      ],
+      args: [WAIT_FOR_RELEASE, release],
       cwd: root,
       env: { ...process.env, FAKE_LAUNCHER_FALLBACK: "1" },
       kernel,
@@ -402,18 +569,29 @@ describe("a Windows launcher", () => {
         warned.resolve();
       },
     });
+    const pid = checkedPid(started.child.pid, "the Windows program child");
     started.child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
-    // The warning arrives while the program still runs, not when its pipes close.
-    await warned.promise;
-    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-    expect(stderr).not.toContain("fallback");
-    expect(started.child.exitCode).toBeNull();
     const closed = new Promise<void>((resolve) => started.child.once("close", () => resolve()));
-    writeFileSync(release, "go\n");
-    await closed;
-    killWindowsTree(kernel, checkedPid(started.child.pid, "the Windows program child"), "SIGKILL");
+    try {
+      // The warning arrives while the program still runs, not when its pipes close.
+      await warned.promise;
+      expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+      expect(stderr).not.toContain("fallback");
+      expect(started.child.exitCode).toBeNull();
+      writeFileSync(release, "go\n");
+      await closed;
+    } finally {
+      writeFileSync(release, "go\n");
+      killWindowsTree(kernel, pid, "SIGKILL");
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      await waitForGone(pid);
+    }
   }, 20_000);
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {

@@ -73,6 +73,17 @@ function afterTerm(signals: readonly (string | number)[]): readonly (string | nu
   return signals.slice(0, first + 1);
 }
 
+/** Ends a line a test started, even when the test failed before its own stop. */
+async function cancelLine(
+  controller: AbortController,
+  release: () => void,
+  running: Promise<unknown>,
+): Promise<void> {
+  controller.abort();
+  release();
+  await running;
+}
+
 describe("process groups", () => {
   test("a finished line is stopped at once, while its group still exists", async () => {
     const root = await tempRoot();
@@ -213,15 +224,19 @@ describe("process groups", () => {
         }
       },
     });
-    await waitForFile(marker);
-    controller.abort();
+    try {
+      await waitForFile(marker);
+      controller.abort();
 
-    const outcome = await running;
-    expect(outcome.cancelled).toBe(true);
-    // One grace after the TERM. A wait for `ready` that the abort beat is
-    // bounded by the clock too, but it ends because `ready` came.
-    expect(clock.sleepsAfterRelease).toBe(1);
-    expect(afterTerm(signals)).toEqual(["SIGTERM", "SIGKILL"]);
+      const outcome = await running;
+      expect(outcome.cancelled).toBe(true);
+      // One grace after the TERM. A wait for `ready` that the abort beat is
+      // bounded by the clock too, but it ends because `ready` came.
+      expect(clock.sleepsAfterRelease).toBe(1);
+      expect(afterTerm(signals)).toEqual(["SIGTERM", "SIGKILL"]);
+    } finally {
+      await cancelLine(controller, () => clock.release(), running);
+    }
   });
 
   test("the sentinel does not outlive the run", async () => {
@@ -298,8 +313,7 @@ describe("process groups", () => {
       await running;
       await waitForGone(checkedPid(sentinelPid, "the sentinel pid"));
     } finally {
-      releaseGrace?.();
-      await running.catch(() => undefined);
+      await cancelLine(controller, () => releaseGrace?.(), running).catch(() => undefined);
       if (signalable(sentinelPid) && alive(sentinelPid)) {
         const pid = checkedPid(sentinelPid, "the sentinel pid");
         try {
@@ -354,23 +368,27 @@ describe("process groups", () => {
         }
       },
     });
-    // runLine is at its startup await now: the stop starts before the
-    // sentinel is released to announce `ready`.
-    controller.abort();
-    writeFileSync(release, "go");
+    try {
+      // runLine is at its startup await now: the stop starts before the
+      // sentinel is released to announce `ready`.
+      controller.abort();
+      writeFileSync(release, "go");
 
-    const outcome = await running;
-    expect(outcome.cancelled).toBe(true);
-    expect(afterTerm(signals.map((entry) => entry.signal))).toEqual([
-      "SIGTERM",
-      "SIGKILL",
-    ]);
-    // Every signal was sent only after the sentinel had installed its trap and
-    // announced `ready`; the signal that follows the announcement reaches a
-    // sentinel that ignores it.
-    expect(signals.every((entry) => entry.ready)).toBe(true);
-    const sentinelPid = await waitForPid(sentinelFile);
-    await waitForGone(sentinelPid);
+      const outcome = await running;
+      expect(outcome.cancelled).toBe(true);
+      expect(afterTerm(signals.map((entry) => entry.signal))).toEqual([
+        "SIGTERM",
+        "SIGKILL",
+      ]);
+      // Every signal was sent only after the sentinel had installed its trap and
+      // announced `ready`; the signal that follows the announcement reaches a
+      // sentinel that ignores it.
+      expect(signals.every((entry) => entry.ready)).toBe(true);
+      const sentinelPid = await waitForPid(sentinelFile);
+      await waitForGone(sentinelPid);
+    } finally {
+      await cancelLine(controller, () => clock.release(), running);
+    }
   });
 
   test("a straggler that missed the SIGKILL is killed again while the group exists", async () => {
@@ -501,17 +519,21 @@ describe("process groups", () => {
       signal: controller.signal,
       clock,
     });
-    await waitForFile(marker);
-    controller.abort();
-    await waitForFile(forked);
-    const childPid = checkedPid(
-      readFileSync(childPidFile, "utf8").trim(),
-      "the forked child pid",
-    );
-    clock.release();
-    await waitForGone(childPid);
-    const outcome = await running;
-    expect(outcome.cancelled).toBe(true);
+    try {
+      await waitForFile(marker);
+      controller.abort();
+      await waitForFile(forked);
+      const childPid = checkedPid(
+        readFileSync(childPidFile, "utf8").trim(),
+        "the forked child pid",
+      );
+      clock.release();
+      await waitForGone(childPid);
+      const outcome = await running;
+      expect(outcome.cancelled).toBe(true);
+    } finally {
+      await cancelLine(controller, () => clock.release(), running);
+    }
   }, 60_000);
 
   test("nothing is signaled after the sentinel exits", async () => {
@@ -701,6 +723,34 @@ describe("the sentinel's host", () => {
       }
     }
   });
+});
+
+test("cancelling a running line in a finally leaves no sentinel behind", async () => {
+  const root = await tempRoot();
+  const sentinelFile = join(root, "sentinel.pid");
+  const clock = gatedClock();
+  const controller = new AbortController();
+  const running = runLine({
+    line: `echo $PPID > '${sentinelFile}'; sleep 60`,
+    cwd: root,
+    signal: controller.signal,
+    clock,
+  });
+  let sentinelPid: number | undefined;
+  try {
+    sentinelPid = await waitForPid(sentinelFile);
+    await cancelLine(controller, () => clock.release(), running);
+    await waitForGone(sentinelPid);
+  } finally {
+    await cancelLine(controller, () => clock.release(), running).catch(() => undefined);
+    if (sentinelPid !== undefined && alive(sentinelPid)) {
+      try {
+        process.kill(-sentinelPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
 });
 
 describe("a command's output log", () => {
