@@ -2170,13 +2170,13 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   await app.press("id:row:question:chat-t2:q1");
   await app.waitFor("id:question-card:q1");
   expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([20, 20, 20, 20]);
-  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 600 wide at most.
+  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 760 wide at most (694 in this 1280 window).
   expect(app.viewStyle("id:question-card:q1")?.backgroundColor).toBe("#ffffffff");
   expect(app.viewStyle("id:question-card:q1")?.boxShadow?.length).toBeGreaterThan(0);
   expect(app.viewStyle("id:question-card:q1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
   expect(app.shows("id:sheet-scroll >> id:question-card:q1")).toBe(false);
-  expect(app.layout("id:question-dock")?.width).toBe(600);
-  expect(app.layout("id:question-card:q1")?.width).toBe(600);
+  expect(app.layout("id:question-dock")?.width).toBe(694);
+  expect(app.layout("id:question-card:q1")?.width).toBe(694);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([18, 18, 18, 18]);
   expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#f4f4f6ff");
 
@@ -3017,4 +3017,125 @@ test("against a server that does not say who wrote the instructions, a queued ta
   expect(before.width).toBe(started.width);
   expect(before.name).toBe(false);
   expect(before.foldButton).toBe(true);
+});
+
+// 261219-drtm part 6: the reading column of the Inbox detail and of the chat beside a list is 760 at most.
+const REASON = "Pending, changes files only the person accepts: docs/adr/0002-core-boundary.md";
+
+/** An Inbox with one pending task that has a question, a long reason, a model and a review with a minor finding. */
+function inboxDetail(): World {
+  const w = running();
+  const asked = task("t1", "pending", { title: "A task with a long reason", reason: REASON.replace("Pending, ", ""), model: "anthropic/claude-sonnet-4" });
+  w.inbox = [{ kind: "question", chat: "chat-t1", question: { id: "q1", text: "Deploy now?", askedAt: 1 }, task: asked }];
+  w.tasks = [asked];
+  w.taskDetails.set(
+    "t1",
+    detailOf(asked, {
+      review: { id: "r1", state: "done", commit: "abc", findings: [{ severity: "minor", file: "a.ts", line: 3, summary: "Rename it", fix: "Use a better name." }] },
+    }),
+  );
+  return w;
+}
+
+const edges = (app: Awaited<ReturnType<typeof openApp>>, ids: readonly string[]): { x: number; right: number }[] =>
+  ids.map((id) => {
+    const box = app.layout(id);
+    if (box === null) throw new Error(`no layout for ${id}`);
+    return { x: box.x, right: box.x + box.width };
+  });
+
+test("the Inbox detail's state line, card and question card share one left and one right edge, 760 wide in a wide window", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:question-card:q1");
+  await app.waitFor("id:task-card");
+  const [first, ...rest] = edges(app, ["id:state-line:t1", "id:task-card", "id:question-card:q1"]);
+  for (const edge of rest) expect(edge).toEqual(first);
+  expect(first !== undefined && first.right - first.x).toBe(760);
+  expect(app.layout("id:question-dock")?.width).toBe(760);
+});
+
+test("the column is what the sheet leaves less 32 on each side, 760 from a 1346px window, and nothing runs past the sheet in the narrowest", async () => {
+  for (const [width, expected] of [[1280, 694], [1345, 759], [1346, 760], [1500, 760]] as const) {
+    const app = await openApp(inboxDetail(), { width });
+    await app.waitFor("id:task-card");
+    expect(app.layout("id:task-card")?.width).toBe(expected);
+    expect(app.layout("id:question-card:q1")?.width).toBe(expected);
+  }
+  // The narrowest window the design draws (the Narrow board): the sheet alone, the column fills it less its padding.
+  const narrow = await openApp(inboxDetail(), { width: 640 });
+  await narrow.waitFor("id:row:question:chat-t1:q1");
+  await narrow.press("id:row:question:chat-t1:q1");
+  await narrow.waitFor("id:task-card");
+  const sheet = narrow.layout("id:sheet");
+  if (sheet === null) throw new Error("no sheet");
+  for (const id of ["id:state-line:t1", "id:task-card", "id:question-card:q1"]) {
+    const box = narrow.layout(id);
+    expect(box !== null && box.x >= sheet.x && box.x + box.width <= sheet.x + sheet.width).toBe(true);
+    expect(box?.width).toBe(sheet.width - 2 - 64);
+  }
+});
+
+test("a long reason on the state line is cut on one line with the steps and the model keeping their size, the model ending at the column's right edge", async () => {
+  const app = await openApp(inboxDetail(), { width: 1280 });
+  await app.waitFor("id:state-line:t1");
+  const text = app.layout("id:state-text:t1");
+  const model = app.layout("id:state-model:t1");
+  const steps = app.layout("id:state-line:t1 >> id:steps:t1");
+  const card = app.layout("id:task-card");
+  if (text === null || model === null || steps === null || card === null) throw new Error("no layout");
+  expect(text.height).toBe(18);
+  expect(model.x + model.width).toBe(card.x + card.width);
+  expect(text.x + text.width).toBeLessThanOrEqual(model.x);
+  expect(steps.width).toBe(22 * 4 + 3 * 3);
+  // A short reason gives the model the same size, at the same right edge.
+  const short = running();
+  const quick = task("t1", "pending", { title: "Short", reason: "Waiting for acceptance", model: "anthropic/claude-sonnet-4" });
+  short.inbox = [{ kind: "task", task: quick }];
+  short.tasks = [quick];
+  short.taskDetails.set("t1", detailOf(quick));
+  const other = await openApp(short, { width: 1280 });
+  await other.waitFor("id:state-model:t1");
+  expect(other.layout("id:state-model:t1")?.width).toBe(model.width);
+  expect(other.layout("id:state-model:t1")?.x).toBe(model.x);
+  // The same on an opened task.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:state-model:t1");
+  expect(app.layout("id:state-text:t1")?.height).toBe(18);
+  const openedModel = app.layout("id:state-model:t1");
+  const openedLine = app.layout("id:state-line:t1");
+  if (openedModel === null || openedLine === null) throw new Error("no layout");
+  expect(openedModel.x + openedModel.width).toBe(openedLine.x + openedLine.width);
+});
+
+test("there is one 26px between the state line and the card, and none for a notice or a status line that is not there", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:task-card");
+  const line = app.layout("id:state-line:t1");
+  const card = app.layout("id:task-card");
+  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(26);
+  // The same on an opened task.
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:task-card");
+  const openedLine = app.layout("id:state-line:t1");
+  const openedCard = app.layout("id:task-card");
+  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(26);
+});
+
+test("in the card the label Review and the first finding's severity start on the same line, as the other rows' labels do", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:finding:0");
+  const label = app.layout("id:meta-review >> text:Review");
+  const severity = app.layout("id:finding:0 >> text:minor");
+  // The label has 12 of padding above its line (the row is 44 tall for one line of 20), as the other rows' text is centred.
+  expect((label?.y ?? 0) + 12).toBe(severity?.y);
+  const review = app.layout("id:meta-review");
+  // The hairline above the row is 1.
+  expect(label !== null && review !== null && label.y + 12 - review.y).toBe(13);
+  const checks = app.layout("id:meta-checks >> text:Checks");
+  const row = app.layout("id:meta-checks");
+  expect(checks !== null && row !== null && checks.y - row.y).toBe(12);
 });

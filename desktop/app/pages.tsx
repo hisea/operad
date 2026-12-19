@@ -414,9 +414,8 @@ export function useTaskControls(options: {
     );
   };
 
-  const notice = (): JSX.Element => (
-    <View>
-      {() => {
+  // What the notice slot holds now: a risk notice, a refusal or a status line, or nothing.
+  const noticeContent = (): JSX.Element | null => {
         const task = options.task();
         if (confirmClose()) {
           return (
@@ -450,16 +449,15 @@ export function useTaskControls(options: {
         if (line !== undefined) return <Problem text={line} />;
         const info = status();
         return info === undefined ? null : <Notice text={info} testID={`status:${task.id}`} />;
-      }}
-    </View>
-  );
+  };
+  const notice = (): JSX.Element => <View>{noticeContent}</View>;
 
   const hasPrimaryAction = (): boolean => {
     const task = options.task();
     return task.state === "pending" && !checksFailed(task, options.check?.()) && !showingRisk();
   };
 
-  return { toolbarActions, tableActions, notice, showingRisk, hasPrimaryAction };
+  return { toolbarActions, tableActions, notice, noticeContent, showingRisk, hasPrimaryAction };
 }
 
 /** The line under a task title: step bars, state said once, and model at the right end. No id, no elapsed time. */
@@ -468,9 +466,10 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} />
-      <Text class="text-[13px] leading-[18px] text-weak">{taskStateLine(props.task)}</Text>
-      <View class="flex-1" />
-      {model === "" ? null : <Text class="text-[13px] leading-[18px] text-weak">{model}</Text>}
+      <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-[13px] leading-[18px] text-weak line-clamp-1">
+        {taskStateLine(props.task)}
+      </Text>
+      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-[13px] leading-[18px] text-weak">{model}</Text>}
     </View>
   );
 }
@@ -514,6 +513,10 @@ const CARD_HAIRLINE = "border-t border-ink/9";
  * its findings or no findings) and "After it" (tasks waiting for this one). Uses
  * only ADR 0002 D2 approved words.
  */
+export function hasTaskMetadata(props: { readonly check?: CheckResult; readonly review?: Review; readonly dependents?: readonly TaskSummary[] }): boolean {
+  return props.check !== undefined || props.review !== undefined || (props.dependents ?? []).length > 0;
+}
+
 export function TaskMetadata(props: {
   readonly check?: CheckResult;
   /** How long the latest finished check took; left out when the detail does not say. */
@@ -557,7 +560,7 @@ export function TaskMetadata(props: {
             {reviewIsOpen(review) ? (
               <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
             ) : (
-              <View class="min-w-0 flex-1">
+              <View class="min-w-0 flex-1 pt-2">
                 <FindingsList findings={orderFindings(review.findings ?? [])} />
               </View>
             )}
@@ -949,7 +952,7 @@ function InboxTaskSheet(props: {
       </Toolbar>
       <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
         <Column>
-          <View class="gap-[26px]">
+          <View>
             <View class="gap-[11px]">
               <BaseButton
                 role="link"
@@ -973,10 +976,17 @@ function InboxTaskSheet(props: {
                 </View>
               )}
             </View>
-            {controls?.notice()}
+            {() => {
+              const note = controls?.noticeContent();
+              return note === undefined || note === null ? null : <View class="mt-[26px]">{note}</View>;
+            }}
             {() => {
               const line = props.statusBanner();
-              return line === undefined ? null : <Notice text={line} testID="status-notice" />;
+              return line === undefined ? null : (
+                <View class="mt-[26px]">
+                  <Notice text={line} testID="status-notice" />
+                </View>
+              );
             }}
             {task === undefined ? null : (
               <View>
@@ -985,7 +995,9 @@ function InboxTaskSheet(props: {
                   const review = props.reviewOf(task);
                   const took = props.tookOf(task);
                   const deps = props.dependentsOf(task.id);
+                  if (!hasTaskMetadata({ ...(check === undefined ? {} : { check }), ...(review === undefined ? {} : { review }), dependents: deps })) return null;
                   return (
+                    <View class="mt-[26px]">
                     <TaskMetadata
                       {...(check === undefined ? {} : { check })}
                       {...(took === undefined ? {} : { checkTook: took })}
@@ -1007,6 +1019,7 @@ function InboxTaskSheet(props: {
                           })}
                       dependents={deps}
                     />
+                    </View>
                   );
                 }}
               </View>
@@ -1017,7 +1030,7 @@ function InboxTaskSheet(props: {
       {/* The question waits under the scrolling part, as the board has it. */}
       {item.kind === "question" ? (
         <View testID="question-dock-pad" class="w-full shrink-0 px-8 pb-5">
-        <View testID="question-dock" class="w-full max-w-(--size-text-column) self-center">
+        <View testID="question-dock" class="w-full max-w-(--size-chat-column) self-center">
           <QuestionCard
             chat={item.chat}
             question={item.question}
@@ -1515,7 +1528,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} besideList bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
+      <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
     </View>
   );
 

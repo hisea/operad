@@ -1072,28 +1072,6 @@
           },
           "description": "List column width."
         },
-        "text-column": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "$value"
-          ],
-          "properties": {
-            "$value": {
-              "$ref": "#/$defs/dimension"
-            },
-            "$type": {
-              "type": "string"
-            },
-            "$description": {
-              "type": "string"
-            },
-            "$extensions": {
-              "type": "object"
-            }
-          },
-          "description": "Text width in the sheet beside a list."
-        },
         "chat-column": {
           "type": "object",
           "additionalProperties": false,

@@ -410,11 +410,15 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
   );
 }
 
-/** The text column in the sheet: `text-column` beside a list, `chat-column` without one. */
-export function Column(props: { readonly wide?: boolean; readonly children?: JSX.Element }) {
+/**
+ * The reading column in the sheet: `chat-column` (760) at most, centred, and what the sheet leaves
+ * less its side padding when that is less. The padding is on the parent: a view that has both a
+ * maximum width and padding gives its content the width less the padding.
+ */
+export function Column(props: { readonly children?: JSX.Element }) {
   return (
-    <View class={`w-full self-center px-8 pb-8 ${props.wide === true ? "max-w-(--size-chat-column)" : "max-w-(--size-text-column)"}`}>
-      {props.children}
+    <View class="w-full px-8 pb-8">
+      <View class="w-full max-w-(--size-chat-column) self-center">{props.children}</View>
     </View>
   );
 }
