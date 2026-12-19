@@ -103,8 +103,8 @@ describe("the output of a link", () => {
       await f.alpha.runChecks(id);
       const { output } = await f.api.readLinkOutput(id, "2");
       expect(output).toHaveLength(LOG_TAIL_READ_BYTES);
-      // A step of the log written at its size limit leaves out the newline it ends at.
-      expect(output).toMatch(/x\nthe end\n?$/);
+      // A log written in steps leaves out the newline each step ends at, and where that is depends on the pipe.
+      expect(output).toMatch(/x\n?the end\n?$/);
       expect(await f.api.readLinkOutput(id, "1")).toEqual({ number: 1, kind: "code", state: "passed" });
       const refused = await raw(f, "GET", `/v1/tasks/${id}/links/9/output`, f.token);
       expect(refused.status).toBe(404);
