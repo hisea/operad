@@ -1658,3 +1658,5 @@ merge.
 | 261219-89vj-M5 | src/tasks/persistence.ts | omitted the task id when reading a link | read-only links run in order and retries get new numbers before work |
 | 261219-89vj-M6 | src/tasks/persistence.ts | omitted the task id when writing a link | read-only links run in order and retries get new numbers before work |
 | 261219-89vj-M7 | src/tasks/links.ts | did not open the next read-only link after a pass | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M8 | src/tasks/link-check.ts | allowed a link before its predecessor passed | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M9 | src/tasks/link-check.ts | allowed the chain task to keep an agent during a separate link | read-only links run in order and retries get new numbers before work |
