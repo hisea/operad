@@ -3,8 +3,12 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-const script = join(import.meta.dir, "..", "..", "scripts", "build-libtailscale.sh");
-const patch = join(import.meta.dir, "..", "..", "scripts", "libtailscale-userlog.patch");
+const root = join(import.meta.dir, "..", "..");
+const script = join(root, "scripts", "build-libtailscale.sh");
+const patch = join(root, "ios", "native", "nsh-tailnet", "scripts", "libtailscale-userlog.patch");
+const packageScript = join(root, "ios", "native", "nsh-tailnet", "scripts", "build-libtailscale.sh");
+const iosBuildScript = join(root, "ios", "scripts", "build-tailscalekit.sh");
+const iosBuildJson = join(root, "ios", "Vendor", "build.json");
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -17,8 +21,9 @@ function repository(): { root: string; calls: string; bin: string } {
   const root = mkdtempSync(join(tmpdir(), "build-libtailscale-"));
   roots.push(root);
   mkdirSync(join(root, "scripts"));
+  mkdirSync(join(root, "ios", "native", "nsh-tailnet", "scripts"), { recursive: true });
   cpSync(script, join(root, "scripts", "build-libtailscale.sh"));
-  cpSync(patch, join(root, "scripts", "libtailscale-userlog.patch"));
+  cpSync(patch, join(root, "ios", "native", "nsh-tailnet", "scripts", "libtailscale-userlog.patch"));
   const bin = join(root, "bin");
   mkdirSync(bin);
   const calls = join(root, "calls");
@@ -187,6 +192,24 @@ describe("scripts/build-libtailscale.sh", () => {
     expect(existsSync(join(nativeDirectory(root, "linux-x64"), "libtailscale.so"))).toBe(true);
     expect(ran.out).toContain("building libtailscale.so for linux/amd64");
     expect(readFileSync(calls, "utf8")).toContain("build linux amd64");
+  });
+
+  test("the package, the server, the iOS build and the iOS record pin the same libtailscale commit", () => {
+    const commitOf = (path: string): string | undefined => {
+      const text = readFileSync(path, "utf8");
+      const match = /^commit="([0-9a-f]+)"$/m.exec(text)?.[1] ?? /"commit": "([0-9a-f]+)"/.exec(text)?.[1];
+      return match;
+    };
+    const commit = commitOf(packageScript);
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(commitOf(script)).toBe(commit);
+    expect(commitOf(iosBuildScript)).toBe(commit);
+    expect(commitOf(iosBuildJson)).toBe(commit);
+    expect(existsSync(patch)).toBe(true);
+    expect(existsSync(join(root, "scripts", "libtailscale-userlog.patch"))).toBe(false);
+    expect(readFileSync(script, "utf8")).toContain(
+      "ios/native/nsh-tailnet/scripts/libtailscale-userlog.patch",
+    );
   });
 
   test("a target it does not know is a usage error", () => {

@@ -1912,3 +1912,7 @@ merge.
 | 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-fucu-M1 | ios/native/nsh-tailnet/src/proxy.rs | changed SECRET_HEADER back to x-operad-tailnet-secret | proxy::tests::proxy_headers_use_the_nsh_names |
+| 261219-fucu-M2 | desktop/src/logic/tailnet.ts | changed TAILNET_SECRET_HEADER back to x-operad-tailnet-secret | createTailnetFetch > routes tailnet URLs through loopback proxy with secret and target, passes LAN directly |
+| 261219-fucu-M3 | scripts/build-libtailscale.sh | changed the pinned libtailscale commit in the server script to a different final digit | scripts/build-libtailscale.sh > the package, the server, the iOS build and the iOS record pin the same libtailscale commit |
+| 261219-fucu-M4 | ios/native/nsh-tailnet/src/storage.rs | changed the fallback folder back to operad-tailnet | storage::tests::resolves_under_the_nsh_tailnet_fallback_and_cleans_up |

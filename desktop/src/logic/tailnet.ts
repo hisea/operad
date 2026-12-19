@@ -11,8 +11,8 @@ import type { Fetch } from "./request";
 import { TAILNET_WORDS } from "./words";
 
 /** The HTTP headers that carry the per-node proxy secret and upstream origin to the loopback forwarder. */
-export const TAILNET_SECRET_HEADER = "x-operad-tailnet-secret";
-export const TAILNET_TARGET_HEADER = "x-operad-tailnet-target";
+export const TAILNET_SECRET_HEADER = "x-nsh-tailnet-secret";
+export const TAILNET_TARGET_HEADER = "x-nsh-tailnet-target";
 
 /** Default Tailscale control plane URL. */
 export const DEFAULT_CONTROL_URL = "https://controlplane.tailscale.com";

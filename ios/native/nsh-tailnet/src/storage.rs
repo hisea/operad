@@ -14,7 +14,7 @@ pub const STATE_DIR_NAME: &str = "tailscale";
 
 /// Resolves `<base>/tailscale` from the engine's `data_dir` or a temp fallback.
 pub fn resolve_state_dir(data_dir: Option<PathBuf>) -> PathBuf {
-    let base = data_dir.unwrap_or_else(|| std::env::temp_dir().join("operad-tailnet"));
+    let base = data_dir.unwrap_or_else(|| std::env::temp_dir().join("nsh-tailnet"));
     base.join(STATE_DIR_NAME)
 }
 
@@ -108,6 +108,14 @@ fn ios_protect_and_exclude(dir: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_under_the_nsh_tailnet_fallback_and_cleans_up() {
+        assert_eq!(
+            resolve_state_dir(None),
+            std::env::temp_dir().join("nsh-tailnet").join("tailscale")
+        );
+    }
 
     #[test]
     fn resolves_under_data_dir_and_cleans_up() {

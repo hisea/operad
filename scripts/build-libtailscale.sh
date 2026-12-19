@@ -60,7 +60,7 @@ git -C "$temporary/source" remote add origin "$source_url"
 git -C "$temporary/source" fetch --quiet --depth 1 origin "$commit"
 git -C "$temporary/source" checkout --quiet FETCH_HEAD
 # tsnet's user log is separate from Logf; send both to the file, never stderr.
-git -C "$temporary/source" apply --quiet "$PWD/scripts/libtailscale-userlog.patch"
+git -C "$temporary/source" apply --quiet "$PWD/ios/native/nsh-tailnet/scripts/libtailscale-userlog.patch"
 go_version=$(go version | awk '{print $3}')
 
 for target in "${targets[@]}"; do
