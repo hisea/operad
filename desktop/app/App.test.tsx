@@ -4037,7 +4037,8 @@ test("an older answer that comes after a newer one is dropped", async () => {
   w.tasksResponse = (request) => {
     const url = new URL(request.url);
     const state = url.searchParams.get("state");
-    if (state === "queued") return { body: { tasks: [] } };
+    // The menu bar and the queue read their own lists.
+    if (state === "queued" || state === "working") return { body: { tasks: [] } };
     activeReads += 1;
     // The second read of the list (the one a change asked for) answers late with what was true then.
     if (activeReads === 2) return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ tasks: [task("t1", "pending", { title: "stale" })] }) }] };
