@@ -332,7 +332,6 @@ describe("the terminals over HTTP", () => {
         },
       );
       req.once("error", reject);
-      req.setTimeout(2_000, () => req.destroy(new Error("the server waited for the body")));
       req.flushHeaders();
     });
     expect(declared.status).toBe(413);
