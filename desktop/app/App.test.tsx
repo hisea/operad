@@ -3470,3 +3470,204 @@ test("language: a back button is named in one sentence in Chinese", async () => 
   await app.waitFor("id:back");
   expect(app.accessibility("id:back")?.label).toBe("返回：设置");
 });
+
+// Rows of one height beside the sheet, and the draggable edge (261219-fbvj).
+const LONG_LINE = "A question that goes on and on and on, far past the width of any list this window can show, so one line cannot hold all of it";
+
+function rowsWorld(): World {
+  const w = running();
+  const plain = task("t1", "pending", { title: "No text", reason: undefined });
+  const asked = task("t2", "pending", { title: "A long question", reason: "Waiting for acceptance" });
+  const queued = task("t3", "queued", { title: "Waits for another", reason: "waiting for tasks: t1" });
+  const working = task("t4", "working", { title: "Working one", reason: LONG_LINE, step: "run" });
+  w.inbox = [
+    { kind: "task", task: plain },
+    { kind: "question", chat: "chat-t2", question: { id: "q1", text: LONG_LINE, askedAt: 1 }, task: asked },
+    { kind: "task", task: queued },
+    { kind: "task", task: working },
+  ];
+  w.tasks = [plain, asked, queued, working];
+  return w;
+}
+
+test("every row beside the sheet is 88 high whatever it holds, with the steps on one line", async () => {
+  const app = await openApp(rowsWorld());
+  await app.waitFor("id:row:task:t4");
+  const ids = ["id:row:task:t1", "id:row:question:chat-t2:q1", "id:row:task:t3", "id:row:task:t4"];
+  expect(ids.map((id) => app.layout(id)?.height)).toEqual([88, 88, 88, 88]);
+  const stepsFromTop = ids.map((id) => {
+    const row = app.layout(id);
+    const steps = app.layout(`${id} >> id:steps:${id.split(":").at(-1) === "q1" ? "t2" : id.split(":").at(-1)}`);
+    return row === null || steps === null ? undefined : steps.y - row.y;
+  });
+  expect(new Set(stepsFromTop).size).toBe(1);
+  // The long text is one line cut with an ellipsis, in the middle line.
+  const line = app.layout("id:row:task:t4 >> id:row-line");
+  expect(line?.height).toBe(18);
+  expect(app.layout(`id:row:task:t4 >> text:${LONG_LINE}`)?.height).toBeLessThanOrEqual(18);
+  // A row with no text keeps its middle line empty.
+  expect(app.layout("id:row:task:t1 >> id:row-line")?.height).toBe(18);
+});
+
+test("a row that has only a waiting-for note shows it on the middle line, not beside the steps", async () => {
+  const app = await openApp(rowsWorld());
+  await app.waitFor("id:row:task:t3");
+  const note = app.layout("id:row:task:t3 >> text:waiting for tasks: t1");
+  const line = app.layout("id:row:task:t3 >> id:row-line");
+  const steps = app.layout("id:row:task:t3 >> id:steps:t3");
+  expect(note !== null && line !== null && note.y >= line.y && note.y + note.height <= line.y + line.height).toBe(true);
+  expect(note !== null && steps !== null && note.y + note.height <= steps.y).toBe(true);
+});
+
+test("a project's tasks use the same row: 88 high, the waiting-for note on the middle line", async () => {
+  const app = await openApp(rowsWorld());
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t3");
+  expect(["t1", "t2", "t3", "t4"].map((id) => app.layout(`id:row:${id}`)?.height)).toEqual([88, 88, 88, 88]);
+  const note = app.layout("id:row:t3 >> text:waiting for tasks: t1");
+  const line = app.layout("id:row:t3 >> id:row-line");
+  expect(note !== null && line !== null && note.y >= line.y && note.y + note.height <= line.y + line.height).toBe(true);
+});
+
+const settingsOf = (w: World): Record<string, unknown> => JSON.parse(w.files.get(SETTINGS) ?? "{}") as Record<string, unknown>;
+
+test("the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys", async () => {
+  const w = rowsWorld();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "paper" } }));
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t4");
+  expect(app.layout("id:list")?.width).toBe(316);
+  expect(app.layout("id:list-edge")?.width).toBe(8);
+  expect(app.count("id:list-edge-line")).toBe(0);
+  const asked = app.requests().length;
+  const before = app.layout("id:row:task:t4")?.y;
+  await app.dragAndHold("id:list-edge", { x: 60 });
+  expect(app.layout("id:list")?.width).toBe(376);
+  expect(app.layout("id:list-edge-line")?.width).toBe(3);
+  expect(settingsOf(w).listWidth).toBeUndefined();
+  await app.drop();
+  expect(app.count("id:list-edge-line")).toBe(0);
+  expect(settingsOf(w)).toEqual({ askedService: true, theme: { light: "paper" }, listWidth: 376 });
+  expect(app.layout("id:row:task:t4")?.y).toBe(before);
+  expect(app.requests().length).toBe(asked);
+  // Past the limits it stops at them, even when the pointer goes on.
+  await app.drag("id:list-edge", { x: 300 });
+  expect(app.layout("id:list")?.width).toBe(420);
+  await app.drag("id:list-edge", { x: -400 });
+  expect(app.layout("id:list")?.width).toBe(260);
+});
+
+test("a double click on the edge, and Return, put the list back to 316; the arrows move it by 16", async () => {
+  const w = rowsWorld();
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t4");
+  await app.drag("id:list-edge", { x: 80 });
+  expect(app.layout("id:list")?.width).toBe(396);
+  await app.press("id:list-edge");
+  await app.press("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(316);
+  expect(settingsOf(w).listWidth).toBe(316);
+  // Tab past the sidebar's 8 buttons and the 4 rows: the next stop is the edge.
+  for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("right");
+  await app.keyboard.press("right");
+  expect(app.layout("id:list")?.width).toBe(348);
+  expect(settingsOf(w).listWidth).toBe(348);
+  await app.keyboard.press("left");
+  expect(app.layout("id:list")?.width).toBe(332);
+  await app.keyboard.press("enter");
+  expect(app.layout("id:list")?.width).toBe(316);
+  expect(settingsOf(w).listWidth).toBe(316);
+  expect(app.accessibility("id:list-edge")).toMatchObject({ role: "adjustable", value: "316" });
+});
+
+test("the saved width comes back: one for every page with a list, a missing or broken value is 316 and an out-of-range one is brought into range", async () => {
+  for (const [saved, shown] of [
+    [380, 380],
+    [9000, 420],
+    [10, 260],
+    ["wide", 316],
+    [undefined, 316],
+  ] as const) {
+    const w = rowsWorld();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(saved === undefined ? {} : { listWidth: saved }) }));
+    const app = await openApp(w, { width: 1500 });
+    await app.waitFor("id:row:task:t4");
+    await app.waitUntil(() => app.layout("id:list")?.width === shown);
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:row:t4");
+    expect(app.layout("id:list")?.width).toBe(shown);
+  }
+});
+
+test("a smaller window gives the list less than 420 so the sheet keeps room for its buttons, and the choice stays as it was", async () => {
+  const w = rowsWorld();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, listWidth: 420 }));
+  const app = await openApp(w, { width: 960 });
+  await app.waitFor("id:row:task:t4");
+  const list = app.layout("id:list")?.width ?? 0;
+  expect(list).toBeLessThan(420);
+  expect(list).toBeGreaterThanOrEqual(260);
+  const detail = app.layout("id:detail");
+  const toolbar = app.layout("id:detail >> id:done:t1");
+  expect(detail !== null && detail.width >= 360).toBe(true);
+  expect(toolbar !== null && !toolbar.clipped).toBe(true);
+  await app.drag("id:list-edge", { x: 200 });
+  expect(app.layout("id:list")?.width).toBe(list);
+  expect(settingsOf(w).listWidth).toBe(420);
+});
+
+test("in a narrow window there is no edge, and the saved width stays as it is", async () => {
+  const w = rowsWorld();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, listWidth: 400 }));
+  const app = await openApp(w, { width: 700 });
+  await app.waitFor("id:row:task:t4");
+  expect(app.shows("id:list-edge")).toBe(false);
+  expect(settingsOf(w).listWidth).toBe(400);
+  await app.setViewport(1500, 800);
+  await app.waitFor("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(400);
+});
+
+// The edge's keys go with the edge (261219-fbvj).
+test("the edge's keys go when the edge goes: a narrow window and another page leave the width, the file and the focused control's keys alone", async () => {
+  const w = rowsWorld();
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t4");
+  const focusEdge = async (): Promise<void> => {
+    // Tab past the sidebar's 8 buttons and the 4 rows: the next stop is the edge.
+    for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+    await app.keyboard.press("right");
+    expect(app.layout("id:list")?.width).toBe(332);
+  };
+  await focusEdge();
+  const written = w.files.get(SETTINGS);
+  await app.setViewport(700, 800);
+  await app.waitFor("id:list-edge", { state: "gone" });
+  await app.keyboard.press("left");
+  expect(w.files.get(SETTINGS)).toBe(written);
+  // The control that has the focus now takes Return: the sidebar's button opens it.
+  await app.keyboard.press("tab");
+  const rail = app.layout("id:sidebar")?.width;
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width !== rail);
+  expect(w.files.get(SETTINGS)).toBe(written);
+  await app.setViewport(1500, 800);
+  await app.waitFor("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(332);
+  // Another page while the edge has the focus.
+  await app.keyboard.press("shift+tab");
+  for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("left");
+  expect(app.layout("id:list")?.width).toBe(316);
+  const second = w.files.get(SETTINGS);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:group:pending");
+  await app.keyboard.press("left");
+  await app.keyboard.press("enter");
+  expect(w.files.get(SETTINGS)).toBe(second);
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:list-edge");
+  expect(app.layout("id:list")?.width).toBe(316);
+});

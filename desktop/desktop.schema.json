@@ -10,6 +10,7 @@
     "askedService": { "type": "boolean", "description": "The app asked once whether to keep the server running on this computer." },
     "sidebarClosed": { "type": "boolean", "default": false, "description": "Whether the sidebar is closed to the 72px icon rail." },
     "language": { "enum": ["system", "en", "zh-Hans"], "default": "system", "description": "The language of the app: the system's (Simplified Chinese gives zh-Hans, anything else English), English, or Simplified Chinese. A missing or unknown value is system." },
+    "listWidth": { "type": "integer", "minimum": 260, "maximum": 420, "default": 316, "description": "The width in points of the list beside the sheet (the Inbox, a project's or a bot's tasks), one for every page with a list. A value out of range is brought into it; a missing or broken one is 316." },
     "theme": {
       "type": "object",
       "description": "The theme for each appearance of the system: a built-in theme (light, dark, paper, paper-dark) or the id of a <id>.tokens file in the themes folder beside this file. A missing or refused theme falls back to the built-in light or dark.",

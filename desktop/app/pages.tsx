@@ -10,6 +10,7 @@ import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
+import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
@@ -18,6 +19,7 @@ import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
+import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { shadow } from "./raised";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
@@ -48,6 +50,8 @@ export interface PageProps {
   readonly ownerName?: (owner: Owner) => string;
   readonly reset?: () => number;
   readonly sidebarClosed?: () => boolean;
+  /** Keeps the list's width in `desktop.json` (once, when a drag ends). */
+  readonly saveListWidth?: (width: number) => void;
   readonly onConnectionChange?: (state: FollowState) => void;
 }
 
@@ -167,9 +171,17 @@ function ListColumn(props: {
   readonly action?: JSX.Element;
   readonly children?: JSX.Element;
   readonly testID?: string;
+  readonly sidebarClosed?: () => boolean;
+  readonly saveListWidth?: (width: number) => void;
 }) {
+  const max = (): number => listMax(windowSize().width, FRAME.sidebarWidthPx(props.sidebarClosed?.() ?? false));
+  const width = (): number => clampListWidth(listWidth(), max());
   return (
-    <View testID={props.testID ?? "list"} class={`min-h-0 flex-col ${isNarrow() ? "flex-1" : `w-(--size-list-column) shrink-0 ${FRAME.listDivider}`}`}>
+    <View
+      testID={props.testID ?? "list"}
+      class={`min-h-0 flex-col ${isNarrow() ? "flex-1" : `relative shrink-0 ${FRAME.listDivider}`}`}
+      style={isNarrow() ? undefined : { width: width() }}
+    >
       <View class="h-[52px] shrink-0 flex-row items-baseline gap-2 px-5 pt-[19px]">
         <Text role="header" class="text-[15px] leading-5 font-semibold text-ink">
           {props.heading}
@@ -183,6 +195,7 @@ function ListColumn(props: {
       <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-2 pt-1 pb-3">
         {props.children}
       </Scroll>
+      {isNarrow() ? null : <ListEdge width={width} max={max} set={chooseListWidth} save={(next) => props.saveListWidth?.(next)} />}
     </View>
   );
 }
@@ -764,6 +777,13 @@ function itemLine(item: InboxItem): string | undefined {
   return item.question.text;
 }
 
+/** The middle line of an Inbox row: its text, or for a queued task what it waits for. */
+function rowLine(item: InboxItem): string | undefined {
+  const line = itemLine(item);
+  if (line !== undefined) return line;
+  return item.kind === "task" && item.task.state === "queued" ? item.task.reason : undefined;
+}
+
 /** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */
 export function inboxItemTime(item: InboxItem): number | undefined {
   if (item.kind === "login") return undefined;
@@ -1124,7 +1144,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   };
 
   const list = (): JSX.Element => (
-    <ListColumn heading={WORDS.inbox} count={items().length}>
+    <ListColumn heading={WORDS.inbox} count={items().length} sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
       <Rows
         loaded={loaded}
         onRetry={() => {
@@ -1151,7 +1171,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                       testID={`row:${itemKey(item)}`}
                       title={itemTitle(item)}
                       {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
-                      {...(itemLine(item) === undefined ? {} : { line: itemLine(item) ?? "" })}
+                      {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
                       {...(task === undefined
                         ? {}
                         : {
@@ -1159,10 +1179,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                               <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
                                 {() => {
                                   const check = checks.checkOf(task);
-                                  const footText =
-                                    task.state === "queued"
-                                      ? task.reason
-                                      : waitingTasksText(dependentsOf(task.id).length);
+                                  const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
                                   return (
                                     <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
                                       <Steps task={task} {...(check === undefined ? {} : { check })} />
@@ -1472,6 +1489,8 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     <ListColumn
       heading={props.name}
       count={taskCount()}
+      sidebarClosed={props.sidebarClosed}
+      saveListWidth={props.saveListWidth}
       action={
         isNarrow() ? (
           <UiButton label={WORDS.chat} testID={`open-owner:${props.id}`} kind="gho" sm onPress={() => opened.set(true)} />
@@ -1485,8 +1504,8 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
               .flatMap((group) => group.tasks)
               .map((task) => {
                 const queued = task.state === "queued";
-                const line = queued ? undefined : taskNote(task);
-                const footText = queued ? task.reason : waitingTasksText(waitingForTask(task.id, tasks).length);
+                const line = queued ? task.reason : taskNote(task);
+                const footText = queued ? undefined : waitingTasksText(waitingForTask(task.id, tasks).length);
                 return (
                   <Row
                     testID={`row:${task.id}`}

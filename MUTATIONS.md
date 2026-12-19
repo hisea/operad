@@ -1904,6 +1904,18 @@ merge.
 | 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
 | 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
 | 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-8q7j-M1 | src/tasks/chain-run.ts | skipped the exec links of a chain that changed nothing | an exec link > runs after a link that changed nothing, and after the review |
+| 261219-8q7j-M2 | src/projects/exec-link.ts | passed an exec link that changed tracked files | an exec link > that changed tracked files fails and names the first of them |
+| 261219-8q7j-M3 | src/projects/exec-link.ts | did not end what a killed server left before the link ran again | an exec link > runs again from its first command after a killed server, with its number, once the old run is gone |
+| 261219-8q7j-M4 | src/tasks/exec-link.ts | told the agent of a failed check in place of the failed exec link | an exec link > that failed goes back to the changing link with the end of its output, and counts a round |
+| 261219-8q7j-M5 | src/projects/merge.ts | took a passed check for the merged content whatever main holds | the check of a chain > is run again at the merge when main moved after it passed |
+| 261219-8q7j-M6 | src/projects/merge.ts | ran a chain's check again at the merge on the content it passed on | the check of a chain > is not run again at the merge on the content it passed on |
+| 261219-8q7j-M7 | src/projects/work.ts | gave the latest link's output for every link number | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M8 | src/tasks/exec-link.ts | left the output of a running link out of read_task | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M9 | src/tasks/tasks.ts | did not stop the running link at Done | while a link of commands runs > Done stops it, leaves out the links after it and merges what passes the checks |
+| 261219-8q7j-M10 | src/projects/review.ts | refused Done for a review of an earlier commit | while a link of commands runs > Done is not held by the review of a commit the chain has gone past |
+| 261219-8q7j-M11 | src/tasks/tasks.ts | asked for passed checks of a chain that changed nothing | while a link of commands runs > Done ends a chain that changed nothing with its last message |
+| 261219-8q7j-M12 | src/tasks/tasks.ts | did not stop the running link at a reply | while a link of commands runs > a reply stops it and goes to the agent link before it, which starts once its processes are gone |
 | 261219-77ww-M1 | desktop/src/logic/settings.ts | wrote a theme choice without the other appearance's choice and the theme's other keys | withThemeChoice > sets one appearance, keeps the other one and every other key |
 | 261219-77ww-M2 | desktop/app/theme.ts | chose a theme in the file only, so the window kept the old one | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M3 | desktop/app/theme.ts | marked the chosen but missing or refused theme as the one in use instead of the built-in one | a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line |
@@ -1970,6 +1982,26 @@ merge.
 | 261219-53zg-M17 | desktop/src/logic/steps.ts | drew how long a check took with its own English unit letters | durations, token counts and the not-used line > Chinese: one function for each, the unit in Chinese |
 | 261219-53zg-M18 | desktop/app/pages.tsx | kept the task action words as they were when the module loaded | no module keeps a word it read when it loaded > a top-level statement that reads a word is a function or a getter |
 | 261219-53zg-M19 | desktop/src/logic/words.ts | changed a word without changing ADR 0002 D2's table | the table of words > ADR 0002 D2 holds the table as it is built |
+| 261219-fbvj-M1 | desktop/app/ui.tsx | gave the row's middle line no height of its own, so an empty one collapsed | every row beside the sheet is 88 high whatever it holds, with the steps on one line |
+| 261219-fbvj-M2 | desktop/app/ui.tsx | let the row's text run to two lines | every row beside the sheet is 88 high whatever it holds, with the steps on one line |
+| 261219-fbvj-M3 | desktop/app/pages.tsx | put a project's queued task's waiting-for note beside the steps again | a project's tasks use the same row: 88 high, the waiting-for note on the middle line |
+| 261219-fbvj-M4 | desktop/app/pages.tsx | left an Inbox queued task's waiting-for note off the middle line | a row that has only a waiting-for note shows it on the middle line, not beside the steps |
+| 261219-fbvj-M5 | desktop/src/logic/listwidth.ts | made the widest list 520 instead of 420 | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys; the saved width comes back |
+| 261219-fbvj-M6 | desktop/src/logic/listwidth.ts | made an arrow key move the edge by 8 instead of 16 | a double click on the edge, and Return, put the list back to 316; the arrows move it by 16 |
+| 261219-fbvj-M7 | desktop/src/logic/listwidth.ts | let the list take the room the sheet needs for its buttons | the list's limits > a wide window allows 420 and a narrow one less, never under 260; a smaller window gives the list less than 420 so the sheet keeps room for its buttons |
+| 261219-fbvj-M8 | desktop/src/logic/listwidth.ts | wrote the width without the file's other keys | the saved width > writing keeps every other key; the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M9 | desktop/src/logic/listwidth.ts | kept a saved width that was out of range as it was | the saved width > a value out of range is brought into range |
+| 261219-fbvj-M10 | desktop/app/listedge.tsx | wrote the width at every move of the drag, not once at its end | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M11 | desktop/app/listedge.tsx | took a single press for a double click | a double click puts it back and a press does not move it |
+| 261219-fbvj-M12 | desktop/app/pages.tsx | drew the edge in a narrow window too | in a narrow window there is no edge, and the saved width stays as it is |
+| 261219-fbvj-M13 | desktop/app/listedge.tsx | kept the 3px line of now when no drag was on | the edge shows 3px of now only while it is dragged |
+| 261219-fbvj-M14 | desktop/app/listedge.tsx | did not end the drag when the pointer was released | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M15 | desktop/app/App.tsx | did not read the saved width when the app started | the saved width comes back: one for every page with a list, a missing or broken value is 316 and an out-of-range one is brought into range |
+| 261219-fbvj-M16 | desktop/app/listedge.tsx | gave the edge the role of a button, not an adjustable one | the keys, the role and the value |
+| 261219-fbvj-M17 | desktop/app/listedge.tsx | gave the edge no keys when it took the focus | the keys, the role and the value |
+| 261219-fbvj-M18 | desktop/app/listedge.tsx | did not say the width as the edge's value | the keys, the role and the value |
+| 261219-fbvj-M19 | desktop/app/listedge.tsx | ignored the pointer's movement while it was dragged | a drag moves the edge, goes on outside the 8px, and is kept once at its end |
+| 261219-fbvj-M20 | desktop/app/pages.tsx | read the saved width where the list and the sheet are drawn, so a drag drew them again | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
 | 261219-m5wf-M1 | src/chats/items.ts | gave a published step a fresh index on every publish instead of its stable index | a reply's steps > sends each step at its index and at the words before it, and a reconnect keeps them |
 | 261219-m5wf-M2 | src/chats/items.ts | published every item at 0 instead of the length of the reply's words before it | a reply's steps > sends each step at its index and at the words before it, and a reconnect keeps them |
 | 261219-m5wf-M3 | desktop/src/logic/chatstate.ts | appended stream items at the current output length instead of replacing them at their index with their at | the chat's events > following across three reconnects keeps the steps and their order |
@@ -1987,6 +2019,9 @@ merge.
 | 261219-53zg-M21 | desktop/src/logic/words.ts | wrote "Checks failed" in Chinese with the English word `Checks` | language: the main pages in Chinese show no English word outside the allowed list |
 | 261219-53zg-M22 | desktop/src/logic/words.ts | named a back button in English in Chinese | language: a back button is named in one sentence in Chinese |
 | 261219-53zg-M23 | desktop/src/logic/words.ts | joined a state and its reason with the English comma in Chinese | language: the pages, the task actions and the menu bar follow the language |
+| 261219-fbvj-M21 | desktop/app/listedge.tsx | gave the edge the default pointer instead of the resize pointer | the edge shows the resize pointer under the mouse (a source check: the test harness reports no cursor) |
+| 261219-fbvj-M22 | desktop/app/listedge.tsx | drew the dragged line in ink instead of the theme's now colour | the dragged line is the theme's now colour |
+| 261219-fbvj-M23 | desktop/app/listedge.tsx | made the catching area 24px wide so it covered the rows' right ends | the 8px edge takes no press from a row or the sheet beside it |
 | 261219-fucu-M5 | ios/native/nsh-tailnet/build.rs | disabled the cache archive lookup branch | tests/build_rs.rs > cache_archive_is_found_through_nsh_tailnet_cache_for_the_pinned_commit and cache_archive_is_found_under_home_when_the_environment_is_unset |
 | 261219-fucu-M6 | ios/native/nsh-tailnet/build.rs | changed the missing-archive warning's command back to build-libtailscale-ios.sh | tests/build_rs.rs > missing_archive_warns_with_the_package_command_and_links_nothing |
 | 261219-fucu-M7 | ios/native/nsh-tailnet/scripts/build-libtailscale.sh | dropped libtailscale-ios from the cache folder path | ios/native/nsh-tailnet/scripts/build-libtailscale.sh > builds from another cwd with an empty NSH_TAILNET_CACHE and reuses the cache |
@@ -1996,3 +2031,18 @@ merge.
 | 261219-53zg-M26 | desktop/src/logic/words.ts | wrote the Chinese ended line with the English words and parentheses | language: the main pages in Chinese show no English word outside the allowed list |
 | 261219-53zg-M27 | desktop/src/logic/words.ts | named a terminal's close button in English in Chinese | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
 | 261219-53zg-M28 | desktop/src/logic/words.ts | wrote the context ring's Chinese name with an ASCII colon | the table of words > every line with a number or a name shows an example, in both languages, and none is empty |
+| 261219-fbvj-M24 | desktop/app/listedge.tsx | left the edge's key bindings in place when the edge went away | the edge's keys go when the edge goes: a narrow window and another page leave the width, the file and the focused control's keys alone |
+| 261219-8q7j-M13 | src/projects/merge.ts | took a passed check for the merge whatever commands the settings ask for now | the check of a chain > is run again at the merge when the prepare commands changed or its record does not say what it ran |
+| 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
+| 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
+| 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
+| 261219-bqpa-M1 | src/platform/process-group.ts | dropped the newline when flushing complete lines | a command's output log > a cut at 16 KB keeps the newline between two lines |
+| 261219-bqpa-M2 | src/platform/process-group.ts | made the one-second flush write nothing instead of the waiting complete lines | a command's output log > a waiting line is written after one second and no timer runs before output |
+| 261219-bqpa-M3 | src/platform/process-group.ts | left the flush timer armed when the command ended | a command's output log > a command that ends before the second clears its flush timer |
+| 261219-bqpa-M4 | src/platform/process-group.ts | armed another timer for a trailing partial line after flushing | a command's output log > a partial line waits without a timer until more is written |
+| 261219-bqpa-M5 | src/platform/process-group.ts | wrote each complete line as its own write | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M6 | src/platform/process-group.ts | stopped flushing complete lines at 16 KB while the command ran | a command's output log > a fast command's lines are written in chunks, not one write per line |
+| 261219-bqpa-M7 | src/platform/process-group.ts | dropped output without a last newline at the end | a command's output log > the log is exactly what the command wrote with or without a last newline |
+| 261219-bqpa-M8 | src/platform/process-group.ts | dropped a character when flushing a long line without a newline | a command's output log > a line longer than the hard limit is logged exactly |
+| 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
+| 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |

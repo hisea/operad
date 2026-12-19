@@ -274,7 +274,11 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const model = project.projects.tasks.modelOf(task);
   const findings = findingsOf(project.projects.tasks, task);
   const review = reviewView(project.projects.tasks, task);
-  const links = taskLinksView(task, (id) => project.projects.tasks.get(id)?.findings);
+  const links = taskLinksView(
+    task,
+    (id) => project.projects.tasks.get(id)?.findings,
+    (link) => project.projects.linkOutput(task, link),
+  );
   return {
     ...summaryOf(project, task),
     ...(taskChainView(task) === undefined ? {} : { chain: taskChainView(task) }),
@@ -716,7 +720,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "read_task",
     description:
-      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, and a summary of its diff. chat holds the last 30 messages, chat_total is the count, and before=<index> reads the 30 messages before that index. Set items to true to include each message's steps.",
+      "Read one task: its rules, state and step, its chat's messages and reports, the latest check result with the end of its log, the end of what its last link of commands wrote, also while it runs, and a summary of its diff. chat holds the last 30 messages, chat_total is the count, and before=<index> reads the 30 messages before that index. Set items to true to include each message's steps.",
     inputSchema: schema(
       {
         ...TASK,

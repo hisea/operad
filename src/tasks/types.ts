@@ -328,6 +328,8 @@ export interface CheckRunResult {
   readonly changed?: boolean | undefined;
   /** Why the checks failed, when they did. */
   readonly reason?: string | undefined;
+  /** The tracked files an exec link's commands changed, which is its failure. */
+  readonly changedFiles?: readonly string[] | undefined;
   /** True when the failure waits for a person and does not count as the task's. */
   readonly waitForPerson?: boolean | undefined;
   /** The commit the check ran on, when it is known. */
