@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { hostname as machineHostname } from "node:os";
 import { join } from "node:path";
+import { writeJsonAtomic } from "../../platform/atomic-write.ts";
 import { isMissingFile, isRecord, messageOf } from "../../platform/support.ts";
 import type { JsonValue } from "../../store/index.ts";
 
@@ -151,4 +152,39 @@ export async function readTailnetSettings(
     }
   }
   return { ok: true, settings: tailscaleSettings(raw as Readonly<Record<string, JsonValue>>, machine) };
+}
+
+/** Why a settings edit was refused, with the reader's own line. */
+export class TailnetSettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TailnetSettingsError";
+  }
+}
+
+/**
+ * Sets `enabled` in `$OPERAD_HOME/tailnet.json`, keeping the file's other
+ * fields and replacing the file whole. An invalid file is refused and left
+ * untouched.
+ */
+export async function writeTailnetEnabled(
+  home: string,
+  enabled: boolean,
+  machine: string = machineHostname(),
+): Promise<TailnetSettingsRead> {
+  const path = tailnetSettingsPath(home);
+  const read = await readTailnetSettings(home, machine);
+  if (!read.ok) return read;
+  let raw: Record<string, JsonValue> = {};
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    if (isRecord(parsed)) raw = parsed as Record<string, JsonValue>;
+  } catch (error) {
+    if (!isMissingFile(error)) {
+      return invalid(path, `cannot be read: ${messageOf(error)}`);
+    }
+  }
+  const next: Record<string, JsonValue> = { ...raw, enabled };
+  await writeJsonAtomic(path, next);
+  return { ok: true, settings: tailscaleSettings(next, machine) };
 }
