@@ -1158,3 +1158,128 @@ test("while the agent works the last run shows the latest finished step and its 
   expect(app.shows("id:run:1:0:latest")).toBe(true);
   expect(app.shows("text:Thinking")).toBe(true);
 });
+
+// A long chat with a long reply running: 40 finished messages, a reply of 300 steps, then 600 events
+// (a thought that grows, a new call, more words), each kind a third of them.
+const BUSY_MESSAGES = Array.from({ length: 40 }, (_, index) =>
+  index % 2 === 0
+    ? message(`b${index}`, `Question ${index}`, { from: "person" })
+    : message(`b${index}`, `## Answer ${index}\n\nA paragraph with **bold** text and \`code\`.\n\n- one\n- two`),
+);
+
+async function startBusyReply(w: World) {
+  const opened = await openChat(w, undefined, { width: 1000, height: 800 });
+  const { app, named, push } = opened;
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "output", from: 0, text: "Starting." });
+  await app.waitFor("text:Starting.");
+  for (let index = 0; index < 300; index += 1) {
+    await push(1, { type: "item", index, at: 9, item: index % 5 === 0 ? { kind: "thinking", text: `thought ${index}` } : step(`tool_${index % 4}`, `file-${index}.ts`) });
+  }
+  await app.waitFor("id:run:40:0 >> text:300 steps");
+  return opened;
+}
+
+// The n-th of the 600 events of the busy reply, as the stream would send it.
+function busyEvent(n: number): unknown {
+  if (n % 3 === 0) return { type: "item", index: 0, at: 9, item: { kind: "thinking", text: `thought 0 ${"grown ".repeat(n / 3 + 1)}` } };
+  if (n % 3 === 1) return { type: "item", index: 300 + (n - 1) / 3, at: 9, item: step("tool_9", `new-${n}.ts`) };
+  return { type: "output", from: 9, text: ` and words ${"w".repeat(n)}` };
+}
+
+const work = (app: { workCounts(): { ops: number; commits: number; mountItems: number; layouts: number } }) => app.workCounts();
+
+test("busy chat: 600 events of a long reply build few views, and the numbers are printed", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const before = work(app);
+  for (let n = 0; n < 600; n += 1) await push(1, busyEvent(n));
+  await app.waitFor("id:run:40:0 >> text:500 steps");
+  const after = work(app);
+  const used = { ops: after.ops - before.ops, commits: after.commits - before.commits, mountItems: after.mountItems - before.mountItems, layouts: after.layouts - before.layouts };
+  console.log(`BUSY ${JSON.stringify(used)}`);
+  // Before this work: 1,126,793 ops, 1,495,113 mount items and 757,792 layouts for the same events.
+  expect(used.ops).toBeLessThan(5000);
+  expect(used.mountItems).toBeLessThan(5000);
+  expect(used.layouts).toBeLessThan(2000);
+  // Events that arrive together are one update: never more commits than events.
+  expect(used.commits).toBeLessThanOrEqual(600);
+});
+
+test("busy chat: one event of the reply changes its own row only, and a task event changes the header only", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const steady = async (data: unknown, shown: string): Promise<number> => {
+    const before = work(app).ops;
+    await push(1, data);
+    await app.waitFor(shown);
+    return work(app).ops - before;
+  };
+  expect(await steady({ type: "output", from: 9, text: " first words" }, "text:first words")).toBeLessThan(60);
+  expect(await steady({ type: "item", index: 0, at: 9, item: { kind: "thinking", text: "a longer thought" } }, "id:run:40:0 >> text:300 steps")).toBeLessThan(60);
+  expect(await steady({ type: "item", index: 300, at: 9, item: step("tool_9", "one-more.ts") }, "id:run:40:0 >> text:301 steps")).toBeLessThan(60);
+  expect(await steady({ type: "task", task: task("pending", { reason: "waits to be accepted" }) }, "text:Pending, waits to be accepted")).toBeLessThan(400);
+});
+
+test("busy chat: an opened run of 300 steps stays open, shows its new steps and builds only them", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  await app.press("id:run:40:0");
+  await app.waitFor("id:run:40:0:list");
+  await app.waitFor("id:thought:40:0:0");
+  const opening = work(app).ops;
+  await push(1, { type: "item", index: 0, at: 9, item: { kind: "thinking", text: "thought zero grown" } });
+  await app.waitFor("text:thought zero grown");
+  const grown = work(app).ops - opening;
+  await push(1, { type: "item", index: 300, at: 9, item: step("tool_9", "late.ts") });
+  await app.waitFor("text:late.ts");
+  // The run is still open, and each event touched one line of it, not its 300.
+  expect(app.shows("id:run:40:0:list")).toBe(true);
+  expect(grown).toBeLessThan(150);
+  expect(work(app).ops - opening - grown).toBeLessThan(300);
+  // Folding it again is the person's own click.
+  await app.press("id:run:40:0");
+  await app.waitFor("id:run:40:0:list", { state: "gone" });
+});
+
+test("busy chat: a reader who scrolled up stays where they are, and one at the end stays at the end", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const atEnd = async (text: string): Promise<void> => {
+    await push(1, { type: "output", from: 9, text });
+    await app.waitFor(`text:${text.trim()}`);
+    const at = app.layout(`text:${text.trim()}`);
+    expect(at !== null && at.y >= 0 && at.y + at.height <= 800).toBe(true);
+  };
+  await atEnd(" fresh1");
+  await atEnd(" fresh2");
+  await app.scroll("id:messages", -600);
+  const mark = app.layout("text:Question 38");
+  expect(mark).not.toBeNull();
+  await push(1, { type: "output", from: 9, text: " three" });
+  await push(1, { type: "item", index: 300, at: 9, item: step("tool_9", "x.ts") });
+  await app.waitFor("id:run:40:0 >> text:301 steps");
+  expect(app.layout("text:Question 38")?.y).toBe(mark?.y);
+});
+
+test("busy chat: the last event of a burst is shown, and events that arrive together are one update", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const before = work(app);
+  // 40 events in one piece of the stream: the reader hands them over together.
+  const text = Array.from({ length: 40 }, (_, n) => `data: ${JSON.stringify({ type: "output", from: 9, text: ` word${n}` })}\n\n`).join("");
+  await app.host.send("event", { connect: 1, text });
+  await app.waitFor("text:word39");
+  const used = { ops: work(app).ops - before.ops, layouts: work(app).layouts - before.layouts, commits: work(app).commits - before.commits };
+  console.log(`BURST ${JSON.stringify(used)}`);
+  expect(used.commits).toBeLessThanOrEqual(2);
+  // One change of the view, not 40: the events applied one by one cost 132 ops.
+  expect(used.ops).toBeLessThan(60);
+  // Nothing more arrives: nothing more is drawn.
+  const settled = work(app).commits;
+  await app.wait(1000);
+  expect(work(app).commits).toBe(settled);
+  // The last event of one more burst is shown too, after a pause.
+  await push(1, { type: "output", from: 9, text: " the end" });
+  await app.waitFor("text:the end");
+});

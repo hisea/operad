@@ -186,6 +186,51 @@ export function livePieces(steps: readonly LiveStep[], output: string): readonly
   return arrange(items, true);
 }
 
+const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** The run again, with every line and refusal that did not change kept as it was, and the run itself when nothing changed. */
+function reuseRun(previous: Run, next: Run): Run {
+  const lines = next.lines.map((line, index) => {
+    const before = previous.lines[index];
+    return before !== undefined && sameValue(before, line) ? before : line;
+  });
+  const refusals = next.refusals.map((refusal, index) => {
+    const before = previous.refusals[index];
+    return before !== undefined && sameValue(before, refusal) ? before : refusal;
+  });
+  const same =
+    previous.steps === next.steps &&
+    previous.failed === next.failed &&
+    previous.refused === next.refused &&
+    previous.latest === next.latest &&
+    lines.length === previous.lines.length &&
+    lines.every((line, index) => line === previous.lines[index]) &&
+    refusals.length === previous.refusals.length &&
+    refusals.every((refusal, index) => refusal === previous.refusals[index]);
+  return same ? previous : { ...next, lines, refusals };
+}
+
+/**
+ * The pieces again after the reply grew: each piece (and each line of a run) that did not change is the
+ * same object as before, so a view that shows it has nothing to update.
+ */
+export function reusePieces(previous: readonly Piece[], next: readonly Piece[]): readonly Piece[] {
+  let changed = previous.length !== next.length;
+  const pieces = next.map((piece, index) => {
+    const before = previous[index];
+    let kept: Piece = piece;
+    if (before !== undefined && before.kind === "words" && piece.kind === "words") {
+      kept = before.text === piece.text ? before : piece;
+    } else if (before !== undefined && before.kind === "run" && piece.kind === "run") {
+      const run = reuseRun(before.run, piece.run);
+      kept = before.ordinal === piece.ordinal && run === before.run ? before : { ...piece, run };
+    }
+    if (kept !== before) changed = true;
+    return kept;
+  });
+  return changed ? pieces : previous;
+}
+
 /**
  * One step of the stream put at its place in the reply, replacing the step
  * already there. The server keeps a step's index while it grows or ends, so

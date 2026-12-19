@@ -8,16 +8,18 @@
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
 // While a question is open, it docks at the chat's foot in place of the message field.
-import { cleanup, Clipboard, effect, Image, keymap, List, signal, Text, token, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, Image, keymap, List, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import type { InputRef, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { Message, OperadClient, Owner, TaskDetail, TaskSummary } from "../src/api/operad-api";
+import type { ChatEvent, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskSummary } from "../src/api/operad-api";
 import {
   agentMark,
   chatFootKind,
+  type ChatFootKind,
   chatRows,
+  reuseRows,
   chatTitle,
   draftToSend,
   foldLongText,
@@ -36,6 +38,7 @@ import {
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { checkDuration, visibleCheck } from "../src/logic/steps";
 import { waitingForTask } from "../src/logic/tasks";
@@ -74,7 +77,15 @@ export interface ChatPageProps {
   readonly onRefusal?: (message: string) => void;
   /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
   readonly bare?: boolean;
+  /** When the stream's events are shown: the next display frame, unless a test brings its own. */
+  readonly schedule?: Schedule;
 }
+
+/** The next display frame. */
+const nextFrame: Schedule = (run) => {
+  const id = requestAnimationFrame(() => run());
+  return () => cancelAnimationFrame(id);
+};
 
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
@@ -188,53 +199,66 @@ function AgentWho(props: { readonly id?: string; readonly name: string; readonly
   );
 }
 
-/** One call of a tool in an opened run: its tool, summary, and for a failure its word and error line. */
-function CallRow(props: { readonly call: CallLine; readonly testID: string }) {
-  const { call } = props;
+/** One call of a tool in an opened run: its tool, summary, and for a failure its word and error line. It follows its call as the call changes. */
+function CallRow(props: { readonly call: () => CallLine; readonly testID: string }) {
   return (
     <View class="flex-col">
-      <View testID={props.testID} class="flex-row items-baseline gap-2.5 py-[3px]">
-        <Text class="w-[92px] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
-        <Text class={`min-w-0 flex-1 font-mono text-xs leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
-        {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
-      </View>
-      {call.failed && call.error !== "" ? (
-        <Text testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-xs leading-[17px] text-err">
-          {call.error}
-        </Text>
-      ) : null}
+      {() => {
+        const call = props.call();
+        return (
+          <View testID={props.testID} class="flex-row items-baseline gap-2.5 py-[3px]">
+            <Text class="w-[92px] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
+            <Text class={`min-w-0 flex-1 font-mono text-xs leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
+            {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
+          </View>
+        );
+      }}
+      {() => {
+        const call = props.call();
+        return call.failed && call.error !== "" ? (
+          <Text testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-xs leading-[17px] text-err">
+            {call.error}
+          </Text>
+        ) : null;
+      }}
     </View>
   );
+}
+
+/** Whether a block is open, as a value that changes only when this block's own state does. */
+function opened(open: (key: string) => boolean, key: string): () => boolean {
+  return computed(() => open(key));
 }
 
 /** Calls of one tool in a row: one line with its first summary and "×N"; a click opens each call. */
 function CallsRow(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
-  readonly line: Extract<RunLine, { readonly kind: "calls" }>;
+  readonly line: () => Extract<RunLine, { readonly kind: "calls" }>;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
 }) {
-  const { line } = props;
-  const groupKey = `calls:${props.rowIndex}:${props.ordinal}:${line.key}`;
+  const lineKey = untracked(props.line).key;
+  const groupKey = `calls:${props.rowIndex}:${props.ordinal}:${lineKey}`;
+  const isOpen = opened(props.open, groupKey);
   return (
     <View class="flex-col">
       <BaseButton
         testID={groupKey}
-        expanded={props.open(groupKey)}
+        expanded={isOpen()}
         onPress={() => props.toggle(groupKey)}
         class="w-full flex-row items-baseline gap-2.5 rounded-(--radius-6) py-[3px] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
-        <Text class="w-[92px] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{line.name}</Text>
-        <Text class="min-w-0 flex-1 text-left font-mono text-xs leading-[18px] text-mid line-clamp-1">{line.summary}</Text>
-        <Text class="shrink-0 text-xs leading-[18px] tabular-nums text-weak">{`×${line.count}`}</Text>
+        {() => <Text class="w-[92px] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
+        {() => <Text class="min-w-0 flex-1 text-left font-mono text-xs leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
+        {() => <Text class="shrink-0 text-xs leading-[18px] tabular-nums text-weak">{`×${props.line().count}`}</Text>}
       </BaseButton>
       {() =>
-        props.open(groupKey) ? (
+        isOpen() ? (
           <View testID={`${groupKey}:open`} class="flex-col">
-            {line.calls.map((call) => (
-              <CallRow call={call} testID={`call:${props.rowIndex}:${props.ordinal}:${line.key}:${call.key}`} />
-            ))}
+            <Each of={props.line().calls} key={(call) => call.key}>
+              {(call) => <CallRow call={call} testID={`call:${props.rowIndex}:${props.ordinal}:${lineKey}:${untracked(call).key}`} />}
+            </Each>
           </View>
         ) : null
       }
@@ -246,62 +270,80 @@ function CallsRow(props: {
 function ThinkingRow(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
-  readonly line: Extract<RunLine, { readonly kind: "thinking" }>;
+  readonly line: () => Extract<RunLine, { readonly kind: "thinking" }>;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
 }) {
-  const thoughtKey = `thought:${props.rowIndex}:${props.ordinal}:${props.line.key}`;
+  const thoughtKey = `thought:${props.rowIndex}:${props.ordinal}:${untracked(props.line).key}`;
+  const isOpen = opened(props.open, thoughtKey);
   return (
     <BaseButton
       testID={thoughtKey}
-      expanded={props.open(thoughtKey)}
+      expanded={isOpen()}
       onPress={() => props.toggle(thoughtKey)}
       class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[5px] pb-[6px] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
-        <Text class={`text-left font-(family-name:--font-read) text-[13px] leading-5 text-mid ${props.open(thoughtKey) ? "" : "line-clamp-3"}`}>{props.line.text}</Text>
+        <Text class={`text-left font-(family-name:--font-read) text-[13px] leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
       )}
     </BaseButton>
   );
 }
 
-/** One line of an opened run. */
+/** One line of an opened run: its kind is part of its key, so it never changes while the line is there. */
 function RunListRow(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
-  readonly line: RunLine;
+  readonly line: () => RunLine;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
 }) {
-  const { line } = props;
-  if (line.kind === "thinking") return <ThinkingRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />;
-  if (line.kind === "calls") return <CallsRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />;
-  return <CallRow call={line} testID={`call:${props.rowIndex}:${props.ordinal}:${line.key}`} />;
+  const first = untracked(props.line);
+  if (first.kind === "thinking") {
+    const thought = (): Extract<RunLine, { readonly kind: "thinking" }> => {
+      const now = props.line();
+      return now.kind === "thinking" ? now : first;
+    };
+    return <ThinkingRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={thought} open={props.open} toggle={props.toggle} />;
+  }
+  if (first.kind === "calls") {
+    const group = (): Extract<RunLine, { readonly kind: "calls" }> => {
+      const now = props.line();
+      return now.kind === "calls" ? now : first;
+    };
+    return <CallsRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={group} open={props.open} toggle={props.toggle} />;
+  }
+  const call = (): CallLine => {
+    const now = props.line();
+    return now.kind === "call" ? now : first;
+  };
+  return <CallRow call={call} testID={`call:${props.rowIndex}:${props.ordinal}:${first.key}`} />;
 }
 
 /** A refused call, shown with its reason whether its run is folded or not. */
 function RefusedBlock(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
-  readonly refusal: Run["refusals"][number];
+  readonly refusal: () => Run["refusals"][number];
 }) {
-  const { refusal } = props;
+  const key = untracked(props.refusal).key;
   return (
-    <View
-      role="status"
-      testID={`refused:${props.rowIndex}:${props.ordinal}:${refusal.key}`}
-      class="flex-row gap-2.5 rounded-(--radius-16) border border-edge px-3.5 py-2.5"
-    >
+    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-2.5 rounded-(--radius-16) border border-edge px-3.5 py-2.5">
       <View class="mt-1.5 size-1.5 shrink-0 rounded-full bg-err" />
-      <View class="min-w-0 flex-1">
-        <View class="flex-row items-baseline gap-2.5">
-          <Text class="shrink-0 text-xs leading-[18px] font-semibold text-err">{WORDS.refused}</Text>
-          <Text class="shrink-0 text-xs leading-[18px] text-weak">{refusal.name}</Text>
-          <Text class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
-        </View>
-        <Text class="mt-0.5 text-[13px] leading-[19px] text-ink">{refusal.reason}</Text>
-      </View>
+      {() => {
+        const refusal = props.refusal();
+        return (
+          <View class="min-w-0 flex-1">
+            <View class="flex-row items-baseline gap-2.5">
+              <Text class="shrink-0 text-xs leading-[18px] font-semibold text-err">{WORDS.refused}</Text>
+              <Text class="shrink-0 text-xs leading-[18px] text-weak">{refusal.name}</Text>
+              <Text class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
+            </View>
+            <Text class="mt-0.5 text-[13px] leading-[19px] text-ink">{refusal.reason}</Text>
+          </View>
+        );
+      }}
     </View>
   );
 }
@@ -310,50 +352,58 @@ function RefusedBlock(props: {
 function RunBlock(props: {
   readonly rowIndex: number;
   readonly ordinal: number;
-  readonly run: Run;
+  readonly run: () => Run;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
   readonly onFold?: () => void;
 }) {
-  const { run } = props;
   const runKey = `run:${props.rowIndex}:${props.ordinal}`;
-  const words = runWords(run);
+  const isOpen = opened(props.open, runKey);
+  const words = computed(() => runWords(props.run()), {
+    equals: (a, b) => a.count === b.count && a.problems.join("|") === b.problems.join("|"),
+  });
+  const latest = computed(() => props.run().latest);
   return (
     <View class="w-full gap-2">
       <BaseButton
         testID={runKey}
-        expanded={props.open(runKey)}
+        expanded={isOpen()}
         style={{ position: "sticky", top: 0, zIndex: 1 }}
         onPress={() => {
-          const wasOpen = props.open(runKey);
+          const wasOpen = isOpen();
           props.toggle(runKey);
           if (wasOpen) props.onFold?.();
         }}
         class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) bg-sheet pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
-        <Icon name={props.open(runKey) ? "down" : "right"} color={token("weak")} size={14} />
-        <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words.count}</Text>
-        {words.problems.map((problem) => (
-          <View class="flex-row items-center gap-1.5">
-            <Text class="text-[13px] leading-[18px] text-weak">·</Text>
-            <Text class="text-[13px] leading-[18px] tabular-nums text-err">{problem}</Text>
-          </View>
-        ))}
-        {run.latest === undefined ? null : (
-          <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-mid line-clamp-1">
-            {run.latest}
-          </Text>
-        )}
+        {() => <Icon name={isOpen() ? "down" : "right"} color={token("weak")} size={14} />}
+        {() => <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words().count}</Text>}
+        {() =>
+          words().problems.map((problem) => (
+            <View class="flex-row items-center gap-1.5">
+              <Text class="text-[13px] leading-[18px] text-weak">·</Text>
+              <Text class="text-[13px] leading-[18px] tabular-nums text-err">{problem}</Text>
+            </View>
+          ))
+        }
+        {() => {
+          const text = latest();
+          return text === undefined ? null : (
+            <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-mid line-clamp-1">
+              {text}
+            </Text>
+          );
+        }}
       </BaseButton>
-      {run.refusals.map((refusal) => (
-        <RefusedBlock rowIndex={props.rowIndex} ordinal={props.ordinal} refusal={refusal} />
-      ))}
+      <Each of={props.run().refusals} key={(refusal) => refusal.key}>
+        {(refusal) => <RefusedBlock rowIndex={props.rowIndex} ordinal={props.ordinal} refusal={refusal} />}
+      </Each>
       {() =>
-        props.open(runKey) ? (
+        isOpen() ? (
           <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-1 pr-2 pl-[13px]">
-            {run.lines.map((line) => (
-              <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />
-            ))}
+            <Each of={props.run().lines} key={(line) => `${line.kind}:${line.key}`}>
+              {(line) => <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />}
+            </Each>
           </View>
         ) : null
       }
@@ -361,10 +411,17 @@ function RunBlock(props: {
   );
 }
 
-/** A message's or reply's words and runs of steps, in order. */
+const NO_RUN: Run = { steps: 0, failed: 0, refused: 0, lines: [], refusals: [] };
+
+/** The key of a piece in its list: a run by its place among the runs, words by their place. */
+function pieceKey(piece: Piece, index: number): string {
+  return piece.kind === "run" ? `run:${piece.ordinal}` : `words:${index}`;
+}
+
+/** A message's or reply's words and runs of steps, in order; a piece that did not change keeps its views. */
 function Pieces(props: {
   readonly rowIndex: number;
-  readonly pieces: readonly Piece[];
+  readonly pieces: () => readonly Piece[];
   readonly streaming?: boolean;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
@@ -372,20 +429,32 @@ function Pieces(props: {
 }) {
   return (
     <View class="w-full gap-2.5">
-      {props.pieces.map((piece) =>
-        piece.kind === "words" ? (
-          <Markdown text={piece.text} streaming={props.streaming === true} />
-        ) : (
-          <RunBlock
-            rowIndex={props.rowIndex}
-            ordinal={piece.ordinal}
-            run={piece.run}
-            open={props.open}
-            toggle={props.toggle}
-            {...(props.onFold === undefined ? {} : { onFold: props.onFold })}
-          />
-        ),
-      )}
+      <Each of={props.pieces()} key={pieceKey}>
+        {(piece) => {
+          const first = untracked(piece);
+          if (first.kind === "words") {
+            const text = (): string => {
+              const now = piece();
+              return now.kind === "words" ? now.text : first.text;
+            };
+            return <Markdown text={text()} streaming={props.streaming === true} />;
+          }
+          const run = (): Run => {
+            const now = piece();
+            return now.kind === "run" ? now.run : NO_RUN;
+          };
+          return (
+            <RunBlock
+              rowIndex={props.rowIndex}
+              ordinal={first.ordinal}
+              run={run}
+              open={props.open}
+              toggle={props.toggle}
+              {...(props.onFold === undefined ? {} : { onFold: props.onFold })}
+            />
+          );
+        }}
+      </Each>
     </View>
   );
 }
@@ -414,10 +483,48 @@ function ReplyLine(props: { readonly message: Message }) {
   );
 }
 
+/** What a row needs of the chat besides its own message: little, and it changes rarely. */
+interface RowContext {
+  readonly isTask: boolean;
+  readonly owner: string;
+  readonly agent?: string;
+  /** The task's owner, when the chat is a task's. */
+  readonly taskOwner?: string;
+  /** How the page names that owner. */
+  readonly ownerName?: string;
+}
+
+const sameContext = (a: RowContext | undefined, b: RowContext | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.isTask === b.isTask &&
+    a.owner === b.owner &&
+    a.agent === b.agent &&
+    a.taskOwner === b.taskOwner &&
+    a.ownerName === b.ownerName);
+
+/** What the chat's foot shows: the open questions or the message field. */
+interface FootState {
+  readonly kind: ChatFootKind;
+  readonly agent?: string;
+  readonly questions: readonly Question[];
+  readonly hasTask: boolean;
+}
+
+const sameFoot = (a: FootState | undefined, b: FootState | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.questions === b.questions && a.hasTask === b.hasTask);
+
+const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
+  owner: context.owner,
+  ...(context.agent === undefined ? {} : { agent: context.agent }),
+  ...(context.taskOwner === undefined ? {} : { task: { owner: { id: context.taskOwner } } }),
+});
+
 /** One message in the transcript: person right-aligned on fill, session/server full-width on fill (folded after 6 lines), agent unboxed. */
 function MessageRow(props: {
   readonly message: Message;
-  readonly view: ChatView;
+  readonly view: RowContext;
   readonly index: number;
   readonly continued: boolean;
   readonly first: boolean;
@@ -433,7 +540,7 @@ function MessageRow(props: {
 
   const split = splitMessageBrief(message, {
     isFirst: props.first,
-    isTask: props.view.kind === "task" || props.view.task !== undefined,
+    isTask: props.view.isTask,
     ...(props.detail === undefined ? {} : { detail: props.detail }),
   });
   const brief =
@@ -462,7 +569,7 @@ function MessageRow(props: {
   }
 
   if (kind === "session" || kind === "server") {
-    const label = senderLabel(message, props.view, props.ownerName) ?? "";
+    const label = senderLabel(message, labelView(props.view), props.ownerName) ?? "";
     const fold = foldLongText(split.text);
     const foldKey = `fold:${message.id}`;
     return (
@@ -498,12 +605,12 @@ function MessageRow(props: {
   }
 
   // Agent message: no box; round mark, name and time shown once per run.
-  const label = senderLabel(message, props.view, props.ownerName) ?? WORDS.agent;
+  const label = senderLabel(message, labelView(props.view), props.ownerName) ?? WORDS.agent;
   const pieces = messagePieces(message);
   return (
     <View testID={`message:${message.id}`} class="w-full gap-2.5">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
-      <Pieces rowIndex={props.index} pieces={pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
+      <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-weak">{attachment.name}</Text>
       ))}
@@ -625,6 +732,12 @@ export function ChatPage(props: ChatPageProps) {
   }
 
   const change = (next: (now: ChatView) => ChatView): void => view.update((now) => (now === undefined ? now : next(now)));
+  // The stream's events that arrive together are one change of the view, once per frame.
+  const events = perFrame<StreamEvent<ChatEvent>>(
+    (arrived) => change((now) => arrived.reduce(applyEvent, now)),
+    props.schedule ?? nextFrame,
+  );
+  cleanup(() => events.stop());
   const ownerLabel = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
 
   const loadDetail = (taskId: string): void => {
@@ -658,7 +771,7 @@ export function ChatPage(props: ChatPageProps) {
           from: read.lastEventId,
           signal: stop.signal,
           onEvent: (event) => {
-            change((now) => applyEvent(now, event));
+            events.push(event);
             if (event.data.type === "question-end") drafts.drop(event.data.question);
             if (event.data.type === "task") loadDetail(event.data.task.id);
           },
@@ -770,63 +883,168 @@ export function ChatPage(props: ChatPageProps) {
     listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 1, animated: false });
   });
 
-  const row = (item: ChatRow, now: ChatView, listIndex: number) => {
-    const owner = now.task === undefined ? undefined : ownerLabel(now.task.owner);
-    const taskDetail = detail();
-    if (item.kind === "message") {
-      return (
-        <View class={`w-full self-center ${columnClass}`}>
-          <MessageRow
-            message={item.message}
-            view={now}
-            index={item.index}
-            continued={item.continued}
-            first={item.first}
-            open={isOpen}
-            toggle={toggleBlock}
-            onFold={() => returnToRun(listIndex)}
-            {...(owner === undefined ? {} : { ownerName: owner })}
-            {...(taskDetail === undefined ? {} : { detail: taskDetail })}
-          />
-        </View>
-      );
-    }
-    if (item.kind === "output") {
-      return (
-        <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
-          <AgentWho name={now.agent ?? WORDS.agent} />
-          <Pieces rowIndex={item.index} pieces={item.pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(listIndex)} />
-        </View>
-      );
-    }
-    const { ended } = item;
-    const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
+  // What each part of the page reads of the chat, as a value that changes only when that part does: a stream
+  // event that concerns the reply being written leaves the header, the foot and the finished rows alone.
+  const loaded = computed(() => view() !== undefined);
+  const taskNow = computed(() => view()?.task);
+  const titleNow = computed(() => {
+    const now = view();
+    return now === undefined ? "" : chatTitle(now);
+  });
+  const scrolled = computed(() => loaded() && scrollOffset() >= CHAT_HEADER_TOP + titleHeight());
+  const rowContext = computed(
+    (): RowContext | undefined => {
+      const now = view();
+      if (now === undefined) return undefined;
+      return {
+        isTask: now.kind === "task" || now.task !== undefined,
+        owner: now.owner,
+        ...(now.agent === undefined ? {} : { agent: now.agent }),
+        ...(now.task === undefined ? {} : { taskOwner: now.task.owner.id, ownerName: ownerLabel(now.task.owner) }),
+      };
+    },
+    { equals: sameContext },
+  );
+  const foot = computed(
+    (): FootState | undefined => {
+      const now = view();
+      if (now === undefined) return undefined;
+      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, ...(now.agent === undefined ? {} : { agent: now.agent }) };
+    },
+    { equals: sameFoot },
+  );
+  // The rows of the list: a row that shows what it showed is the same object, so its views stay.
+  const rows = computed((previous: readonly ChatRow[] | undefined): readonly ChatRow[] => {
+    const now = view();
+    if (now === undefined) return [];
+    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }));
+  });
+
+  /** A finished message, or an ended question: made once and made again only when its own row changes. */
+  const staticRow = (item: () => ChatRow, listIndex: () => number) => (
+    <>
+      {() => {
+        const current = item();
+        const context = rowContext();
+        if (context === undefined) return null;
+        if (current.kind === "message") {
+          const taskDetail = current.first ? detail() : undefined;
+          return (
+            <View class={`w-full self-center ${columnClass}`}>
+              <MessageRow
+                message={current.message}
+                view={context}
+                index={current.index}
+                continued={current.continued}
+                first={current.first}
+                open={isOpen}
+                toggle={toggleBlock}
+                onFold={() => returnToRun(untracked(listIndex))}
+                {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
+                {...(taskDetail === undefined ? {} : { detail: taskDetail })}
+              />
+            </View>
+          );
+        }
+        if (current.kind === "output") return null;
+        const { ended } = current;
+        const state = ended.reason === "answered" ? WORDS.answered : WORDS.noLongerOpen;
+        return (
+          <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
+            <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
+            <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
+          </View>
+        );
+      }}
+    </>
+  );
+
+  /** The reply being written: made once, its pieces follow it as it grows. */
+  const outputRow = (item: () => ChatRow, first: Extract<ChatRow, { readonly kind: "output" }>, listIndex: () => number) => {
+    const pieces = (): readonly Piece[] => {
+      const current = item();
+      return current.kind === "output" ? current.pieces : first.pieces;
+    };
     return (
-      <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
-        <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
-        <Text class="text-base leading-6 font-semibold text-ink">{ended.answer === undefined ? state : `${state}: ${ended.answer}`}</Text>
+      <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
+        {() => <AgentWho name={rowContext()?.agent ?? WORDS.agent} />}
+        <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} />
       </View>
     );
   };
 
+  const header = (
+    <View testID="chat-header" class={`w-full self-center gap-4 ${columnClass}`}>
+      <View class="gap-[11px]">
+        <View class="min-w-0 flex-row items-center gap-2">
+          <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
+            {() => <Title text={titleNow()} />}
+          </View>
+          {() => (live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null)}
+        </View>
+        {() => {
+          const task = taskNow();
+          if (task === undefined) return null;
+          const loadedDetail = detailLoad();
+          const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
+          const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
+          const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
+          const shownCheck = visibleCheck(task, check);
+          const deps = dependents();
+          return (
+            <View testID="task">
+              <StateLine task={task} {...(check === undefined ? {} : { check })} />
+              {() => {
+                const note = controls.noticeContent();
+                return note === null ? null : <View class="mt-[26px]">{note}</View>;
+              }}
+              {() => {
+                const line = status();
+                return line === undefined ? null : (
+                  <View class="mt-[26px]">
+                    <Notice text={line} testID="status-notice" />
+                  </View>
+                );
+              }}
+              {loadedDetail.state === "failed" ? (
+                <View class="mt-[26px]">
+                  <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                </View>
+              ) : null}
+              {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
+                <View class="mt-[26px]">
+                  <TaskMetadata
+                    {...(shownCheck === undefined ? {} : { check: shownCheck })}
+                    {...(took === undefined ? {} : { checkTook: took })}
+                    {...(review === undefined ? {} : { review, onOpenReview: openReview })}
+                    dependents={deps}
+                  />
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
+      </View>
+    </View>
+  );
+
   return (
     <View class="flex-1 min-h-0 flex-col">
       {() => {
-        const now = view();
-        const task = now?.task;
-        if (props.bare === true || (props.onBack === undefined && task === undefined)) return null;
-        const scrolled = now !== undefined && scrollOffset() >= CHAT_HEADER_TOP + titleHeight();
-        const title = now === undefined ? "" : chatTitle(now);
+        if (props.bare === true || (props.onBack === undefined && taskNow() === undefined)) return null;
+        const task = taskNow();
+        const isScrolled = scrolled();
+        const title = titleNow();
         const loadedDetail = detailLoad();
         const check = task === undefined || loadedDetail.state !== "loaded" ? undefined : visibleCheck(task, loadedDetail.value.check);
         return (
           <Toolbar
             testID="toolbar"
-            line={scrolled}
+            line={isScrolled}
             actions={task === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
-            {scrolled ? (
+            {isScrolled ? (
               <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5">
                 <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
@@ -857,23 +1075,14 @@ export function ChatPage(props: ChatPageProps) {
               </View>
             );
           }
-          const now = view();
-          if (now === undefined) {
+          if (!loaded()) {
             return (
               <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
                 <Muted text="…" />
               </View>
             );
           }
-          const task = now.task;
-          const loadedDetail = detailLoad();
-          const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
-          const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
-          const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
-          const shownCheck = task === undefined ? undefined : visibleCheck(task, check);
-          const deps = dependents();
-          const reconnecting = live() === "reconnecting";
-          const rows = chatRows({ ...now, messages: visibleMessages(now, loadedDetail) });
+          // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (
             <List
               ref={(el) => {
@@ -884,71 +1093,36 @@ export function ChatPage(props: ChatPageProps) {
               contentClass="gap-6 px-8 pt-[18px] pb-3"
               inverted
               onScroll={({ offset }) => scrollOffset.set(offset.y)}
-              each={rows}
+              each={rows()}
               keyExtractor={(item) => item.key}
-              footer={
-                props.bare === true ? undefined : (
-                <View testID="chat-header" class={`w-full self-center gap-4 ${columnClass}`}>
-                  <View class="gap-[11px]">
-                    <View class="min-w-0 flex-row items-center gap-2">
-                      <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
-                        <Title text={chatTitle(now)} />
-                      </View>
-                      {reconnecting ? <Muted text={WORDS.reconnecting} /> : null}
-                    </View>
-                    {task === undefined ? null : (
-                      <View testID="task">
-                        <StateLine task={task} {...(check === undefined ? {} : { check })} />
-                        {() => {
-                          const note = controls.noticeContent();
-                          return note === null ? null : <View class="mt-[26px]">{note}</View>;
-                        }}
-                        {() => {
-                          const line = status();
-                          return line === undefined ? null : (
-                            <View class="mt-[26px]">
-                              <Notice text={line} testID="status-notice" />
-                            </View>
-                          );
-                        }}
-                        {loadedDetail.state === "failed" ? (
-                          <View class="mt-[26px]">
-                            <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
-                          </View>
-                        ) : null}
-                        {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
-                          <View class="mt-[26px]">
-                            <TaskMetadata
-                              {...(shownCheck === undefined ? {} : { check: shownCheck })}
-                              {...(took === undefined ? {} : { checkTook: took })}
-                              {...(review === undefined ? {} : { review, onOpenReview: openReview })}
-                              dependents={deps}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    )}
-                  </View>
-                </View>
-                )
-              }
+              footer={props.bare === true ? undefined : header}
             >
-              {(item, index) => (
-                <View class="w-full">
-                  {() => {
-                    const current = view();
-                    return current === undefined ? null : row(item(), current, index());
-                  }}
-                </View>
-              )}
+              {(item, index) => {
+                // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
+                const cell = computed(() => {
+                  const current = item();
+                  return current.kind === "output" ? `output:${current.index}` : current.key;
+                });
+                return (
+                  <View class="w-full">
+                    {() => {
+                      cell();
+                      return untracked(() => {
+                        const first = item();
+                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                      });
+                    }}
+                  </View>
+                );
+              }}
             </List>
           );
         }}
       </View>
       {() => {
-        const now = view();
+        const now = foot();
         if (now === undefined || failure() !== undefined) return null;
-        if (chatFootKind(now) === "question") {
+        if (now.kind === "question") {
           return (
             <View testID="question-dock" class="shrink-0 px-8 pt-2 pb-5">
               <View class={`w-full self-center gap-2 ${columnClass}`}>
@@ -964,7 +1138,7 @@ export function ChatPage(props: ChatPageProps) {
                     onAnswered={(shown) => {
                       drafts.drop(question.id);
                       change((current) => rememberAnswer(current, question.id, shown));
-                      if (now.task !== undefined) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
+                      if (now.hasTask) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
                     }}
                   />
                 ))}
@@ -980,7 +1154,7 @@ export function ChatPage(props: ChatPageProps) {
             onCompositionChange={(state) => composing.set(state)}
             onSend={() => void send()}
             refusal={refusal}
-            quietSend={now.task !== undefined && controls.hasPrimaryAction()}
+            quietSend={now.hasTask && controls.hasPrimaryAction()}
             columnClass={columnClass}
           />
         );
