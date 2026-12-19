@@ -346,11 +346,11 @@ test("asks only once: declined, it shows pairing now and on the next open", asyn
   const w = world();
   w.answer = "no";
   const first = await openApp(w);
-  await first.waitFor("id:pair-link");
+  await first.waitFor("id:link");
   expect(w.asked).toBe(1);
   expect(w.ran).toEqual([]);
   const second = await openApp(w);
-  await second.waitFor("id:pair-link");
+  await second.waitFor("id:link");
   expect(w.asked).toBe(1);
   expect(w.ran).toEqual([]);
 });
@@ -359,7 +359,7 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   const w = world();
   w.answer = "no";
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:pair-button");
   expect(app.layout("id:sheet")?.x).toBe(8);
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.layout("id:pair")?.width).toBe(360);
@@ -371,8 +371,8 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
   expect(app.viewStyle("id:this-computer")?.backgroundColor).toBe("#ffffffff");
   expect(app.viewStyle("id:this-computer")?.boxShadow?.length).toBeGreaterThan(0);
-  expect(app.viewStyle("id:pair-address")?.backgroundColor).toBe("#1a1a1eff");
-  expect(app.viewStyle("id:pair-address")?.boxShadow?.[0]?.inset).toBe(true);
+  expect(app.viewStyle("id:pair-button")?.backgroundColor).toBe("#1a1a1eff");
+  expect(app.viewStyle("id:pair-button")?.boxShadow?.[0]?.inset).toBe(true);
 });
 
 test("pairs by a pasted link, keeping the token only after the server takes it", async () => {
@@ -380,13 +380,13 @@ test("pairs by a pasted link, keeping the token only after the server takes it",
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
   w.takes.set(REMOTE, "good");
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:link");
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=bad`);
-  await app.press("id:pair-link");
+  await app.press("id:pair-button");
   await app.waitFor("text:the token is not known");
   expect(w.items.size).toBe(0);
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
-  await app.press("id:pair-link");
+  await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address: REMOTE });
@@ -397,10 +397,10 @@ test("pairs by address and token", async () => {
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
   w.takes.set(REMOTE, "good");
   const app = await openApp(w);
-  await app.waitFor("id:pair-address");
+  await app.waitFor("id:pair-button");
   await app.type("id:address", "10.0.0.5:8766");
   await app.type("id:token", "good");
-  await app.press("id:pair-address");
+  await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
 });
@@ -993,7 +993,7 @@ test("first open asks in the board's words", async () => {
   const w = world();
   w.answer = "no";
   const app = await openApp(w);
-  await app.waitFor("id:pair-link");
+  await app.waitFor("id:link");
   expect(w.askedWith).toBe("Keep operad running on this computer?");
 });
 
@@ -2826,3 +2826,108 @@ for (const theme of FOUR) {
     expect(app.viewStyle("id:message-field")?.boxShadow).toEqual(card);
   });
 }
+
+// 261219-drtm part 4: one Pair button.
+async function unpaired(taken?: string) {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  if (taken !== undefined) w.takes.set(REMOTE, taken);
+  const app = await openApp(w);
+  await app.waitFor("id:pair-button");
+  return { w, app };
+}
+const linkTo = (token: string): string => `operad://pair?url=${encodeURIComponent(REMOTE)}&token=${token}`;
+
+test("the Pair page has one Pair button, bottom right beside This computer, and no Pair beside the link field", async () => {
+  const { app } = await unpaired();
+  expect(app.count("id:pair >> text:Pair")).toBe(1);
+  expect(app.count("id:pair-button")).toBe(1);
+  expect(app.shows("id:pair-link")).toBe(false);
+  expect(app.shows("id:pair-address")).toBe(false);
+  const button = app.layout("id:pair-button");
+  const computer = app.layout("id:this-computer");
+  expect(button !== null && computer !== null && button.x > computer.x && button.y === computer.y).toBe(true);
+});
+
+test("Pair cannot be pressed with neither a link nor both an address and a token, and can once there is one or the other", async () => {
+  const { w, app } = await unpaired("good");
+  const dim = app.viewStyle("id:pair-button")?.opacity;
+  expect(dim).toBeLessThan(1);
+  await expect(app.press("id:pair-button")).rejects.toThrow("disabled");
+  expect(w.items.size).toBe(0);
+  await app.type("id:address", "10.0.0.5:8766");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.type("id:token", "good");
+  expect(app.viewStyle("id:pair-button")?.opacity ?? 1).toBe(1);
+  await app.clear("id:token");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.type("id:link", linkTo("good"));
+  expect(app.viewStyle("id:pair-button")?.opacity ?? 1).toBe(1);
+  await app.clear("id:link");
+  expect(app.viewStyle("id:pair-button")?.opacity).toBe(dim);
+  await app.keyboard.press("enter");
+  expect(w.items.size).toBe(0);
+});
+
+test("with a link in its field Pair pairs by the link, whatever the address and token say", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.9.9.9:1");
+  await app.type("id:token", "wrong");
+  await app.type("id:link", linkTo("good"));
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:inbox");
+  expect(w.items.get(REMOTE)).toBe("good");
+  expect(w.items.size).toBe(1);
+});
+
+test("with the link field empty Pair pairs by the address and the token", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.0.0.5:8766");
+  await app.type("id:token", "good");
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:inbox");
+  expect(w.items.get(REMOTE)).toBe("good");
+});
+
+for (const field of ["link", "address", "token"] as const) {
+  test(`Return in the ${field} field does what the Pair button does: by the link when it has text, else by the address and token`, async () => {
+    const byLink = await unpaired("good");
+    await byLink.app.type("id:address", "10.9.9.9:1");
+    await byLink.app.type("id:token", "wrong");
+    await byLink.app.type("id:link", linkTo("good"));
+    // Typing focuses the field; Return there submits.
+    await byLink.app.clear(`id:${field}`);
+    await byLink.app.type(`id:${field}`, field === "link" ? linkTo("good") : field === "address" ? "10.9.9.9:1" : "wrong");
+    await byLink.app.keyboard.press("enter");
+    await byLink.app.waitFor("id:nav:inbox");
+    expect(byLink.w.items.get(REMOTE)).toBe("good");
+
+    const byAddress = await unpaired("good");
+    await byAddress.app.type("id:address", "10.0.0.5:8766");
+    await byAddress.app.type("id:token", "good");
+    const own = field === "link" ? "address" : field;
+    await byAddress.app.clear(`id:${own}`);
+    await byAddress.app.type(`id:${own}`, own === "token" ? "good" : "10.0.0.5:8766");
+    await byAddress.app.keyboard.press("enter");
+    await byAddress.app.waitFor("id:nav:inbox");
+    expect(byAddress.w.items.get(REMOTE)).toBe("good");
+  });
+}
+
+test("a refused token shows the server's line and never the token", async () => {
+  const { w, app } = await unpaired("good");
+  await app.type("id:address", "10.0.0.5:8766");
+  await app.type("id:token", "bad-secret-token");
+  await app.press("id:pair-button");
+  await app.waitFor("text:the token is not known");
+  expect(app.shows("text:bad-secret-token")).toBe(false);
+  expect(w.items.size).toBe(0);
+  await app.type("id:link", linkTo("bad-link-secret"));
+  await app.press("id:pair-button");
+  await app.waitFor("text:the token is not known");
+  expect(app.shows("text:bad-link-secret")).toBe(false);
+  await app.type("id:link", "operad://pair?url=nonsense&token=bad-link-secret");
+  await app.press("id:pair-button");
+  await app.waitFor("text:the pairing link has no address or token", { state: "gone" }).catch(() => undefined);
+  expect(app.shows("text:bad-link-secret")).toBe(false);
+});

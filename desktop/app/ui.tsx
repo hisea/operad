@@ -55,6 +55,8 @@ export function Button(props: {
   readonly testID?: string;
   readonly kind?: ButtonKind;
   readonly sm?: boolean;
+  /** It takes no press and is drawn dimmed (the theme's `opacity-disabled`, 0.45). */
+  readonly disabled?: boolean;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
   const size = props.sm === true ? "h-(--size-control-sm) px-[11px]" : "h-(--size-control) px-3.5";
@@ -62,8 +64,9 @@ export function Button(props: {
     <BaseButton
       testID={props.testID}
       onPress={props.onPress}
+      disabled={props.disabled === true}
       style={shadowOf(kind)}
-      class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box}`}
+      class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
       <Text class={`${props.sm === true ? "text-xs" : "text-[13px]"} font-medium ${kind.text}`}>{props.label}</Text>
     </BaseButton>
@@ -309,6 +312,8 @@ export function FormField(props: {
   readonly testID: string;
   readonly placeholder?: string;
   readonly problem?: boolean;
+  /** Return in the field. */
+  readonly onSubmit?: () => void;
 }) {
   return (
     <View class="gap-[7px]">
@@ -320,6 +325,7 @@ export function FormField(props: {
           placeholder={props.placeholder ?? ""}
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
+          onSubmit={() => props.onSubmit?.()}
           class="font-mono text-[13px] text-ink placeholder:text-weak"
         />
       </View>
