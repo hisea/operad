@@ -58,8 +58,11 @@ function rawWatch(
 export interface DirectoryWatchOptions {
   /**
    * When `directory` is missing, watch its nearest existing ancestor until it
-   * appears, and re-arm when it is created, removed or replaced. Defaults to
-   * false: watching a missing directory then does nothing.
+   * appears, and re-arm when it is created, removed or replaced. In parent
+   * mode the fallback reports the directory's own metadata changes (entries
+   * appearing or disappearing, or the directory being replaced), not a write
+   * into an existing entry. Defaults to false: watching a missing directory
+   * then does nothing.
    */
   readonly parent?: boolean | undefined;
   /** Parent mode only: schedules the fallback check; its timers use this clock when given. */
@@ -81,8 +84,9 @@ export interface DirectoryWatchOptions {
  * directory does nothing and still returns a stop function unless `parent` is
  * set. A watcher that loses its directory is set up again and reports one
  * change. Plain mode has no fallback timer; parent mode has one whether the
- * directory exists or is missing, and watches its nearest existing parent
- * while it is missing.
+ * directory exists or is missing, watches its nearest existing parent while it
+ * is missing, and its fallback reports entries appearing or disappearing only,
+ * not content written into an existing entry.
  */
 export function watchDirectory(
   directory: string,
@@ -149,8 +153,9 @@ function directorySignature(directory: string): string {
  * renamed. Every re-arm finishes before the change is reported, so a caller
  * that checks its condition on each report sees the newly armed watch. A
  * fallback check scheduled through the injected clock (or a real timer when
- * none is given) covers a change or appearance the platform watch misses,
- * whether the directory exists or is missing.
+ * none is given) covers an entry appearing or disappearing and the directory
+ * appearing or replaced when the platform watch misses it; it does not report
+ * content written into an existing entry.
  */
 function watchDirectoryWithParent(
   directory: string,
@@ -324,7 +329,8 @@ function never(): () => void {
   return () => undefined;
 }
 
-function repeatWithClock(
+/** Schedules `callback` every `ms` on `clock`, until the returned stop is called. */
+export function repeatWithClock(
   clock: Clock,
   ms: number,
   callback: () => void,
@@ -549,6 +555,19 @@ export function openWaitHandleCount(): number {
   return openWaitHandles.watchers + openWaitHandles.timers;
 }
 
+/** Options for waiting on a change in a test. */
+export interface WaitForChangeOptions {
+  /** Replaces the platform watch in a test. */
+  readonly watch?:
+    | ((
+        directory: string,
+        onChange: (filename: string | null) => void,
+      ) => () => void)
+    | undefined;
+  /** Schedules the fallback wait; its timer uses this clock when given. */
+  readonly clock?: Clock | undefined;
+}
+
 /**
  * Waits until `entry` (or an unnamed entry) changes in `directory`, or for one
  * fallback interval of `ms`, whichever comes first. A rename replaces the file
@@ -558,11 +577,14 @@ export function waitForChange(
   directory: string,
   entry: string,
   ms: number,
+  options: WaitForChangeOptions = {},
 ): Promise<void> {
   return new Promise((done) => {
-    let watcher: FSWatcher | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let watcher: { close(): void } | undefined;
+    let timer: unknown;
+    let timerSet = false;
     let finished = false;
+    const clock = options.clock;
     const finish = (): void => {
       if (finished) return;
       finished = true;
@@ -570,20 +592,30 @@ export function waitForChange(
         openWaitHandles.watchers -= 1;
         watcher.close();
       }
-      if (timer !== undefined) {
+      if (timerSet) {
         openWaitHandles.timers -= 1;
-        clearTimeout(timer);
+        if (clock === undefined) clearTimeout(timer as ReturnType<typeof setTimeout>);
+        else clock.clearTimeout(timer);
       }
       done();
     };
-    timer = setTimeout(finish, Math.max(1, ms));
+    const delay = Math.max(1, ms);
+    timer = clock === undefined ? setTimeout(finish, delay) : clock.setTimeout(finish, delay);
+    timerSet = true;
     openWaitHandles.timers += 1;
-    try {
-      watcher = watch(directory, (_event, filename) => {
-        if (filename === null || filename === basename(entry)) finish();
-      });
+    const onChange = (filename: string | null): void => {
+      if (filename === null || filename === basename(entry)) finish();
+    };
+    if (options.watch !== undefined) {
+      watcher = { close: options.watch(directory, onChange) };
       openWaitHandles.watchers += 1;
-      watcher.on("error", finish);
+      return;
+    }
+    try {
+      const raw: FSWatcher = watch(directory, (_event, filename) => onChange(filename));
+      openWaitHandles.watchers += 1;
+      raw.on("error", finish);
+      watcher = raw;
     } catch {
       // The timer is the fallback when watching is unavailable.
     }

@@ -52,6 +52,7 @@ import {
   latestReview,
   reviewInstructionsText,
   reviewRangeText,
+  sameTaskChange,
   taskChangedFiles,
   taskCommit,
   taskReviewRange,
@@ -136,6 +137,8 @@ export interface Runner {
   readonly chats: Chats;
   /** The projects as the connection module serves them. */
   readonly served: readonly { readonly id: string; readonly projects: Projects }[];
+  /** The home's agent settings as last read. */
+  currentAgentsSettings(): AgentsSettings;
   /** A reply to a task: to its running session when the agent takes it. */
   reply(taskId: string, text: string): Promise<Task>;
   /** Accept a pending task as done, which merges it. */
@@ -499,6 +502,10 @@ class TaskRunner implements Runner {
       }
     }
     this.schedule();
+  }
+
+  currentAgentsSettings(): AgentsSettings {
+    return this.agentsSettings;
   }
 
   private botsList(): readonly Bot[] {
@@ -970,7 +977,14 @@ class TaskRunner implements Runner {
     const commit = range.commit;
     const opened = this.tasks.list({ owner: task.owner }).some(
       (candidate) =>
-        candidate.review?.of === task.id && candidate.review.commit === commit,
+        candidate.review?.of === task.id &&
+        (candidate.review.commit === commit ||
+          sameTaskChange(
+            served.projects.projectPath,
+            settings,
+            candidate.review.commit,
+            commit,
+          )),
     );
     if (opened) return;
     const previous = latestReview(this.tasks, task)?.review?.commit;
@@ -1038,7 +1052,7 @@ class TaskRunner implements Runner {
         reviewed.owner.type === "project" &&
         review.acceptWhenClean === true &&
         commit !== undefined &&
-        task.review.commit === commit &&
+        sameTaskChange(projectPath, settings, task.review.commit, commit) &&
         reviewed.head > 0 &&
         reviewed.checked === reviewed.head
       ) {

@@ -1,7 +1,8 @@
-import type { Inbox, InboxItem, Usage, UsageList, UsageWindow } from "../api/operad-api";
+import type { Inbox, InboxItem, TaskList, TaskSummary, Usage, UsageList, UsageWindow } from "../api/operad-api";
 import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
-import { WORDS } from "./words";
+import { isReviewStep, taskNote } from "./tasks";
+import { STATE_WORDS, WORDS } from "./words";
 
 /** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu, `menuConfig` into plain data. */
 export type TrayEntry =
@@ -50,6 +51,8 @@ export interface MenuBarOptions {
   readonly port: TrayPort;
   /** Reads the inbox of the server in use, or undefined when there is none. */
   readonly readInbox: () => Promise<Inbox> | undefined;
+  /** Reads the working tasks, for the tasks in review; undefined when there is no server. */
+  readonly readWorking?: () => Promise<TaskList> | undefined;
   /** Reads the agents' usage from the server in use, or undefined when there is none. */
   readonly readUsage: () => Promise<UsageList> | undefined;
   readonly open: (target: OpenTarget) => void;
@@ -216,6 +219,7 @@ export function barTitle(waiting: number, usage: readonly Usage[]): string {
  */
 export class MenuBar {
   private inbox: Inbox | undefined;
+  private working: readonly TaskSummary[] = [];
   private usage: readonly Usage[] = [];
   private usageFailure: string | undefined;
   private readonly timers: unknown[] = [];
@@ -231,7 +235,7 @@ export class MenuBar {
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.every(0, INBOX_READ_MS, () => this.readInbox());
+    this.every(0, INBOX_READ_MS, () => this.readWaiting());
     this.every(1, USAGE_READ_MS, () => this.readUsage());
     void this.refresh();
   }
@@ -254,7 +258,27 @@ export class MenuBar {
   }
 
   async refresh(): Promise<void> {
-    await Promise.all([this.readInbox(), this.readUsage()]);
+    await Promise.all([this.readWaiting(), this.readUsage()]);
+  }
+
+  private async readWaiting(): Promise<void> {
+    await Promise.all([this.readInbox(), this.readWorking()]);
+  }
+
+  private async readWorking(): Promise<void> {
+    const reading = this.options.readWorking?.();
+    if (reading === undefined) {
+      this.working = [];
+      this.show();
+      return;
+    }
+    try {
+      this.working = (await reading).tasks;
+    } catch (error) {
+      this.log(`working: ${messageOf(error)}`);
+      this.working = [];
+    }
+    this.show();
   }
 
   /** What a click on a menu entry does. */
@@ -330,9 +354,27 @@ export class MenuBar {
             ...(this.usage.length > 0 ? [{ type: "normal" as const, label: WORDS.resetsIn, enabled: false }] : []),
             ...usage,
           ];
+    const reviewing = this.working.filter((task) => isReviewStep(task));
+    const workingSection: TrayEntry[] =
+      reviewing.length === 0
+        ? []
+        : [
+            { type: "normal", label: STATE_WORDS.working, enabled: false },
+            ...reviewing.slice(0, TRAY_ITEMS).map((task): TrayEntry => {
+              const title = task.title ?? task.id;
+              const note = taskNote(task);
+              return {
+                type: "normal",
+                label: cut(note === undefined || note === "" ? title : `${title} · ${note}`),
+                action: "open-chat",
+                data: { chat: task.chat },
+              };
+            }),
+          ];
     const entries: TrayEntry[] = [
       { type: "normal", label: items.length === 0 ? WORDS.inbox : `${WORDS.inbox} (${items.length})`, action: "open-inbox" },
       ...items.slice(0, TRAY_ITEMS).map(itemEntry),
+      ...workingSection,
       ...usageSection,
       { type: "divider" },
       { type: "normal", label: WORDS.openApp, action: "open-inbox" },

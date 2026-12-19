@@ -9,7 +9,9 @@ the old system, until the switch is complete. The old system keeps its home in
 
 - `.operad/project.json` on the new format: prepare `bun install`, check
   `bash scripts/verify.sh` (which runs the checks of the parts the change
-  touches; `OPERAD_CHECK_ALL=1` runs all of them), a `default` queue with `pi`,
+  touches; a server change runs light and heavy tests in parallel processes,
+  with `test/heavy/serve-launchd.test.ts` in a serial step after them, and
+  `OPERAD_CHECK_ALL=1` runs all of them), a `default` queue with `pi`,
   a `review` queue with `claude`, and `doneBy: "accept"` with
   `openerMayAccept: true` so a lead may accept after a clean review. `remote:
   null` keeps merges on the local `main`. A project may set `checksQueue` to a
@@ -186,8 +188,11 @@ channel messages.
    review in the `review` queue itself after the checks pass; the task shows
    `working` at step `review` and stays out of the inbox while the review is
    queued or working. Read the review when it ends, then reply with what to
-   change or accept the task when the review has no open major finding. Without
-   a `review` setting, open a review yourself before accepting.
+   change or accept the task when the review's change still matches the task's
+   change against main and it has no open major finding. Merging main into the
+   task's branch, rebasing it onto main or resolving a conflict without
+   changing the task's own lines keeps the review; any other change makes it
+   stale. Without a `review` setting, open a review yourself before accepting.
 
 Move one task first and watch it reach `done`. Then open new work only in the
 new server, and move the remaining tasks over one at a time. Keep the old

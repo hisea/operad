@@ -489,7 +489,6 @@ describe("the radian adapter", () => {
     const env = await setup("cancel");
     const session = await env.adapter.start(request(env, {}));
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     await session.stop();
     const { end } = await running;

@@ -1,12 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { GrokAdapter } from "../../../src/agents/grok/index.ts";
 import type { AgentEvent } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
 
-afterAll(cleanupTempRoots);
+afterAll(async () => {
+  await cleanupTempRoots();
+  if (process.env.RUN_TESTS_TMPDIR_ROOT === undefined) return;
+  const directory = process.env.TMPDIR;
+  if (directory === undefined) return;
+  rmSync(join(directory, "node-compile-cache"), { recursive: true, force: true });
+});
 
 function grokReady(): boolean {
   if (Bun.which("grok", { PATH: process.env.PATH ?? "" }) === null) return false;

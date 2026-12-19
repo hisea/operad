@@ -6,6 +6,47 @@
  */
 import { WORDS } from "./words";
 
+/** The width of the closed rail, `--size-sidebar-icon` (72px). */
+export const SIDEBAR_RAIL_WIDTH = 72;
+
+/** The hidden title bar's height, the sidebar's first row (52px). */
+export const TITLE_BAR_HEIGHT = 52;
+
+/**
+ * AppKit's traffic lights: three 14px buttons, 23px from one left edge to
+ * the next, so the group spans 60px from the close button's left edge to the
+ * zoom button's right edge.
+ */
+export const TRAFFIC_LIGHT_HEIGHT = 14;
+export const TRAFFIC_LIGHTS_WIDTH = 60;
+
+/** The sheet's 8px top inset and 1px edge, then half of the 56px toolbar. */
+export const TOOLBAR_ROW_CENTRE = 8 + 1 + 56 / 2;
+
+export interface WindowTitleBarOptions {
+  readonly style: "hidden";
+  readonly height: number;
+  readonly controlsOffset?: { readonly x: number; readonly y: number };
+}
+
+/**
+ * The window's hidden title bar: 52px tall everywhere, with the centered
+ * `controlsOffset` only on macOS. On Windows nsh reads an offset as an inset
+ * from the top-right with as much room below the caption buttons, so Windows
+ * keeps its own placement until an inset of its own is chosen.
+ */
+export function windowTitleBar(os: string): WindowTitleBarOptions {
+  const titleBar = { style: "hidden", height: TITLE_BAR_HEIGHT } as const;
+  if (os !== "macos") return titleBar;
+  return {
+    ...titleBar,
+    controlsOffset: {
+      x: (SIDEBAR_RAIL_WIDTH - TRAFFIC_LIGHTS_WIDTH) / 2,
+      y: TOOLBAR_ROW_CENTRE - TRAFFIC_LIGHT_HEIGHT / 2,
+    },
+  };
+}
+
 export interface SidebarState {
   /** The person's remembered wide-window choice (`desktop.json`). */
   readonly savedClosed: boolean;

@@ -1,9 +1,9 @@
 /** macOS only: `operad serve install` loads a real LaunchAgent under a unique label; the server answers; it is unloaded. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -41,17 +41,27 @@ async function waitForAnswer(url: string): Promise<void> {
   }
 }
 
+/** Reads the address a serve bound on port 0 after it wrote its run file. */
+async function waitForServeUrl(home: string): Promise<string> {
+  const path = join(home, "serve.json");
+  await waitForFile(path);
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("serve.json is not an object");
+  }
+  const url = Reflect.get(parsed, "url");
+  if (typeof url !== "string") throw new Error("serve.json has no url");
+  return url;
+}
+
 describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", () => {
   test("install loads it, the server answers, doctor sees it, stop and uninstall unload it", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const label = `io.operad.test.${crypto.randomUUID()}`;
-    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const port = probe.port ?? 0;
-    await probe.stop(true);
     const env = {
       OPERAD_HOME: home,
-      OPERAD_PORT: String(port),
+      OPERAD_PORT: "0",
       OPERAD_SERVICE_LABEL: label,
       OPERAD_SERVICE_DIR: join(root, "agents"),
     };
@@ -61,7 +71,8 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
       expect(installed.err).toBe("");
       expect(installed.code).toBe(0);
       expect(existsSync(plist)).toBe(true);
-      await waitForAnswer(`http://127.0.0.1:${port}/mcp`);
+      const url = await waitForServeUrl(home);
+      await waitForAnswer(url);
 
       const doctor = await operad(["doctor"], env);
       expect(doctor.out).toContain("ok   service: installed, running");
@@ -69,16 +80,17 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
 
       const stopped = await operad(["serve", "stop"], env);
       expect(stopped.code).toBe(0);
-      expect(await answers(`http://127.0.0.1:${port}/mcp`)).toBe(false);
+      expect(await answers(url)).toBe(false);
       // Stopped is not removed: the agent starts again with a restart.
       const restarted = await operad(["serve", "restart"], env);
       expect(restarted.code).toBe(0);
-      await waitForAnswer(`http://127.0.0.1:${port}/mcp`);
+      const restartedUrl = await waitForServeUrl(home);
+      await waitForAnswer(restartedUrl);
+      expect(await answers(url)).toBe(false);
     } finally {
       const removed = await operad(["serve", "uninstall"], env);
       expect(removed.code).toBe(0);
     }
     expect(existsSync(plist)).toBe(false);
-    expect(await answers(`http://127.0.0.1:${port}/mcp`)).toBe(false);
   });
 });

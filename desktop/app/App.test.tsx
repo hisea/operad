@@ -410,7 +410,7 @@ test("each task offers the actions its state allows", async () => {
   expect(app.shows("id:close:t4")).toBe(false);
 });
 
-test("a task in review shows Working, in review, last bar current and Done offered", async () => {
+test("a task in review shows Working, in review, last bar current and Done offered as a secondary button", async () => {
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
@@ -418,12 +418,25 @@ test("a task in review shows Working, in review, last bar current and Done offer
   const app = await openApp(w);
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
-  await app.waitFor("text:in review");
+  await app.waitFor("id:task:t5");
+  expect(app.shows("id:group:working")).toBe(true);
+  expect(app.shows("id:task:t5 >> text:in review")).toBe(true);
   expect(app.count("id:bar:done")).toBe(3);
   expect(app.count("id:bar:now")).toBe(1);
   expect(app.shows("id:done:t5")).toBe(true);
+  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#f4f4f6ff");
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
   // Close is in the More menu, as for every task.
+  await app.press("id:more:t5");
+  await app.waitFor("id:close:t5");
+  expect(app.shows("id:runChecksAgain:t5")).toBe(false);
+  await app.keyboard.press("escape");
+  // In the task view the state line says Working, in review and Done stays secondary.
+  await app.press("id:open:t5");
+  await app.waitFor("id:state-line:t5");
+  expect(app.shows("id:state-line:t5 >> text:Working, in review")).toBe(true);
+  expect(app.shows("id:done:t5")).toBe(true);
+  expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#f4f4f6ff");
   await app.press("id:more:t5");
   await app.waitFor("id:close:t5");
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
@@ -1077,6 +1090,131 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
   });
 }
 
+for (const theme of [FOUR[2], FOUR[1]] as const) {
+  test(`${theme.id}: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back`, async () => {
+    const w = themed(theme.choice);
+    const reviewed = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
+    const review = task("t-rev", "working", { title: "Review of Reviewed task", step: "review" });
+    const dependent = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
+    w.tasks = [reviewed, review, dependent];
+    w.taskDetails.set("t1", {
+      ...reviewed,
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: { passed: true, current: true },
+      review: {
+        id: "t-rev",
+        state: "working",
+        commit: "abc123",
+        findings: [{ severity: "major", file: "a.ts", line: 4, summary: "Ignored while open", fix: "Wait." }],
+      },
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t1");
+    await app.press("id:open:t1");
+    await app.waitFor("id:meta-review");
+    expect(app.shows("id:meta-checks >> text:Checks")).toBe(true);
+    expect(app.shows("id:meta-review >> text:Review")).toBe(true);
+    expect(app.spanStyle("id:meta-review >> text:Review").color).toBe(theme.weak);
+    expect(app.shows("id:meta-review >> text:in review")).toBe(true);
+    expect(app.shows("id:meta-after >> text:After it")).toBe(true);
+    expect(app.shows("id:findings-list")).toBe(false);
+    const ys = ["id:meta-checks", "id:meta-review", "id:meta-after"].map((id) => app.layout(id)?.y ?? -1);
+    expect(ys[0] !== undefined && ys[1] !== undefined && ys[2] !== undefined && ys[0] < ys[1] && ys[1] < ys[2]).toBe(true);
+    await app.press("id:meta-review");
+    await app.waitFor("id:id:t-rev");
+    expect(app.shows("id:back >> text:Reviewed task")).toBe(true);
+    await app.press("id:back");
+    await app.waitFor("id:id:t1");
+    await app.press("id:back");
+    await app.waitFor("id:group:pending");
+  });
+
+  test(`${theme.id}: an ended Review row lists findings in order or says no findings, and is absent with no review`, async () => {
+    const w = themed(theme.choice);
+    const withFindings = task("t1", "pending", { title: "With findings" });
+    const noFindings = task("t2", "pending", { title: "No findings" });
+    const noReview = task("t3", "pending", { title: "No review" });
+    w.tasks = [withFindings, noFindings, noReview];
+    const base = { after: [], checks: ["bun test"], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: true, current: true } };
+    w.taskDetails.set("t1", {
+      ...withFindings,
+      ...base,
+      review: {
+        id: "t-rev",
+        state: "done",
+        commit: "abc123",
+        findings: [
+          { severity: "minor", file: "b.ts", line: 8, summary: "Second summary", fix: "Second fix" },
+          { severity: "major", file: "a.ts", line: 12, summary: "First summary", fix: "First fix" },
+        ],
+      },
+    });
+    w.taskDetails.set("t2", {
+      ...noFindings,
+      ...base,
+      review: { id: "t-rev2", state: "done", commit: "abc123", findings: [] },
+    });
+    w.taskDetails.set("t3", { ...noReview, ...base });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t1");
+    await app.press("id:open:t1");
+    await app.waitFor("id:findings-list");
+    expect(app.shows("id:meta-review >> text:Review")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:major")).toBe(true);
+    expect(app.shows("id:finding:1 >> text:minor")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:First summary")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:First fix")).toBe(true);
+    expect(app.shows("id:finding:0 >> text:a.ts:12")).toBe(true);
+    expect(app.spanStyle("id:finding:0 >> text:major").color).toBe(theme.err);
+    expect(app.spanStyle("id:finding:1 >> text:minor").color).toBe(theme.weak);
+    expect(app.spanStyle("id:finding:0 >> text:First summary").color).toBe(theme.ink);
+    expect(app.spanStyle("id:finding:0 >> text:First fix").color).toBe(theme.mid);
+    expect(app.spanStyle("id:finding:0 >> text:a.ts:12").color).toBe(theme.weak);
+    await app.press("id:back");
+    await app.waitFor("id:open:t2");
+    await app.press("id:open:t2");
+    await app.waitFor("id:meta-review");
+    expect(app.shows("id:meta-review >> text:no findings")).toBe(true);
+    expect(app.shows("id:findings-list")).toBe(false);
+    await app.press("id:back");
+    await app.waitFor("id:open:t3");
+    await app.press("id:open:t3");
+    await app.waitFor("id:meta-checks");
+    expect(app.shows("id:meta-review")).toBe(false);
+  });
+}
+
+test("a task in review shows under Working in Tasks, the project page and the menu bar, and not in the Inbox", async () => {
+  const w = running();
+  const reviewing = task("t5", "working", { title: "Reviewed change", step: "review" });
+  const working = task("t6", "working", { title: "Other work", step: "work" });
+  w.tasks = [reviewing, working];
+  w.inbox = [{ kind: "task", task: reviewing }];
+  const app = await openApp(w);
+  await app.waitFor("id:inbox-empty");
+  await app.waitFor("id:task:t6");
+  expect(app.shows("id:task:t5")).toBe(false);
+  expect(app.shows("id:row:task:t5")).toBe(false);
+  await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("Working"));
+  expect(labels(w.menus.at(-1) ?? [])).toContain("Reviewed change · in review");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t5");
+  expect(app.shows("id:group:working")).toBe(true);
+  expect(app.shows("id:task:t5 >> text:in review")).toBe(true);
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t5");
+  expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
+});
+
 test("Done on a task with check.passed === false is secondary, opens the risk notice and accepts only via Done anyway", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
@@ -1638,6 +1776,42 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   await restartedOpen.waitFor("id:nav:inbox");
   await restartedOpen.waitUntil(() => restartedOpen.layout("id:sidebar")?.width === 196);
   expect(restartedOpen.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
+});
+
+test("window controls are centred in the rail and level with the toolbar's first row", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { title: "Pending task" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:back");
+
+  // Open sidebar keeps its toggle 6px from its right edge, and the toolbar row centres at 37px.
+  const openSidebar = app.layout("id:sidebar");
+  const openToggle = app.layout("id:sidebar-toggle");
+  expect(openSidebar?.width).toBe(196);
+  expect(openToggle !== null && openSidebar !== null && openSidebar.x + openSidebar.width - (openToggle.x + openToggle.width)).toBe(6);
+  const back = app.layout("id:back");
+  const breadcrumbId = app.layout("id:id:t1");
+  expect(back).not.toBeNull();
+  expect(breadcrumbId).not.toBeNull();
+  expect(back !== null ? back.y + back.height / 2 : -1).toBe(37);
+  expect(breadcrumbId !== null ? breadcrumbId.y + breadcrumbId.height / 2 : -1).toBe(37);
+
+  // Closed rail: 72px wide, the toggle centred on the group's axis, and the toolbar row still at 37px.
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
+  const rail = app.layout("id:sidebar");
+  const railToggle = app.layout("id:sidebar-toggle");
+  expect(rail?.width).toBe(72);
+  expect(railToggle).not.toBeNull();
+  expect(railToggle !== null ? railToggle.x + railToggle.width / 2 : -1).toBe((rail?.x ?? 0) + (rail?.width ?? 0) / 2);
+  expect(app.layout("id:sheet")?.x).toBe(72);
+  const railBack = app.layout("id:back");
+  expect(railBack !== null ? railBack.y + railBack.height / 2 : -1).toBe(37);
 });
 
 test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {

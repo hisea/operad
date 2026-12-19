@@ -30,6 +30,7 @@ export function startMenuBar(options: { readonly client: () => OperadClient | un
         }),
     },
     readInbox: () => options.client()?.readInbox(),
+    readWorking: () => options.client()?.listTasks({ state: "working" }),
     readUsage: () => options.client()?.readAgentUsage(),
     open: (target) => {
       options.open(target);

@@ -1,6 +1,7 @@
 /**
  * Subscription usage, built into the agents module. One row per provider the
- * home's agents use gives its metered windows as share left, the reset time,
+ * home's agents use, from each agent's configured model and the models project
+ * queues allow for them: its metered windows as share left, the reset time,
  * when the numbers were last read, whether they are stale, and the tightest
  * window. When a source cannot answer, its row keeps the last known numbers
  * marked stale and says why in one line; it is never left out.
@@ -137,6 +138,64 @@ export function sourceForAgent(
   return sourceForProvider(providerOfAgent(agent, model), sources);
 }
 
+/** One agent entry of a project queue: the agent and the models its queue allows it. */
+export interface UsageQueueAgent {
+  readonly agent: string;
+  readonly models?: readonly string[] | undefined;
+}
+
+/** A project queue's agents, for the models that add subscriptions to the home's agents. */
+export interface UsageQueue {
+  readonly agents: readonly (string | UsageQueueAgent)[];
+}
+
+/** A served project whose queues are read at the moment of a usage reading. */
+export interface UsageProject {
+  settings(): { readonly queues: Readonly<Record<string, UsageQueue>> };
+}
+
+/** A project's queues, or the queues of several projects, as one list. */
+export type UsageQueues = readonly UsageQueue[] | Readonly<Record<string, UsageQueue>>;
+
+function queuesOf(source: UsageQueues | undefined): readonly UsageQueue[] {
+  if (source === undefined) return [];
+  return Array.isArray(source) ? source : Object.values(source);
+}
+
+function allQueues(request: {
+  readonly queues?: UsageQueues | undefined;
+  readonly projects?: readonly UsageProject[] | undefined;
+}): readonly UsageQueue[] {
+  const collected = [...queuesOf(request.queues)];
+  for (const project of request.projects ?? []) collected.push(...Object.values(project.settings().queues));
+  return collected;
+}
+
+function addProvider(providers: string[], provider: string): void {
+  if (!providers.includes(provider)) providers.push(provider);
+}
+
+/**
+ * The usage providers one agent uses: the provider of its configured model,
+ * then the providers of the models project queues allow for it, in the order
+ * they first appear.
+ */
+export function providersOfAgent(
+  agent: string,
+  model?: string,
+  queues: UsageQueues = [],
+): readonly string[] {
+  const providers: string[] = [];
+  addProvider(providers, providerOfAgent(agent, model));
+  for (const queue of queuesOf(queues)) {
+    for (const entry of queue.agents) {
+      if (typeof entry === "string" || entry.agent !== agent) continue;
+      for (const allowed of entry.models ?? []) addProvider(providers, providerOfAgent(agent, allowed));
+    }
+  }
+  return providers;
+}
+
 export interface UsageEnvOptions {
   readonly home?: string | undefined;
   readonly agyCommand?: string | undefined;
@@ -250,6 +309,10 @@ export interface UsageReadRequest {
   readonly home?: string | undefined;
   readonly sources?: readonly Source[] | undefined;
   readonly now?: (() => number) | undefined;
+  /** The queues whose allowed models add rows for the home's agents, read on each call. */
+  readonly queues?: UsageQueues | undefined;
+  /** The served projects whose queues add rows for the home's agents, read on each call. */
+  readonly projects?: readonly UsageProject[] | undefined;
 }
 
 export interface UsageReaderOptions {
@@ -277,10 +340,20 @@ async function readUsage(cache: UsageCache, request: UsageReadRequest): Promise<
   const now = request.now ?? Date.now;
 
   const providers: string[] = [];
+  // Today's rows first, in today's order: each agent's configured model.
   for (const agent of agents) {
     const model = settings?.agents[agent]?.model;
-    const provider = providerOfAgent(agent, model);
-    if (!providers.includes(provider)) providers.push(provider);
+    addProvider(providers, providerOfAgent(agent, model));
+  }
+  // Then every model a project queue allows for an agent the home uses.
+  const used = new Set(agents);
+  for (const queue of allQueues(request)) {
+    for (const entry of queue.agents) {
+      if (typeof entry === "string" || !used.has(entry.agent)) continue;
+      for (const model of entry.models ?? []) {
+        addProvider(providers, providerOfAgent(entry.agent, model));
+      }
+    }
   }
 
   const readOne = async (provider: string): Promise<SubscriptionUsage> => {

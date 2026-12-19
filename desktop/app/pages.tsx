@@ -6,20 +6,23 @@
 import { effect, Scroll, signal, Text, token, View, windowSize } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef } from "nsh/types";
-import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
 import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
-import { answerFor, confirmationFor, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
-import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { orderFindings } from "../src/logic/chatpage";
+import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
+import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
+import { FindingsList } from "./findings";
 import { Button as UiButton, Column, FRAME, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
-  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string };
+  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
+  | { readonly page: "task"; readonly chat: string; readonly title: string; readonly from?: ChatOrigin };
 
 export type RiskKind = "close" | "failedChecks";
 
@@ -93,8 +96,10 @@ function useCheckCache(client: OperadClient) {
       );
     }
   };
-  const checkOf = (task: TaskSummary): CheckResult | undefined => details().get(`${task.id}:${task.updatedAt}`)?.check;
-  return { ensure, checkOf };
+  const detailOf = (task: TaskSummary): TaskDetail | undefined => details().get(`${task.id}:${task.updatedAt}`);
+  const checkOf = (task: TaskSummary): CheckResult | undefined => detailOf(task)?.check;
+  const reviewOf = (task: TaskSummary): Review | undefined => detailOf(task)?.review;
+  return { ensure, detailOf, checkOf, reviewOf };
 }
 
 /** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
@@ -371,7 +376,7 @@ export function useTaskControls(options: {
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
         ) : null}
         {available.includes("done") && !showingRisk() ? (
-          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed ? "fill" : "pri"} onPress={requestDone} />
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed || isReviewStep(task) ? "fill" : "pri"} onPress={requestDone} />
         ) : null}
       </View>
     );
@@ -395,7 +400,7 @@ export function useTaskControls(options: {
     return (
       <View class="w-[84px] shrink-0 flex-row items-center justify-end gap-1">
         {available.includes("done") ? (
-          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed ? "fill" : "pri"} sm onPress={requestDone} />
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed || isReviewStep(task) ? "fill" : "pri"} sm onPress={requestDone} />
         ) : null}
         <MoreMenu taskId={task.id} items={moreItems} sm />
       </View>
@@ -493,16 +498,24 @@ function CheckLog(props: { readonly logTail: string }) {
 
 /**
  * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
- * Checks (passed/failed, plus failure details card when failed) and "After it"
- * (tasks waiting for this one). Uses only ADR 0002 D2 approved words.
+ * Checks (passed/failed, plus failure details card when failed), Review (in review,
+ * its findings or no findings) and "After it" (tasks waiting for this one). Uses
+ * only ADR 0002 D2 approved words.
  */
-export function TaskMetadata(props: { readonly check?: CheckResult; readonly dependents?: readonly TaskSummary[] }) {
+export function TaskMetadata(props: {
+  readonly check?: CheckResult;
+  readonly review?: Review;
+  readonly onOpenReview?: (review: Review) => void;
+  readonly dependents?: readonly TaskSummary[];
+}) {
   const check = props.check;
+  const review = props.review;
   const dependents = props.dependents ?? [];
   const hasChecks = check !== undefined;
+  const hasReview = review !== undefined;
   const hasAfter = dependents.length > 0;
   const hasFailureCard = check !== undefined && check.passed === false && (check.reason !== undefined || check.logTail !== undefined);
-  if (!hasChecks && !hasAfter) return null;
+  if (!hasChecks && !hasReview && !hasAfter) return null;
   return (
     <View testID="task-metadata" class="gap-3">
       <View>
@@ -514,6 +527,25 @@ export function TaskMetadata(props: { readonly check?: CheckResult; readonly dep
             </Text>
           </View>
         ) : null}
+        {review === undefined ? null : (
+          <BaseButton
+            testID="meta-review"
+            accessibilityLabel={WORDS.review}
+            onPress={() => props.onOpenReview?.(review)}
+            class="w-full rounded-(--radius-6) py-0.5 text-left hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+          >
+            <View class="flex-row items-start gap-5">
+              <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.review}</Text>
+              {reviewIsOpen(review) ? (
+                <Text class="min-w-0 flex-1 text-sm leading-7 text-ink">{STEP_WORDS.review}</Text>
+              ) : (
+                <View class="min-w-0 flex-1">
+                  <FindingsList findings={orderFindings(review.findings ?? [])} />
+                </View>
+              )}
+            </View>
+          </BaseButton>
+        )}
         {hasAfter ? (
           <View testID="meta-after" class="flex-row items-center gap-5">
             <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.afterIt}</Text>
@@ -784,6 +816,7 @@ function InboxTaskSheet(props: {
   readonly item: Extract<InboxItem, { readonly kind: "task" | "question" }>;
   readonly backButton: JSX.Element | null;
   readonly checkOf: (task: TaskSummary) => CheckResult | undefined;
+  readonly reviewOf: (task: TaskSummary) => Review | undefined;
   readonly dependentsOf: (taskId: string) => readonly TaskSummary[];
   readonly nameOf: (owner: Owner) => string;
   readonly client: OperadClient;
@@ -859,8 +892,30 @@ function InboxTaskSheet(props: {
               <View>
                 {() => {
                   const check = visibleCheck(task, props.checkOf(task));
+                  const review = props.reviewOf(task);
                   const deps = props.dependentsOf(task.id);
-                  return <TaskMetadata {...(check === undefined ? {} : { check })} dependents={deps} />;
+                  return (
+                    <TaskMetadata
+                      {...(check === undefined ? {} : { check })}
+                      {...(review === undefined
+                        ? {}
+                        : {
+                            review,
+                            onOpenReview: (chosenReview: Review) =>
+                              props.go({
+                                page: "chat",
+                                chat: chosenReview.id,
+                                from: {
+                                  page: "task",
+                                  chat: task.chat,
+                                  title: task.title ?? task.id,
+                                  from: { page: "inbox" },
+                                },
+                              }),
+                          })}
+                      dependents={deps}
+                    />
+                  );
                 }}
               </View>
             )}
@@ -912,9 +967,10 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   const { loaded, reload, set } = load(async () => {
     const inbox = await props.client.readInbox();
     props.onRead(inbox);
-    const pendingTasks = inbox.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
+    const visible = { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
+    const pendingTasks = visible.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
     checks.ensure(pendingTasks);
-    return inbox;
+    return visible;
   });
   const working = load(() => props.client.listTasks({ state: "working" }));
   const queued = load(() => props.client.listTasks({ state: "queued" }));
@@ -1036,6 +1092,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             item={item}
             backButton={backButton}
             checkOf={checks.checkOf}
+            reviewOf={checks.reviewOf}
             dependentsOf={dependentsOf}
             nameOf={nameOf}
             client={props.client}
@@ -1075,8 +1132,9 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                   }}
                   {() => {
                     const workState = working.loaded();
-                    if (workState.state !== "loaded" || workState.value.tasks.length === 0) return null;
-                    const tasks = workState.value.tasks;
+                    if (workState.state !== "loaded") return null;
+                    const tasks = workState.value.tasks.filter((task) => !isReviewStep(task));
+                    if (tasks.length === 0) return null;
                     return (
                       <View testID="inbox-working">
                         <View class="flex-row items-center gap-2 pt-5 pb-1.5">

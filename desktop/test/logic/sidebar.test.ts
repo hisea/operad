@@ -7,7 +7,13 @@ import {
   railItemLabel,
   sidebarClosed,
   sidebarToggleLabel,
+  SIDEBAR_RAIL_WIDTH,
+  TITLE_BAR_HEIGHT,
+  TOOLBAR_ROW_CENTRE,
   toggleSidebar,
+  TRAFFIC_LIGHT_HEIGHT,
+  TRAFFIC_LIGHTS_WIDTH,
+  windowTitleBar,
 } from "../../src/logic/sidebar";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
@@ -58,6 +64,33 @@ describe("sidebar state", () => {
     expect(railItemLabel("Inbox", 3)).toBe("Inbox, 3");
     expect(railItemLabel("Inbox", 0)).toBe("Inbox");
     expect(railItemLabel("Tasks")).toBe("Tasks");
+  });
+
+  test("passes the centred window controls offset only on macOS and keeps the 52px hidden title bar everywhere", () => {
+    const appSource = readFileSync(join(DESKTOP, "app", "App.tsx"), "utf8");
+    const config = JSON.parse(readFileSync(join(DESKTOP, "app", "nsh.json"), "utf8")) as {
+      readonly theme: { readonly cssVars: { readonly light: Record<string, string> } };
+    };
+
+    expect(appSource).toContain("titleBar={windowTitleBar(platform.os)}");
+    expect(config.theme.cssVars.light["size-sidebar-icon"]).toBe(`${SIDEBAR_RAIL_WIDTH}px`);
+
+    const mac = windowTitleBar("macos");
+    expect(mac.style).toBe("hidden");
+    expect(mac.height).toBe(TITLE_BAR_HEIGHT);
+    const left = mac.controlsOffset?.x ?? -1;
+    const right = SIDEBAR_RAIL_WIDTH - (left + TRAFFIC_LIGHTS_WIDTH);
+    expect(left).toBe(6);
+    expect(right).toBe(left);
+    expect((mac.controlsOffset?.y ?? -1) + TRAFFIC_LIGHT_HEIGHT / 2).toBe(TOOLBAR_ROW_CENTRE);
+    expect(TOOLBAR_ROW_CENTRE).toBe(37);
+
+    for (const os of ["windows", "linux"]) {
+      const titleBar = windowTitleBar(os);
+      expect(titleBar.style).toBe("hidden");
+      expect(titleBar.height).toBe(TITLE_BAR_HEIGHT);
+      expect(titleBar.controlsOffset).toBeUndefined();
+    }
   });
 
   test("one glass surface: root carries the macOS backdrop and 68% tint matching bundle.css, sidebar carries neither", () => {

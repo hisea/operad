@@ -17,7 +17,7 @@ import {
 } from "../../src/cli/serve.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
 import { manualClock } from "../manual-clock.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForContent, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -192,8 +192,8 @@ describe("serve stop", () => {
       stderr: "ignore",
     });
     try {
-      await waitForFile(ready);
-      expect(Number(readFileSync(ready, "utf8"))).toBe(child.pid);
+      const readyText = await waitForContent(ready);
+      expect(Number(readyText)).toBe(child.pid);
 
       const clock = manualClock();
       const stopOutput = capture();

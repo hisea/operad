@@ -13,7 +13,7 @@ import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
-import { projectInitial, sidebarClosed, sidebarToggleLabel, toggleSidebar, type SidebarState } from "../src/logic/sidebar";
+import { projectInitial, sidebarClosed, sidebarToggleLabel, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import { startMenuBar } from "./menubar";
@@ -86,7 +86,26 @@ function ownerName(owner: Owner): string {
 function originLabel(origin: ChatOrigin): string {
   if (origin.page === "inbox") return WORDS.inbox;
   if (origin.page === "tasks") return WORDS.tasks;
+  if (origin.page === "task") return origin.title;
   return origin.name;
+}
+
+/** The route that goes back to an origin; a review returned to the task it came from. */
+function originRoute(origin: ChatOrigin): Route {
+  if (origin.page === "task") {
+    return { page: "chat", chat: origin.chat, ...(origin.from === undefined ? {} : { from: origin.from }) };
+  }
+  return origin;
+}
+
+/** The page an origin belongs to, following review-to-task links back to it. */
+function originPage(origin: ChatOrigin): Route {
+  let page = origin;
+  while (page.page === "task") {
+    if (page.from === undefined) return { page: "chat", chat: page.chat };
+    page = page.from;
+  }
+  return page;
 }
 
 function isConnected(): boolean {
@@ -168,6 +187,10 @@ function ServerPage() {
 
 function sameOrigin(a: ChatOrigin | undefined, b: ChatOrigin | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
+  if (a.page === "task" || b.page === "task") {
+    if (a.page !== "task" || b.page !== "task") return false;
+    return a.chat === b.chat && a.title === b.title && sameOrigin(a.from, b.from);
+  }
   return sameRoute(a, b);
 }
 
@@ -194,7 +217,7 @@ function openPage(target: Route): void {
 function Sidebar() {
   const effective = (): Route => {
     const now = route();
-    return now.page === "chat" && now.from !== undefined ? now.from : now;
+    return now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
   };
   const at = (page: Route["page"], id?: string): boolean => {
     const now = effective();
@@ -338,7 +361,7 @@ function Page(props: { readonly client: OperadClient }) {
         }
         if (now.page === "chat") {
           const origin = now.from;
-          const onBack = origin === undefined ? undefined : () => go(origin);
+          const onBack = origin === undefined ? undefined : () => go(originRoute(origin));
           return (
             <Sheet>
               <ChatPage
@@ -396,7 +419,7 @@ function Main() {
 }
 
 mount(() => (
-  <Window id="main" title="operad" titleBar={{ style: "hidden", height: 52 }} backdrop="sidebar">
+  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os)} backdrop="sidebar">
     {Main}
   </Window>
 ));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Inbox, Usage, UsageList } from "../../src/api/operad-api";
+import type { Inbox, TaskList, Usage, UsageList } from "../../src/api/operad-api";
 import {
   INBOX_READ_MS,
   MenuBar,
@@ -100,6 +100,7 @@ function labels(entries: readonly TrayEntry[]): string[] {
 
 function setup(options: {
   readonly inbox?: () => Promise<Inbox> | undefined;
+  readonly working?: () => Promise<TaskList> | undefined;
   readonly usage?: () => Promise<UsageList> | undefined;
 }) {
   const titles: string[] = [];
@@ -118,6 +119,7 @@ function setup(options: {
       inboxReads += 1;
       return (options.inbox ?? (() => Promise.resolve({ items: [] })))();
     },
+    readWorking: () => (options.working ?? (() => Promise.resolve({ tasks: [] })))(),
     readUsage: () => {
       usageReads += 1;
       return (options.usage ?? (() => Promise.resolve({ usage: [] })))();
@@ -162,6 +164,34 @@ describe("the menu bar", () => {
       "7d 45% left · resets in 3d",
       "7d opus 20% left · resets in 4d",
       "read 3m ago",
+    ]);
+  });
+
+  test("a subscription added through a project queue shows as its own row", async () => {
+    const opencodeGo: Usage = {
+      id: "opencode-go",
+      title: "OpenCode Go",
+      windows: [{ label: "5h", leftPercent: 80, resetsAt: T0 + 2 * HOUR }],
+      tightest: { label: "5h", leftPercent: 80, resetsAt: T0 + 2 * HOUR },
+      checkedAt: T0 - MINUTE,
+      stale: false,
+    };
+    const freshGrok: Usage = {
+      id: "grok",
+      title: "Grok",
+      windows: [{ label: "1d", leftPercent: 40, resetsAt: T0 + HOUR }],
+      tightest: { label: "1d", leftPercent: 40, resetsAt: T0 + HOUR },
+      checkedAt: T0 - MINUTE,
+      stale: false,
+    };
+    const t = setup({ usage: () => Promise.resolve({ usage: [opencodeGo, freshGrok] }) });
+    await t.bar.refresh();
+    expect(labels(t.menu())).toContain("OpenCode Go ▰▰▰▰▰▰▰▰▱▱ 5h 80% left · resets in 2h");
+    expect(labels(t.menu())).toContain("Grok ▰▰▰▰▱▱▱▱▱▱ 1d 40% left · resets in 1h");
+    const rows = t.menu().filter((entry) => entry.type === "normal" && entry.submenu !== undefined);
+    expect(rows.map((entry) => (entry.type === "normal" ? entry.label : ""))).toEqual([
+      "OpenCode Go ▰▰▰▰▰▰▰▰▱▱ 5h 80% left · resets in 2h",
+      "Grok ▰▰▰▰▱▱▱▱▱▱ 1d 40% left · resets in 1h",
     ]);
   });
 
@@ -228,6 +258,40 @@ describe("the menu bar", () => {
     expect(claude?.type === "normal" ? claude.label : "").toEndWith("resets in 3d 23h");
     t.bar.dispose();
     expect(t.clock.pending()).toEqual([]);
+  });
+
+  test("shows a task in review under Working with 'in review', and leaves other working tasks out", async () => {
+    const working: TaskList = {
+      tasks: [
+        {
+          id: "t-review",
+          title: "Reviewed change",
+          owner: { type: "project", id: "web" },
+          state: "working",
+          step: "review",
+          queue: "default",
+          chat: "t-review",
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        {
+          id: "t-work",
+          title: "Ordinary work",
+          owner: { type: "project", id: "web" },
+          state: "working",
+          step: "work",
+          queue: "default",
+          chat: "t-work",
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    };
+    const t = setup({ working: () => Promise.resolve(working) });
+    await t.bar.refresh();
+    expect(labels(t.menu())).toEqual(["Inbox", "Working", "Reviewed change · in review", "—", "Open operad", "Quit operad"]);
+    t.bar.choose("open-chat", { chat: "t-review" });
+    expect(t.opened).toEqual([{ page: "chat", chat: "t-review" }]);
   });
 
   test("with no server nothing waits and no agent is shown", async () => {
