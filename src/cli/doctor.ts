@@ -21,9 +21,10 @@ import {
 } from "../connection/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
 import { isAlive } from "../platform/file-lock.ts";
+import { isBusy } from "../platform/sqlite-open.ts";
 import { readSchemaVersion } from "../platform/sqlite-schema.ts";
 import { messageOf } from "../platform/support.ts";
-import { openStore, SCHEMA_VERSION } from "../store/index.ts";
+import { openStoreReadOnly, SCHEMA_VERSION, SchemaVersionError } from "../store/index.ts";
 import { expandChain } from "../tasks/chain.ts";
 import { linkProblem } from "../tasks/link-check.ts";
 import { readTasks } from "../tasks/persistence.ts";
@@ -184,9 +185,9 @@ async function tailnetLine(
 function checkTaskLinks(home: string): DoctorLine {
   const path = storePath(home);
   if (!existsSync(path)) return { ok: true, check: "tasks", detail: "none yet; the first serve makes it" };
-  let store: ReturnType<typeof openStore> | undefined;
+  let store: ReturnType<typeof openStoreReadOnly> | undefined;
   try {
-    store = openStore({ path });
+    store = openStoreReadOnly({ path });
     const open = readTasks(store).filter((task) => task.state !== "done" && task.state !== "closed");
     for (const task of open) {
       const problem = linkProblem(task);
@@ -200,6 +201,12 @@ function checkTaskLinks(home: string): DoctorLine {
       detail: open.length === 0 ? "no open tasks" : `${open.length} open task(s) consistent`,
     };
   } catch (error) {
+    if (error instanceof SchemaVersionError) {
+      return { ok: true, check: "tasks", detail: `task links not read: ${checkStore(home).detail}` };
+    }
+    if (isBusy(error)) {
+      return { ok: true, check: "tasks", detail: `task links cannot be read: ${messageOf(error)}` };
+    }
     return { ok: false, check: "tasks", detail: `task links cannot be read: ${messageOf(error)}` };
   } finally {
     store?.close();

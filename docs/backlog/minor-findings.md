@@ -49,6 +49,5 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
 
-- `src/cli/doctor.ts:188`: `checkTaskLinks` opens the store with `openStore()`, read-write, which can create or migrate the store `doctor` is diagnosing. Read through a read-only connection as `checkStore` does.
 - `src/tasks/links.ts:149`: a check link ended by the person or by a restart carries no commit; pass the work link's commit on.
 - `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.

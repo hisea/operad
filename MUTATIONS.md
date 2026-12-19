@@ -1656,3 +1656,35 @@ merge.
 | 261219-zzup-M3 | src/projects/cleanup.ts | skipped the branch when the work tree is already gone | git branch -d refuses a merged branch when the checked-out branch does not hold it |
 | 261219-zzup-M4 | src/projects/cleanup.ts | gave the wrong reason for an unmerged branch | an absent tree with an unmerged branch keeps the branch |
 | 261219-zzup-M5 | src/projects/cleanup.ts | left the reason out of the log line | the log line says why a branch was kept |
+| 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
+| 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
+| 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M4 | src/tasks/links.ts | reused the first link number | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M5 | src/tasks/persistence.ts | omitted the task id when reading a link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M6 | src/tasks/persistence.ts | omitted the task id when writing a link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M7 | src/tasks/links.ts | did not open the next read-only link after a pass | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M8 | src/tasks/link-check.ts | allowed a link before its predecessor passed | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M9 | src/tasks/link-check.ts | allowed the chain task to keep an agent during a separate link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M10 | src/tasks/runner.ts | omitted the plan result from the work agent's first message | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M11 | src/tasks/links.ts | reversed the read-only links | two read-only links pass their results in order |
+| 261219-89vj-M12 | src/tasks/runner.ts | changed the failure reason | failure waits for a reply and starts a newly numbered link |
+| 261219-89vj-M13 | src/tasks/runner.ts | did not forward a reply to the link task | a reply while planning reaches that agent |
+| 261219-89vj-M14 | src/tasks/tasks.ts | counted the waiting chain against its queue | a full plan queue holds the link task, not the chain task |
+| 261219-89vj-M15 | src/tasks/runner.ts | accepted a changed branch commit | a read-only task that commits fails its link |
+| 261219-89vj-M16 | src/tasks/runner.ts | did not close the link task when its parent closed | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M17 | src/tasks/runner.ts | changed the closed-link reason | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M18 | src/tasks/runner.ts | changed the failure reason when the link could not open | a missing brief leaves the chain waiting |
+| 261219-89vj-M19 | src/tasks/links.ts | restarted the chain's open read-only link as ordinary work | a killed server resumes the same open read-only link |
+| 261219-89vj-M20 | src/tasks/runner.ts | changed a task-service reply while forwarding it | a task-service reply is forwarded to the running link |
+| 261219-89vj-M21 | src/projects/projects.ts | ignored the work kind's queue | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M22 | src/projects/projects.ts | ignored the work kind's brief | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M23 | src/tasks/link-check.ts | reported chain order before checking the open link's step | the link check > accepts a good record and names what is broken in a broken one |
+| 261219-89vj-M24 | src/projects/projects.ts | created a separate branch and worktree while checking a read-only link | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M25 | src/projects/projects.ts | allowed a read-only link's changed branch through checks | a read-only link with its own changed branch cannot pass checks |
+| 261219-89vj-M26 | src/tasks/tasks.ts | left failed link tasks open when a pending chain received a reply | retry closes the failed link and the merged task's tree is removed |
+| 261219-89vj-M27 | src/tasks/runner.ts | did not close earlier unfinished link tasks when starting another link | starting another link closes an earlier unfinished link task |
+| 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
+| 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
+| 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |

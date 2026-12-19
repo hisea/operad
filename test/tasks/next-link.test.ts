@@ -1,0 +1,62 @@
+import { afterAll, expect, test } from "bun:test";
+import { join } from "node:path";
+import { attachAgentLink, beginAgentLink, beginNextWorkLink, endOpenLink, finishAgentLink, nextLinkToRun, startsWithoutPlace } from "../../src/tasks/links.ts";
+import { readTasks, saveTask } from "../../src/tasks/persistence.ts";
+import { openStore } from "../../src/store/index.ts";
+import { linkProblem } from "../../src/tasks/link-check.ts";
+import type { Task } from "../../src/tasks/types.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+test("read-only links run in order and retries get new numbers before work", async () => {
+  let task: Task = {
+    id: "t", owner: { type: "project", id: "p" },
+    opener: { type: "chat", id: "c" },
+    rules: { after: [], queue: "q", checks: [], doneBy: "checks", openerAuthorised: false },
+    state: "working", step: "work", messages: [], head: 0, checked: -1, merged: -1,
+    fails: 0, waived: [], accepted: false, prepareRun: 0, createdAt: 0, updatedAt: 0,
+    chain: [
+      { kind: "plan", doer: "agent", changes: false, reviews: false },
+      { kind: "design", doer: "agent", changes: false, reviews: false },
+      { kind: "code", doer: "agent", changes: true, reviews: false },
+      { kind: "check", doer: "exec", changes: false, reviews: false },
+    ],
+  };
+  expect(nextLinkToRun(task)).toMatchObject({ link: { kind: "plan" }, ownTask: true });
+  expect(startsWithoutPlace(task)).toBe(true);
+  let movement = beginNextWorkLink(task, 1);
+  expect(linkProblem(movement)).toBeUndefined();
+  expect(linkProblem({ ...movement, agent: "fake" })).toContain("has an agent");
+  expect(movement.links?.[0]).toMatchObject({ kind: "plan", state: "open" });
+  movement = attachAgentLink(movement, "p1", "c1");
+  expect(linkProblem(movement)).toBeUndefined();
+  expect(movement.links?.[0]).toMatchObject({ taskId: "p1", commit: "c1" });
+  movement = finishAgentLink(movement, 2, "passed", "c1");
+  expect(movement.links?.[1]).toMatchObject({ kind: "design", state: "open" });
+  movement = finishAgentLink(movement, 3, "failed", "c1");
+  expect(movement.links?.[1]?.state).toBe("failed");
+  task = beginAgentLink(task, "plan", "p1", 1, "c1");
+  const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+  try {
+    saveTask(store, task, "test:link");
+    expect(readTasks(store)[0]?.links?.[0]?.taskId).toBe("p1");
+  } finally {
+    store.close();
+  }
+  task = endOpenLink(task, 2, "failed");
+  expect(nextLinkToRun(task)?.link.kind).toBe("plan");
+  task = beginAgentLink(task, "plan", "p2", 3, "c1");
+  task = endOpenLink(task, 4, "passed", { commit: "c1" });
+  expect(nextLinkToRun(task)?.link.kind).toBe("design");
+  task = beginAgentLink(task, "design", "d1", 5, "c1");
+  task = endOpenLink(task, 6, "passed", { commit: "c1" });
+  expect(task.links?.map((link) => [link.number, link.taskId, link.state])).toEqual([
+    [1, "p1", "failed"], [2, "p2", "passed"], [3, "d1", "passed"],
+  ]);
+  expect(nextLinkToRun(task)).toMatchObject({ link: { kind: "code" }, ownTask: false });
+  expect(startsWithoutPlace(task)).toBe(false);
+  const code = beginNextWorkLink({ ...task, links: [] }, 7);
+  const broken = { ...code, links: code.links?.map((item) => ({ ...item, kind: "code" })) };
+  expect(linkProblem(broken)).toContain('before "plan" passed');
+});
