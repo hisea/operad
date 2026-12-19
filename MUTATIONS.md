@@ -2078,3 +2078,7 @@ merge.
 | 261219-c6j7-M21 | src/tasks/approval.ts | kept an approval a return cleared as the base of the files asked about | the files an approval is asked for > are all of them again after a return went back through the person link |
 | 261219-c6j7-M22 | src/projects/approval.ts | left out the files not committed yet | the files an approval is asked for > name work that is not committed, which the approval does not merge |
 | 261219-c6j7-M23 | src/projects/approval.ts | named the files exec links made | an open person link > names what is not committed yet too, without what commands made or git ignores |
+| 261219-c6j7-M24 | src/projects/conflict.ts | took a side that is an image for a text | the server's commit of a merge > does not choose a side for our text and their image until it was added |
+| 261219-c6j7-M25 | src/projects/conflict.ts | looked only for the first of the marks git leaves in a conflict | the server's commit of a merge > takes "=======" left in a file for a conflict that is not settled |
+| 261219-c6j7-M26 | src/projects/conflict.ts | did not ask whether git marks conflicts in the file at all | the server's commit of a merge > does not choose a side for a text git is told not to merge until it was added |
+| 261219-c6j7-M27 | src/projects/conflict.ts | took a heading's underline that a side already had for a mark | the server's commit of a merge > takes a line like a mark that a side already had for its text |

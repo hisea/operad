@@ -88,6 +88,9 @@ describe("the server's commit of a merge", () => {
   const links = (to: string): Side => (tree) => symlinkSync(to, join(tree, "a"));
   for (const [what, base, ours, theirs] of [
     ["two versions of an image", nothing, writes("a", new Uint8Array([1, 0, 2])), writes("a", new Uint8Array([1, 0, 3]))],
+    ["our text and their image", nothing, writes("a", "ours\n"), writes("a", new Uint8Array([1, 0, 3]))],
+    ["our image and their text", nothing, writes("a", new Uint8Array([1, 0, 2])), writes("a", "theirs\n")],
+    ["a text git is told not to merge", writes(".gitattributes", "a -merge\n"), writes("a", "ours\n"), writes("a", "theirs\n")],
     ["a file one side removed", writes("a", "base\n"), writes("a", "ours\n"), removes],
     ["two links to nowhere", nothing, links("x"), links("y")],
   ] as const) {
@@ -103,6 +106,44 @@ describe("the server's commit of a merge", () => {
       }
     });
   }
+
+  for (const left of ["<<<<<<< HEAD", "||||||| 1234567", "=======", ">>>>>>> main", "=======\r"]) {
+    test(`takes ${JSON.stringify(left)} left in a file for a conflict that is not settled`, async () => {
+      const w = await conflicted(nothing, writes("a", "ours\n"), writes("a", "theirs\n"));
+      try {
+        writeFileSync(join(w.tree, "a"), `ours\n${left}\ntheirs\n`);
+        expect(w.commitLeft).toThrow(UNMERGED);
+        expect(w.last()).toBe("ours");
+      } finally {
+        w.close();
+      }
+    });
+  }
+
+  test("looks for marks of the size the file's attributes give", async () => {
+    const w = await conflicted(writes(".gitattributes", "a conflict-marker-size=10\n"), writes("a", "ours\n"), writes("a", "theirs\n"));
+    try {
+      expect(readFileSync(join(w.tree, "a"), "utf8")).toContain("<<<<<<<<<< ");
+      expect(w.commitLeft).toThrow(UNMERGED);
+      writeFileSync(join(w.tree, "a"), "both\n");
+      w.commitLeft();
+      expect(w.last()).toBe("left");
+    } finally {
+      w.close();
+    }
+  });
+
+  test("takes a line like a mark that a side already had for its text", async () => {
+    const w = await conflicted(nothing, writes("a", "Heading\n=======\nours\n"), writes("a", "theirs\n"));
+    try {
+      expect(w.commitLeft).toThrow(UNMERGED);
+      writeFileSync(join(w.tree, "a"), "Heading\n=======\nboth\n");
+      w.commitLeft();
+      expect(w.last()).toBe("left");
+    } finally {
+      w.close();
+    }
+  });
 
   test("does not take a file it cannot read as settled", async () => {
     const w = await conflicted(nothing, writes("a", "ours\n"), writes("a", "theirs\n"));

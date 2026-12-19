@@ -4,36 +4,14 @@
  * not ignore, without the files exec links made.
  */
 
-import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Store } from "../store/index.ts";
+import { settledInFile } from "./conflict.ts";
 import { filesExecMade, untrackedFiles } from "./exec-record.ts";
 import { commitWithMessage, conflictedFiles, git, gitOrThrow, mergeInProgress } from "./git.ts";
 import type { Projects } from "./projects.ts";
 
 /** How many names one git command is given, well under what a system takes as arguments. */
 const NAMES_PER_COMMAND = 200;
-
-/**
- * Whether a conflict git still reports was settled in the file itself. Only a
- * text that both sides have can show it: git marked the conflict there, and the
- * marks are gone. Of anything else git leaves one side in place, or nothing, so
- * it is settled only once it was added or removed in git.
- */
-function settledInFile(tree: string, file: string): boolean {
-  const listed = git(tree, ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", file], true);
-  const sides = listed.out.split("\u0000").map((entry) => entry.split("\t")[0] ?? "");
-  const has = (stage: number): boolean => sides.some((side) => side.endsWith(` ${stage}`));
-  if (!listed.ok || !has(2) || !has(3)) return false;
-  const path = join(tree, file);
-  try {
-    if (!lstatSync(path).isFile()) return false;
-    const text = readFileSync(path, "utf8");
-    return !text.includes("\u0000") && !/^<{7} /m.test(text);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Commits what is left in a task's work tree on the task's branch, as whoever
