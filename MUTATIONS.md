@@ -1609,3 +1609,5 @@ merge.
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
 | 261218-9w9c-M19 | src/tasks/links.ts | treated a stored task with no chain as having links, so an old working record was reported as inconsistent | a task stored before chains and links > a working old record at work runs to its end, with doctor and the check quiet |
+| 261218-9w9c-M20 | src/tasks/runner.ts | left the commit off the result a work link ends on | a killed server and the links it stored > after the kill and restart there is exactly one open link, the check link |
+| 261218-9w9c-M21 | src/tasks/runner.ts | left the commit off the result a check link ends on | a killed server and the links it stored > after the kill and restart there is exactly one open link, the check link |

@@ -15,7 +15,7 @@ import {
 } from "../../src/index.ts";
 import { runDoctor } from "../../src/cli/doctor.ts";
 import { TASK_OBJECT_TYPE, readTasks, saveTask } from "../../src/tasks/persistence.ts";
-import { checkedTaskWritesCount, hookTaskSaves, makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { checkedTaskWritesCount, git, hookTaskSaves, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
   tempRoot,
@@ -702,7 +702,17 @@ describe("a killed server and the links it stored", () => {
       ).toBe(true);
       expect(linkProblem(restarted)).toBeUndefined();
       await waitUntil(() => fresh.runner.tasks.get(stored.id)?.state === "pending");
-      expect(linkProblem(must(fresh.runner.tasks.get(stored.id)))).toBeUndefined();
+      const finished = must(fresh.runner.tasks.get(stored.id));
+      expect(linkProblem(finished)).toBeUndefined();
+      const branch = git(join(root, "p"), ["rev-parse", `refs/heads/work/${stored.id}`]);
+      const codeLink = links(finished).find(
+        (link) => link.kind === "code" && link.state === "passed",
+      );
+      const checkLink = links(finished)
+        .filter((link) => link.kind === "check" && link.state === "passed")
+        .at(-1);
+      expect(codeLink?.commit).toBe(branch);
+      expect(checkLink?.commit).toBe(branch);
     } finally {
       await fresh.runner.stop();
       fresh.store.close();
