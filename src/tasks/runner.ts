@@ -65,6 +65,7 @@ import {
   taskCommit,
   taskReviewRange,
 } from "../projects/review.ts";
+import { openReviewLink } from "../projects/review-link.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
@@ -90,7 +91,7 @@ import {
   linkTaskText,
   returnLimit,
 } from "./chain-run.ts";
-import { nextLinkToRun, taskLinks } from "./links.ts";
+import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./links.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 
 /** The store object of what a task's agent was already given. */
@@ -553,7 +554,7 @@ class TaskRunner implements Runner {
             if (task.state === "done" || task.state === "pending" || task.state === "closed") {
               this.advanceReview(task);
             }
-          } else if (task.state === "pending") {
+          } else if (task.state === "pending" || reviewLinkToOpen(task) !== undefined) {
             this.advanceReview(task);
           }
           if (task.treeOf !== undefined) this.agentLinkChanged(task);
@@ -1172,6 +1173,7 @@ class TaskRunner implements Runner {
     if (reviewed === undefined || reviewed.state !== "working" || reviewed.step !== "review") {
       return;
     }
+    if (!waitsForReview(reviewed, reviewTask.id)) return;
     const latest = this.latestAutomaticReview(reviewed);
     if (latest !== undefined && latest.id !== reviewTask.id) return;
     this.tasks.reviewWait(reviewed.id, reason);
@@ -1209,7 +1211,24 @@ class TaskRunner implements Runner {
     this.schedule();
   }
 
+  /** Opens the review of a chain's review link; one that cannot be opened waits for the person. */
+  private openReview(task: Task): void {
+    const projects = (this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id))?.projects;
+    if (projects === undefined) return;
+    try {
+      this.reviewChanged(openReviewLink(projects, task));
+    } catch (error) {
+      this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
+      this.tasks.reviewWait(task.id, "review could not be opened");
+    }
+    this.schedule();
+  }
+
   private maybeOpenReview(task: Task): void {
+    if (reviewLinkToOpen(task) !== undefined) {
+      this.openReview(task);
+      return;
+    }
     if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
     if (task.owner.type !== "project") return;
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
@@ -1218,7 +1237,8 @@ class TaskRunner implements Runner {
       this.endChain(task, served.projects);
       return;
     }
-    // A chain's review link always runs; the fixed step waits for a passed check.
+    // The fixed steps open their review once the check passed. So does a chain stored
+    // waiting at its review, from before a chain began its review link itself.
     const link = currentLink(task);
     if (task.chainRun !== undefined ? link?.reviews !== true : task.changed === false || task.head < 1 || task.checked !== task.head) return;
     const settings = served.projects.settings();
@@ -1290,7 +1310,7 @@ class TaskRunner implements Runner {
     const inReview = reviewed.state === "working" && reviewed.step === "review";
     const legacyPending =
       reviewed.state === "pending" && reviewed.reason === "waiting for acceptance";
-    if (!inReview && !legacyPending) return;
+    if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
     const latest = this.latestAutomaticReview(reviewed);
     if (latest === undefined || latest.id !== task.id) return;
     if (findings === undefined) {

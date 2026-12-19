@@ -339,6 +339,51 @@ export function returnTargetLinkNumber(
   return number;
 }
 
+/** The open review link of a chain from `kinds` or `then`. */
+function openChainReview(task: Task): TaskLink | undefined {
+  if (task.chainRun === undefined || task.state !== "working" || task.step !== "review") return undefined;
+  return taskLinks(task).find((link) => link.state === "open");
+}
+
+/** The chain's open review link whose review task is not opened yet. */
+export function reviewLinkToOpen(task: Task): TaskLink | undefined {
+  const link = openChainReview(task);
+  return link?.reviewTaskId === undefined ? link : undefined;
+}
+
+/** Name the review task of the chain's open review link and the commit it reads. */
+export function attachReview(task: Task, reviewTaskId: string, commit: string): Task {
+  const open = reviewLinkToOpen(task);
+  if (open === undefined) return task;
+  return {
+    ...task,
+    links: taskLinks(task).map((link) => (link === open ? { ...link, reviewTaskId, commit } : link)),
+  };
+}
+
+/**
+ * Whether a review task is the one a chain's open review link waits for, so an
+ * earlier review says nothing about it. The fixed steps take the latest review.
+ */
+export function waitsForReview(task: Task, reviewTaskId: string): boolean {
+  const link = openChainReview(task);
+  return link === undefined || link.reviewTaskId === reviewTaskId;
+}
+
+/** Whether a review task runs one of a task's review links: it has the link's id. */
+export function isReviewLinkTask(task: Task, review: Task): boolean {
+  return review.review?.of === task.id && taskLinks(task).some((link) => link.id === review.id);
+}
+
+/**
+ * Whether a restart goes on with the open review link. A review stored before
+ * reviews were opened as links has an id of its own, and its link is replaced.
+ */
+function keepsReviewLink(task: Task): boolean {
+  const link = openChainReview(task);
+  return link !== undefined && (link.reviewTaskId === undefined || link.reviewTaskId === link.id);
+}
+
 /** Ends the open link that was running when the server started again, and opens its next attempt. */
 export function restartLinks(
   task: Task,
@@ -450,6 +495,7 @@ export function restartedTaskLinks(
     if (!hasTaskLinks(task) || task.state !== "working") continue;
     if (task.step === "work" && startsWithoutPlace(task)) continue;
     if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
+    if (keepsReviewLink(task)) continue;
     const review =
       task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;
     const next = restartLinks(task, now, review?.id, review?.review?.commit);

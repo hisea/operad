@@ -38,6 +38,7 @@ import {
   chainForNewTask,
   endOpenLink,
   finishAgentLink,
+  isReviewLinkTask,
   latestAutomaticReviewOf,
   linkFailedCheck,
   newerTask,
@@ -45,6 +46,7 @@ import {
   recheckLinks,
   replyLinks,
   restartedTaskLinks,
+  reviewLinkToOpen,
   reviewRestoredWait,
   reviewWaitEnd,
   startsWithoutPlace,
@@ -437,7 +439,7 @@ class TaskService implements Tasks {
         changed.set(task.id, beginRestoredReviewLink(task, now, latest));
         continue;
       }
-      if (task.state !== "working" || task.step !== "review") continue;
+      if (task.state !== "working" || task.step !== "review" || reviewLinkToOpen(task) !== undefined) continue;
       if (latest === undefined) {
         changed.set(task.id, reviewRestoredWait(task, now, "review could not be opened", latest));
         continue;
@@ -1919,6 +1921,7 @@ class TaskService implements Tasks {
       );
     }
     this.assertDependenciesDone(task);
+    if (inReview) this.closeLinkTasks(id);
     const now = this.clock();
     const ended = endOpenLink(task, now, by === "server" ? "passed" : "stoppedByPerson");
     const accepted = changeTask(ended, now, {
@@ -2222,8 +2225,9 @@ class TaskService implements Tasks {
   }
 
   closeLinkTasks(id: string, except?: string): void {
+    const task = this.requireTask(id);
     for (const candidate of taskMap(this.store).values()) {
-      if (candidate.treeOf !== id || candidate.id === except) continue;
+      if ((candidate.treeOf !== id && !isReviewLinkTask(task, candidate)) || candidate.id === except) continue;
       if (candidate.state === "done" || candidate.state === "closed") continue;
       this.close(candidate.id);
     }
