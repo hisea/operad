@@ -93,7 +93,7 @@ export function applyTheme(): void {
       const theme = currentTheme();
       const fonts = appliedFonts();
       showTheme(theme);
-      showFonts(fonts, interfaceScale());
+      showFonts(fonts);
       setTheme({ cssVars: { theme: scaleTokens({ ...nshTokens(theme), ...fontTokens(fonts) }, interfaceScale()) } });
     } catch (error) {
       console.error(String(error));

@@ -3801,6 +3801,11 @@ test("fonts: Smaller and Larger step a size between its lowest and highest, appl
   expect(Math.round(app.spanStyle("text:bash scripts/verify.sh").fontSize * 100)).toBe(1385);
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ interface: { size: 12 }, reading: { size: 18 }, code: { size: 15 } }));
   expect(saved(w)).toMatchObject({ askedService: true, unknown: [1] });
+  // The next start has them.
+  const again = await openFonts(w);
+  expect(again.shows("id:size:interface >> text:12")).toBe(true);
+  expect(again.shows("id:size:reading >> text:18")).toBe(true);
+  expect(again.shows("id:size:code >> text:15")).toBe(true);
 });
 
 test("fonts: only the weights a family has are offered, and a weight the new family lacks is dropped", async () => {
@@ -4080,15 +4085,17 @@ async function terminalCells(file: Record<string, unknown>): Promise<{ cols: num
 
 test("fonts: the terminal draws in the Code font and size, and its columns and rows are worked out for them", async () => {
   const plain = await terminalCells({});
-  expect(plain.cols).toBeGreaterThan(80);
+  // 13 points in the 1280 by 800 window; not the 80 by 24 it started at.
+  expect([plain.cols, plain.rows]).toEqual([142, 39]);
   const big = await terminalCells({ fonts: { code: { size: 16, family: "monospace" } } });
   expect(big.cols).toBeLessThan(plain.cols);
   expect(big.rows).toBeLessThan(plain.rows);
   const small = await terminalCells({ fonts: { code: { size: 12 } } });
   expect(small.cols).toBeGreaterThan(plain.cols);
-  // The interface scale grows the terminal's cells with the rest of the text.
+  // The interface scale grows the terminal's text once, with the rest of the text: a quarter more is a fifth fewer cells.
   const scaled = await terminalCells({ scale: 125 });
-  expect(scaled.cols).toBeLessThan(plain.cols);
+  expect(Math.abs(scaled.cols - plain.cols / 1.25)).toBeLessThanOrEqual(1);
+  expect(Math.abs(scaled.rows - plain.rows / 1.25)).toBeLessThanOrEqual(1);
   // Another part's choice leaves it alone.
   expect(await terminalCells({ fonts: { reading: { size: 20 }, interface: { size: 16 } } })).toEqual(plain);
 });
