@@ -1651,3 +1651,8 @@ merge.
 | 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
+| 261219-zzup-M1 | src/projects/cleanup.ts | deleted the branch without checking it is in main | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M2 | src/projects/cleanup.ts | deleted with `git branch -d`, which depends on upstream and HEAD | a merged task's branch is deleted in every case git's own check could refuse |
+| 261219-zzup-M3 | src/projects/cleanup.ts | skipped the branch when the work tree is already gone | git branch -d refuses a merged branch when the checked-out branch does not hold it |
+| 261219-zzup-M4 | src/projects/cleanup.ts | gave the wrong reason for an unmerged branch | an absent tree with an unmerged branch keeps the branch |
+| 261219-zzup-M5 | src/projects/cleanup.ts | left the reason out of the log line | the log line says why a branch was kept |

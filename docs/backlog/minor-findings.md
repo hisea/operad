@@ -45,8 +45,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## Work trees removed when a task ends (task 261218-57mw, 2026-12-19)
 
-- `src/projects/cleanup.ts:14`: a merged task's branch deletion is not tried again once its work tree is gone (review 261219-umw5).
-- First start with the sweep on the owner's machine: 107 work trees removed, 2 kept with changes; the server printed `could not delete branch work/<id>` for several tasks and 14 `work/*` branches that are ancestors of main are still there. Find why `git branch -d` refused them.
 - Closing a task does not stop its running prepare command; the command runs to its end (found by 57mw's held-command test).
 
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
