@@ -355,6 +355,22 @@ test("asks only once: declined, it shows pairing now and on the next open", asyn
   expect(w.ran).toEqual([]);
 });
 
+test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair", async () => {
+  const w = world();
+  w.answer = "no";
+  const app = await openApp(w);
+  await app.waitFor("id:pair-link");
+  expect(app.layout("id:sheet")?.x).toBe(8);
+  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
+  expect(app.layout("id:pair")?.width).toBe(360);
+  expect(app.spanStyle("id:title >> text:operad").fontSize).toBe(26);
+  expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
+  expect(app.viewStyle("id:this-computer")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:this-computer")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:pair-address")?.backgroundColor).toBe("#1a1a1eff");
+  expect(app.viewStyle("id:pair-address")?.boxShadow?.[0]?.inset).toBe(true);
+});
+
 test("pairs by a pasted link, keeping the token only after the server takes it", async () => {
   const w = world();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));

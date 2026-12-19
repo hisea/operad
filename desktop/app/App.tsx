@@ -22,7 +22,7 @@ import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route 
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
 import { TerminalPage } from "./terminal";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
-import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem } from "./ui";
+import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -147,7 +147,7 @@ function openLogin(): void {
 }
 
 /** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
-function ServerPage() {
+function ServerPage(props: { readonly alone?: boolean }) {
   const link = signal("");
   const address = signal("");
   const token_ = signal("");
@@ -157,29 +157,32 @@ function ServerPage() {
     return state === undefined || state.state === "running" ? undefined : state.message;
   };
   return (
-    <View testID="server-page" class="flex-1 items-center justify-center">
-      <View testID="pair" class="w-[400px] gap-5 rounded-(--radius-14) border border-edge bg-sheet p-8">
-        <Text role="header" class="text-[15px] font-semibold text-ink">
-          operad
-        </Text>
-        <Text class="text-[13px] leading-[18px] text-mid">
-          {`${WORDS.pairRun} `}
-          <Text class="font-mono text-xs text-ink">{WORDS.pairCommand}</Text>
-          {` ${WORDS.pairHint}`}
-        </Text>
-        <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} placeholder="operad://pair?url=…" />
-        <View class="flex-row justify-end">
-          <Button label={WORDS.pair} testID="pair-link" kind="pri" onPress={() => pair({ link: link() })} />
-        </View>
-        <FormField label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} />
-        <FormField label={WORDS.token} testID="token" value={token_} onChange={(value) => token_.set(value)} problem={problem() !== undefined} />
-        {() => {
-          const line = problem();
-          return line === undefined ? null : <Problem text={line} />;
-        }}
-        <View class="flex-row justify-between">
-          <Button label={WORDS.thisComputer} testID="this-computer" kind="gho" onPress={() => void connect(() => session.useLocal())} />
-          <Button label={WORDS.pair} testID="pair-address" onPress={() => pair({ address: address(), token: token_() })} />
+    <View testID="server-page" class="flex-1">
+      {/* The one sheet; with no sidebar beside it (not paired yet) it is 8 from the window's left edge too. */}
+      <View testID="sheet" class={`${FRAME.sheet} items-center justify-center ${props.alone === true ? "ml-2" : ""}`}>
+        <View testID="pair" class="w-[360px] gap-5">
+          <View class="gap-1.5">
+            <Title text="operad" />
+            <Text class="text-[15px] leading-6 text-mid">
+              {`${WORDS.pairRun} `}
+              <Text class="font-mono text-[13px] text-ink">{WORDS.pairCommand}</Text>
+              {` ${WORDS.pairHint}`}
+            </Text>
+          </View>
+          <FormField label={WORDS.pairingLink} testID="link" value={link} onChange={(value) => link.set(value)} placeholder="operad://pair?url=…" />
+          <View class="flex-row justify-end">
+            <Button label={WORDS.pair} testID="pair-link" kind="fill" onPress={() => pair({ link: link() })} />
+          </View>
+          <FormField label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} />
+          <FormField label={WORDS.token} testID="token" value={token_} onChange={(value) => token_.set(value)} problem={problem() !== undefined} />
+          {() => {
+            const line = problem();
+            return line === undefined ? null : <Problem text={line} />;
+          }}
+          <View class="flex-row justify-between">
+            <Button label={WORDS.thisComputer} testID="this-computer" kind="fill" onPress={() => void connect(() => session.useLocal())} />
+            <Button label={WORDS.pair} testID="pair-address" kind="pri" onPress={() => pair({ address: address(), token: token_() })} />
+          </View>
         </View>
       </View>
     </View>
@@ -407,7 +410,7 @@ function Main() {
         const state = server();
         const now = client();
         if (state === undefined) return <View class="flex-1" />;
-        if (state.state !== "running" || now === undefined) return <ServerPage />;
+        if (state.state !== "running" || now === undefined) return <ServerPage alone />;
         return (
           <View class="flex-1 flex-row">
             <Sidebar />

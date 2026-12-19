@@ -1719,3 +1719,6 @@ merge.
 | 261219-z7wk-M11 | desktop/app/chat.tsx | a code block kept radius 14 | an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named |
 | 261219-z7wk-M12 | desktop/app/chat.tsx | a person's message kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
 | 261219-z7wk-M13 | desktop/app/chat.tsx | a refused call's block kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
+| 261219-z7wk-M14 | desktop/app/App.tsx | the Pair page's sheet had no left margin when no sidebar is beside it | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M15 | desktop/app/App.tsx | This computer on the Pair page was a plain ghost button | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M16 | desktop/app/App.tsx | the Pair form was 400px wide | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
