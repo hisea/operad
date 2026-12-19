@@ -155,20 +155,45 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
     );
   });
 
+/** What following any stream takes: how to open it from an event id, and what to do with its events. */
+export interface FollowStreamOptions<T> {
+  /** Opens the stream; `last` is the id of the last event seen, if any. */
+  readonly open: (last: string | undefined, signal: AbortSignal) => Promise<Response>;
+  /** The event id to follow from; empty to start without one. */
+  readonly from: string;
+  readonly onEvent: (event: StreamEvent<T>) => void;
+  readonly onState?: (state: FollowState) => void;
+  readonly signal: AbortSignal;
+  /** Waits before a reconnect; a test passes one that does not wait. */
+  readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+/** Follows a chat's stream (see `followStream`). */
+export function followChat(options: FollowOptions): Promise<void> {
+  return followStream<ChatEvent>({
+    open: (last, signal) => options.client.chatEvents(options.chat, last, signal),
+    from: options.from,
+    onEvent: options.onEvent,
+    ...(options.onState === undefined ? {} : { onState: options.onState }),
+    signal: options.signal,
+    ...(options.wait === undefined ? {} : { wait: options.wait }),
+  });
+}
+
 /**
- * Follows a chat's stream until `signal` stops it. Each event goes to
+ * Follows a stream until `signal` stops it. Each event goes to
  * `onEvent` in order; when the stream ends or fails it reconnects with the
  * last event id it saw, so no event is applied twice or missed.
  */
-export async function followChat(options: FollowOptions): Promise<void> {
+export async function followStream<T>(options: FollowStreamOptions<T>): Promise<void> {
   const wait = options.wait ?? sleep;
   let last = options.from;
   let attempt = 0;
   while (!options.signal.aborted) {
     try {
-      const response = await options.client.chatEvents(options.chat, last === "" ? undefined : last, options.signal);
+      const response = await options.open(last === "" ? undefined : last, options.signal);
       options.onState?.("live");
-      for await (const event of readEvents<ChatEvent>(response)) {
+      for await (const event of readEvents<T>(response)) {
         if (options.signal.aborted) return;
         attempt = 0;
         if (event.id !== undefined) last = event.id;

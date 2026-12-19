@@ -3,7 +3,7 @@
 // working tasks), Tasks (a full-width table grouped by state, up to 1120px),
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
-import { effect, Scroll, signal, Text, token, View, windowSize } from "nsh";
+import { cleanup, effect, Scroll, signal, Text, token, View, windowSize } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef } from "nsh/types";
 import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
@@ -16,6 +16,8 @@ import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
 import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
+import { changes, readClock } from "./changes";
+import { Answers, CoalescedRead, keepSame, touchesInbox, touchesTasks, type Change } from "../src/logic/changes";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
@@ -71,19 +73,76 @@ type Loaded<T> =
   | { readonly state: "loaded"; readonly value: T }
   | { readonly state: "failed"; readonly message: string };
 
-/** Reads once, and again on `reload`. */
-function load<T>(read: () => Promise<T>) {
+/**
+ * Reads once, and again on `reload`. With `follow` it also reads again, quietly, when the change stream says
+ * something it names changed: the list stays as it is (never "loading"), a failed read keeps what is shown,
+ * `same` keeps each row that did not change as the same object, and an answer older than one already shown is
+ * dropped. Events that come together make one read at a time and one after it.
+ */
+function load<T>(
+  read: () => Promise<T>,
+  follow?: { readonly relevant: (change: Change) => boolean; readonly same?: (before: T, next: T) => T },
+) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
-  const reload = (): void => {
-    if (loaded().state === "failed") loaded.set({ state: "loading" });
-    void read().then(
-      (value) => loaded.set({ state: "loaded", value }),
-      (error: unknown) => loaded.set({ state: "failed", message: messageOf(error) }),
+  const answers = new Answers();
+  const run = (quiet: boolean): Promise<void> => {
+    if (!quiet && loaded().state === "failed") loaded.set({ state: "loading" });
+    const ticket = answers.ticket();
+    return read().then(
+      (value) => {
+        if (!answers.accept(ticket)) return;
+        const now = loaded();
+        // Only a quiet read keeps the rows that did not change; a read a person asked for shows its answer as it comes.
+        const next = quiet && now.state === "loaded" && follow?.same !== undefined ? follow.same(now.value, value) : value;
+        if (quiet && now.state === "loaded" && next === now.value) return;
+        loaded.set({ state: "loaded", value: next });
+      },
+      (error: unknown) => {
+        if (quiet || !answers.accept(ticket)) return;
+        loaded.set({ state: "failed", message: messageOf(error) });
+      },
     );
   };
+  const reload = (): void => void run(false);
   reload();
-  return { loaded, reload, set: (value: T) => loaded.set({ state: "loaded", value }) };
+  if (follow !== undefined) {
+    const quiet = new CoalescedRead(() => run(true), readClock);
+    const stop = changes.subscribe((change) => {
+      if (follow.relevant(change)) quiet.request();
+    });
+    cleanup(() => {
+      stop();
+      quiet.dispose();
+    });
+  }
+  return {
+    loaded,
+    reload,
+    set: (value: T) => {
+      // What a person's own action showed is newer than any read that began before it.
+      answers.accept(answers.ticket());
+      loaded.set({ state: "loaded", value });
+    },
+  };
 }
+
+/** The tasks of the next read, each row that did not change being the object it was. */
+function sameTasks(before: { readonly tasks: readonly TaskSummary[] }, next: { readonly tasks: readonly TaskSummary[] }) {
+  const tasks = keepSame(before.tasks, next.tasks, (task) => task.id);
+  return tasks === before.tasks ? before : { ...next, tasks };
+}
+
+/** The inbox of the next read, each item that did not change being the object it was. */
+function sameInbox(before: Inbox, next: Inbox): Inbox {
+  const items = keepSame(before.items, next.items, inboxItemKey);
+  return items === before.items ? before : { ...next, items };
+}
+
+/** The lists of tasks the pages follow: all of them, or those of one project or bot. */
+const followTasks = (owner?: { readonly project?: string | undefined; readonly bot?: string | undefined }) => ({
+  relevant: (change: Change) => touchesTasks(change, owner),
+  same: sameTasks,
+});
 
 /** Reads `TaskDetail` (for real `check.passed` results) for pending tasks, cached by id + updatedAt. */
 function useCheckCache(client: OperadClient) {
@@ -1117,9 +1176,9 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     const pendingTasks = visible.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
     checks.ensure(pendingTasks);
     return visible;
-  });
-  const working = load(() => props.client.listTasks({ state: "working" }));
-  const queued = load(() => props.client.listTasks({ state: "queued" }));
+  }, { relevant: touchesInbox, same: sameInbox });
+  const working = load(() => props.client.listTasks({ state: "working" }), followTasks());
+  const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
     const state = queued.loaded();
     return state.state === "loaded" ? state.value.tasks : [];
@@ -1331,8 +1390,8 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     const list = await props.client.listTasks(query());
     checks.ensure(list.tasks);
     return list;
-  });
-  const queued = load(() => props.client.listTasks({ state: "queued" }));
+  }, followTasks({ project: props.project, bot: props.bot }));
+  const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
     const state = queued.loaded();
     return state.state === "loaded" ? state.value.tasks : [];
@@ -1477,7 +1536,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     const list = await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id });
     checks.ensure(list.tasks);
     return list;
-  });
+  }, followTasks(props.kind === "project" ? { project: props.id } : { bot: props.id }));
 
   const from: ChatOrigin =
     props.kind === "project"

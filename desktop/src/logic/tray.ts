@@ -1,4 +1,5 @@
 import type { Inbox, InboxItem, TaskList, TaskSummary, Usage, UsageList, UsageWindow } from "../api/operad-api";
+import { CoalescedRead } from "./changes";
 import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { isReviewStep, taskNote, withoutReviews } from "./tasks";
@@ -36,7 +37,7 @@ export const systemMenuClock: MenuClock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** How often the inbox is read. The server has no stream of the inbox. */
+/** How often the inbox is read while the change stream is away; while it is live, it is read when the stream says so. */
 export const INBOX_READ_MS = 30_000;
 /** How often the agents' usage is read; each read asks every provider. */
 export const USAGE_READ_MS = 5 * 60_000;
@@ -198,24 +199,42 @@ export class MenuBar {
   private usageFailure: string | undefined;
   private readonly timers: unknown[] = [];
   private started = false;
+  private live = false;
   private readonly clock: MenuClock;
+  private readonly changedRead: CoalescedRead;
 
   constructor(private readonly options: MenuBarOptions) {
     this.clock = options.clock ?? systemMenuClock;
+    this.changedRead = new CoalescedRead(() => this.readWaiting(), this.clock);
     this.show();
+  }
+
+  /**
+   * Whether the change stream is live. While it is, the inbox and the working
+   * tasks are read when it says they changed (`changed`) and not every
+   * `INBOX_READ_MS`; while it is away the timer reads them as before.
+   */
+  setLive(live: boolean): void {
+    this.live = live;
+  }
+
+  /** The change stream said the inbox or a task changed: read both again, events together as one read. */
+  changed(): void {
+    if (this.started) this.changedRead.request();
   }
 
   /** Reads now, and then the inbox every `INBOX_READ_MS` and the usage every `USAGE_READ_MS`. */
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.every(0, INBOX_READ_MS, () => this.readWaiting());
+    this.every(0, INBOX_READ_MS, () => (this.live ? Promise.resolve() : this.readWaiting()));
     this.every(1, USAGE_READ_MS, () => this.readUsage());
     void this.refresh();
   }
 
   dispose(): void {
     this.started = false;
+    this.changedRead.dispose();
     for (const handle of this.timers) this.clock.clearTimeout(handle);
     this.timers.length = 0;
   }

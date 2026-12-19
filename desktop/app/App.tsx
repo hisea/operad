@@ -19,6 +19,8 @@ import { inboxWithout, questionItemKey, withoutReviews } from "../src/logic/task
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
+import { CoalescedRead, touchesInbox } from "../src/logic/changes";
+import { changes, readClock } from "./changes";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
@@ -88,6 +90,41 @@ const menuBar = startMenuBar({
   onInbox: (inbox) => inboxView.set(withoutReviews(inbox)),
 });
 
+/**
+ * The inbox the app holds and the sidebar's count, read again after a change. The inbox page, when it is shown,
+ * reads the inbox itself and tells the app (`onRead`), so this reads only for the other pages.
+ */
+const heldRead = new CoalescedRead(async () => {
+  if (route().page === "inbox") return;
+  const now = client();
+  if (now === undefined) return;
+  try {
+    const visible = withoutReviews(await now.readInbox());
+    inboxView.set(visible);
+    waiting.set(visible.items.length);
+    menuBar.inboxRead(visible);
+  } catch {
+    // A read that fails keeps what is shown.
+  }
+}, readClock);
+
+const botsRead = new CoalescedRead(async () => {
+  const now = client();
+  if (now === undefined) return;
+  try {
+    bots.set((await now.listBots()).bots);
+  } catch {
+    // A read that fails keeps what is shown.
+  }
+}, readClock);
+
+changes.subscribe((change) => {
+  if (touchesInbox(change)) heldRead.request();
+  if (change.reconnected || change.events.some((event) => event.type === "bot")) botsRead.request();
+  menuBar.changed();
+});
+changes.onLive = (live) => menuBar.setLive(live);
+
 function ownerName(owner: Owner): string {
   if (owner.type === "project") {
     const found = projects().find((item) => item.id === owner.id);
@@ -127,6 +164,9 @@ function isConnected(): boolean {
   return state?.state === "running" && network().online && !streamReconnecting();
 }
 
+/** Stops following the change stream of the server before this one. */
+let stopChanges: (() => void) | undefined;
+
 async function connect(start: () => Promise<ServerState>): Promise<void> {
   const state = await start();
   const now = session.client();
@@ -134,7 +174,11 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now);
   server.set(state);
+  stopChanges?.();
+  stopChanges = undefined;
+  menuBar.setLive(false);
   if (state.state !== "running" || now === undefined) return;
+  stopChanges = changes.follow(now);
   void now.listProjects().then(
     (list) => projects.set(list.projects),
     () => undefined,

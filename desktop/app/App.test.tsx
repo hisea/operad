@@ -53,6 +53,10 @@ interface World {
   readonly streams: Map<string, StubResponse>;
   /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
   readonly chatStreams: Map<string, StubResponse>;
+  /** The change stream (`GET /v1/events`) each time it is opened; the last is kept for further opens. */
+  changeStreams: StubResponse[];
+  /** The Last-Event-ID of each change stream opened. */
+  readonly changeIds: string[];
   readonly sent: Map<string, string[]>;
   /** Tokens each server takes. */
   readonly takes: Map<string, string>;
@@ -93,6 +97,8 @@ function world(): World {
     chatResponses: new Map(),
     streams: new Map(),
     chatStreams: new Map(),
+    changeStreams: [],
+    changeIds: [],
     refuseAnswer: false,
     sent: new Map(),
     takes: new Map([[LOCAL, "t-local"]]),
@@ -174,6 +180,12 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       const id = request.url.split("/").at(-2) ?? "";
       w.sentClose.push(id);
       return { body: task(id, "closed") };
+    }),
+    [`GET ${origin}/v1/events`]: guard((request) => {
+      w.changeIds.push(request.headers["last-event-id"] ?? "");
+      const next = w.changeStreams.length > 1 ? w.changeStreams.shift() : w.changeStreams[0];
+      // Without a stream of its own a test has a server that has none: the app keeps reading as it did.
+      return next ?? { status: 404, body: { message: "there is no such stream" } };
     }),
     [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
