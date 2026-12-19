@@ -36,8 +36,8 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { messageOf } from "../src/logic/host";
-import { visibleCheck } from "../src/logic/steps";
-import { contextRing, contextRingSource, modelName, ringTokens } from "../src/logic/context";
+import { shortModel, visibleCheck } from "../src/logic/steps";
+import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -557,9 +557,9 @@ function ChatFoot(props: {
             class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
           />
           <View class="mt-3 flex-row items-center gap-1">
-            {modelName(props.model) === undefined ? null : (
+            {shortModel(props.model) === "" ? null : (
               <Text testID="model-name" class="mr-1.5 text-[13px] text-weak">
-                {modelName(props.model)}
+                {shortModel(props.model)}
               </Text>
             )}
             <ContextRing context={props.context} />

@@ -1923,3 +1923,5 @@ merge.
 | 261219-68rv-M9 | desktop/src/logic/chatstate.ts | kept an older reply's numbers beside a newer reply with none | the context of an open chat > comes with the read and is replaced by each agent reply, which brings its own numbers or none |
 | 261219-68rv-M10 | desktop/src/logic/context.ts | drew the used share in `weak` even when nearly used up | the context ring > the ring is drawn in faint and weak, and in warn when nearly used up |
 | 261219-68rv-M11 | desktop/app/chat.tsx | drew a ring without numbers | Chat.test.tsx > without numbers the field has no ring, and over the window the ring shows as full |
+| 261219-68rv-M12 | src/connection/resources.ts | left a chat not begun yet without the model its task, project queue or bot names | chats > a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's |
+| 261219-68rv-M13 | desktop/app/chat.tsx | showed the model's whole name, with its provider, in the field | Chat.test.tsx > the message field shows the model's name and a ring that says how much context is used |

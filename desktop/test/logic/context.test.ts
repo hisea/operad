@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
-import { contextRing, contextRingSource, contextRingSvg, modelName, NEARLY_USED_UP_PERCENT, ringTokens } from "../../src/logic/context";
+import { contextRing, contextRingSource, contextRingSvg, NEARLY_USED_UP_PERCENT, ringTokens } from "../../src/logic/context";
 import { WORDS } from "../../src/logic/words";
 import { chat, message } from "../fake";
 
@@ -54,13 +54,6 @@ describe("the context ring", () => {
     expect(contextRingSvg(1, "#111", "#222")).not.toContain("#111");
     expect(contextRingSvg(1, "#111", "#222")).toContain('r="5.6" stroke="#222"');
     expect(contextRingSource(0.5, "#111111ff", "#222222ff")).toContain(encodeURIComponent('stroke="#111111"'));
-  });
-
-  test("the model's name is what follows the last slash, and nothing when there is none", () => {
-    expect(modelName("anthropic/opus")).toBe("opus");
-    expect(modelName("opus")).toBe("opus");
-    expect(modelName("a/b/")).toBeUndefined();
-    expect(modelName(undefined)).toBeUndefined();
   });
 });
 

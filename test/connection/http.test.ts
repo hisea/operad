@@ -320,6 +320,19 @@ describe("chats", () => {
     await f.stop();
   });
 
+  test("a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's", async () => {
+    const f = await httpFixture();
+    writeSettings(f.alpha.projectPath, {
+      queues: { default: { agents: [{ agent: "fake", models: ["queue-model"] }], places: 1 } },
+    });
+    await f.alpha.reloadSettings();
+    const task = await openOne(f);
+    expect((await f.api.readChat(task)).model).toBe("queue-model");
+    expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
+    expect((await f.api.readChat("bot-helper")).model).toBe("small");
+    await f.stop();
+  });
+
   test("a reply's steps are on the HTTP message, and person messages have none", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });

@@ -324,6 +324,17 @@ export function questionJson(question: PendingQuestion): Json {
   };
 }
 
+/** The model a chat not begun yet will run: the task's, the project's default queue's, the bot's. */
+function unopenedModel(target: ChatTarget): string | undefined {
+  if (target.kind === "task") return target.found.tasks.modelOf(target.found.task);
+  if (target.kind === "bot") return target.bot.model;
+  try {
+    return projectChatAgent(target.project).model;
+  } catch {
+    return undefined;
+  }
+}
+
 function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
   const owner =
     target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
@@ -332,7 +343,7 @@ function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEv
     kind: target.kind,
     owner,
     ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
-    ...optional("model", chat?.model),
+    ...optional("model", chat?.model ?? unopenedModel(target)),
     messages: (chat?.messages ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
     questions: (chat?.pending ?? []).map(questionJson),

@@ -76,10 +76,3 @@ export function contextRingSvg(fraction: number, track: string, arc: string): st
 export function contextRingSource(fraction: number, track: string, arc: string): string {
   return `data:image/svg+xml,${encodeURIComponent(contextRingSvg(fraction, svgColor(track), svgColor(arc)))}`;
 }
-
-/** The model's name as the field shows it: the part after the last slash, or nothing when there is no name. */
-export function modelName(model: string | undefined): string | undefined {
-  if (model === undefined) return undefined;
-  const name = model.slice(model.lastIndexOf("/") + 1).trim();
-  return name === "" ? undefined : name;
-}
