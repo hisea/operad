@@ -29,8 +29,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## Worker nodes, step 1 (review 261218-tc9f of task 261218-vrrg, 2026-12-18)
 
-- `src/projects/node-session.ts:336`: the `git push` of the content to check ignores the abort signal, so closing or stopping during it can keep the checks queue place until the 10-minute push timeout. Run it through the same abortable path as the other ssh steps.
-- `src/projects/node-check.ts:302`: no test makes `bring` fail with kind `failed` (reason `could not take the content`, no local run, the place given back).
 - `MUTATIONS.md`: rows 261218-vrrg-M1 to M12 were inserted in the middle; rows are appended only.
 
 ## Checks queue (reviews 261218-7g6p of task 261218-3rkr, 2026-12-18)

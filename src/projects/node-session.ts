@@ -13,9 +13,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLine, type Clock } from "../platform/process-group.ts";
+import { findGit, GIT_NOT_INSTALLED } from "../platform/git-program.ts";
 import type { StepLogger } from "../platform/support.ts";
 import { shellQuote } from "./commands.ts";
-import { canonicalPath, git } from "./git.ts";
+import { canonicalPath } from "./git.ts";
 import type { WorkerNode } from "./worker-nodes.ts";
 
 /** How long one push of content may take before it is killed. */
@@ -123,6 +124,8 @@ export async function runWatchedCommand(options: {
   readonly signal: AbortSignal;
   readonly onOutput: (text: string) => void;
   readonly clock?: Clock | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly timeoutMs?: number | undefined;
 }): Promise<NodeRunResult> {
   const logger: StepLogger = {
     path: "",
@@ -135,6 +138,8 @@ export async function runWatchedCommand(options: {
     line: options.line,
     cwd: options.cwd,
     signal: options.signal,
+    env: options.env,
+    timeoutMs: options.timeoutMs,
     logger,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
@@ -291,12 +296,12 @@ function classifyProbe(text: string, result: NodeRunResult): NodeProbe {
 }
 
 class SshSession implements WorkerNodeSession {
-  constructor(private readonly node: WorkerNode) {}
+  constructor(private readonly node: WorkerNode, private readonly runCommand: typeof runWatchedCommand) {}
 
   async probe(signal: AbortSignal): Promise<NodeProbe> {
     let text = "";
     const result = await withScript(probeScript(this.node.folder, this.node.bun), (path) =>
-      runWatchedCommand({
+      this.runCommand({
         line: sshLine(this.node.ssh, path),
         cwd: tmpdir(),
         signal,
@@ -314,7 +319,7 @@ class SshSession implements WorkerNodeSession {
     const prepared = await withScript(
       placeResetScript(this.node.folder, paths.bare, paths.pgid),
       (path) =>
-        runWatchedCommand({
+        this.runCommand({
           line: sshLine(this.node.ssh, path),
           cwd: tmpdir(),
           signal: request.signal,
@@ -332,22 +337,26 @@ class SshSession implements WorkerNodeSession {
         detail: setup.trim() || prepared.spawnError || "the worker node did not prepare the tree",
       };
     }
-    const pushed = git(
-      request.repository,
-      ["push", "--quiet", `${this.node.ssh}:${paths.bare}`, `+${request.commit}:refs/operad/place-${request.place}`],
-      {
-        env: { ...process.env, GIT_SSH_COMMAND: sshGitCommand(), GIT_TERMINAL_PROMPT: "0" },
-        timeoutMs: NODE_PUSH_TIMEOUT_MS,
-      },
-    );
-    if (!pushed.ok) {
-      return { ok: false, kind: "failed", detail: pushed.err || pushed.out || "push failed" };
+    let pushOutput = "";
+    const gitProgram = findGit();
+    if (gitProgram === undefined) return { ok: false, kind: "failed", detail: GIT_NOT_INSTALLED };
+    const pushed = await this.runCommand({
+      line: [gitProgram, "-c", "core.fsmonitor=false", "push", "--quiet", `${this.node.ssh}:${paths.bare}`, `+${request.commit}:refs/operad/place-${request.place}`].map(shellQuote).join(" "),
+      cwd: request.repository,
+      env: { GIT_SSH_COMMAND: sshGitCommand(), GIT_TERMINAL_PROMPT: "0" },
+      timeoutMs: NODE_PUSH_TIMEOUT_MS,
+      signal: request.signal,
+      onOutput: (chunk) => { pushOutput += chunk; },
+    });
+    if (request.signal.aborted) return { ok: false, kind: "failed", detail: "cancelled" };
+    if (pushed.exitCode !== 0 || pushed.dropped) {
+      return { ok: false, kind: "failed", detail: pushOutput.trim() || pushed.spawnError || "push failed" };
     }
     let checkout = "";
     const checked = await withScript(
       placeCheckoutScript(paths.bare, paths.tree, request.commit),
       (path) =>
-        runWatchedCommand({
+        this.runCommand({
           line: sshLine(this.node.ssh, path),
           cwd: tmpdir(),
           signal: request.signal,
@@ -374,7 +383,7 @@ class SshSession implements WorkerNodeSession {
         ...(request.env === undefined ? {} : { env: request.env }),
       }),
       (path) =>
-        runWatchedCommand({
+        this.runCommand({
           line: sshLine(this.node.ssh, path),
           cwd: tmpdir(),
           signal: request.signal,
@@ -393,10 +402,10 @@ export function pgidOfTree(tree: string): string {
 }
 
 /** The ssh host: one session per worker node, using the person's own keys. */
-export function sshNodeHost(): WorkerNodeHost {
+export function sshNodeHost(runCommand: typeof runWatchedCommand = runWatchedCommand): WorkerNodeHost {
   return {
     open(node) {
-      return new SshSession(node);
+      return new SshSession(node, runCommand);
     },
   };
 }
