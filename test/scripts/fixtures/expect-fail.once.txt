@@ -1,0 +1,46 @@
+bun test v1.4.3 (c6da4a4d3)
+
+../../../../../../private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/expect-fail.test.ts:
+(pass) warmup 1 [0.01ms]
+(pass) warmup 2
+(pass) warmup 3
+(pass) warmup 4
+(pass) warmup 5
+(pass) warmup 6
+(pass) warmup 7
+(pass) warmup 8
+(pass) warmup 9
+(pass) warmup 10
+(pass) warmup 11
+(pass) warmup 12
+(pass) warmup 13
+(pass) warmup 14
+(pass) warmup 15
+(pass) warmup 16
+(pass) warmup 17
+(pass) warmup 18
+(pass) warmup 19
+(pass) warmup 20
+(pass) warmup 21
+19 | test("warmup 18", () => { expect(1).toBe(1); });
+20 | test("warmup 19", () => { expect(1).toBe(1); });
+21 | test("warmup 20", () => { expect(1).toBe(1); });
+22 | test("warmup 21", () => { expect(1).toBe(1); });
+23 | test("adds two numbers", () => {
+24 |   expect(1 + 1).toBe(3);
+                     ^
+error: expect(received).toBe(expected)
+
+Expected: 3
+Received: 2
+
+      at <anonymous> (/private/var/folders/5l/hpxnqwns68q02qw02lhf63y00000gn/T/tmp.YdVgQQMXNc/expect-fail.test.ts:24:17)
+(fail) adds two numbers [0.10ms]
+
+1 tests failed:
+(fail) adds two numbers [0.10ms]
+
+ 21 pass
+ 1 fail
+ 22 expect() calls
+Ran 22 tests across 1 file. [44.00ms]

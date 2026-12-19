@@ -1651,6 +1651,18 @@ merge.
 | 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
+| 261219-nfre-M1 | scripts/stress.ts | set the default times to 1 instead of 20 | scripts/stress.ts arguments and files > parses defaults, --times and --parallel, and refuses bad input |
+| 261219-nfre-M2 | scripts/stress.ts | kept duplicates when a file was also inside a named folder | scripts/stress.ts arguments and files > expands folders, keeps test files once and refuses other paths |
+| 261219-nfre-M3 | scripts/stress.ts | dropped `--rerun-each` from a file's command | scripts/stress.ts arguments and files > a file's command uses the timeout, per-file preload and rerun-each |
+| 261219-nfre-M4 | scripts/stress.ts | dropped the first failure's error lines | scripts/stress.ts report > reads runs, failures, failure counts and only the first error lines |
+| 261219-nfre-M5 | scripts/stress.ts | reported zero failures for a non-zero exit with no failed test line | scripts/stress.ts report > a file that exits non-zero without a failed test line is reported as a failure |
+| 261219-nfre-M6 | scripts/stress.ts | always returned exit code 0 when a file failed | scripts/stress.ts running files > prints failed tests and their first error and exits 1 when anything failed |
+| 261219-nfre-M7 | scripts/stress.ts | started every file at once instead of at most `--parallel` | scripts/stress.ts running files > runs up to --parallel files at once and no more |
+| 261219-nfre-M8 | scripts/stress.ts | gave each run its own lock path so two runs did not wait | scripts/stress.ts running files > two stress runs do not overlap: the second waits for the lock |
+| 261219-nfre-M9 | scripts/stress.ts | returned at once while a check was running instead of waiting | scripts/stress.ts running files > waits while a check of this checkout runs before starting files |
+| 261219-nfre-M10 | scripts/stress.ts | ignored the working folder when matching a check process | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
+| 261219-nfre-M11 | scripts/stress.ts | left the scratch folder behind instead of removing it | scripts/stress.ts running files > runs each file through the preload in its own temporary folder and removes it |
+| 261219-nfre-M12 | scripts/stress.ts | let a runner's exception escape instead of reporting a failed file | scripts/stress.ts running files > a runner that throws is reported as a failed file and still removes scratch |
 | 261219-89vj-M1 | src/tasks/chain.ts | refused a single read-only link | opening chains > accepts the generated default and one or more read-only agents before work |
 | 261219-89vj-M2 | src/tasks/chain.ts | skipped validation of the links before work | opening chains > refuses unsupported links, commits, order and tails |
 | 261219-89vj-M3 | src/tasks/links.ts | treated a failed link as complete | read-only links run in order and retries get new numbers before work |
@@ -1724,3 +1736,7 @@ merge.
 | 261219-z7wk-M16 | desktop/app/App.tsx | the Pair form was 400px wide | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
 | 261219-z7wk-M17 | desktop/app/terminal.tsx | a terminal tab's close button was radius 6, not round | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
 | 261219-z7wk-M18 | desktop/app/terminal.tsx | a terminal tab was 26px tall, not 30 | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
+| 261219-nfre-M13 | scripts/stress.ts | left out the indented error line after a `(fail)` line | scripts/stress.ts report > reads a timeout failure's line after the failed line |
+| 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
+| 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
+| 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
