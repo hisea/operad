@@ -1547,3 +1547,4 @@ merge.
 | 261218-vrrg-M13 | src/projects/node-session.ts | left the place's process file after a clean exit | a finished command removes the place's process file |
 | 261218-vrrg-M14 | src/projects/node-session.ts | always waited a second on reset even when the leftover pid was already gone | a reset does not wait when the leftover pid is already gone |
 | 261218-6jyg-M1 | desktop/app/chat.tsx | kept BriefFold open state in a local `signal(false)` instead of the chat's `open`/`toggle` | App.test.tsx › an opened Brief stays open across live events and stays closed after it is folded |
+| 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
