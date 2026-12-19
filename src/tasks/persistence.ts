@@ -290,6 +290,7 @@ function decodeTask(stored: StoredObject): Task {
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
   const review = decodeReview(data.review);
+  const treeOf = optionalText(data.treeOf);
   const findings = decodeFindings(data.findings);
   const reviewSeries = optionalNumber(data.reviewSeries);
   const createdOrder = optionalNumber(data.createdOrder);
@@ -300,6 +301,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(brief === undefined ? {} : { brief }),
     ...(openerText === undefined ? {} : { openerText }),
     ...(review === undefined ? {} : { review }),
+    ...(treeOf === undefined ? {} : { treeOf }),
     ...(findings === undefined ? {} : { findings }),
     ...(data.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
     ...(data.reviewHandled === true ? { reviewHandled: true } : {}),
@@ -402,6 +404,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
     const endedAt = item.endedAt === undefined ? undefined : number(item.endedAt, "link.endedAt");
     const commit = optionalText(item.commit);
     const reviewTaskId = optionalText(item.reviewTaskId);
+    const taskId = optionalText(item.taskId);
     const returnedTo =
       item.returnedTo === undefined ? undefined : number(item.returnedTo, "link.returnedTo");
     const returnedBy = decodeReturnCause(item.returnedBy);
@@ -415,6 +418,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
       ...(endedAt === undefined ? {} : { endedAt }),
       ...(commit === undefined ? {} : { commit }),
       ...(reviewTaskId === undefined ? {} : { reviewTaskId }),
+      ...(taskId === undefined ? {} : { taskId }),
       ...(reenteredAt === undefined ? {} : { reenteredAt }),
       ...(returnedTo === undefined ? {} : { returnedTo }),
       ...(returnedBy === undefined ? {} : { returnedBy }),
@@ -432,6 +436,7 @@ function encodeLinks(links: readonly TaskLink[]): JsonValue {
     ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
     ...(link.commit === undefined ? {} : { commit: link.commit }),
     ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
+    ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
     ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),
     ...(link.returnedTo === undefined ? {} : { returnedTo: link.returnedTo }),
     ...(link.returnedBy === undefined ? {} : { returnedBy: link.returnedBy }),
@@ -473,6 +478,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.brief !== undefined) data.brief = task.brief;
   if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
+  if (task.treeOf !== undefined) data.treeOf = task.treeOf;
   if (task.findings !== undefined) {
     data.findings = task.findings.map((finding) => ({ ...finding }));
   }
