@@ -98,6 +98,47 @@ again, and `Composer` and `ComposerDark` are new. What changed:
   title. The dots on chain links are gone.
 - The line icons are thinner: 1.9 on a 24 grid, was 2.5.
 
+## Later on 2026-12-19
+
+The owner's decisions after the raised look, each on the boards named.
+
+- The settings page (`Settings*`): a 56px bar, a 200px list of sections
+  (Language, Theme, Fonts) and a 680px column. Theme has one row of
+  swatches for when the system is light and one for when it is dark, and
+  the theme files with Import and Remove; a file that fails its check is
+  listed with the reason. Fonts has Interface, Reading and Code, each a
+  family and a size, Reading and Code also a weight, and the interface
+  scale. The English words on these boards are approved; the Chinese words
+  on `SettingsZh` are drafts.
+- In a task and in a project's chat the message field has the text, the
+  model's name as plain text, the ring for the context used and the send
+  button. `Composer` is the message field of a bot's chat and keeps the
+  rest.
+- `Project` has Tasks and Chat in its header.
+- The reading column is 760px everywhere, centered, and takes what the
+  sheet leaves when that is less. The 600px column is gone.
+- A row of the list beside the sheet has one height: the title, one line
+  of text, the steps.
+- The edge between that list and the sheet can be dragged (`InboxDrag`).
+  The list is 260px to 420px wide and 316px to begin with; a double click
+  on the edge returns it to 316px.
+- Finished steps have a colour of their own, `past`: `#7E7E88` in light
+  and `#85858F` in dark, so the current step is the one bar with a hue;
+  in the two paper themes it is the value of `ink`, because the ochre step
+  and a grey are equally light there.
+- While an agent runs a step the current bar pulses (opacity 1 to 0.4 and
+  back, 1.6s); a step that waits for the person does not move. Still with
+  reduced motion.
+- A running task ends with one line under its last message
+  (`WorkingLine`, `ChainTask`): a pulsing dot, what the agent is doing,
+  what it does it to, and the time. The words are approved: Thinking,
+  Reading, Searching, Editing, Running, and Working when the agent does
+  not say.
+- A task's id outside a chat is a small pill (`TaskId`): mono, radius 5,
+  a 6% `ink` tint, no steps. A click copies it and a check mark stands
+  before it for a second. In a chat the id chip keeps its steps and opens
+  the task.
+
 Copied from design system version 1797665664-8583 on 2026-12-19, with
 the column width at 760px as in version 1797699191-5f1b. On 2026-12-19
 the owner ruled `weak` is `#9D9DA7` in dark and `#AC9E8B` in paper-dark

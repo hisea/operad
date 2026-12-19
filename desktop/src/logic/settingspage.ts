@@ -26,6 +26,14 @@ export interface Swatch {
   readonly now: string;
 }
 
+/** A built-in theme's name in the language in use; any other name as it is. */
+function builtInName(name: string): string {
+  if (name === "Light") return WORDS.themeLight;
+  if (name === "Dark") return WORDS.themeDark;
+  if (name === "Paper") return WORDS.themePaper;
+  return name === "Paper dark" ? WORDS.themePaperDark : name;
+}
+
 /**
  * One swatch for each theme, in the order given, shown by the theme's name. A
  * file with no name of its own inherits its base's name; when that name is
@@ -34,7 +42,8 @@ export interface Swatch {
 export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly Swatch[] {
   const taken = new Set<string>();
   return [...themes.values()].map((theme) => {
-    const name = taken.has(theme.name) ? theme.id : theme.name;
+    const own = builtInName(theme.name);
+    const name = taken.has(own) ? theme.id : own;
     taken.add(name);
     return { id: theme.id, name, sheet: hexOf(theme.color.sheet), ink: hexOf(theme.color.ink), now: hexOf(theme.color.now) };
   });

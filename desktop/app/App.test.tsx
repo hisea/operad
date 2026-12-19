@@ -2763,3 +2763,46 @@ test("language: the pairing line is one sentence in each language", async () => 
     expect(app.shows(`text:${line}`)).toBe(true);
   }
 });
+
+test("language: the Theme section names the four built-in themes in Chinese", async () => {
+  const app = await openApp(speaking("zh-Hans"));
+  await app.press("id:nav:settings");
+  await app.waitFor("id:swatch:light:light");
+  for (const name of ["浅色", "深色", "纸张", "纸张深色"]) expect(app.shows(`text:${name}`)).toBe(true);
+  for (const name of ["Light", "Dark", "Paper", "Paper dark"]) expect(app.shows(`text:${name}`)).toBe(false);
+  expect(app.accessibility("id:swatch:light:paper-dark")?.label).toBe("纸张深色");
+});
+
+test("language: a review's findings show their severity in Chinese", async () => {
+  const w = speaking("zh-Hans");
+  const reviewTask = task("t-rev", "done", { title: "Review of desktop design" });
+  w.tasks = [reviewTask];
+  w.taskDetails.set("t-rev", { ...reviewTask, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: ["Review the change."], brief: ".operad/brief/review.md", reports: [] });
+  const findingsJson = JSON.stringify(
+    ["critical", "major", "minor", "nit"].map((severity) => ({ severity, file: "a.ts", line: 1, summary: `s ${severity}`, fix: "" })),
+  );
+  w.chats.set("chat-t-rev", {
+    id: "chat-t-rev",
+    kind: "task",
+    owner: "t-rev",
+    agent: "pi",
+    task: reviewTask,
+    messages: [
+      { id: "m1", from: "person", text: "Review the change.\n\n---\n\n## Review rules\n\nCheck.", added: "Read only.", sender: { type: "session", id: "s1" }, attachments: [], time: 1_000_000 },
+      { id: "m2", from: "agent", text: `One thing.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, attachments: [], time: 1_060_000 },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "2",
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:done");
+  await app.press("id:filter:done");
+  await app.waitFor("id:open:t-rev");
+  await app.press("id:open:t-rev");
+  await app.waitFor("id:findings-list");
+  for (const [at, word] of ["严重", "重要", "次要", "细节"].entries()) expect(app.shows(`id:finding:${at} >> text:${word}`)).toBe(true);
+  for (const word of ["critical", "major", "minor", "nit"]) expect(app.shows(`text:${word}`)).toBe(false);
+});

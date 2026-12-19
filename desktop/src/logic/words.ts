@@ -173,6 +173,10 @@ const en = {
   interfaceScale: "Interface scale",
   textAndSpacing: "Text and spacing together",
   sample: "Sample",
+
+  // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); the desktop does not show them yet.
+  unpair: "Unpair",
+  connected: "Connected",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -311,6 +315,9 @@ const zhHans: Words = {
   interfaceScale: "界面缩放",
   textAndSpacing: "文字和间距一起缩放",
   sample: "示例",
+
+  unpair: "取消配对",
+  connected: "已连接",
 };
 
 /** The words of each language, for a test or a table to read whole. */
@@ -360,6 +367,26 @@ export const STEP_WORDS: Readonly<Record<TaskStep, string>> = reading((words) =>
 
 /** Every other word, in the language in use. */
 export const WORDS: Readonly<Omit<Words, "states" | "stepNames">> = reading((words) => words);
+
+/** A review finding's severity, in the language in use. */
+export function severityWord(severity: "critical" | "major" | "minor" | "nit"): string {
+  if (severity === "critical") return WORDS.severityCritical;
+  if (severity === "major") return WORDS.severityMajor;
+  return severity === "minor" ? WORDS.severityMinor : WORDS.severityNit;
+}
+
+/** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */
+export const TAILNET_WORDS = {
+  title: "Tailnet node",
+  caption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
+  logIn: "Log in",
+  logOut: "Log out",
+  stopped: "stopped",
+  needsLogin: "needs login",
+  running: "running",
+  nodeOff: (host: string): string => `the tailnet node is off, so ${host} cannot be reached`,
+  notRunning: "the tailnet node is not running",
+} as const;
 
 /** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */
 export const THEME_REFUSAL_WORDS = {
