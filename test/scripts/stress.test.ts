@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CHECK_POLL_MS,
@@ -16,9 +16,18 @@ import {
   stressTestArgs,
   type StressRunResult,
 } from "../../scripts/stress.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
+
+// Real bun 1.4.3 output, captured from three small temporary test files with
+// --rerun-each 2 and once without. The failing files carry 21 small passing
+// tests beside the failed one so Bun also prints its trailing failed section.
+const FIXTURES = join(import.meta.dir, "fixtures");
+
+function fixture(name: string): string {
+  return readFileSync(join(FIXTURES, name), "utf8");
+}
 
 async function makeTree(paths: readonly string[]): Promise<string> {
   const root = await tempRoot();
@@ -54,38 +63,6 @@ function scratchTool(root: string): {
       rmSync(path, { recursive: true, force: true });
     },
   };
-}
-
-function passOutput(file: string, runs: number, name = "case"): string {
-  const lines = ["bun test v1.4.3", ""];
-  for (let run = 1; run <= runs; run += 1) {
-    lines.push(`${file}: (run #${run})`, `(pass) ${name} [0.01ms]`, "");
-  }
-  return lines.join("\n");
-}
-
-function failingOutput(file: string): string {
-  return [
-    "bun test v1.4.3",
-    "",
-    `${file}: (run #1)`,
-    "(pass) case [0.01ms]",
-    "",
-    `${file}: (run #2)`,
-    "first boom",
-    "Expected: 2",
-    "(fail) case [0.20ms]",
-    "(pass) other [0.01ms]",
-    "",
-    `${file}: (run #3)`,
-    "second boom",
-    "(fail) case [0.30ms]",
-    "other boom",
-    "(fail) other case [0.40ms]",
-    "",
-    " 1 pass",
-    " 3 fail",
-  ].join("\n");
 }
 
 describe("scripts/stress.ts arguments and files", () => {
@@ -149,56 +126,68 @@ describe("scripts/stress.ts arguments and files", () => {
 });
 
 describe("scripts/stress.ts report", () => {
-  test("reads runs, failures, failure counts and only the first error lines", () => {
-    const report = parseStressReport("test/a.test.ts", failingOutput("test/a.test.ts"), 1);
-    expect(report.runs).toBe(3);
-    expect(report.failures).toBe(3);
-    expect(report.failedTests).toEqual([
-      { name: "case", failures: 2, firstError: ["first boom", "Expected: 2"] },
-      { name: "other case", failures: 1, firstError: ["other boom"] },
-    ]);
-    const lines = formatStressReport(report);
-    expect(lines).toContain("stress: test/a.test.ts: runs 3, failures 3");
-    expect(lines).toContain("stress:   case: failed 2 times");
-    expect(lines).toContain("stress:     first failure:");
-    expect(lines).toContain("stress:       first boom");
-    expect(lines.join("\n")).not.toContain("second boom");
-    expect(lines).toContain("stress:   other case: failed 1 times");
-  });
-
-  test("reads a timeout failure's line after the failed line", () => {
-    const file = "test/timeout.test.ts";
-    const output = [
-      "bun test v1.4.3 (c6da4a4d3)",
-      "",
-      `${file}: (run #1)`,
-      "(fail) slow one [10.00ms]",
-      "  ^ this test timed out after 10ms.",
-      "",
-      `${file}: (run #2)`,
-      "(fail) slow one [10.00ms]",
-      "  ^ this test timed out after 10ms.",
-      "",
-      " 0 pass",
-      " 2 fail",
-      "Ran 2 tests across 1 file. [67.00ms]",
-    ].join("\n");
-    const report = parseStressReport(file, output, 1);
+  test("reads the exact counts of a real expect failure with rerun-each 2", () => {
+    const report = parseStressReport("test/a.test.ts", fixture("expect-fail.rerun.txt"), 1);
     expect(report.runs).toBe(2);
     expect(report.failures).toBe(2);
-    expect(report.failedTests).toEqual([
-      {
-        name: "slow one",
-        failures: 2,
-        firstError: ["  ^ this test timed out after 10ms."],
-      },
+    expect(report.failedTests).toHaveLength(1);
+    expect(report.failedTests.map((test) => ({ name: test.name, failures: test.failures }))).toEqual([
+      { name: "adds two numbers", failures: 2 },
     ]);
-    expect(formatStressReport(report).join("\n")).toContain(
-      "stress:         ^ this test timed out after 10ms.",
-    );
+    const firstError = report.failedTests[0]?.firstError.join("\n") ?? "";
+    expect(firstError).toContain("error: expect(received).toBe(expected)");
+    expect(firstError).toContain("Expected: 3");
+    expect(firstError).toContain("Received: 2");
+    const lines = formatStressReport(report);
+    expect(lines).toContain("stress: test/a.test.ts: runs 2, failures 2");
+    expect(lines).toContain("stress:   adds two numbers: failed 2 times");
+    expect(lines).toContain("stress:       Expected: 3");
+  });
+
+  test("reads the exact counts of a real expect failure once", () => {
+    const report = parseStressReport("test/a.test.ts", fixture("expect-fail.once.txt"), 1);
+    expect(report.runs).toBe(1);
+    expect(report.failures).toBe(1);
+    expect(report.failedTests.map((test) => ({ name: test.name, failures: test.failures }))).toEqual([
+      { name: "adds two numbers", failures: 1 },
+    ]);
+  });
+
+  test("reads a real timeout failure's line with rerun-each 2 and once", () => {
+    for (const [name, runs, failures] of [
+      ["timeout.rerun.txt", 2, 2],
+      ["timeout.once.txt", 1, 1],
+    ] as const) {
+      const report = parseStressReport("test/timeout.test.ts", fixture(name), 1);
+      expect(report.runs).toBe(runs);
+      expect(report.failures).toBe(failures);
+      expect(report.failedTests).toEqual([
+        {
+          name: "never resolves",
+          failures,
+          firstError: ["  ^ this test timed out after 200ms."],
+        },
+      ]);
+      expect(formatStressReport(report).join("\n")).toContain(
+        "stress:         ^ this test timed out after 200ms.",
+      );
+    }
+  });
+
+  test("reads a real passing run once and with rerun-each 2", () => {
+    const once = parseStressReport("test/pass.test.ts", fixture("pass.once.txt"), 0);
+    expect(once.runs).toBe(1);
+    expect(once.failures).toBe(0);
+    expect(once.failedTests).toEqual([]);
+    const rerun = parseStressReport("test/pass.test.ts", fixture("pass.rerun.txt"), 0);
+    expect(rerun.runs).toBe(2);
+    expect(rerun.failures).toBe(0);
+    expect(rerun.failedTests).toEqual([]);
   });
 
   test("a file that exits non-zero without a failed test line is reported as a failure", () => {
+    // No real bun fixture exists for this path: the three captured files all
+    // have a failed test line; this models a file that cannot load.
     const report = parseStressReport("test/b.test.ts", "error: cannot find module\n", 1);
     expect(report.runs).toBe(0);
     expect(report.failures).toBe(1);
@@ -207,18 +196,6 @@ describe("scripts/stress.ts report", () => {
     expect(formatStressReport(report).join("\n")).toContain(
       "stress:   bun exited 1 with no failed test line",
     );
-  });
-
-  test("one run without a run header still counts as one run", () => {
-    const output = [
-      "bun test v1.4.3",
-      "test/a.test.ts:",
-      "(pass) one [0.01ms]",
-    ].join("\n");
-    expect(parseStressReport("test/a.test.ts", output, 0)).toMatchObject({
-      runs: 1,
-      failures: 0,
-    });
   });
 });
 
@@ -236,7 +213,7 @@ describe("scripts/stress.ts running files", () => {
     const outcome = await runStress({
       cwd: root,
       targets: ["test/a.test.ts"],
-      times: 3,
+      times: 2,
       lockPath,
       checkRunning: () => false,
       createScratch: scratch.createScratch,
@@ -247,12 +224,12 @@ describe("scripts/stress.ts running files", () => {
       writeError: () => undefined,
       runFile: async (command) => {
         commands.push({ file: command.file, args: command.args, env: command.env });
-        return { exitCode: 0, output: passOutput(command.file, 3) };
+        return { exitCode: 0, output: fixture("pass.rerun.txt") };
       },
     });
     expect(outcome.exitCode).toBe(0);
     expect(outcome.reports).toHaveLength(1);
-    expect(outcome.reports[0]).toMatchObject({ file: "test/a.test.ts", runs: 3, failures: 0 });
+    expect(outcome.reports[0]).toMatchObject({ file: "test/a.test.ts", runs: 2, failures: 0 });
     expect(commands).toHaveLength(1);
     const command = commands[0];
     if (command === undefined) throw new Error("no command ran");
@@ -263,7 +240,7 @@ describe("scripts/stress.ts running files", () => {
       "--preload",
     ]);
     expect(command.args[4]).toEndWith(join("scripts", "test", "per-file-tmpdir.ts"));
-    expect(command.args.slice(5)).toEqual(["--rerun-each", "3", "test/a.test.ts"]);
+    expect(command.args.slice(5)).toEqual(["--rerun-each", "2", "test/a.test.ts"]);
     const created = scratch.created[0];
     if (created === undefined) throw new Error("no scratch was made");
     expect(command.env.TMPDIR).toBe(created);
@@ -271,7 +248,7 @@ describe("scripts/stress.ts running files", () => {
     expect(scratch.removed).toEqual([created]);
     expect(existsSync(created)).toBe(false);
     expect(existsSync(lockPath)).toBe(false);
-    expect(written.join("")).toContain("stress: test/a.test.ts: runs 3, failures 0");
+    expect(written.join("")).toContain("stress: test/a.test.ts: runs 2, failures 0");
   });
 
   test("prints failed tests and their first error and exits 1 when anything failed", async () => {
@@ -281,7 +258,7 @@ describe("scripts/stress.ts running files", () => {
     const outcome = await runStress({
       cwd: root,
       targets: ["test/a.test.ts", "test/b.test.ts"],
-      times: 3,
+      times: 2,
       lockPath: join(root, "stress.lock"),
       checkRunning: () => false,
       createScratch: scratch.createScratch,
@@ -292,16 +269,15 @@ describe("scripts/stress.ts running files", () => {
       writeError: () => undefined,
       runFile: async (command) =>
         command.file.endsWith("a.test.ts")
-          ? { exitCode: 1, output: failingOutput(command.file) }
-          : { exitCode: 0, output: passOutput(command.file, 3) },
+          ? { exitCode: 1, output: fixture("expect-fail.rerun.txt") }
+          : { exitCode: 0, output: fixture("pass.rerun.txt") },
     });
     expect(outcome.exitCode).toBe(1);
     const text = written.join("");
-    expect(text).toContain("stress: test/a.test.ts: runs 3, failures 3");
-    expect(text).toContain("stress:   case: failed 2 times");
-    expect(text).toContain("stress:       first boom");
-    expect(text).not.toContain("second boom");
-    expect(text).toContain("stress: test/b.test.ts: runs 3, failures 0");
+    expect(text).toContain("stress: test/a.test.ts: runs 2, failures 2");
+    expect(text).toContain("stress:   adds two numbers: failed 2 times");
+    expect(text).toContain("stress:       Expected: 3");
+    expect(text).toContain("stress: test/b.test.ts: runs 2, failures 0");
   });
 
   test("runs up to --parallel files at once and no more", async () => {
@@ -341,13 +317,13 @@ describe("scripts/stress.ts running files", () => {
     if (first === undefined) throw new Error("no file started");
     const firstPending = pending.get(first);
     if (firstPending === undefined) throw new Error("first file has no deferred result");
-    firstPending.resolve({ exitCode: 0, output: passOutput(first, 2) });
+    firstPending.resolve({ exitCode: 0, output: fixture("pass.rerun.txt") });
     await threeStarted.promise;
     expect(started).toHaveLength(3);
-    for (const file of started) {
-      const deferred = pending.get(file);
+    for (const _file of started) {
+      const deferred = pending.get(_file);
       if (deferred === undefined) continue;
-      deferred.resolve({ exitCode: 0, output: passOutput(file, 2) });
+      deferred.resolve({ exitCode: 0, output: fixture("pass.rerun.txt") });
     }
     const outcome = await running;
     expect(outcome.exitCode).toBe(0);
@@ -372,7 +348,7 @@ describe("scripts/stress.ts running files", () => {
         return firstResult.promise;
       }
       secondStarted.resolve();
-      return { exitCode: 0, output: passOutput(command.file, 1) };
+      return { exitCode: 0, output: fixture("pass.once.txt") };
     };
     const wait = async (): Promise<void> => {
       waitCalled.resolve();
@@ -401,7 +377,7 @@ describe("scripts/stress.ts running files", () => {
     ]);
     expect(raced).toBe("wait");
     expect(calls).toEqual(["test/a.test.ts"]);
-    firstResult.resolve({ exitCode: 0, output: passOutput("test/a.test.ts", 1) });
+    firstResult.resolve({ exitCode: 0, output: fixture("pass.once.txt") });
     expect((await first).exitCode).toBe(0);
     releaseWait.resolve();
     expect((await second).exitCode).toBe(0);
@@ -440,7 +416,7 @@ describe("scripts/stress.ts running files", () => {
       },
       runFile: async (command) => {
         events.push("run");
-        return { exitCode: 0, output: passOutput(command.file, 1) };
+        return { exitCode: 0, output: fixture("pass.once.txt") };
       },
     });
     expect(outcome.exitCode).toBe(0);
@@ -479,8 +455,13 @@ describe("scripts/stress.ts running files", () => {
     };
     expect(isCheckProcess("bun scripts/check.ts")).toBe(true);
     expect(isCheckProcess("bash scripts/verify.sh")).toBe(true);
+    expect(isCheckProcess("/bin/sh scripts/verify.sh")).toBe(true);
+    expect(isCheckProcess("node scripts/check.ts")).toBe(true);
     expect(isCheckProcess("/usr/local/bin/bun /repo/scripts/check.ts")).toBe(true);
     expect(isCheckProcess("bun test test/scripts/check.test.ts")).toBe(false);
+    expect(isCheckProcess("vim scripts/check.ts")).toBe(false);
+    expect(isCheckProcess("grep -n scripts/check.ts test/foo.test.ts")).toBe(false);
+    expect(isCheckProcess("code /repo/scripts/verify.sh")).toBe(false);
     expect(await checkRunningForCheckout(root, deps)).toBe(true);
     expect(await checkRunningForCheckout(other, deps)).toBe(true);
     expect(await checkRunningForCheckout(join(root, "not-a-checkout"), deps)).toBe(false);
@@ -521,7 +502,7 @@ describe("scripts/stress.ts running files", () => {
           command.signal.addEventListener(
             "abort",
             () => {
-              resolveResult({ exitCode: 1, output: "(fail) case [0.1ms]\n" });
+              resolveResult({ exitCode: 1, output: fixture("expect-fail.once.txt") });
             },
             { once: true },
           );
@@ -537,6 +518,55 @@ describe("scripts/stress.ts running files", () => {
     expect(scratch.removed).toEqual([scratchPath]);
     expect(existsSync(scratchPath)).toBe(false);
     expect(existsSync(lockPath)).toBe(false);
+  });
+
+  test("a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder", async () => {
+    const repoRoot = join(import.meta.dir, "..", "..");
+    const script = join(repoRoot, "scripts", "stress.ts");
+    for (const [signal, expected] of [
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ] as const) {
+      const root = await tempRoot();
+      const marker = join(root, "started");
+      writeFileSync(
+        join(root, "child.test.ts"),
+        [
+          'import { test } from "bun:test";',
+          'import { writeFileSync } from "node:fs";',
+          'test("waits for a signal", async () => {',
+          `  writeFileSync(${JSON.stringify(marker)}, "started\\n");`,
+          "  await new Promise(() => {});",
+          "});",
+          "",
+        ].join("\n"),
+      );
+      const lockPath = join(root, "operad-stress.lock");
+      const child = Bun.spawn({
+        cmd: [process.execPath, script, "child.test.ts", "--times", "50"],
+        cwd: root,
+        env: { ...process.env, TMPDIR: root },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      try {
+        await waitForFile(marker);
+        expect(existsSync(lockPath)).toBe(true);
+        expect(readdirSync(root).some((name) => name.startsWith("operad-stress-"))).toBe(true);
+        child.kill(signal);
+        const code = await child.exited;
+        await waitForGone(child.pid);
+        expect(code).toBe(expected);
+        expect(existsSync(lockPath)).toBe(false);
+        expect(readdirSync(root).filter((name) => name.startsWith("operad-stress"))).toEqual([]);
+      } finally {
+        if (child.exitCode === null) {
+          child.kill("SIGKILL");
+          await child.exited;
+        }
+      }
+    }
   });
 
   test("a runner that throws is reported as a failed file and still removes scratch", async () => {

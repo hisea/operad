@@ -1699,3 +1699,6 @@ merge.
 | 261219-8qrs-M2 | src/agents/acp/session.ts | forgot to clear the cancel grace timer when the run ended | the agy adapter > stopping during a silent turn that ends end_turn sends no follow-up |
 | 261219-8qrs-M3 | src/agents/acp/acp.ts | answered a steer as taken without sending it | the radian adapter > a message during a run is steered and counted as taken |
 | 261219-nfre-M13 | scripts/stress.ts | left out the indented error line after a `(fail)` line | scripts/stress.ts report > reads a timeout failure's line after the failed line |
+| 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
+| 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
+| 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |

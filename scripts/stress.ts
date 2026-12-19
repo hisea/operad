@@ -183,6 +183,8 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 const RUN_HEADER = /\(run #(\d+)\)\s*$/;
 const RESULT_LINE = /^\((pass|fail|skip|todo)\) /;
 const FAIL_LINE = /^\(fail\) (.+?)(?: \[\d+(?:\.\d+)?m?s\])?\s*$/;
+const FAILED_SECTION = /^\d+ tests failed:\s*$/;
+const CHECK_RUNNERS = new Set(["bun", "bash", "sh", "node"]);
 
 function stripAnsi(text: string): string {
   return text.replace(ANSI, "");
@@ -229,11 +231,18 @@ export function parseStressReport(
   exitCode: number,
 ): StressFileReport {
   const lines = stripAnsi(output).replace(/\r\n/g, "\n").split("\n");
+  let bodyEnd = lines.length;
+  for (let index = 0; index < lines.length; index += 1) {
+    if (FAILED_SECTION.test((lines[index] ?? "").trim())) {
+      bodyEnd = index;
+      break;
+    }
+  }
   let maxRun = 0;
   let sawResult = false;
   let failureCount = 0;
   const failed = new Map<string, { failures: number; firstError: readonly string[] }>();
-  for (let index = 0; index < lines.length; index += 1) {
+  for (let index = 0; index < bodyEnd; index += 1) {
     const line = lines[index] ?? "";
     const run = RUN_HEADER.exec(line);
     if (run !== null) {
@@ -351,12 +360,20 @@ function stringEnv(
   return out;
 }
 
-/** True when a process command line runs check.ts or verify.sh. */
+/** True when a shell or runtime is running check.ts or verify.sh. */
 export function isCheckProcess(command: string): boolean {
-  return command
-    .trim()
-    .split(/\s+/)
-    .some((token) => /(?:^|\/)scripts\/(?:check\.ts|verify\.sh)$/.test(token));
+  const tokens = command.trim().split(/\s+/).filter((token) => token.length > 0);
+  const executable = tokens[0];
+  if (executable === undefined) return false;
+  const name = (executable.split(/[\\/]/).pop() ?? "").replace(/\.exe$/i, "");
+  if (!CHECK_RUNNERS.has(name)) return false;
+  let script: string | undefined;
+  for (const token of tokens.slice(1)) {
+    if (token.startsWith("-")) continue;
+    script = token;
+    break;
+  }
+  return script !== undefined && /(?:^|\/)scripts\/(?:check\.ts|verify\.sh)$/.test(script);
 }
 
 function canonicalPath(path: string): string {
