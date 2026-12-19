@@ -1553,3 +1553,4 @@ merge.
 | 261218-28pr-M4 | scripts/test-real.ts | treated a skipped real-agent file as ran | the real agent test command > runs each real-* file one after another and prints ran or skipped |
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
+| 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |

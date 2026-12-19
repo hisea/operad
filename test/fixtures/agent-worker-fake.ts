@@ -185,6 +185,11 @@ switch (mode) {
     await new Promise<void>(() => undefined);
     break;
   case "hang-tree": {
+    // Ignore the stop signal before the pid file exists. The test stops as
+    // soon as that file appears; a signal before this handler kills the worker
+    // and the detached child is reparented to init.
+    process.on("SIGTERM", () => undefined);
+    process.on("SIGINT", () => undefined);
     const { spawn } = await import("node:child_process");
     const treeMarker = marker ?? join(tmpdir(), "operad-tree-child");
     const child = spawn("/bin/sh", ["-c", `echo $$ > ${treeMarker}; sleep 5`], {
@@ -194,8 +199,6 @@ switch (mode) {
     child.unref();
     if (marker !== undefined) writeFileSync(`${marker}.parent`, String(process.pid));
     line({ type: "session", sessionId: "tree-session" });
-    process.on("SIGTERM", () => undefined);
-    process.on("SIGINT", () => undefined);
     setInterval(() => undefined, 1000);
     await new Promise<void>(() => undefined);
     break;

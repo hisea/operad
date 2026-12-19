@@ -65,6 +65,23 @@ export function mergeRows(...lists: readonly (readonly ProcessRow[])[]): readonl
   return [...new Map(lists.flat().map((row) => [row.pid, row])).values()];
 }
 
+/**
+ * What a stop signals besides the group. `before` is the table read before any
+ * signal: a session leader the root started keeps its own group, and once the
+ * root ends that leader's parent is init, so a later table no longer links it.
+ * The later table still adds a child that appeared after the first read, under
+ * the root or under a descendant the first read named.
+ */
+export function stopTargets(
+  before: readonly ProcessRow[],
+  after: readonly ProcessRow[],
+  root: number,
+): readonly ProcessRow[] {
+  const remembered = processTree(before, root).filter((row) => row.pid !== root);
+  const later = remembered.map((row) => processTree(after, row.pid));
+  return mergeRows(processTree(after, root), ...later).filter((row) => row.pid !== root);
+}
+
 /** Sends one signal to each process; one that already ended is passed over. */
 export function signalRows(rows: readonly ProcessRow[], signal: NodeJS.Signals): void {
   for (const row of rows) {
