@@ -1688,3 +1688,7 @@ merge.
 | 261219-tbza-M7 | src/projects/settings-changes.ts | did not finish an approved change when the server started again | a server killed between the answer and the write > starting again finishes the change the person approved, once |
 | 261219-tbza-M8 | src/tasks/settings-view.ts | left the chain out of each kind the read tool returns | the settings as they are read > each kind has its chain with doer, queue, brief, commands and flags |
 | 261219-tbza-M9 | src/connection/settings-tools.ts | applied a change on any answer but a skip, not only on Apply | the person's answer > not applying writes nothing and says so |
+| 261219-n52n-M1 | src/store/sqlite.ts | the read-only open opened the store read-write and migrated it | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
+| 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
+| 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
