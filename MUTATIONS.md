@@ -1651,3 +1651,4 @@ merge.
 | 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
 | 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
 | 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |
+| 261219-am3t-M1 | src/connection/stream.ts | closed a stream as soon as the unread backlog passed the limit, even with a large output event in flight | a chat's stream > a large reply stays open for a slower reader across a heartbeat |

@@ -205,6 +205,42 @@ describe("a chat's stream", () => {
     await f.stop();
   });
 
+  test("a large reply stays open for a slower reader across a heartbeat", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 });
+    const body = stream.response.body;
+    if (body === null) throw new Error("no body");
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toBe(": open\n\n");
+    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    f.adapter.lastSession?.text("y".repeat(10_000));
+    let sofar = "";
+    while (!sofar.includes('"type":"output"')) {
+      const first = await reader.read();
+      if (first.done === true) throw new Error("the stream ended");
+      sofar += decoder.decode(first.value);
+    }
+    expect(stream.closed()).toBe(false);
+    // Reading one piece is enough: the next heartbeat must not close the stream
+    // while the rest of the reply is still in flight.
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(false);
+    f.adapter.lastSession?.end("done");
+    await round;
+    while (!sofar.includes('"from":"agent"')) {
+      const next = await reader.read();
+      if (next.done === true) throw new Error("the stream ended before the reply message");
+      sofar += decoder.decode(next.value);
+    }
+    expect(sofar).toContain('"type":"message"');
+    expect(stream.closed()).toBe(false);
+    await reader.cancel();
+    await f.stop();
+  });
+
   test("a reply over the limit reaches a client that reads, in pieces", async () => {
     const f = await httpFixture();
     const reply = "y".repeat(1_500_000);
