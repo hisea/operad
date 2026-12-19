@@ -142,6 +142,11 @@ export interface OpenTask {
   readonly text: string;
   readonly queue?: string;
   readonly model?: string;
+  /**
+   * The kind the task starts with. Omit for the project's default. A kind other than the
+   * default is not run yet.
+   */
+  readonly kind?: string;
   readonly after?: readonly string[];
   readonly checks?: readonly string[];
   readonly done?: DoneRule;

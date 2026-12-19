@@ -2,7 +2,9 @@
 
 import type { JsonObject, JsonValue, Store, StoredObject } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
+import type { ChainDoer, ChainLink } from "./chain.ts";
 import { TaskRuleError } from "./errors.ts";
+import type { CheckCommand } from "./project-settings.ts";
 import type {
   AcceptedBy,
   OpenerKind,
@@ -157,6 +159,61 @@ function decodeWaived(value: unknown): string[] {
   return [];
 }
 
+function decodeCommand(value: unknown): CheckCommand {
+  if (typeof value === "string" && value.length > 0) return value;
+  if (!isRecord(value) || typeof value.run !== "string" || value.run.length === 0) {
+    throw new TaskRuleError("a chain command in the stored task is not a command");
+  }
+  return { run: value.run };
+}
+
+function decodeChain(value: unknown): readonly ChainLink[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TaskRuleError("chain in the stored task is not an array");
+  return value.map((item) => {
+    if (!isRecord(item)) throw new TaskRuleError("a chain link in the stored task is not an object");
+    const doer = text(item.doer, "chain.doer");
+    if (doer !== "agent" && doer !== "exec" && doer !== "person") {
+      throw new TaskRuleError("chain.doer in the stored task is not known");
+    }
+    const queue = optionalText(item.queue);
+    const brief = optionalText(item.brief);
+    if (item.commands !== undefined && !Array.isArray(item.commands)) {
+      throw new TaskRuleError("chain.commands in the stored task is not an array");
+    }
+    const commands =
+      item.commands === undefined ? undefined : item.commands.map(decodeCommand);
+    const commit = item.commit === "server" ? "server" : undefined;
+    return {
+      kind: text(item.kind, "chain.kind"),
+      doer: doer as ChainDoer,
+      ...(queue === undefined ? {} : { queue }),
+      ...(brief === undefined ? {} : { brief }),
+      ...(commands === undefined ? {} : { commands }),
+      changes: item.changes === true,
+      reviews: item.reviews === true,
+      ...(commit === undefined ? {} : { commit }),
+    };
+  });
+}
+
+function encodeCommand(command: CheckCommand): JsonValue {
+  return typeof command === "string" ? command : { run: command.run };
+}
+
+function encodeChain(chain: readonly ChainLink[]): JsonValue {
+  return chain.map((link) => ({
+    kind: link.kind,
+    doer: link.doer,
+    ...(link.queue === undefined ? {} : { queue: link.queue }),
+    ...(link.brief === undefined ? {} : { brief: link.brief }),
+    ...(link.commands === undefined ? {} : { commands: link.commands.map(encodeCommand) }),
+    changes: link.changes,
+    reviews: link.reviews,
+    ...(link.commit === undefined ? {} : { commit: link.commit }),
+  }));
+}
+
 function decodeTask(stored: StoredObject): Task {
   const data = stored.data;
   const after = strings(data.after, "after");
@@ -194,6 +251,7 @@ function decodeTask(stored: StoredObject): Task {
   const lastRunId = optionalText(data.lastRunId);
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
+  const chain = decodeChain(data.chain);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
   const openerText = optionalText(data.openerText);
@@ -256,6 +314,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(lastRunId === undefined ? {} : { lastRunId }),
     ...(lastSkip === undefined ? {} : { lastSkip }),
     ...(queueFront === undefined ? {} : { queueFront }),
+    ...(chain === undefined ? {} : { chain }),
     ...(failures === undefined ? {} : { failures }),
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
@@ -338,6 +397,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;
   if (task.lastSkip !== undefined) data.lastSkip = task.lastSkip;
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;
+  if (task.chain !== undefined) data.chain = encodeChain(task.chain);
   if (task.failures !== undefined) data.failures = task.failures;
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;

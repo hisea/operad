@@ -1588,3 +1588,7 @@ merge.
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
+| 261218-fk3v-M1 | src/tasks/tasks.ts | did not store the chain on a newly opened task | a task's chain is fixed at opening > a project task stores the generated default, and later settings do not change it |
+| 261218-fk3v-M2 | src/tasks/chain.ts | stored a chain that is not the generated default | a task's chain is fixed at opening > kind code is accepted, and any other kind is refused |
+| 261218-fk3v-M3 | src/tasks/tasks.ts | gave a bot task a chain | a task's chain is fixed at opening > a bot task and a review task store no chain |
+| 261218-fk3v-M4 | src/tasks/persistence.ts | refused to load a stored task that has no chain | a task's chain is fixed at opening > a stored task with no chain loads and finishes by today's steps |
