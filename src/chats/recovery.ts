@@ -1,18 +1,19 @@
 /**
- * Closes questions left open by an earlier process. The snapshot read does not
- * follow changes, so a home with many chats does not set up a store watch for
- * every one of them.
+ * Closes questions left open by an earlier process. Only the question facts are
+ * read, so the cost at start grows with the questions ever asked, not with
+ * chats or messages.
  */
 
 import type { Fact, Store } from "../store/index.ts";
 import { questionEndFactPayload, readChatFacts } from "./persistence.ts";
 import { CHAT_OBJECT_TYPE, QUESTION_END_FACT, QUESTION_FACT } from "./types.ts";
 
+const QUESTION_KINDS = [QUESTION_FACT, QUESTION_END_FACT] as const;
+
 function questionFactsByChat(facts: readonly Fact[]): Map<string, Fact[]> {
   const grouped = new Map<string, Fact[]>();
   for (const fact of facts) {
     if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
-    if (fact.kind !== QUESTION_FACT && fact.kind !== QUESTION_END_FACT) continue;
     const id = fact.object.id;
     const existing = grouped.get(id);
     if (existing === undefined) grouped.set(id, [fact]);
@@ -36,25 +37,7 @@ function closeOpenQuestions(store: Store, facts: readonly Fact[]): void {
   }
 }
 
-/** Closes open questions now, from a snapshot that starts no watch. */
-export function recoverOpenQuestionsNow(store: Store): void {
-  const facts: Fact[] = [];
-  const stop = store.watch(
-    (fact) => {
-      facts.push(fact);
-    },
-    { after: 0, follow: false },
-  );
-  stop();
-  closeOpenQuestions(store, facts);
-}
-
-/**
- * Closes open questions after the current store listener returns, for a start
- * that happened inside one and could not see the snapshot at once.
- */
-export async function recoverOpenQuestionsLater(store: Store): Promise<void> {
-  const facts: Fact[] = [];
-  for await (const fact of store.read()) facts.push(fact);
-  closeOpenQuestions(store, facts);
+/** Closes open questions now, from one read of only the question facts. */
+export function recoverOpenQuestions(store: Store): void {
+  closeOpenQuestions(store, store.readSync({ kinds: QUESTION_KINDS }));
 }

@@ -6,6 +6,8 @@ import {
   ChatReplyFailedError,
   FakeAdapter,
   FakeSession,
+  QUESTION_END_FACT,
+  QUESTION_FACT,
   openChats,
   openStore,
   type AgentSession,
@@ -1195,37 +1197,98 @@ describe("review regressions", () => {
     }
   });
 
-  test("starting chats with many conversations reads open questions without a store watch for each", async () => {
+  test("starting chats with 300 long histories reads only question facts and closes both open questions", async () => {
     const root = await tempRoot();
     const path = join(root, "store.sqlite");
-    let watches = 0;
-    const store = openStore({
-      path,
-      watch: () => {
-        watches += 1;
-        return () => undefined;
-      },
-    });
+    const store = openStore({ path });
     try {
-      const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      const seed = openChats({ store, adapters: [new FakeAdapter("fake")] });
       const opened = [];
+      const text = "history ".repeat(200);
       for (let index = 0; index < 300; index += 1) {
-        opened.push(chats.open({ agent: "fake", folder: "/work" }));
+        const chat = seed.open({ agent: "fake", folder: "/work" });
+        opened.push(chat);
+        const facts = [];
+        for (let message = 0; message < 12; message += 1) {
+          facts.push({
+            kind: "chat.message",
+            payload: {
+              id: `m-${index}-${message}`,
+              role: "person",
+              text,
+              attachments: [],
+            },
+            cause: "test",
+            object: { type: "chat", id: chat.id },
+          });
+        }
+        store.append(facts);
       }
-      const target = opened[0];
-      if (target === undefined) throw new Error("no chat was opened");
+      const first = opened[0];
+      const second = opened[1];
+      if (first === undefined || second === undefined) throw new Error("no chats were opened");
       store.append([
         {
-          kind: "chat.question",
-          payload: { id: "q-many", prompt: "Still there?" },
+          kind: QUESTION_FACT,
+          payload: { id: "q-one", prompt: "Still there?" },
           cause: "test",
-          object: { type: "chat", id: target.id },
+          object: { type: "chat", id: first.id },
+        },
+        {
+          kind: QUESTION_FACT,
+          payload: { id: "q-two", prompt: "And here?" },
+          cause: "test",
+          object: { type: "chat", id: second.id },
         },
       ]);
-      watches = 0;
-      const restarted = openChats({ store, adapters: [new FakeAdapter("fake")] });
-      expect(watches).toBe(0);
-      expect((await restarted.pending(target.id)).map((question) => question.id)).toEqual([]);
+
+      let factsRead = 0;
+      const kindsRead: string[] = [];
+      const counted: Store = {
+        append: (facts, options) => store.append(facts, options),
+        read: (options) => {
+          const inner = store.read(options);
+          return (async function* () {
+            for await (const fact of inner) {
+              factsRead += 1;
+              kindsRead.push(fact.kind);
+              yield fact;
+            }
+          })();
+        },
+        readSync: (options) => {
+          const facts = store.readSync(options);
+          for (const fact of facts) {
+            factsRead += 1;
+            kindsRead.push(fact.kind);
+          }
+          return facts;
+        },
+        watch: (listener, options) =>
+          store.watch((fact) => {
+            factsRead += 1;
+            kindsRead.push(fact.kind);
+            listener(fact);
+          }, options),
+        lastSeq: () => store.lastSeq(),
+        put: (type, id, data, cause) => store.put(type, id, data, cause),
+        insert: (type, id, data, cause) => store.insert(type, id, data, cause),
+        update: (type, id, change, cause) => store.update(type, id, change, cause),
+        get: (type, id) => store.get(type, id),
+        list: (type, options) => store.list(type, options),
+        remove: (type, id, cause) => store.remove(type, id, cause),
+        close: () => store.close(),
+      };
+
+      const restarted = openChats({ store: counted, adapters: [new FakeAdapter("fake")] });
+      const startupKinds = [...kindsRead];
+      expect(factsRead).toBe(2);
+      expect(startupKinds).toHaveLength(factsRead);
+      expect(
+        startupKinds.every((kind) => kind === QUESTION_FACT || kind === QUESTION_END_FACT),
+      ).toBe(true);
+      expect((await restarted.pending(first.id)).map((question) => question.id)).toEqual([]);
+      expect((await restarted.pending(second.id)).map((question) => question.id)).toEqual([]);
     } finally {
       store.close();
     }

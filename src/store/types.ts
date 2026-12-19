@@ -71,12 +71,14 @@ export interface AppendResult {
   readonly duplicate: boolean;
 }
 
-/** Which facts to read: all, those of one object, and those after a position. */
+/** Which facts to read: all, some kinds, those of one object, and those after a position. */
 export interface ReadOptions {
   /** The last sequence already seen; only facts with a greater sequence are read. */
   readonly after?: number | undefined;
   /** Only facts belonging to this object. */
   readonly object?: ObjectRef | undefined;
+  /** Only facts of these kinds. */
+  readonly kinds?: readonly string[] | undefined;
 }
 
 /** Options for watching new facts for a live stream. */
@@ -86,11 +88,6 @@ export interface WatchOptions extends ReadOptions {
    * which the watch ends. Without it the watch ends silently.
    */
   readonly onError?: ((error: unknown) => void) | undefined;
-  /**
-   * False reads the replay once without following later changes, so no
-   * directory watch or fallback timer starts. Defaults to true.
-   */
-  readonly follow?: boolean | undefined;
 }
 
 /** Options for listing objects of one type with equality filters on top-level fields. */
@@ -120,9 +117,11 @@ export interface StoreOptions extends SubscriptionWatchOptions {
 export interface Store {
   /** Append one batch of facts atomically, with an optional idempotency key. */
   append(facts: readonly NewFact[], options?: AppendOptions): AppendResult;
-  /** Read facts in sequence order, optionally of one object or after a position. */
+  /** Read facts in sequence order, optionally of some kinds, one object or after a position. */
   read(options?: ReadOptions): AsyncIterable<Fact>;
-  /** Watch facts appended after a position (or after now), optionally of one object. */
+  /** Read matching facts now, synchronously. */
+  readSync(options?: ReadOptions): readonly Fact[];
+  /** Watch facts appended after a position (or after now), optionally of some kinds or one object. */
   watch(listener: (fact: Fact) => void, options?: WatchOptions): () => void;
   /** The latest sequence number in the log, or 0 when it is empty. */
   lastSeq(): number;

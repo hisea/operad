@@ -102,29 +102,23 @@ test("a same-process watch gets new facts, replays after a cursor and filters by
   }
 });
 
-test("a watch with follow false replays facts without starting a directory watch or poll", async () => {
+test("a watch filters replay and new facts by kind", async () => {
   const path = join(await tempRoot(), "store.sqlite");
-  let watches = 0;
-  let repeats = 0;
-  const store = openStore({
-    path,
-    watch: () => {
-      watches += 1;
-      return () => undefined;
-    },
-    repeat: () => {
-      repeats += 1;
-      return () => undefined;
-    },
-  });
+  const store = openStore({ path, follow: false });
   try {
-    store.append([{ kind: "one", payload: {}, cause: "seed" }]);
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
     const seen: number[] = [];
-    const stop = store.watch((fact) => seen.push(fact.seq), { after: 0, follow: false });
+    const stop = store.watch((fact) => seen.push(fact.seq), { after: 0, kinds: ["two"] });
+    expect(seen).toEqual([2]);
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    expect(seen).toEqual([2, 4]);
     stop();
-    expect(seen).toEqual([1]);
-    expect(watches).toBe(0);
-    expect(repeats).toBe(0);
   } finally {
     store.close();
   }

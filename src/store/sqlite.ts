@@ -99,6 +99,7 @@ interface WatchEntry {
   readonly listener: (fact: Fact) => void;
   readonly onError: ((error: unknown) => void) | undefined;
   readonly object: ObjectRef | undefined;
+  readonly kinds: ReadonlySet<string> | undefined;
   cursor: number;
 }
 
@@ -266,6 +267,12 @@ class SqliteStore implements Store {
     return this.readRows(options);
   }
 
+  readSync(options: ReadOptions = {}): readonly Fact[] {
+    this.assertReadOptions(options);
+    this.assertOpen();
+    return this.selectFacts(options.after ?? 0, options.object, options.kinds).map(factOfRow);
+  }
+
   watch(listener: (fact: Fact) => void, options: WatchOptions = {}): () => void {
     if (typeof listener !== "function") {
       throw new InvalidPayloadError("watch listener must be a function");
@@ -275,19 +282,20 @@ class SqliteStore implements Store {
       throw new InvalidPayloadError("watch error callback must be a function");
     }
     this.assertOpen();
-    if (options.follow !== false) this.ensureFollow();
+    this.ensureFollow();
     const latest = this.maxSeq();
     const start = options.after ?? latest;
     const entry: WatchEntry = {
       listener,
       onError: options.onError,
       object: options.object,
+      kinds: options.kinds === undefined ? undefined : new Set(options.kinds),
       cursor: start,
     };
     // Register before replaying, so a fact appended from inside the replay is
     // queued behind the replayed facts instead of being missed.
     this.listeners.add(entry);
-    const rows = this.selectFacts(start, options.object);
+    const rows = this.selectFacts(start, options.object, options.kinds);
     this.enqueue(
       rows.map((row) => ({ fact: factOfRow(row), target: entry })),
     );
@@ -523,7 +531,7 @@ class SqliteStore implements Store {
 
   private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {
     this.assertOpen();
-    const rows = this.selectFacts(options.after ?? 0, options.object);
+    const rows = this.selectFacts(options.after ?? 0, options.object, options.kinds);
     for (const row of rows) yield factOfRow(row);
   }
 
@@ -533,14 +541,29 @@ class SqliteStore implements Store {
     }
     if (options.after !== undefined) assertPosition(options.after, "after");
     if (options.object !== undefined) assertObjectRef(options.object, "read object");
+    if (options.kinds !== undefined) {
+      if (!Array.isArray(options.kinds)) {
+        throw new InvalidPayloadError("read kinds must be an array of fact kinds");
+      }
+      for (const kind of options.kinds) assertName(kind, "read kind");
+    }
   }
 
-  private selectFacts(after: number, object: ObjectRef | undefined): FactRow[] {
+  private selectFacts(
+    after: number,
+    object: ObjectRef | undefined,
+    kinds: readonly string[] | undefined,
+  ): FactRow[] {
     const where = ["seq > ?"];
     const params: (string | number)[] = [after];
     if (object !== undefined) {
       where.push("object_type = ?", "object_id = ?");
       params.push(object.type, object.id);
+    }
+    if (kinds !== undefined) {
+      if (kinds.length === 0) return [];
+      where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
+      params.push(...kinds);
     }
     const sql =
       "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE " +
@@ -758,6 +781,7 @@ class SqliteStore implements Store {
 
   private deliverTo(entry: WatchEntry, fact: Fact): void {
     if (fact.seq <= entry.cursor) return;
+    if (entry.kinds !== undefined && !entry.kinds.has(fact.kind)) return;
     entry.cursor = Math.max(entry.cursor, fact.seq);
     if (!sameObject(fact, entry.object)) return;
     try {

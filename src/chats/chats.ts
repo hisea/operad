@@ -44,7 +44,7 @@ import {
   unansweredMessages,
   type ChatMeta,
 } from "./persistence.ts";
-import { recoverOpenQuestionsLater, recoverOpenQuestionsNow } from "./recovery.ts";
+import { recoverOpenQuestions } from "./recovery.ts";
 import {
   CHAT_OBJECT_TYPE,
   MESSAGE_FACT,
@@ -217,8 +217,8 @@ class ChatService implements Chats {
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
-    recoverOpenQuestionsNow(this.store);
-    this.ready = recoverOpenQuestionsLater(this.store).catch(() => undefined);
+    recoverOpenQuestions(this.store);
+    this.ready = Promise.resolve();
   }
 
   open(input: OpenChatInput): Chat {
