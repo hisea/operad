@@ -1552,3 +1552,4 @@ merge.
 | 261218-28pr-M3 | scripts/test-real.ts | listed every test file under test/agents instead of only real-* | the real agent test command > the real command's file list is exactly the real-* files |
 | 261218-28pr-M4 | scripts/test-real.ts | treated a skipped real-agent file as ran | the real agent test command > runs each real-* file one after another and prints ran or skipped |
 | 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |
+| 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |

@@ -45,6 +45,7 @@ import {
   Muted,
   QuestionCard,
   Refusal,
+  useQuestionDrafts,
   StateLine,
   TaskBreadcrumb,
   TaskMetadata,
@@ -604,6 +605,7 @@ export function ChatPage(props: ChatPageProps) {
   const failure = signal<string | undefined>(undefined);
   const live = signal<FollowState>("live");
   const draft = signal("");
+  const drafts = useQuestionDrafts();
   const composing = signal(false);
   const sending = signal(false);
   const refusal = signal<string | undefined>(undefined);
@@ -661,6 +663,7 @@ export function ChatPage(props: ChatPageProps) {
           signal: stop.signal,
           onEvent: (event) => {
             change((now) => applyEvent(now, event));
+            if (event.data.type === "question-end") drafts.drop(event.data.question);
             if (event.data.type === "task") loadDetail(event.data.task.id);
           },
           onState: (state) => {
@@ -941,7 +944,12 @@ export function ChatPage(props: ChatPageProps) {
                     chat={chat}
                     question={question}
                     client={client}
+                    text={() => drafts.text(question.id)}
+                    picked={() => drafts.picked(question.id)}
+                    onText={(value) => drafts.setText(question.id, value)}
+                    onPicked={(value) => drafts.setPicked(question.id, value)}
                     onAnswered={(shown) => {
+                      drafts.drop(question.id);
                       change((current) => rememberAnswer(current, question.id, shown));
                       if (now.task !== undefined) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
                     }}
