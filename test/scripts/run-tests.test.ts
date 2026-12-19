@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  CHECK_ALL_ENV,
   HEAVY_PARALLEL_ENV,
   LIGHT_PARALLEL_ENV,
   SERIAL_TEST_FILES,
@@ -19,6 +20,7 @@ import {
   type TestStepOutcome,
   type TestStepRunner,
 } from "../../scripts/check.ts";
+import { isRealAgentTestFile } from "../../scripts/test-real.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -253,6 +255,50 @@ describe("the test runner", () => {
     expect(text).toContain(
       "run-tests: the tests left 1 entries in the temporary directory; a test removes what it makes.",
     );
+  });
+
+  test("a server suite lists no real-* file in any step, including when everything is forced", async () => {
+    const serialFile = SERIAL_TEST_FILES[0];
+    if (serialFile === undefined) throw new Error("no serial test file is named");
+    expect(SERIAL_TEST_FILES.some(isRealAgentTestFile)).toBe(false);
+    const realFiles = [
+      "test/agents/agy/real-agy.test.ts",
+      "test/agents/codex/real-codex.test.ts",
+      "test/agents/grok/real-grok.test.ts",
+      "test/agents/radian/real-radian.test.ts",
+    ];
+    for (const file of realFiles) expect(isRealAgentTestFile(file)).toBe(true);
+    const root = await makeTree([
+      "test/light/a.test.ts",
+      "test/heavy/b.test.ts",
+      serialFile,
+      ...realFiles,
+      "test/agents/grok/adapter.test.ts",
+    ]);
+    for (const env of [{}, { [CHECK_ALL_ENV]: "1" }] as const) {
+      const steps: TestStep[] = [];
+      const runStep: TestStepRunner = async (step) => {
+        steps.push(step);
+        return { exitCode: 0, output: "" };
+      };
+      const result = await runTests({
+        cwd: root,
+        env,
+        runStep,
+        write: () => undefined,
+        writeError: () => undefined,
+      });
+      expect(result.exitCode).toBe(0);
+      expect(steps.map((step) => step.name)).toEqual(["light", "heavy", "serial"]);
+      const listed = steps.flatMap((step) => [...step.files]);
+      expect(listed.filter(isRealAgentTestFile)).toEqual([]);
+      expect(listed).toContain("test/light/a.test.ts");
+      expect(listed).toContain("test/heavy/b.test.ts");
+      expect(listed).toContain(serialFile);
+      expect(listed).toContain("test/agents/grok/adapter.test.ts");
+      const serial = steps.find((step) => step.name === "serial");
+      expect(serial?.files).toEqual([serialFile]);
+    }
   });
 
   test("the preload gives each test file its own temporary folder named after it", async () => {

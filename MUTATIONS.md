@@ -1516,3 +1516,8 @@ merge.
 | 261218-744y-M9 | src/connection/api.json | changed an agent's usage ids back to one string without regenerating the clients | the generated files > are up to date with the description |
 | 261218-vwzu-M1 | src/tasks/runner.ts | skipped stopping active task commands and waiting for their drivers in stop | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
 | 261218-vwzu-M2 | src/tasks/runner.ts | made stop wait past the kill and drain grace on the injected clock | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
+| 261218-28pr-M1 | scripts/check.ts | ran real-agent test files in light or serial instead of leaving them out | the test runner > a server suite lists no real-* file in any step, including when everything is forced |
+| 261218-28pr-M2 | scripts/check.ts | omitted bun run test:real from the skipped plan | scripts/check.ts changed files > the printed plan leaves real agent tests out and names bun run test:real |
+| 261218-28pr-M3 | scripts/test-real.ts | listed every test file under test/agents instead of only real-* | the real agent test command > the real command's file list is exactly the real-* files |
+| 261218-28pr-M4 | scripts/test-real.ts | treated a skipped real-agent file as ran | the real agent test command > runs each real-* file one after another and prints ran or skipped |
+| 261218-28pr-M5 | scripts/test-real.ts | continued after a failed real-agent file | the real agent test command > fails when a real test fails and does not run the next file |

@@ -1,3 +1,4 @@
+// Runs only through bun run test:real; a plain bun test skips this file.
 import { afterAll, describe, expect, test } from "bun:test";
 import { RadianAdapter } from "../../../src/agents/radian/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
@@ -5,7 +6,8 @@ import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 const present = Bun.which("radian", { PATH: process.env.PATH ?? "" }) !== null;
-const enabled = process.env.OPERAD_TEST_RADIAN === "1" && present;
+const enabled =
+  process.env.OPERAD_TEST_REAL === "1" && process.env.OPERAD_TEST_RADIAN === "1" && present;
 
 describe("the real radian", () => {
   test.skipIf(!enabled)(

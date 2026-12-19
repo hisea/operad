@@ -18,6 +18,7 @@
     "typecheck": "tsc -b",
     "lint": "bun scripts/lint.ts",
     "test": "bun test",
+    "test:real": "bun scripts/test-real.ts",
     "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
