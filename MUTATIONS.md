@@ -2037,3 +2037,7 @@ merge.
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
 | 261219-yutb-M19 | src/cli/doctor.ts | replaced the shared report call with the old inline tailnet check, dropping a stored start-failure note | doctor > a stored stopped node with a start failure note fails and names the note |
+| 261219-yutb-M20 | src/connection/tailnet/report.ts | took the switch's on state only from tailnet.json instead of the running node too | the switch follows the running node and not only tailnet.json |
+| 261219-yutb-M21 | src/connection/tailnet/node.ts | compared a settings change only with the file and not with the running node's state | the switch follows the running node and not only tailnet.json |
+| 261219-yutb-M22 | src/connection/resources.ts | used the old refusal line instead of the owner's settled line | a change through the tailnet is refused while reading is allowed, and a forged header is not the node |
+| 261219-yutb-M23 | src/connection/resources.ts | refused tailnet settings changes that came over the home network's address too | a change over the home network's address stays allowed |

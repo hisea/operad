@@ -3,11 +3,7 @@
  * word it, so the two never drift apart.
  */
 
-import {
-  libraryMissingMessage,
-  tailscaleIsSupported,
-  unsupportedPlatformMessage,
-} from "./ffi.ts";
+import { libraryMissingMessage, tailscaleIsSupported } from "./ffi.ts";
 import type { TailnetSettingsRead } from "./settings.ts";
 import type { NodeData, NodeState } from "./status.ts";
 
@@ -49,7 +45,7 @@ export function tailnetReport(input: TailnetReportInput): TailnetReport {
       },
     };
   }
-  const enabled = read.settings.enabled;
+  const enabled = data.enabled || read.settings.enabled;
   if (!tailscaleIsSupported(platform)) {
     const name = platform === "win32" ? "Windows" : platform;
     const detail = enabled

@@ -5,6 +5,7 @@ import { libraryMissingMessage, type TailscaleSettings } from "../../../src/conn
 import { startServe, type RunningServe } from "../../../src/cli/serve.ts";
 import { createClientToken, openStore, type TailscaleBinding } from "../../../src/index.ts";
 import { TAILNET_CHANGE_REFUSAL } from "../../../src/connection/resources.ts";
+import { injectableListen } from "../../injectable-listener.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
 import { FakeBinding } from "./support.ts";
 
@@ -204,6 +205,31 @@ test("writing tailnet.json replaces it whole, so a reader keeps the old file", a
   }
 });
 
+test("the switch follows the running node and not only tailnet.json", async () => {
+  const binding = new FakeBinding();
+  const w = await world({
+    binding,
+    tailnet: {
+      watchOptions: {
+        watch: () => () => undefined,
+        repeat: () => () => undefined,
+      },
+    },
+  });
+  // The file already says on, but the running node is off.
+  writeFileSync(join(w.home, "tailnet.json"), JSON.stringify({ enabled: true, hostname: "operad-serve" }));
+  const on = await setTailnet(w, { enabled: true });
+  expect(on.body).toMatchObject({ enabled: true, state: "running", hostname: "operad-serve" });
+  expect(binding.options).toHaveLength(1);
+
+  // The file now says off, but the running node is still on.
+  writeFileSync(join(w.home, "tailnet.json"), JSON.stringify({ enabled: false, hostname: "operad-serve" }));
+  expect((await readTailnet(w)).body).toMatchObject({ enabled: true, state: "running" });
+  const off = await setTailnet(w, { enabled: false });
+  expect(off.body).toEqual({ enabled: false, state: "stopped" });
+  expect(binding.node.closeCount).toBe(1);
+});
+
 test("a start that fails keeps the setting on and names the reason", async () => {
   const fake = new FakeBinding();
   let attempts = 0;
@@ -394,8 +420,8 @@ test("a change through the tailnet is refused while reading is allowed, and a fo
     body: JSON.stringify({ enabled: false }),
   });
   expect(refused.status).toBe(403);
-  expect(await refused.json()).toEqual({ message: "the tailnet node is not running" });
-  expect(TAILNET_CHANGE_REFUSAL).toBe("the tailnet node is not running");
+  expect(await refused.json()).toEqual({ message: "Tailnet changes can only be made on the local network." });
+  expect(TAILNET_CHANGE_REFUSAL).toBe("Tailnet changes can only be made on the local network.");
   expect(tailnetFile(w).enabled).toBe(true);
   expect(binding.node.closeCount).toBe(0);
 
@@ -419,6 +445,39 @@ test("a change through the tailnet is refused while reading is allowed, and a fo
   );
   expect(forged.status).toBe(200);
   expect(forged.body).toEqual({ enabled: false, state: "stopped" });
+});
+
+test("a change over the home network's address stays allowed", async () => {
+  const root = await tempRoot();
+  const home = join(root, "home");
+  mkdirSync(home);
+  writeFileSync(join(home, "listen.json"), JSON.stringify({ addresses: ["192.168.1.20"] }));
+  const store = openStore({ path: join(home, "store.sqlite") });
+  const { token } = createClientToken(store, { client: "desktop" });
+  store.close();
+  const injected = injectableListen();
+  const binding = new FakeBinding();
+  const serve = await startServe({
+    home,
+    port: 0,
+    log: () => undefined,
+    interfaces: { en0: [{ address: "192.168.1.20" }] },
+    listen: injected.listen,
+    tailnet: { binding, machine: "mac-mini", clock: () => 1_000 },
+  });
+  running.push(serve);
+  const port = Number(new URL(serve.origins[0] ?? "").port);
+  const response = await fetch(`http://127.0.0.1:${port}/v1/settings/tailnet`, {
+    method: "PUT",
+    headers: {
+      host: `192.168.1.20:${port}`,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ enabled: true }),
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ enabled: true, state: "running" });
 });
 
 test("logging out forgets the node, turns it off and keeps the file's other fields", async () => {

@@ -205,7 +205,6 @@ describe("doctor", () => {
 
   test("a stored stopped node with a start failure note fails and names the note", async () => {
     const root = await tempRoot();
-    writeFileSync(join(root, "tailnet.json"), JSON.stringify({ enabled: true }));
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       store.put(

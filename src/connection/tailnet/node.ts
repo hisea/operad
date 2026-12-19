@@ -102,6 +102,10 @@ export async function startTailnet(options: TailnetStartOptions): Promise<Runnin
     return run;
   };
   const log = options.logger;
+  const runningEnabled = (): boolean => {
+    const stored = options.store.get(NODE_TYPE, NODE_ID);
+    return stored === undefined ? runtime.data().enabled : nodeDataOf(stored.data).enabled;
+  };
   const view = async (includeLoginUrl: boolean): Promise<TailnetStatusView> => {
     const read = await readTailnetSettings(options.home, options.machine);
     const stored = options.store.get(NODE_TYPE, NODE_ID);
@@ -125,7 +129,7 @@ export async function startTailnet(options: TailnetStartOptions): Promise<Runnin
       await log.write(`${read.message}\n`).catch(() => undefined);
       return;
     }
-    if (sameSettings(read.settings, last)) return;
+    if (sameSettings(read.settings, last) && runningEnabled() === read.settings.enabled) return;
     last = read.settings;
     await runtime.sync(last, { backgroundLogin: true });
   };
@@ -154,11 +158,12 @@ export async function startTailnet(options: TailnetStartOptions): Promise<Runnin
         const read = await readTailnetSettings(options.home, options.machine);
         if (!read.ok) throw new TailnetSettingsError(read.message);
         const missing = !existsSync(tailnetSettingsPath(options.home));
-        if (read.settings.enabled === enabled && !missing) return await view(false);
+        const running = runningEnabled();
+        if (read.settings.enabled === enabled && running === enabled && !missing) return await view(false);
         const written = await writeTailnetEnabled(options.home, enabled, options.machine);
         if (!written.ok) throw new TailnetSettingsError(written.message);
         last = written.settings;
-        if (read.settings.enabled !== enabled) {
+        if (read.settings.enabled !== enabled || running !== enabled) {
           await runtime.sync(last, { retry: true, backgroundLogin: true });
         }
         return await view(false);

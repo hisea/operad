@@ -655,8 +655,8 @@ function terminalSize(input: HandlerInput): { cols: number; rows: number } {
   return { cols: Number(given.cols), rows: Number(given.rows) };
 }
 
-/** What a settings change through the tailnet is refused with: an existing approved tailnet line. */
-export const TAILNET_CHANGE_REFUSAL = "the tailnet node is not running";
+/** What a settings change through the tailnet is refused with. */
+export const TAILNET_CHANGE_REFUSAL = "Tailnet changes can only be made on the local network.";
 
 function tailnetFor(options: ResourcesOptions): TailnetControl {
   if (options.tailnet === undefined) throw new Error("the tailnet node is not running");
