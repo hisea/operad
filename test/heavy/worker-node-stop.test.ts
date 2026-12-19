@@ -5,7 +5,7 @@
  */
 import { afterAll, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { placeResetScript, placeRunScript } from "../../src/projects/node-session.ts";
 import {
@@ -90,6 +90,84 @@ test("the connection dropping ends the command group on the node", async () => {
       // Already gone.
     }
   }
+});
+
+test("a finished command removes the place's process file", async () => {
+  const root = await tempRoot();
+  const tree = join(root, "tree");
+  const pgid = join(root, "place.pgid");
+  mkdirSync(tree);
+  const script = join(root, "run.sh");
+  writeFileSync(script, placeRunScript({ tree, pgid, line: "echo done" }));
+  const run = Bun.spawn(["bash", script], { stdout: "pipe", stderr: "pipe" });
+  const code = await run.exited;
+  expect(code).toBe(0);
+  expect(existsSync(pgid)).toBe(false);
+});
+
+test("stopping the run removes the place's process file", async () => {
+  const root = await tempRoot();
+  const tree = join(root, "tree");
+  const pgid = join(root, "place.pgid");
+  mkdirSync(tree);
+  const script = join(root, "run.sh");
+  writeFileSync(script, placeRunScript({ tree, pgid, line: "sleep 300" }));
+  const run = Bun.spawn(["bash", script], { stdout: "ignore", stderr: "pipe" });
+  const runPid = checkedPid(run.pid, "the run");
+  let commandPid: number | undefined;
+  try {
+    commandPid = await waitForPid(pgid);
+    process.kill(runPid, "SIGHUP");
+    await run.exited;
+    await waitForGone(commandPid, 8_000);
+    expect(existsSync(pgid)).toBe(false);
+  } finally {
+    if (commandPid !== undefined && alive(commandPid)) {
+      try {
+        process.kill(commandPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    try {
+      process.kill(runPid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+});
+
+test("a reset does not wait when the leftover pid is already gone", async () => {
+  const root = await tempRoot();
+  const folder = join(root, "folder");
+  const bare = join(folder, "repo.git");
+  const pgid = join(folder, "place-0.pgid");
+  mkdirSync(folder);
+  const gone = spawn("sleep", ["30"], { stdio: "ignore", detached: true });
+  gone.unref();
+  const gonePid = checkedPid(gone.pid, "the gone process");
+  try {
+    process.kill(gonePid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+  await waitForGone(gonePid, 8_000);
+  writeFileSync(pgid, `${gonePid}\n`);
+  const script = join(root, "reset.sh");
+  writeFileSync(script, placeResetScript(folder, bare, pgid));
+  const started = Date.now();
+  const reset = Bun.spawn(["bash", script], { stdout: "pipe", stderr: "pipe" });
+  const code = await reset.exited;
+  const elapsed = Date.now() - started;
+  const out = await new Response(reset.stdout).text();
+  const err = await new Response(reset.stderr).text();
+  expect({ code, out, err, file: existsSync(pgid) }).toEqual({
+    code: 0,
+    out: "ready\n",
+    err: "",
+    file: false,
+  });
+  expect(elapsed).toBeLessThan(500);
 });
 
 test("a later run kills a leftover of that place before it resets the tree", async () => {

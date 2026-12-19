@@ -1528,3 +1528,5 @@ merge.
 | 261218-744y-M9 | src/connection/api.json | changed an agent's usage ids back to one string without regenerating the clients | the generated files > are up to date with the description |
 | 261218-vwzu-M1 | src/tasks/runner.ts | skipped stopping active task commands and waiting for their drivers in stop | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
 | 261218-vwzu-M2 | src/tasks/runner.ts | made stop wait past the kill and drain grace on the injected clock | test/heavy/runner.test.ts › after the server is stopped > a check command that ignores TERM has its group gone within the grace when stopped |
+| 261218-vrrg-M13 | src/projects/node-session.ts | left the place's process file after a clean exit | a finished command removes the place's process file |
+| 261218-vrrg-M14 | src/projects/node-session.ts | always waited a second on reset even when the leftover pid was already gone | a reset does not wait when the leftover pid is already gone |

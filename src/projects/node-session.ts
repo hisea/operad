@@ -173,10 +173,11 @@ bare=${shellQuote(bare)}
 pgid=${shellQuote(pgid)}
 if [ -f "$pgid" ]; then
   id=$(cat "$pgid" 2>/dev/null || true)
-  if [ -n "\${id:-}" ]; then
-    kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null || true
-    sleep 1
-    kill -KILL -"$id" 2>/dev/null || true
+  if [ -n "\${id:-}" ] && kill -0 "$id" 2>/dev/null; then
+    if kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null; then
+      sleep 1
+      kill -KILL -"$id" 2>/dev/null || kill -KILL "$id" 2>/dev/null || true
+    fi
   fi
   rm -f "$pgid"
 fi
@@ -231,26 +232,29 @@ parent=$PPID
   trap '' HUP TERM INT
   while kill -0 "$parent" 2>/dev/null; do sleep 1; done
   id=$(cat "$pgid" 2>/dev/null || true)
-  if [ -n "\${id:-}" ]; then
-    kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null || true
-    sleep 1
-    kill -KILL -"$id" 2>/dev/null || true
+  if [ -n "\${id:-}" ] && kill -0 "$id" 2>/dev/null; then
+    if kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null; then
+      sleep 1
+      kill -KILL -"$id" 2>/dev/null || true
+    fi
   fi
+  rm -f "$pgid"
 ) >/dev/null 2>&1 &
 watch=$!
 shutdown() {
   trap '' HUP TERM INT
   id=$(cat "$pgid" 2>/dev/null || true)
-  if [ -n "\${id:-}" ]; then
-    kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null || true
-    sleep 1
-    kill -KILL -"$id" 2>/dev/null || true
+  if [ -n "\${id:-}" ] && kill -0 "$id" 2>/dev/null; then
+    if kill -TERM -"$id" 2>/dev/null || kill -TERM "$id" 2>/dev/null; then
+      sleep 1
+      kill -KILL -"$id" 2>/dev/null || true
+    fi
   fi
   kill -KILL "$watch" 2>/dev/null || true
   exit 143
 }
 trap shutdown HUP TERM INT
-trap 'kill -KILL "$watch" 2>/dev/null || true' EXIT
+trap 'rm -f "$pgid"; kill -KILL "$watch" 2>/dev/null || true' EXIT
 cd "$tree" || { echo missing-folder; exit 1; }
 ${pathLine}${exports}
 set -m
