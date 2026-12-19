@@ -1710,3 +1710,6 @@ merge.
 | 261219-z7wk-M2 | desktop/app/ui.tsx | the selected Inbox row wore no shadow | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
 | 261219-z7wk-M3 | desktop/app/pages.tsx | the question card was not raised (no lift fill) | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
 | 261219-z7wk-M4 | desktop/app/pages.tsx | the question card was not docked under the scrolling part of the Inbox sheet | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M5 | desktop/app/pages.tsx | the Checks, Review and After it card was on fill, not the raised lift | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M6 | desktop/app/pages.tsx | no hairline between the card's rows | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M7 | desktop/app/pages.tsx | the card's rows were 32px, not 44px | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |

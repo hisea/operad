@@ -498,8 +498,13 @@ function CheckLog(props: { readonly logTail: string }) {
   );
 }
 
+// The raised card's rows: 44px tall, a 64px label, a hairline (9% ink) between rows.
+const CARD_ROW = "min-h-11 flex-row gap-5";
+const CARD_LABEL = "w-16 shrink-0 text-[14.5px] leading-5 text-weak";
+const CARD_HAIRLINE = "border-t border-ink/9";
+
 /**
- * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
+ * Metadata in one raised card under a task's title/notice (TaskPending, TaskClose, Main boards):
  * Checks (passed/failed, plus failure details card when failed), Review (in review,
  * its findings or no findings) and "After it" (tasks waiting for this one). Uses
  * only ADR 0002 D2 approved words.
@@ -520,11 +525,11 @@ export function TaskMetadata(props: {
   if (!hasChecks && !hasReview && !hasAfter) return null;
   return (
     <View testID="task-metadata" class="gap-3">
-      <View>
+      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4 py-0.5">
         {hasChecks ? (
-          <View testID="meta-checks" class="flex-row items-center gap-5">
-            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.checks}</Text>
-            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+          <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
+            <Text class={CARD_LABEL}>{WORDS.checks}</Text>
+            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
           </View>
@@ -534,24 +539,22 @@ export function TaskMetadata(props: {
             testID="meta-review"
             accessibilityLabel={WORDS.review}
             onPress={() => props.onOpenReview?.(review)}
-            class="w-full rounded-(--radius-6) py-0.5 text-left hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+            class={`${CARD_ROW} ${hasChecks ? CARD_HAIRLINE : ""} w-full text-left focus-visible:ring-2 focus-visible:ring-now ${reviewIsOpen(review) ? "items-center" : "items-start"}`}
           >
-            <View class="flex-row items-start gap-5">
-              <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.review}</Text>
-              {reviewIsOpen(review) ? (
-                <Text class="min-w-0 flex-1 text-sm leading-7 text-ink">{STEP_WORDS.review}</Text>
-              ) : (
-                <View class="min-w-0 flex-1">
-                  <FindingsList findings={orderFindings(review.findings ?? [])} />
-                </View>
-              )}
-            </View>
+            <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-3"}`}>{WORDS.review}</Text>
+            {reviewIsOpen(review) ? (
+              <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
+            ) : (
+              <View class="min-w-0 flex-1">
+                <FindingsList findings={orderFindings(review.findings ?? [])} />
+              </View>
+            )}
           </BaseButton>
         )}
         {hasAfter ? (
-          <View testID="meta-after" class="flex-row items-center gap-5">
-            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.afterIt}</Text>
-            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+          <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
+            <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
+            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
               {dependents.map((task) => task.title ?? task.id).join(", ")}
             </Text>
           </View>

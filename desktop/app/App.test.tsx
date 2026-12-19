@@ -1215,6 +1215,14 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.shows("id:findings-list")).toBe(false);
     const ys = ["id:meta-checks", "id:meta-review", "id:meta-after"].map((id) => app.layout(id)?.y ?? -1);
     expect(ys[0] !== undefined && ys[1] !== undefined && ys[2] !== undefined && ys[0] < ys[1] && ys[1] < ys[2]).toBe(true);
+    // Checks, Review and After it are rows of one raised card (lift, its shadow, radius 16) with a hairline above each row but the first.
+    expect(app.viewStyle("id:task-card")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:task-card")?.cornerRadii).toEqual([16, 16, 16, 16]);
+    expect(app.viewStyle("id:task-card")?.boxShadow?.length).toBeGreaterThan(0);
+    expect(app.viewStyle("id:meta-checks")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+    expect(app.viewStyle("id:meta-review")?.borderWidths).toEqual([1, 0, 0, 0]);
+    expect(app.viewStyle("id:meta-after")?.borderWidths).toEqual([1, 0, 0, 0]);
+    expect(app.layout("id:meta-checks")?.height).toBeGreaterThanOrEqual(44);
     await app.press("id:meta-review");
     await app.waitFor("id:id:t-rev");
     expect(app.shows("id:back >> text:Reviewed task")).toBe(true);
