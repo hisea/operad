@@ -110,6 +110,7 @@ export const WORDS = {
   oneTaskWaits: "1 task waits for this",
   tasksWait: (count: number): string => `${count} tasks wait for this`,
   afterIt: "After it",
+  review: "Review",
   noFindings: "no findings",
   orWriteAnswer: "Or write an answer",
   hideSidebar: "Hide sidebar",

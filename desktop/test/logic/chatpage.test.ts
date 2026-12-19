@@ -12,6 +12,7 @@ import {
   isBadFinding,
   isDiagram,
   isFindings,
+  orderFindings,
   parseFindings,
   replyStats,
   sameSenderRun,
@@ -129,6 +130,17 @@ describe("the line under an agent's reply", () => {
 });
 
 describe("the transcript helpers", () => {
+  test("orders stored review findings critical, major, minor, nit, keeping their fields", () => {
+    const ordered = orderFindings([
+      { severity: "minor", file: "a.ts", line: 10, summary: "m", fix: "fm" },
+      { severity: "critical", file: "b.ts", line: 2, summary: "c", fix: "fc" },
+      { severity: "nit", file: "c.ts", line: 3, summary: "n", fix: "fn" },
+      { severity: "major", file: "d.ts", line: 4, summary: "M", fix: "fM" },
+    ]);
+    expect(ordered.map((finding) => finding.severity)).toEqual(["critical", "major", "minor", "nit"]);
+    expect(ordered[0]).toEqual({ severity: "critical", file: "b.ts", line: 2, summary: "c", fix: "fc" });
+  });
+
   test("parses a findings block and orders critical, major, minor, nit", () => {
     expect(isFindings({ language: "findings" })).toBe(true);
     expect(isFindings({ language: "FINDINGS" })).toBe(true);

@@ -3,8 +3,18 @@
  * task, the confirmation a refused Done asks for, and the body of an answer.
  * The Native Shell app uses it.
  */
-import type { Answer, Done, Question, TaskSummary } from "../api/operad-api";
+import type { Answer, Done, Question, Review, TaskSummary } from "../api/operad-api";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
+
+/** Whether the task is working at the review step (its automatic review is open). */
+export function isReviewStep(task: Pick<TaskSummary, "state" | "step">): boolean {
+  return task.state === "working" && task.step === "review";
+}
+
+/** Whether the review is still queued or working. */
+export function reviewIsOpen(review: Pick<Review, "state">): boolean {
+  return review.state === "queued" || review.state === "working";
+}
 
 /** The reason beside a queued or pending task, or the step and reason beside a working one (ADR 0002 D3). */
 export function taskNote(task: TaskSummary): string | undefined {
@@ -24,7 +34,13 @@ export function taskNote(task: TaskSummary): string | undefined {
  * word otherwise with the reason after a comma when present.
  */
 export function taskStateLine(task: TaskSummary): string {
-  if (task.state === "working") return taskNote(task) ?? STATE_WORDS.working;
+  if (task.state === "working") {
+    if (task.step === "review") {
+      const line = `${STATE_WORDS.working}, ${STEP_WORDS.review}`;
+      return task.reason === undefined || task.reason === "" ? line : `${line}, ${task.reason}`;
+    }
+    return taskNote(task) ?? STATE_WORDS.working;
+  }
   const note = taskNote(task);
   if (note === undefined || note === "") return STATE_WORDS[task.state];
   return `${STATE_WORDS[task.state]}, ${note}`;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Inbox, Usage, UsageList } from "../../src/api/operad-api";
+import type { Inbox, TaskList, Usage, UsageList } from "../../src/api/operad-api";
 import {
   INBOX_READ_MS,
   MenuBar,
@@ -100,6 +100,7 @@ function labels(entries: readonly TrayEntry[]): string[] {
 
 function setup(options: {
   readonly inbox?: () => Promise<Inbox> | undefined;
+  readonly working?: () => Promise<TaskList> | undefined;
   readonly usage?: () => Promise<UsageList> | undefined;
 }) {
   const titles: string[] = [];
@@ -118,6 +119,7 @@ function setup(options: {
       inboxReads += 1;
       return (options.inbox ?? (() => Promise.resolve({ items: [] })))();
     },
+    readWorking: () => (options.working ?? (() => Promise.resolve({ tasks: [] })))(),
     readUsage: () => {
       usageReads += 1;
       return (options.usage ?? (() => Promise.resolve({ usage: [] })))();
@@ -228,6 +230,40 @@ describe("the menu bar", () => {
     expect(claude?.type === "normal" ? claude.label : "").toEndWith("resets in 3d 23h");
     t.bar.dispose();
     expect(t.clock.pending()).toEqual([]);
+  });
+
+  test("shows a task in review under Working with 'in review', and leaves other working tasks out", async () => {
+    const working: TaskList = {
+      tasks: [
+        {
+          id: "t-review",
+          title: "Reviewed change",
+          owner: { type: "project", id: "web" },
+          state: "working",
+          step: "review",
+          queue: "default",
+          chat: "t-review",
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        {
+          id: "t-work",
+          title: "Ordinary work",
+          owner: { type: "project", id: "web" },
+          state: "working",
+          step: "work",
+          queue: "default",
+          chat: "t-work",
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    };
+    const t = setup({ working: () => Promise.resolve(working) });
+    await t.bar.refresh();
+    expect(labels(t.menu())).toEqual(["Inbox", "Working", "Reviewed change · in review", "—", "Open operad", "Quit operad"]);
+    t.bar.choose("open-chat", { chat: "t-review" });
+    expect(t.opened).toEqual([{ page: "chat", chat: "t-review" }]);
   });
 
   test("with no server nothing waits and no agent is shown", async () => {
