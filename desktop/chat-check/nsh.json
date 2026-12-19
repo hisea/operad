@@ -18,7 +18,9 @@
       "left",
       "refusal",
       "selected",
-      "ask-selection"
+      "ask-selection",
+      "ask-builds",
+      "builds"
     ],
     "windows": {
       "kinds": [

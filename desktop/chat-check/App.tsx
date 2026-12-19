@@ -6,7 +6,9 @@
 import { cleanup, host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
-import { ChatPage, selectedTexts } from "../app/chat";
+import { builds, ChatPage, selectedTexts } from "../app/chat";
+
+host.on("ask-builds", () => host.post("builds", { ...builds }));
 
 host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));

@@ -119,6 +119,9 @@ function Diagram(props: { readonly block: TextViewCodeBlock }) {
   );
 }
 
+/** How often the page made its parts, for a check of the page to count: an event of the reply makes none of them again. */
+export const builds = { list: 0, header: 0, toolbar: 0, foot: 0, rows: 0, actions: 0, notice: 0 };
+
 const shownTexts = new Set<TextViewRef>();
 
 /** What is selected now in the chat's messages, each selection that is not empty (a check of the chat page asks; the app does not). */
@@ -789,7 +792,11 @@ export function ChatPage(props: ChatPageProps) {
     if (detailLoad().state === "failed") detailLoad.set({ state: "loading" });
     void client.readTask(taskId, stop.signal).then(
       (read) => {
-        if (!stop.signal.aborted) detailLoad.set({ state: "loaded", value: read });
+        if (stop.signal.aborted) return;
+        // The same answer again (a task event that left its checks and review as they were) changes nothing shown.
+        const shown = untracked(detailLoad);
+        if (shown.state === "loaded" && JSON.stringify(shown.value) === JSON.stringify(read)) return;
+        detailLoad.set({ state: "loaded", value: read });
       },
       (error: unknown) => {
         if (!stop.signal.aborted) detailLoad.set({ state: "failed", message: messageOf(error) });
@@ -797,7 +804,9 @@ export function ChatPage(props: ChatPageProps) {
     );
     void client.listTasks({ state: "queued" }, stop.signal).then(
       (list) => {
-        if (!stop.signal.aborted) dependents.set(waitingForTask(taskId, list?.tasks ?? []));
+        if (stop.signal.aborted) return;
+        const waiting = waitingForTask(taskId, list?.tasks ?? []);
+        if (JSON.stringify(untracked(dependents)) !== JSON.stringify(waiting)) dependents.set(waiting);
       },
       () => undefined,
     );
@@ -833,9 +842,13 @@ export function ChatPage(props: ChatPageProps) {
   };
   loadChat();
 
+  // What the page reads of the chat for one field, as a value that changes only when that field does.
+  const loaded = computed(() => view() !== undefined);
+  const taskNow = computed(() => view()?.task);
+
   const controls = useTaskControls({
     task: () => {
-      const task = view()?.task;
+      const task = taskNow();
       if (task === undefined) {
         return {
           id: "",
@@ -930,8 +943,6 @@ export function ChatPage(props: ChatPageProps) {
 
   // What each part of the page reads of the chat, as a value that changes only when that part does: a stream
   // event that concerns the reply being written leaves the header, the foot and the finished rows alone.
-  const loaded = computed(() => view() !== undefined);
-  const taskNow = computed(() => view()?.task);
   const titleNow = computed(() => {
     const now = view();
     return now === undefined ? "" : chatTitle(now);
@@ -972,6 +983,7 @@ export function ChatPage(props: ChatPageProps) {
         const current = item();
         const context = rowContext();
         if (context === undefined) return null;
+        builds.rows += 1;
         if (current.kind === "message") {
           const taskDetail = current.first ? detail() : undefined;
           return (
@@ -1030,6 +1042,7 @@ export function ChatPage(props: ChatPageProps) {
         {() => {
           const task = taskNow();
           if (task === undefined) return null;
+          builds.header += 1;
           const loadedDetail = detailLoad();
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
@@ -1040,6 +1053,7 @@ export function ChatPage(props: ChatPageProps) {
             <View testID="task">
               <StateLine task={task} {...(check === undefined ? {} : { check })} />
               {() => {
+                builds.notice += 1;
                 const note = controls.noticeContent();
                 return note === null ? null : <View class="mt-[26px]">{note}</View>;
               }}
@@ -1077,6 +1091,7 @@ export function ChatPage(props: ChatPageProps) {
     <View class="flex-1 min-h-0 flex-col">
       {() => {
         if (props.bare === true || (props.onBack === undefined && taskNow() === undefined)) return null;
+        builds.toolbar += 1;
         const task = taskNow();
         const isScrolled = scrolled();
         const title = titleNow();
@@ -1086,7 +1101,12 @@ export function ChatPage(props: ChatPageProps) {
           <Toolbar
             testID="toolbar"
             line={isScrolled}
-            actions={task === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}
+            actions={task === undefined ? undefined : <View>
+                {() => {
+                  builds.actions += 1;
+                  return controls.toolbarActions();
+                }}
+              </View>}
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
@@ -1127,6 +1147,7 @@ export function ChatPage(props: ChatPageProps) {
               </View>
             );
           }
+          builds.list += 1;
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (
             <List
@@ -1167,6 +1188,7 @@ export function ChatPage(props: ChatPageProps) {
       {() => {
         const now = foot();
         if (now === undefined || failure() !== undefined) return null;
+        builds.foot += 1;
         if (now.kind === "question") {
           return (
             <View testID="question-dock" class="shrink-0 px-8 pt-2 pb-5">

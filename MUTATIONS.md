@@ -2017,3 +2017,4 @@ merge.
 | 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
 | 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
 | 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
+| 261219-9puu-M10 | desktop/app/chat.tsx | the task controls read the whole view for the task again, so their toolbar actions and notice were made again by every event of the reply | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |
