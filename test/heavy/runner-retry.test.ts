@@ -171,6 +171,69 @@ describe("a passing agent failure", () => {
     }
   });
 
+  test("a reply during a successful retry round resets the count and its three tries", async () => {
+    const w = await world({ checks: ["test -f feature.txt"], doneBy: "checks" });
+    const task = w.open("one");
+    try {
+      const first = await w.adapter.session();
+      first.end("failed", { message: NETWORK_ERROR, retryable: true });
+      expect(await waitForRetryOrPending(w, task.id)).toBe("timer");
+      expect(hasTimer(w.clock, WAITS[0])).toBe(true);
+      w.clock.advance(WAITS[0]);
+
+      const second = await w.adapter.session();
+      const originalAppend = w.store.append.bind(w.store);
+      let replied = false;
+      w.store.append = (facts, options) => {
+        const result = originalAppend(facts, options);
+        const agentReply = facts.some((fact) => {
+          const payload = fact.payload;
+          return (
+            fact.object?.type === "chat" &&
+            fact.kind === "chat.message" &&
+            typeof payload === "object" &&
+            payload !== null &&
+            !Array.isArray(payload) &&
+            payload["role"] === "agent"
+          );
+        });
+        if (!replied && agentReply) {
+          replied = true;
+          w.runner.tasks.reply(task.id, "also the docs", { sender: { type: "person" } });
+        }
+        return result;
+      };
+      second.end("done");
+
+      const third = await w.adapter.session();
+      expect(third.request.prompt).toContain("also the docs");
+      third.end("failed", { message: NETWORK_ERROR, retryable: true });
+      expect(await waitForRetryOrPending(w, task.id)).toBe("timer");
+      expect(hasTimer(w.clock, WAITS[0])).toBe(true);
+      expect(hasTimer(w.clock, WAITS[1])).toBe(false);
+
+      w.clock.advance(WAITS[0]);
+      const fourth = await w.adapter.session();
+      fourth.end("failed", { message: NETWORK_ERROR, retryable: true });
+      expect(await waitForRetryOrPending(w, task.id)).toBe("timer");
+      expect(hasTimer(w.clock, WAITS[1])).toBe(true);
+
+      w.clock.advance(WAITS[1]);
+      const fifth = await w.adapter.session();
+      fifth.end("failed", { message: NETWORK_ERROR, retryable: true });
+      expect(await waitForRetryOrPending(w, task.id)).toBe("timer");
+      expect(hasTimer(w.clock, WAITS[2])).toBe(true);
+
+      w.clock.advance(WAITS[2]);
+      const sixth = await w.adapter.session();
+      sixth.end("failed", { message: NETWORK_ERROR, retryable: true });
+      expect(await waitForRetryOrPending(w, task.id)).toBe("pending");
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
   test("a reply from the person or the opener starts the round at once", async () => {
     for (const from of ["person", "opener"] as const) {
       const w = await world({ checks: ["test -f feature.txt"], doneBy: "accept" });

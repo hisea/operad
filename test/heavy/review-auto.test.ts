@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   MAX_FINDING_FIELD_CHARS,
+  MAX_FINDINGS_PER_REPLY,
   MAX_REVIEW_INSTRUCTIONS_CHARS,
   acceptProjectTask,
   createClientToken,
@@ -889,7 +890,7 @@ describe("automatic review", () => {
         file: "src/a\nb\u001bc.ts",
         line: 7,
         summary: `first\nsecond\u0007${"x".repeat(MAX_FINDING_FIELD_CHARS + 20)}`,
-        fix: `do\rit\u0000${"y".repeat(MAX_FINDING_FIELD_CHARS + 20)}`,
+        fix: `do\rit\u0000\u202E\u200B${"y".repeat(MAX_FINDING_FIELD_CHARS + 20)}`,
       };
       reviewer.text(findingsText([messy]));
       reviewer.end("done");
@@ -902,6 +903,7 @@ describe("automatic review", () => {
       const line = lines[1] ?? "";
       expect(line).toContain("major src/a b c.ts:7: first second");
       expect(line).not.toMatch(/[\u0000-\u001f]/);
+      expect(line).not.toMatch(/\p{Cf}/u);
       expect(line.endsWith("…")).toBe(true);
       expect(line.length).toBeLessThan(MAX_FINDING_FIELD_CHARS * 3 + 80);
 
@@ -913,6 +915,30 @@ describe("automatic review", () => {
       );
     } finally {
       await server.stop();
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("one reply names at most the capped number of findings", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2 });
+    try {
+      const task = await pendingTask(w);
+      const reviewer = await w.adapter.session();
+      const many: TaskFinding[] = Array.from({ length: MAX_FINDINGS_PER_REPLY + 5 }, (_, index) => ({
+        ...MAJOR,
+        file: `src/f${index}.ts`,
+        summary: `missing test ${index}`,
+      }));
+      reviewer.text(findingsText(many));
+      reviewer.end("done");
+      const replied = await w.reach(task.id, (found) => found.messages.length > 1);
+      const message = replied.messages.at(-1)?.text ?? "";
+      expect(message.split("\n")).toHaveLength(MAX_FINDINGS_PER_REPLY + 1);
+      expect(message).toContain("src/f0.ts");
+      expect(message).toContain(`src/f${MAX_FINDINGS_PER_REPLY - 1}.ts`);
+      expect(message).not.toContain(`src/f${MAX_FINDINGS_PER_REPLY}.ts`);
+    } finally {
       await w.runner.stop();
       w.store.close();
     }
@@ -1451,6 +1477,32 @@ describe("automatic review", () => {
     }
   });
 
+  test("a bot task is never given an automatic review", async () => {
+    const w = await reviewWorld({ queue: "review", rounds: 2, acceptWhenClean: true });
+    try {
+      const tasks = w.runner.tasks;
+      const botTask = tasks.open({
+        id: "bot-task",
+        owner: { type: "bot", id: "p" },
+        opener: { type: "chat", id: "bot-p" },
+        message: "read the mail",
+        rules: { queue: "default", checks: ["true"], doneBy: "accept", openerAuthorised: false },
+      });
+      tasks.start(botTask.id);
+      tasks.finishWork(botTask.id);
+      tasks.checkPassed(botTask.id);
+      const commit = git(w.folder, ["rev-parse", "main"]);
+      git(w.folder, ["branch", "work/bot-task", commit]);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+      const waited = w.runner.tasks.get(botTask.id);
+      expect(waited).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(reviewsOf(w, botTask.id)).toEqual([]);
+    } finally {
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
   test("a relayed accept past a review's major finding is refused", async () => {
     const w = await reviewWorld(undefined, { acceptByPerson: ["one.txt"] });
     const { server, client } = clientFor(w);
@@ -1598,6 +1650,8 @@ describe("automatic review", () => {
     try {
       const task = await pendingTask(w);
       const reviewer = await w.adapter.session();
+      const mainBefore = git(w.folder, ["rev-parse", "main"]);
+      const branchBefore = git(w.folder, ["rev-parse", `work/${task.id}`]);
       w.project().openTask({
         owner: task.owner,
         opener: task.opener,
@@ -1616,6 +1670,9 @@ describe("automatic review", () => {
       );
       expect(waited.reason).toContain("latest review");
       expect(waited.accepted).toBe(false);
+      expect(waited.merged).toBe(-1);
+      expect(git(w.folder, ["rev-parse", "main"])).toBe(mainBefore);
+      expect(git(w.folder, ["rev-parse", `work/${task.id}`])).toBe(branchBefore);
     } finally {
       await w.runner.stop();
       w.store.close();

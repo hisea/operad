@@ -47,10 +47,12 @@ import {
   setCheckQueueForProject,
 } from "./check-queue.ts";
 import {
+  createMergeAttempts,
   createProjectMerger,
   mergeContextOf,
   recreateGateWorktree,
   removeGate,
+  type MergeAttempts,
   type MergeContext,
 } from "./merge.ts";
 import {
@@ -86,6 +88,8 @@ export interface ProjectRunnerOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly timerClock?: Clock | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly mergeAttempts?: MergeAttempts | undefined;
 }
 
 function resolveContext(options: ProjectRunnerOptions): MergeContext {
@@ -105,6 +109,8 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+    ...(options.mergeAttempts === undefined ? {} : { attempts: options.mergeAttempts }),
   });
 }
 
@@ -592,6 +598,8 @@ export interface ProjectsOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly timerClock?: Clock | undefined;
+  readonly log?: ((message: string) => void) | undefined;
+  readonly mergeAttempts?: MergeAttempts | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   readonly agents?: TasksOptions["agents"] | undefined;
@@ -644,6 +652,8 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+    attempts: options.mergeAttempts ?? createMergeAttempts(),
   };
   const checkRunner: TaskCheckRunner = {
     async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
