@@ -38,7 +38,7 @@ describe("the system's language", () => {
 
 describe("the language choice in desktop.json", () => {
   test("reads the three values; a missing, broken or unknown value is system", () => {
-    for (const value of ["system", "en", "zh-Hans"]) expect(languageChoiceOf(JSON.stringify({ language: value }))).toBe(value);
+    for (const value of ["system", "en", "zh-Hans"] as const) expect(languageChoiceOf(JSON.stringify({ language: value }))).toBe(value);
     for (const text of [undefined, "", "{not json", "[]", "{}", '{"language":"fr"}', '{"language":3}', '{"language":null}', '{"language":["en"]}']) {
       expect(languageChoiceOf(text)).toBe("system");
     }
