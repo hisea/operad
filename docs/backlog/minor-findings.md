@@ -2,51 +2,25 @@
 
 Minor and nit findings from reviews of merged tasks, copied from the inbox on 2026-12-18. One section per task whose review found them. A cleanup task names the sections it fixes and deletes them from this file in the same change. Line numbers are from the time of the review: find the code by the summary when the line has moved.
 
-## 261217-f4un Accept a task by itself after a clean review, except files that need the person (review 261217-2v4t)
-- minor `test/heavy/review-auto.test.ts:1011` The accept-throws test does not check that nothing was merged or left half done. Fix: Also assert `merged` is still -1, main's head is unchanged and the task branch is untouched.
-
-## 261217-h9we watchFile re-arm test times out under load (review 261217-wu8n)
-- minor `test/platform/watch.test.ts:436` The re-arm test never fires the old directory watch, so a stale event being ignored is untested. Fix: After the tick, call oldDirectoryWatch?.("project.json") and expect changes to stay at 1 before firing the new watch.
-
 ## 261217-k5ny Automatic reviews read the whole change (review 261217-zjvw)
 - nit `MUTATIONS.md:1013` The 261217-k5ny-M1 row is inserted mid-file, apart from M2-M5 at the end; rows should only be appended. Fix: Leave as is, since the union merge keeps it. In later tasks, append every row at the end of the file.
 
-## 261217-n7ux Project settings are not reread after a broken save (review 261217-urb3)
-- minor `test/heavy/settings-watch.test.ts:731` The new test covers only the project settings file. The agents settings, bots and projects-list reloads also call noteGoodRead, and no test or mutation covers them. Fix: Add a short test for each of the other three reload paths, or one table-driven test. Record a mutation for each in MUTATIONS.md, or say in the task result that the other paths are covered only through the shared helper.
-
-## 261217-rfpr Review a task by itself and send major findings back, up to two rounds (review 261217-tawa)
-- minor `src/tasks/runner.ts:175` oneLine strips C0/C1 control characters and whitespace but leaves Unicode format characters (bidi overrides U+202A-202E and U+2066-2069, zero-width U+200B-200F) in finding fields; the number of findings in one reply is also uncapped Fix: Also strip \p{Cf} characters in oneLine and cap how many findings go into one reply, with a test.
-
 ## 261217-s76j HTTP interface: fixed resources, one description, generated TypeScript and Swift types (review 261217-4j2m)
 - minor `src/connection/stream.ts:112` All pieces of one output event are enqueued at once, and the backlog is checked once per write(...frames), not before each piece. A large reply puts the whole of it in the queue, so a slower reader is closed at the next heartbeat or event unless it has read it all by then. Fix: Later task: send the pieces as the reader pulls, or allow the backlog to include the output in flight. The test reads at once, so it does not show this.
-
-## 261217-sc5g  (review 261217-4a6s)
-- minor `src/projects/merge.ts:116` The merge attempt registry is a module-level global, so one runner's stop waits for every runner's merge attempts. Fix: Keep the attempt set in a per-runner or per-project object and have the runner wait only on its own attempts.
-- minor `src/tasks/runner.ts:768` The stop marker is removed only when the next drive of the same task starts. If the task is never driven again (finished, removed, or its project gone), the marker stays in the store. If a later cancellation is a user cancel, it would not count toward MAX_CONTINUES. Fix: Clear the marker when the task reaches a terminal state, or record the stop in a way that expires with the run.
 
 ## 261217-ujhf iPhone app on the new server: pairing, fixed pages, inbox, chat (review 261217-efnq)
 - minor `ios/OperadTests/PairingTests.swift:83` No test shows the pages use the server object the pairing checked. The held-request test only asserts one request and one makeServer call. Fix: Assert that model.server is the FakeServer instance that answered listProjects, and add a mutation row for it.
 - minor `ios/OperadTests/PairingTests.swift:223` The refused list has the mapped forms but not [::ffff:0:8.8.8.8], [::8.8.8.8] or [64:ff9b::808:808]. The code refuses them, but nothing pins that. Fix: Add the three addresses to the https-required list in PairingAddressTests.
 
-## 261217-vfrf A merge does not take an agent's place in the queue (review 261217-68b7)
-- minor `src/projects/merge.ts:506` If request.commit() throws after main moved (for example a store write failure), commitResult swallows the error into a conflict result. The task then goes pending with the message but nothing is logged, and main has already moved. Fix: Log the error with the task id and the new head when commitResult catches. Treat a non-cancel error from commit after the main write as 'merged, record failed' and not as a conflict.
-
 ## 261217-wzxp A task's chat shows its opener's messages as the opener's, not the person's (review 261217-przn)
 - nit `MUTATIONS.md:607` Ids 261217-x5wp-M4 and 261217-x5wp-M5 appear twice, both in rows that come from main, not from this task. Fix: Leave them here and drop one pair in a later task on main.
 
 ## 261217-x2fz Keep task logs out of git status (review 261217-ewz7)
-- minor `src/projects/log.ts:126` Distinct ids can still share a log folder: a safe id equal to another id's `<cleaned>-<hash>` output, and ids that differ only in case on a case-insensitive filesystem. Fix: Also hash a safe name that ends in `-<8 hex>`, and hash any name that differs only in case (or put a lowercase-safe marker on every kept name). Lengthen the hash. Add tests for `a/b` against its own output and for `Abc` against `abc`.
 - minor `MUTATIONS.md:668` The x2fz-M1 to M7 rows are inserted between main's rows (M1 after vfrf-M8, M2 to M5 among the wzxp rows, M6 and M7 before g9ut) instead of being appended after the last row. Fix: Move the seven x2fz rows to the end of the file, after 261217-g9ut-M2, leaving main's rows in place.
 
 ## 261217-xpwm Desktop on nsh: the native module (keychain, mermaid) (review 261217-mxpf)
 - minor `desktop/native/src/lib.rs:27` The `Keychain` wrappers (the `SystemKeychain` wiring, the fallback when the blocking task fails, and `String` mapping) are never tested for real. The nsh test fakes `Keychain` entirely, and the cargo tests call `keychain::*` directly. Only `Mermaid.render` has a mutation (M11) at this layer. Fix: Add a test that goes through the module's real `Keychain.get/set/delete` exports, for example a macOS-only round trip, and a mutation row for the wrapper.
 - minor `desktop/native/src/mermaid.rs:60` When a drawing times out, its thread is left running with no bound on CPU or memory use. Repeated slow or hostile sources (up to 64 KiB each) can pile up threads that never stop. Fix: Cap the number of drawings in flight, for example by refusing a new one with `TOO_SLOW` while a timed-out thread is still alive, or run the drawing in a killable child process. Record the limit for a later task.
-
-## 261217-zxrq Wire bots into the running server (review 261217-89ns)
-- minor `src/bots/memory.ts:239` A symlinked memory/topics directory is followed, so topics outside the bot's memory are listed and readable; the test covers only a symlinked file. Fix: Skip the root if lstat shows a symlink, or compare realpath against the memory root before listing. Add a test with a symlinked topics folder.
-- minor `src/tasks/runner.ts:783` Bot tasks are correctly excluded from automatic reviews (owner.type must be project), but no test shows a bot task gets no review when a project sets review. Fix: Add a test with a project that sets review and a bot task that reaches pending, and assert that no review task opens.
-- minor `src/bots/settings.ts:84` bots.json is validated by hand and not against bots.schema.json; the test only checks the schema's $id, so the two can drift. Fix: Add a test that checks the schema's property list and required keys against the validator's accepted fields (BOT_FIELDS), or note in the task result that validation follows the other readers.
-
 
 ## 261218-wh54 Minor findings in files the person accepts (review 261218-6ye4)
 - minor `src/platform/watch.ts` The `watch` option's doc comment now says "Parent mode only", but the option replaces the platform watch in either mode; only `clock` and `pollMs` are parent-mode only.

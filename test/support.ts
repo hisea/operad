@@ -4,7 +4,12 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, systemClock, watchDirectory } from "../src/platform/index.ts";
+import {
+  listEnvCarriers,
+  systemClock,
+  waitForChange,
+  type WaitForChangeOptions,
+} from "../src/platform/index.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -126,37 +131,43 @@ export async function cleanupTempRoots(): Promise<void> {
   }
 }
 
-/** Resolves when the file exists, woken by the armed directory watch. */
-export async function waitForFile(path: string): Promise<void> {
+/**
+ * Resolves when the file exists, woken by the directory watch or looked again
+ * every 100 ms so a missed event does not leave the wait hanging.
+ */
+export async function waitForFile(
+  path: string,
+  options: WaitForChangeOptions = {},
+): Promise<void> {
   while (!existsSync(path)) {
-    await waitForEntry(dirname(path), basename(path), () => existsSync(path));
+    await waitForChange(dirname(path), basename(path), 100, options);
   }
 }
 
+/** Reads a file's text, or undefined while it is missing or empty. */
+function readContent(path: string): string | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  return text.trim().length === 0 ? undefined : text;
+}
+
 /**
- * Arms the watch, then checks `ready`; every re-arm is followed by a report so
- * the check runs again. A missing folder is watched through its nearest
- * existing ancestor until it is created or renamed into place.
+ * Resolves with the file's text once it holds content, not when it was only
+ * created empty. Looks again every 100 ms as well as on the watch.
  */
-async function waitForEntry(directory: string, entry: string, ready: () => boolean): Promise<void> {
-  await new Promise<void>((resolve) => {
-    let stopped = false;
-    let stop = (): void => undefined;
-    const finish = (): void => {
-      if (stopped || !ready()) return;
-      stopped = true;
-      stop();
-      resolve();
-    };
-    stop = watchDirectory(
-      directory,
-      (name) => {
-        if (name === null || name === entry) finish();
-      },
-      { parent: true },
-    );
-    finish();
-  });
+export async function waitForContent(
+  path: string,
+  options: WaitForChangeOptions = {},
+): Promise<string> {
+  for (;;) {
+    const text = readContent(path);
+    if (text !== undefined) return text;
+    await waitForChange(dirname(path), basename(path), 100, options);
+  }
 }
 
 /** True for a pid a test may signal: a finite integer above 1 (never 0, 1 or a group). */
@@ -197,17 +208,14 @@ function readPidFile(path: string): number | undefined {
  * Resolves with the pid a process wrote to `path`, once the file holds one.
  * The file may exist empty before its write, so existence is not enough.
  */
-export async function waitForPid(path: string): Promise<number> {
+export async function waitForPid(
+  path: string,
+  options: WaitForChangeOptions = {},
+): Promise<number> {
   for (;;) {
     const pid = readPidFile(path);
     if (pid !== undefined) return pid;
-    await waitForEntry(dirname(path), basename(path), () => {
-      try {
-        return readPidFile(path) !== undefined;
-      } catch {
-        return true;
-      }
-    });
+    await waitForChange(dirname(path), basename(path), 100, options);
   }
 }
 

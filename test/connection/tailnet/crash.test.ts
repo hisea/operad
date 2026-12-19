@@ -1,11 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runtimeIsLive } from "../../../src/connection/tailnet/index.ts";
-import { waitForFile } from "../../support.ts";
+import { waitForContent } from "../../support.ts";
 
 const roots: string[] = [];
 const children: Bun.Subprocess<"ignore", "pipe", "pipe">[] = [];
@@ -49,8 +49,7 @@ test("a killed child leaves no proxy listener or running source behind", async (
     { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   );
   children.push(child);
-  await waitForFile(ready);
-  const info = JSON.parse(readFileSync(ready, "utf8")) as { pid: number; proxy: string };
+  const info = JSON.parse(await waitForContent(ready)) as { pid: number; proxy: string };
   const port = Number(new URL(info.proxy).port);
   expect(await listening(port)).toBe(true);
   expect(runtimeIsLive(home)).toBe(true);

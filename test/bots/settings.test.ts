@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
+import { BOT_FIELDS, readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
 import { runDoctor, type DoctorLine } from "../../src/cli/doctor.ts";
 import { startServe } from "../../src/cli/serve.ts";
 import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
@@ -117,7 +117,7 @@ describe("reading the home's bots settings", () => {
     });
   });
 
-  test("the JSON Schema beside the reader names the same fields and bounds", () => {
+  test("the JSON Schema beside the reader names the same fields and bounds", async () => {
     const path = fileURLToPath(new URL("../../src/bots/bots.schema.json", import.meta.url));
     const schema = JSON.parse(readFileSync(path, "utf8")) as {
       $id?: string;
@@ -125,7 +125,7 @@ describe("reading the home's bots settings", () => {
       properties?: {
         bots?: {
           additionalProperties?: {
-            anyOf?: unknown;
+            anyOf?: readonly { readonly required?: readonly string[] }[];
             properties?: Record<string, unknown>;
           };
         };
@@ -135,16 +135,18 @@ describe("reading the home's bots settings", () => {
     expect(schema.additionalProperties).toBe(false);
     const bot = schema.properties?.bots?.additionalProperties;
     expect(bot?.anyOf).toBeDefined();
-    expect(Object.keys(bot?.properties ?? {}).sort()).toEqual([
-      "agent",
-      "cwd",
-      "effort",
-      "folder",
-      "harness",
-      "model",
-      "path",
-      "skillPaths",
-      "skills",
-    ]);
+    expect(Object.keys(bot?.properties ?? {}).sort()).toEqual([...BOT_FIELDS].sort());
+    const requiredGroups = (bot?.anyOf ?? []).map((rule) => rule.required ?? []);
+    expect(requiredGroups).toEqual([["agent"], ["harness"]]);
+    const home = await tempRoot();
+    for (const group of requiredGroups) {
+      for (const key of group) {
+        expect(BOT_FIELDS.has(key)).toBe(true);
+        expect(validateBotsSettings(home, { bots: { helper: { [key]: "fake" } } })).toHaveLength(1);
+      }
+    }
+    expect(() => validateBotsSettings(home, { bots: { helper: { folder: "f" } } })).toThrow(
+      /agent/,
+    );
   });
 });

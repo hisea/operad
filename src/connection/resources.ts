@@ -8,7 +8,7 @@
 
 import {
   agentSettingsFor,
-  providerOfAgent,
+  providersOfAgent,
   type AgentsSettings,
   type SubscriptionUsage,
 } from "../agents/index.ts";
@@ -550,6 +550,9 @@ async function readChat(input: HandlerInput, options: ResourcesOptions): Promise
 }
 
 function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Json {
+  const queues = options.projects.flatMap((project) =>
+    Object.values(project.projects.settings().queues),
+  );
   return {
     agents: options.agentNames.map((name) => {
       const settings = agentSettingsFor(options.agents, name);
@@ -559,7 +562,7 @@ function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Jso
         wallTimeSecs: settings.wallTimeSecs,
         stallSecs: settings.stallSecs,
         ...optional("model", settings.model),
-        usage: providerOfAgent(name, settings.model),
+        usage: providersOfAgent(name, settings.model, queues),
       };
     }),
   };

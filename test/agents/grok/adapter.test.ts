@@ -449,7 +449,6 @@ describe("the grok adapter", () => {
     const env = await setup("cancel");
     const session = await env.adapter.start(request(env, { level: "full" }));
     const running = runSession(session);
-    await waitForFile(env.marker);
     const pid = await waitForPid(env.marker);
     await session.stop();
     const { end } = await running;

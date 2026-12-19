@@ -53,6 +53,57 @@ class ClosingKernel implements JobKernel {
   }
 }
 
+test("a notice written into an existing file is reported once when the watch drops every event", () => {
+  const directory = scratch();
+  const notice = join(directory, "fallback");
+  writeFileSync(notice, "old\n");
+  const clock = manualClock();
+  const warnings: string[] = [];
+  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
+    watch: () => () => undefined,
+    clock,
+    pollMs: 25,
+  });
+  try {
+    expect(warnings).toEqual([]);
+    writeFileSync(notice, "fallback\n");
+    clock.advance(25);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    clock.advance(25);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  } finally {
+    stop();
+  }
+});
+
+test("a create event before the notice is written is followed by the timer", () => {
+  const directory = scratch();
+  const notice = join(directory, "fallback");
+  const clock = manualClock();
+  const warnings: string[] = [];
+  const fires = new Map<string, (filename: string | null) => void>();
+  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
+    watch: (path, onChange) => {
+      fires.set(path, onChange);
+      return () => undefined;
+    },
+    clock,
+    pollMs: 25,
+  });
+  try {
+    writeFileSync(notice, "");
+    fires.get(directory)?.("fallback");
+    expect(warnings).toEqual([]);
+    writeFileSync(notice, "fallback\n");
+    clock.advance(25);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    fires.get(directory)?.("fallback");
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  } finally {
+    stop();
+  }
+});
+
 test("a notice seen by both the event and the tick is reported once", () => {
   const directory = scratch();
   const notice = join(directory, "fallback");

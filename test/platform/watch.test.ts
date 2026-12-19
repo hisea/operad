@@ -445,6 +445,8 @@ test("watchFile re-arms after its directory is replaced", () => {
     expect(closed).toBe(2);
     expect(opened).toBe(4);
     expect(fires.get(folder)).not.toBe(oldDirectoryWatch);
+    oldDirectoryWatch?.("project.json");
+    expect(changes).toBe(1);
     clock.advance(25);
     expect(changes).toBe(1);
     fires.get(folder)?.("project.json");
