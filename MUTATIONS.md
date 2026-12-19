@@ -1739,8 +1739,39 @@ merge.
 | 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
 | 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
 | 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-z7wk-M1 | desktop/app/ui.tsx | the selected Inbox row kept the 4% ink tint instead of lift | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M2 | desktop/app/ui.tsx | the selected Inbox row wore no shadow | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M3 | desktop/app/pages.tsx | the question card was not raised (no lift fill) | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M4 | desktop/app/pages.tsx | the question card was not docked under the scrolling part of the Inbox sheet | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M5 | desktop/app/pages.tsx | the Checks, Review and After it card was on fill, not the raised lift | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M6 | desktop/app/pages.tsx | no hairline between the card's rows | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M7 | desktop/app/pages.tsx | the card's rows were 32px, not 44px | dark: a task's Review row sits between Checks and After it, says in review while open, and opens the review task with a way back |
+| 261219-z7wk-M8 | desktop/app/chat.tsx | the message field kept radius 14 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M9 | desktop/app/chat.tsx | the send button stayed the primary look while the field is empty | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M10 | desktop/app/pages.tsx | the question's answer field kept radius 6 on fill | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M11 | desktop/app/chat.tsx | a code block kept radius 14 | an agent's message is Markdown: its links are not live, its mermaid blocks are drawn, its attachments named |
+| 261219-z7wk-M12 | desktop/app/chat.tsx | a person's message kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
+| 261219-z7wk-M13 | desktop/app/chat.tsx | a refused call's block kept radius 14 | a refusal right before an agent message with no words shows the run and its reason without a click |
+| 261219-z7wk-M14 | desktop/app/App.tsx | the Pair page's sheet had no left margin when no sidebar is beside it | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M15 | desktop/app/App.tsx | This computer on the Pair page was a plain ghost button | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M16 | desktop/app/App.tsx | the Pair form was 400px wide | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M17 | desktop/app/terminal.tsx | a terminal tab's close button was radius 6, not round | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
+| 261219-z7wk-M18 | desktop/app/terminal.tsx | a terminal tab was 26px tall, not 30 | the Terminal page: a tab is 30px tall with radius 8 and a round close button |
 | 261219-nfre-M13 | scripts/stress.ts | left out the indented error line after a `(fail)` line | scripts/stress.ts report > reads a timeout failure's line after the failed line |
 | 261219-nfre-M14 | scripts/stress.ts | counted the repeated `(fail)` lines in Bun's trailing `N tests failed:` section | scripts/stress.ts report > reads the exact counts of a real expect failure with rerun-each 2 |
 | 261219-nfre-M15 | scripts/stress.ts | exited on SIGINT/SIGTERM without releasing the lock and removing the temporary folder | scripts/stress.ts running files > a real child process stops on SIGINT and SIGTERM and removes its lock and temporary folder |
 | 261219-nfre-M16 | scripts/stress.ts | matched the check script path in any argument, even under an editor or grep | scripts/stress.ts running files > finds a check of this checkout by its process command and working folder |
 | 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |
+| 261219-z7wk-M19 | desktop/app/pages.tsx | the project page drew no chat beside its list | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M20 | desktop/app/terminal.tsx | the terminal screen sat 16px in from the sides, not 26 | the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in |
+| 261219-z7wk-M21 | desktop/app/chat.tsx | a session or server message kept radius 14 | speakers: session and server messages show sender name and fold after 6 lines; agent runs share one header |
+| 261219-z7wk-M22 | desktop/app/ui.tsx | an Inbox row kept radius 6 | light: the glass sidebar, one sheet, grouped list rows, title face and active sidebar item |
+| 261219-z7wk-M23 | desktop/app/chat.tsx | the message field kept a 1px edge outline | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M24 | desktop/app/chat.tsx | the message field wore no shadow | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M25 | desktop/app/ui.tsx | the send button was 30px, not 32 | while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered |
+| 261219-z7wk-M26 | desktop/app/pages.tsx | the project's chat beside its list kept its own toolbar and large title | a page's link to a chat opens the chat page, read and then live |
+| 261219-z7wk-M27 | desktop/app/pages.tsx | the chat beside the project list did not tell the app it was reconnecting | the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does |
+| 261219-z7wk-M28 | desktop/app/App.tsx | the Pair page drew no mark | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M29 | desktop/app/ui.tsx | form fields took the 30px control height, not the 38px field token | the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair |
+| 261219-z7wk-M30 | desktop/app/pages.tsx | the Inbox question dock kept px-8 on the 600px view, making a 536px card | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-z7wk-M31 | desktop/src/logic/icons.ts | the mark kept currentColor instead of the colour given | the operad mark is the Pair board's drawing, in the colour given |

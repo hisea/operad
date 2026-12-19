@@ -355,6 +355,26 @@ test("asks only once: declined, it shows pairing now and on the next open", asyn
   expect(w.ran).toEqual([]);
 });
 
+test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px title, a raised This computer and a primary Pair", async () => {
+  const w = world();
+  w.answer = "no";
+  const app = await openApp(w);
+  await app.waitFor("id:pair-link");
+  expect(app.layout("id:sheet")?.x).toBe(8);
+  expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
+  expect(app.layout("id:pair")?.width).toBe(360);
+  // The board's 38px fields (the form-field token) and its 44px mark.
+  expect(app.layout("id:field:link")?.height).toBe(38);
+  expect(app.layout("id:field:token")?.height).toBe(38);
+  expect(app.layout("id:mark")?.width).toBe(44);
+  expect(app.spanStyle("id:title >> text:operad").fontSize).toBe(26);
+  expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
+  expect(app.viewStyle("id:this-computer")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:this-computer")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:pair-address")?.backgroundColor).toBe("#1a1a1eff");
+  expect(app.viewStyle("id:pair-address")?.boxShadow?.[0]?.inset).toBe(true);
+});
+
 test("pairs by a pasted link, keeping the token only after the server takes it", async () => {
   const w = world();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
@@ -527,11 +547,29 @@ test("a page's link to a chat opens the chat page, read and then live", async ()
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
   await app.waitFor("text:Alpha");
-  await app.press("id:chat:p1");
+  // The project's chat is already beside its list (the Project board); its Chat button opens it full width, read again.
   await app.waitFor("text:Plan the release");
+  expect(app.shows("id:message-field")).toBe(true);
+  // One header, as the board draws it: the page's own, with no second toolbar and no large title from the chat.
+  expect(app.shows("id:toolbar")).toBe(false);
+  expect(app.shows("id:chat-header")).toBe(false);
+  expect(app.shows("id:title")).toBe(false);
+  await app.press("id:chat:p1");
+  await app.waitUntil(() => w.lastEventIds.length === 2);
   await app.waitFor("id:message:m2");
-  expect(w.lastEventIds).toEqual(["5"]);
+  expect(w.lastEventIds).toEqual(["5", "5"]);
   expect(app.shows("text:Project · p1")).toBe(true);
+});
+
+test("the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does", async () => {
+  const w = world();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.items.set(LOCAL, "t-local");
+  w.chatStreams.set("chat-p1", { body: "" });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
 });
 
 const CLAUDE = {
@@ -612,6 +650,25 @@ test("the Terminal page shows the output, and Esc, Ctrl+C, Shift+Tab, a paste an
   const sizes = (w.sent.get("resize:x1") ?? []).map((body) => JSON.parse(body) as { cols: number; rows: number });
   expect(sizes.length).toBe(1);
   expect(sizes[0]?.cols === 80 && sizes[0]?.rows === 24).toBe(false);
+});
+
+test("the Terminal page: a tab is 30px tall with radius 8 and a round close button, the screen 26px in", async () => {
+  const w = running();
+  w.terminals = [terminal("x1", { project: "p1", command: "bash" })];
+  w.streams.set("x1", { body: sse({ type: "output", data: "ready$ " }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:tabcell:x1");
+  expect(app.layout("id:tabcell:x1")?.height).toBe(30);
+  expect(app.viewStyle("id:tabcell:x1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:tabcell:x1")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:close:x1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  expect(app.layout("id:close:x1")?.width).toBe(24);
+  await app.waitFor("id:screen:x1");
+  // The screen sits 26px in from the sides and 6px from the top of its area, as the board has it.
+  const pad = app.layout("id:screen-pad");
+  const screen = app.layout("id:screen:x1");
+  expect(pad !== null && screen !== null && [screen.x - pad.x, screen.y - pad.y]).toEqual([26, 6]);
 });
 
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
@@ -703,10 +760,11 @@ for (const theme of FOUR) {
     // Inbox groups under project name and shows list count.
     expect(app.shows("id:inbox-group:Alpha")).toBe(true);
     expect(app.shows("id:list-count")).toBe(true);
-    // Selected list row: radius-6, 1px edge outline, 4% ink tint, 14px/500 title.
-    expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
-    expect(app.viewStyle("id:row:task:t1")?.borderWidths).toEqual([1, 1, 1, 1]);
-    expect(app.viewStyle("id:row:task:t1")?.backgroundColor?.slice(0, 7)).toBe(theme.ink.slice(0, 7));
+    // Selected list row: radius 12, raised on the sheet (lift with its shadow, no outline, no well), 14px/500 title.
+    expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+    expect(app.viewStyle("id:row:task:t1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+    expect(app.viewStyle("id:row:task:t1")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:row:task:t1")?.boxShadow?.length).toBeGreaterThan(0);
     expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontSize).toBe(14);
     expect(app.spanStyle("id:row:task:t1 >> text:task t1").fontWeight).toBe(500);
     // Current sidebar item is marked with hov fill, weight 500, ink text.
@@ -1214,6 +1272,14 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.shows("id:findings-list")).toBe(false);
     const ys = ["id:meta-checks", "id:meta-review", "id:meta-after"].map((id) => app.layout(id)?.y ?? -1);
     expect(ys[0] !== undefined && ys[1] !== undefined && ys[2] !== undefined && ys[0] < ys[1] && ys[1] < ys[2]).toBe(true);
+    // Checks, Review and After it are rows of one raised card (lift, its shadow, radius 16) with a hairline above each row but the first.
+    expect(app.viewStyle("id:task-card")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:task-card")?.cornerRadii).toEqual([16, 16, 16, 16]);
+    expect(app.viewStyle("id:task-card")?.boxShadow?.length).toBeGreaterThan(0);
+    expect(app.viewStyle("id:meta-checks")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+    expect(app.viewStyle("id:meta-review")?.borderWidths).toEqual([1, 0, 0, 0]);
+    expect(app.viewStyle("id:meta-after")?.borderWidths).toEqual([1, 0, 0, 0]);
+    expect(app.layout("id:meta-checks")?.height).toBeGreaterThanOrEqual(44);
     await app.press("id:meta-review");
     await app.waitFor("id:id:t-rev");
     expect(app.shows("id:back >> text:Reviewed task")).toBe(true);
@@ -2093,12 +2159,20 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   expect(app.viewStyle("id:sidebar-toggle")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.viewStyle("id:confirm:t1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
 
-  // Inner items (radius-6): list row inside sheet, answer box inside question block.
-  expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+  // Inner items: an Inbox row is radius 12, the answer box inside the question block is a well of radius 18.
+  expect(app.viewStyle("id:row:task:t1")?.cornerRadii).toEqual([12, 12, 12, 12]);
   await app.press("id:row:question:chat-t2:q1");
   await app.waitFor("id:question-card:q1");
   expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([20, 20, 20, 20]);
-  expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([6, 6, 6, 6]);
+  // The card is raised (lift and its shadow, no outline) and waits under the scrolling part, 600 wide at most.
+  expect(app.viewStyle("id:question-card:q1")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:question-card:q1")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.viewStyle("id:question-card:q1")?.borderWidths ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
+  expect(app.shows("id:sheet-scroll >> id:question-card:q1")).toBe(false);
+  expect(app.layout("id:question-dock")?.width).toBe(600);
+  expect(app.layout("id:question-card:q1")?.width).toBe(600);
+  expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([18, 18, 18, 18]);
+  expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#f4f4f6ff");
 
   // A Tasks row is radius-12 in a radius-16 well; the More button is round; its menu radius-16 with radius-8 items.
   await app.press("id:nav:tasks");

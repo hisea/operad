@@ -16,6 +16,8 @@ import { stateIcon } from "../src/logic/stateicon";
 import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
+import type { FollowState } from "../src/logic/chatstate";
+import { ChatPage } from "./chat";
 import { shadow } from "./raised";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
@@ -45,6 +47,7 @@ export interface PageProps {
   readonly ownerName?: (owner: Owner) => string;
   readonly reset?: () => number;
   readonly sidebarClosed?: () => boolean;
+  readonly onConnectionChange?: (state: FollowState) => void;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -498,8 +501,13 @@ function CheckLog(props: { readonly logTail: string }) {
   );
 }
 
+// The raised card's rows: 44px tall, a 64px label, a hairline (9% ink) between rows.
+const CARD_ROW = "min-h-11 flex-row gap-5";
+const CARD_LABEL = "w-16 shrink-0 text-[14.5px] leading-5 text-weak";
+const CARD_HAIRLINE = "border-t border-ink/9";
+
 /**
- * Metadata rows under a task's title/notice (TaskPending, TaskClose, Main boards):
+ * Metadata in one raised card under a task's title/notice (TaskPending, TaskClose, Main boards):
  * Checks (passed/failed, plus failure details card when failed), Review (in review,
  * its findings or no findings) and "After it" (tasks waiting for this one). Uses
  * only ADR 0002 D2 approved words.
@@ -520,11 +528,11 @@ export function TaskMetadata(props: {
   if (!hasChecks && !hasReview && !hasAfter) return null;
   return (
     <View testID="task-metadata" class="gap-3">
-      <View>
+      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4 py-0.5">
         {hasChecks ? (
-          <View testID="meta-checks" class="flex-row items-center gap-5">
-            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.checks}</Text>
-            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+          <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
+            <Text class={CARD_LABEL}>{WORDS.checks}</Text>
+            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
           </View>
@@ -534,24 +542,22 @@ export function TaskMetadata(props: {
             testID="meta-review"
             accessibilityLabel={WORDS.review}
             onPress={() => props.onOpenReview?.(review)}
-            class="w-full rounded-(--radius-6) py-0.5 text-left hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+            class={`${CARD_ROW} ${hasChecks ? CARD_HAIRLINE : ""} w-full text-left focus-visible:ring-2 focus-visible:ring-now ${reviewIsOpen(review) ? "items-center" : "items-start"}`}
           >
-            <View class="flex-row items-start gap-5">
-              <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.review}</Text>
-              {reviewIsOpen(review) ? (
-                <Text class="min-w-0 flex-1 text-sm leading-7 text-ink">{STEP_WORDS.review}</Text>
-              ) : (
-                <View class="min-w-0 flex-1">
-                  <FindingsList findings={orderFindings(review.findings ?? [])} />
-                </View>
-              )}
-            </View>
+            <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-3"}`}>{WORDS.review}</Text>
+            {reviewIsOpen(review) ? (
+              <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
+            ) : (
+              <View class="min-w-0 flex-1">
+                <FindingsList findings={orderFindings(review.findings ?? [])} />
+              </View>
+            )}
           </BaseButton>
         )}
         {hasAfter ? (
-          <View testID="meta-after" class="flex-row items-center gap-5">
-            <Text class="w-[60px] shrink-0 text-sm leading-7 text-weak">{WORDS.afterIt}</Text>
-            <Text class="min-w-0 flex-1 text-sm leading-7 text-ink line-clamp-1">
+          <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
+            <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
+            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
               {dependents.map((task) => task.title ?? task.id).join(", ")}
             </Text>
           </View>
@@ -640,8 +646,12 @@ export function QuestionCard(props: {
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
   return (
-    <View testID={`question-card:${question.id}`} class="gap-2 rounded-(--radius-20) border border-edge px-2 pt-4 pb-2">
-      <View class="px-2.5 pb-1">
+    <View
+      testID={`question-card:${question.id}`}
+      style={{ boxShadow: shadow("lift") }}
+      class="gap-2 rounded-(--radius-20) bg-lift px-2.5 pt-[18px] pb-2.5"
+    >
+      <View class="px-2.5 pb-0.5">
         <QuestionText text={question.text} />
       </View>
       {yesNo ? (
@@ -683,7 +693,7 @@ export function QuestionCard(props: {
         <View
           testID={`answer-box:${question.id}`}
           onPress={() => inputRef?.focus()}
-          class="flex-row items-center gap-2 rounded-(--radius-6) bg-fill p-1 pl-3 focus-within:ring-2 focus-within:ring-now"
+          class="mt-2 flex-row items-center rounded-[18px] bg-well py-1 pr-1 pl-3.5 focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -988,34 +998,39 @@ function InboxTaskSheet(props: {
                 }}
               </View>
             )}
-            {item.kind === "question" ? (
-              <QuestionCard
-                chat={item.chat}
-                question={item.question}
-                client={props.client}
-                text={() => props.drafts.text(item.question.id)}
-                picked={() => props.drafts.picked(item.question.id)}
-                onText={(value) => props.drafts.setText(item.question.id, value)}
-                onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
-                onAnswered={() => {
-                  props.drafts.drop(item.question.id);
-                  if (item.task !== undefined) {
-                    const known = agent();
-                    if (known !== undefined) {
-                      props.onStatus(WORDS.sentGoesOn(known));
-                    } else {
-                      void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
-                        props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
-                      });
-                    }
-                  }
-                  props.onRemove();
-                }}
-              />
-            ) : null}
           </View>
         </Column>
       </Scroll>
+      {/* The question waits under the scrolling part, as the board has it. */}
+      {item.kind === "question" ? (
+        <View testID="question-dock-pad" class="w-full shrink-0 px-8 pb-5">
+        <View testID="question-dock" class="w-full max-w-(--size-text-column) self-center">
+          <QuestionCard
+            chat={item.chat}
+            question={item.question}
+            client={props.client}
+            text={() => props.drafts.text(item.question.id)}
+            picked={() => props.drafts.picked(item.question.id)}
+            onText={(value) => props.drafts.setText(item.question.id, value)}
+            onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
+            onAnswered={() => {
+              props.drafts.drop(item.question.id);
+              if (item.task !== undefined) {
+                const known = agent();
+                if (known !== undefined) {
+                  props.onStatus(WORDS.sentGoesOn(known));
+                } else {
+                  void (chatRead ?? Promise.resolve(undefined)).then((resolved) => {
+                    props.onStatus(WORDS.sentGoesOn(resolved ?? WORDS.agent));
+                  });
+                }
+              }
+              props.onRemove();
+            }}
+          />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1486,6 +1501,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
+      <ChatPage client={props.client} chat={props.chat} go={props.go} besideList bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
     </View>
   );
 
