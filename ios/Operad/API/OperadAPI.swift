@@ -425,10 +425,13 @@ public struct Attachment: Codable, Sendable, Equatable {
     }
 }
 
+/// How a tool call stands: running while it is open on the live stream, then how it ended.
+/// Stored messages never have running.
 public enum MessageToolResult: String, Codable, Sendable, Equatable, CaseIterable {
     case ok
     case failed
     case refused
+    case running
 }
 
 public struct MessageTextItem: Codable, Sendable, Equatable {
@@ -840,13 +843,19 @@ public struct OutputEvent: Codable, Sendable, Equatable {
 }
 
 /// One step of the agent's running reply as it happens. It is not stored until the message
-/// ends. Item events have no id.
+/// ends. index is its place among the reply's steps and stays the same while it grows or
+/// ends; at is the length of the reply's words before it. A client puts the step at its
+/// index, replacing what is there. Item events have no id.
 public struct ItemEvent: Codable, Sendable, Equatable {
     public var type: String
+    public var index: Int
+    public var at: Int
     public var item: MessageItem
 
-    public init(type: String = "item", item: MessageItem) {
+    public init(type: String = "item", index: Int, at: Int, item: MessageItem) {
         self.type = type
+        self.index = index
+        self.at = at
         self.item = item
     }
 }
@@ -1166,10 +1175,10 @@ public struct OperadAPI: Sendable {
     }
 
     /// The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
-    /// event but output has an id; send the last one as Last-Event-ID to resume after a
-    /// reconnect. Without it the stream starts at the chat's first event. An output event carries
-    /// the agent's reply as it comes and is sent again from the start of the reply on each
-    /// connect.
+    /// stored event has an id; output and item events have none. Send the last id as
+    /// Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
+    /// first event. Output and item events carry the agent's reply as it comes and are sent again
+    /// from the start of the reply on each connect.
     public func chatEventsRequest(chat: String, lastEventId: String? = nil) -> URLRequest {
         var request = makeRequest("GET", path: "/v1/chats/\(Self.segment(chat))/events", query: [])
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

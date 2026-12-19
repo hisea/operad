@@ -241,6 +241,51 @@ describe("a chat's stream", () => {
     await f.stop();
   });
 
+  test("a slow reader is not closed for a replay above 1 MiB at the item limit", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const longThought = "€".repeat(4_000);
+    for (let index = 0; index < 250; index += 1) {
+      session.emit({ type: "thinking", text: longThought });
+      session.text(".");
+    }
+    await outputReaches(f, "project-alpha", ".".repeat(250));
+    const stream = openStream(f, { heartbeatMs: 15_000 });
+    expect(stream.closed()).toBe(false);
+    const body = stream.response.body;
+    if (body === null) throw new Error("no body");
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toBe(": open\n\n");
+    let text = "";
+    while (!text.includes("event: item")) {
+      const next = await reader.read();
+      if (next.done === true) throw new Error("the stream ended during the replay");
+      text += decoder.decode(next.value);
+    }
+    // One item read, with several MiB of replay still unread: a heartbeat must not close it.
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(false);
+    let items = (text.match(/event: item/g) ?? []).length;
+    while (items < 250) {
+      const next = await reader.read();
+      if (next.done === true) throw new Error("the stream ended during the replay");
+      text += decoder.decode(next.value);
+      items = (text.match(/event: item/g) ?? []).length;
+    }
+    expect(items).toBe(250);
+    expect(text).toContain('"index":249');
+    expect(stream.closed()).toBe(false);
+    await reader.cancel();
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
   test("a reply over the limit reaches a client that reads, in pieces", async () => {
     const f = await httpFixture();
     const reply = "y".repeat(1_500_000);
