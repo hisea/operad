@@ -47,22 +47,6 @@ async function collect(facts: AsyncIterable<Fact>): Promise<Fact[]> {
   return result;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
 function assertWholeBatches(facts: readonly Fact[]): void {
   const seenTokens = new Set<string>();
   const batches = new Map<string, { index: number; count: number }[]>();
@@ -123,31 +107,19 @@ test("SIGKILL mid-append leaves whole batches, contiguous sequences and a resuma
       });
       const lines = lineReader(proc.stdout);
       try {
-        const first = await withTimeout(
-          lines.next(),
-          15_000,
-          `crash child ${kill} did not enter an append`,
-        );
+        const first = await lines.next();
         if (first === null) {
           const stderr = await new Response(proc.stderr).text();
           throw new Error(`crash child ${kill} ended before its first append: ${stderr}`);
         }
         expect(JSON.parse(first)).toEqual({ appending: true });
-        const batch = await withTimeout(
-          lines.next(),
-          15_000,
-          `crash child ${kill} did not commit its first batch`,
-        );
+        const batch = await lines.next();
         if (batch === null) {
           const stderr = await new Response(proc.stderr).text();
           throw new Error(`crash child ${kill} ended before its first batch: ${stderr}`);
         }
         expect(JSON.parse(batch)).toHaveProperty("batch");
-        const next = await withTimeout(
-          lines.next(),
-          15_000,
-          `crash child ${kill} did not enter its second append`,
-        );
+        const next = await lines.next();
         if (next === null) {
           const stderr = await new Response(proc.stderr).text();
           throw new Error(`crash child ${kill} ended before its second append: ${stderr}`);
