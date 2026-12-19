@@ -105,7 +105,7 @@ function SimulatorModulesApp() {
         throw new Error(`unexpected secret length: ${proxy.secret.length}`);
       }
 
-      // Unauthorized loopback request (missing X-Operad-Tailnet-Secret) must receive 403.
+      // Unauthorized loopback request (missing X-Nsh-Tailnet-Secret) must receive 403.
       const refused = await fetch(`${proxy.proxyUrl}/v1/inbox`, { method: "GET" });
       if (refused.status !== 403) {
         throw new Error(`expected 403 without secret, got ${refused.status}`);

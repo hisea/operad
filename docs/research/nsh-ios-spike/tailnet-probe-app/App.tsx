@@ -1,7 +1,7 @@
 // A probe: libtailscale linked into a Native Shell app, a node started in the
 // app's own process without a login. Not part of the phone app.
 import { mount, signal, Text, View } from "nsh";
-import { TailnetProbe } from "operad-tailnet-probe";
+import { TailnetProbe } from "nsh-tailnet-probe";
 
 function App() {
   const line = signal("not started");

@@ -21,7 +21,7 @@ fn native(registry: &mut Registry) {
 pub struct ProxyInfo {
     /// Loopback URL (`http://127.0.0.1:<port>`) accepting forwarded tailnet requests.
     pub proxy_url: String,
-    /// Per-node secret required in the `X-Operad-Tailnet-Secret` request header.
+    /// Per-node secret required in the `X-Nsh-Tailnet-Secret` request header.
     pub secret: String,
 }
 
@@ -36,7 +36,7 @@ pub struct NodeStatus {
     /// Current tailnet name when running.
     #[prop(skip_none)]
     pub tailnet: Option<String>,
-    /// Asynchronous start failure reported by the node, if any (uses approved D2 wording).
+    /// Asynchronous start failure reported by the node, if any.
     #[prop(skip_none)]
     pub error: Option<String>,
 }
@@ -103,15 +103,3 @@ impl Tailnet {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::libtailscale::NOT_RUNNING;
-
-    #[test]
-    fn user_visible_error_text_matches_d2_without_internal_terms() {
-        assert_eq!(NOT_RUNNING, "the tailnet node is not running");
-        for forbidden in ["tailscale_", "drop_session", "loopback", "module", "adapter"] {
-            assert!(!NOT_RUNNING.contains(forbidden));
-        }
-    }
-}

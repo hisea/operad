@@ -44,6 +44,7 @@ import {
   unansweredMessages,
   type ChatMeta,
 } from "./persistence.ts";
+import { contextOfUsage } from "./context.ts";
 import { recoverOpenQuestions } from "./recovery.ts";
 import {
   CHAT_OBJECT_TYPE,
@@ -838,6 +839,7 @@ class ChatService implements Chats {
     let turnStart: number | undefined;
     let lastPiece: number | undefined;
     let endUsage: AgentUsage | undefined;
+    let lastUsage: AgentUsage | undefined;
     let builder: MessageItemBuilder | undefined;
     try {
       const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
@@ -908,6 +910,8 @@ class ChatService implements Chats {
         } else if (event.type === "tool-end") {
           builder.toolEnd(event);
           if (replyText.length > 0) afterTool = true;
+        } else if (event.type === "usage") {
+          lastUsage = event.usage;
         } else if (event.type === "question") {
           await this.recordQuestion(chatId, active, event.question);
         } else if (event.type === "question-end") {
@@ -940,6 +944,7 @@ class ChatService implements Chats {
           ? undefined
           : Math.max(0, lastPiece - turnStart);
       const tokens = tokensOf(endUsage);
+      const context = contextOfUsage(lastUsage, endUsage);
       const built = builder.build();
       const replyPayload = messageFactPayload({
         id: replyId,
@@ -958,6 +963,7 @@ class ChatService implements Chats {
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),
         ...(tokens === undefined ? {} : { tokens }),
+        ...(context === undefined ? {} : { context }),
         ...(built.items.length === 0 ? {} : { items: built.items }),
         ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
       });
@@ -991,6 +997,7 @@ class ChatService implements Chats {
           : {}),
         ...(tookMs === undefined ? {} : { tookMs }),
         ...(tokens === undefined ? {} : { tokens }),
+        ...(context === undefined ? {} : { context }),
         ...(built.items.length === 0 ? {} : { items: built.items }),
         ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
         time: replyFact.time,

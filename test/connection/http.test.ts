@@ -292,6 +292,51 @@ describe("chats", () => {
     await f.stop();
   });
 
+  test("a chat and its latest reply carry the context only when both numbers are known", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const first = f.chats.sendMessage("project-alpha", { text: "one" });
+    await f.adapter.session();
+    const one = f.adapter.lastSession;
+    if (one === undefined) throw new Error("no session");
+    one.text("a");
+    one.end("done", { usage: { contextUsed: 30, contextWindow: 120 } });
+    await first;
+    const read = await f.api.readChat("project-alpha");
+    expect(read.context).toEqual({ used: 30, window: 120 });
+    expect(read.messages.at(-1)?.context).toEqual({ used: 30, window: 120 });
+    expect(read.messages[0]?.context).toBeUndefined();
+
+    const second = f.chats.sendMessage("project-alpha", { text: "two" });
+    await f.adapter.session();
+    const two = f.adapter.lastSession;
+    if (two === undefined) throw new Error("no session");
+    two.text("b");
+    two.end("done", { usage: { contextUsed: 30, contextWindow: 0 } });
+    await second;
+    const after = await f.api.readChat("project-alpha");
+    expect(after.context).toBeUndefined();
+    expect(after.messages.at(-1)?.context).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's", async () => {
+    const f = await httpFixture();
+    // Nothing is opened yet: the project's chat has not begun when it is read.
+    expect((await f.api.readChat("bot-helper")).model).toBe("small");
+    // A queue that lists its agent by name gets the model the agent's settings name.
+    expect((await f.api.readChat("project-alpha")).model).toBe("small");
+    // A queue entry with its own model gets that one.
+    writeSettings(f.alpha.projectPath, {
+      queues: { default: { agents: [{ agent: "fake", models: ["queue-model"] }], places: 1 } },
+    });
+    await f.alpha.reloadSettings();
+    expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
+    const task = await openOne(f);
+    expect((await f.api.readChat(task)).model).toBe("queue-model");
+    await f.stop();
+  });
+
   test("a reply's steps are on the HTTP message, and person messages have none", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });

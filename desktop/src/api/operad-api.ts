@@ -270,6 +270,17 @@ export interface MessageToolItem {
  */
 export type MessageItem = MessageTextItem | MessageThinkingItem | MessageToolItem;
 
+/**
+ * How much of the model's context a chat has used, as its agent last reported it. Present
+ * only when both numbers are known; the chat's is that of its latest agent reply.
+ */
+export interface Context {
+  /** Tokens of context used. */
+  readonly used: number;
+  /** The model's context window in tokens. */
+  readonly window: number;
+}
+
 export interface Message {
   readonly id: string;
   readonly from: MessageFrom;
@@ -290,6 +301,7 @@ export interface Message {
    * the agent reported none.
    */
   readonly tokens?: number;
+  readonly context?: Context;
   /**
    * The agent reply's steps in order, between its pieces of text. Absent on old messages and
    * messages without steps.
@@ -336,6 +348,7 @@ export interface Chat {
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
+  readonly context?: Context;
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];

@@ -195,9 +195,11 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Interface scale | 界面缩放 | new |
 | Text and spacing together | 文字和间距一起缩放 | new |
 | Sample | 示例 | new |
+| Context used: 38% (38%) | 已用上下文：38% |  |
 | Unpair | 取消配对 | new |
 | Connected | 已连接 | new |
 
+- "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 

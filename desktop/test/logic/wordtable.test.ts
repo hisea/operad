@@ -41,6 +41,7 @@ describe("the table of words", () => {
     expect(rows.find((row) => row.key === "backTo")?.zh).toBe("返回：收件箱");
     expect(rows.find((row) => row.key === "closeTerminalNamed")?.zh).toBe("关闭终端 main");
     expect(rows.find((row) => row.key === "notCurrentLine")?.zh).toBe("不是最新：grok is not logged in");
+    expect(rows.find((row) => row.key === "contextUsed")?.zh).toBe("已用上下文：38%");
     expect(rows.find((row) => row.key === "notUsed")?.zh).toBe("未使用：weak on sheet is 3.1:1, below 4.5:1");
   });
 

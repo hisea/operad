@@ -194,6 +194,8 @@ const en = {
   interfaceScale: "Interface scale",
   textAndSpacing: "Text and spacing together",
   sample: "Sample",
+  /** The ring of a chat's message field: `Context used: 38%`. */
+  contextUsed: (percent: number): string => `Context used: ${percent}%`,
 
   // ADR 0002 D2: phone words (owner, 2026-12-17 and 2026-12-18); the desktop does not show them yet.
   unpair: "Unpair",
@@ -343,6 +345,7 @@ const zhHans: Words = {
   interfaceScale: "界面缩放",
   textAndSpacing: "文字和间距一起缩放",
   sample: "示例",
+  contextUsed: (percent) => `已用上下文：${percent}%`,
 
   unpair: "取消配对",
   connected: "已连接",
