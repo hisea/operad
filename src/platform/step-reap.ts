@@ -266,6 +266,33 @@ export type ProcessTable = () => Promise<readonly ProcessRow[]>;
 const ROW_PATTERN =
   /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\S+\s+\S+\s+[\d:]+\s+\d{4})\s+(.*)$/;
 
+/**
+ * Rows of a `ps` listing, the text `readProcessTable` asks for. The same
+ * columns on macOS and Linux (procps): pid, ppid, pgid, stat, lstart, command.
+ * A zombie is left out. `ownPid` is the listing's own helper, also left out.
+ */
+export function parseProcessTable(text: string, ownPid?: number): readonly ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  for (const line of text.split("\n")) {
+    const match = ROW_PATTERN.exec(line);
+    if (match === null) continue;
+    const pid = Number(match[1]);
+    if (ownPid !== undefined && pid === ownPid) continue;
+    const stat = match[4] ?? "";
+    // `Z` and its flags (`ZN`, `Z+`) are the zombie states.
+    if (stat.startsWith("Z")) continue;
+    rows.push({
+      pid,
+      ppid: Number(match[2]),
+      pgid: Number(match[3]),
+      startSec: parseStart(match[5] ?? ""),
+      command: match[6] ?? "",
+      sessionLeader: stat.includes("s"),
+    });
+  }
+  return rows;
+}
+
 /** Seconds since the epoch of a `ps` start time (`Mon  9 Nov 00:26:59 2026` or `Mon Nov  9 00:26:59 2026`). */
 export function parseStart(text: string): number {
   const [, first = "", second = "", time = "", year = ""] = text.trim().split(/\s+/);
@@ -288,24 +315,25 @@ export function parseStart(text: string): number {
 export const readProcessTable: ProcessTable = async () => {
   const uid = String(process.getuid?.() ?? "");
   const who = uid === "" ? ["-x"] : ["-U", uid];
-  const listing = await run("ps", [...who, "-ww", "-o", "pid=,ppid=,pgid=,stat=,lstart=,command="]);
-  const rows: ProcessRow[] = [];
-  for (const line of listing.out.split("\n")) {
-    const match = ROW_PATTERN.exec(line);
-    if (match === null) continue;
-    if (Number(match[1]) === listing.pid) continue;
-    // `Z` and its flags (`ZN`, `Z+`) are the zombie states.
-    if ((match[4] ?? "").startsWith("Z")) continue;
-    rows.push({
-      pid: Number(match[1]),
-      ppid: Number(match[2]),
-      pgid: Number(match[3]),
-      startSec: parseStart(match[5] ?? ""),
-      command: match[6] ?? "",
-      sessionLeader: (match[4] ?? "").includes("s"),
-    });
-  }
-  return rows;
+  // One `-o` per column. procps says a single `-o pid=X,comm=Y` varies by
+  // personality; separate `-o` options do not.
+  const listing = await run("ps", [
+    ...who,
+    "-ww",
+    "-o",
+    "pid=",
+    "-o",
+    "ppid=",
+    "-o",
+    "pgid=",
+    "-o",
+    "stat=",
+    "-o",
+    "lstart=",
+    "-o",
+    "command=",
+  ]);
+  return parseProcessTable(listing.out, listing.pid);
 };
 
 function identity(row: { readonly pid: number; readonly startSec: number }): string {

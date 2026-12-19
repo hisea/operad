@@ -2,7 +2,9 @@
  * Runs a claude or pi worker in a child process of its own. The child keeps
  * the worker's old line protocol; this side turns its lines into AgentEvents,
  * answers its questions and grants, forwards mid-run messages, and stops its
- * process group with SIGTERM, a grace period and SIGKILL.
+ * process group with SIGTERM, a grace period and SIGKILL. A descendant that
+ * left the group is named from the table read before the signal, then killed
+ * with the group.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -20,10 +22,11 @@ import {
   endStatus,
   killProcessGroup,
   killWindowsTree,
-  processTree,
   readProcessTable,
   realJobKernel,
   signalRows,
+  stopTargets,
+  type ProcessRow,
   startWindowsHarness,
   type JobKernel,
 } from "../../platform/index.ts";
@@ -280,6 +283,10 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
 
       let settled = false;
       let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      // Descendants read before any signal. A session leader the worker started
+      // is not in the worker's group; once the worker ends, its parent is init
+      // and a later table cannot find it.
+      let remembered: readonly ProcessRow[] = [];
       let failureMessage: string | undefined;
       let resolveRun: (code: number) => void = () => undefined;
       const runDone = new Promise<number>((resolve) => {
@@ -299,6 +306,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
             // Already gone.
           }
         } else if (pid !== undefined) {
+          signalRows(remembered, "SIGKILL");
           killProcessGroup(pid, "SIGKILL");
         }
         control?.destroy();
@@ -362,27 +370,46 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
 
       const onCancel = (): void => {
         write(`${JSON.stringify({ type: "stop" })}\n`);
-        if (!windows) killGroup("SIGTERM");
-        stopTimer = setTimeout(() => {
-          stopTimer = undefined;
-          if (settled) return;
-          if (windows) {
+        if (windows) {
+          stopTimer = setTimeout(() => {
+            stopTimer = undefined;
+            if (settled) return;
             killGroup("SIGKILL");
+          }, KILL_GRACE_MS);
+          return;
+        }
+        void (async () => {
+          let before: readonly ProcessRow[] = [];
+          if (pid !== undefined) {
+            try {
+              before = await readProcessTable();
+            } catch {
+              before = [];
+            }
+            remembered = stopTargets(before, before, pid);
+          }
+          if (settled) {
+            signalRows(remembered, "SIGKILL");
             return;
           }
-          void (async () => {
-            if (pid !== undefined) {
-              try {
-                const rows = await readProcessTable();
-                const tree = processTree(rows, pid).filter((row) => row.pid !== pid);
-                signalRows(tree, "SIGKILL");
-              } catch {
-                // Best effort before the group kill.
+          killGroup("SIGTERM");
+          stopTimer = setTimeout(() => {
+            stopTimer = undefined;
+            if (settled) return;
+            void (async () => {
+              let after: readonly ProcessRow[] = [];
+              if (pid !== undefined) {
+                try {
+                  after = await readProcessTable();
+                } catch {
+                  after = [];
+                }
+                signalRows(stopTargets(before, after, pid), "SIGKILL");
               }
-            }
-            killGroup("SIGKILL");
-          })();
-        }, KILL_GRACE_MS);
+              if (!settled) killGroup("SIGKILL");
+            })();
+          }, KILL_GRACE_MS);
+        })();
       };
       cancel.addEventListener("abort", onCancel, { once: true });
 
