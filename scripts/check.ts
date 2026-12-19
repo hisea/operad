@@ -519,8 +519,9 @@ export interface LeftoverProcess {
  * Reports the live processes that still carry this run's environment token.
  * A process that clears its environment is not found, and on macOS the system
  * withholds the environment of Apple's own binaries, so those are left out.
- * It only reports, never signals: each candidate's pid, start time and token
- * are read again just before it is reported, and dropped if any changed.
+ * It only reports, never signals: each candidate's token is read first and its
+ * start time after it, so a pid reused between those reads is dropped. The
+ * guard only reports, so a remaining window of that size is accepted.
  */
 export class RunProcessGuard {
   readonly runId: string;
@@ -533,10 +534,10 @@ export class RunProcessGuard {
     const found: LeftoverProcess[] = [];
     for (const row of rows) {
       if (!carriers.has(row.pid)) continue;
-      const fresh = (await readProcessTable()).find((one) => one.pid === row.pid);
-      if (fresh === undefined || fresh.startSec !== row.startSec) continue;
       const env = await envOfPid(row.pid);
       if (env === undefined || envValue(env, CHECK_RUN_ENV) !== this.runId) continue;
+      const fresh = (await readProcessTable()).find((one) => one.pid === row.pid);
+      if (fresh === undefined || fresh.startSec !== row.startSec) continue;
       const testFile = envValue(env, CHECK_TEST_FILE_ENV);
       found.push({ pid: fresh.pid, command: fresh.command, ...(testFile === undefined ? {} : { testFile }) });
     }
@@ -1022,7 +1023,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   const reportFolder = (problem: string): void => log(`check: ${problem}`);
   for (const planned of plan.commands) {
     const stop = (): void => { exitCode = 2; failedCommand = planned.command; };
-    if (folderGone(options.cwd, reportFolder)) { stop(); break; }
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     log(`check: $ ${planned.command}`);
     commandsRun.push(planned.command);
     let code: number;
@@ -1035,11 +1036,11 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
     } catch (error) {
-      if (!folderGone(options.cwd, reportFolder)) throw error;
+      if (workingFolderProblem(options.cwd) === undefined) throw error;
       stop();
       break;
     }
-    if (folderGone(options.cwd, reportFolder)) { stop(); break; }
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
     if (code !== 0) {
       exitCode = code;
       failedCommand = planned.command;

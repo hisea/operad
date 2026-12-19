@@ -779,6 +779,7 @@ describe("scripts/check.ts working folder", () => {
         .filter((line) => line.length > 0);
       expect(code).toBe(2);
       expect(lines).toHaveLength(1);
+      expect(lines.filter((line) => line.startsWith("check: the working folder "))).toHaveLength(1);
       expect(lines[0]).toStartWith("check: the working folder ");
       await waitForGone(pid);
     } finally {
@@ -836,6 +837,7 @@ describe("scripts/check.ts working folder", () => {
         .map((line) => line.trimEnd())
         .filter((line) => line.length > 0);
       expect(code).toBe(2);
+      expect(lines.filter((line) => line.startsWith("check: the working folder "))).toHaveLength(1);
       expect(lines.at(-1)).toBe(`check: the working folder does not exist: ${repo}`);
       expect(lines.join("\n")).not.toContain("check: failed: bun run lint (exit 7)");
       expect(lines.join("\n")).not.toContain("ENOENT");
