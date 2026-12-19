@@ -1,6 +1,6 @@
 /** The two settings tools: who is offered them, what they refuse, and that only the person's answer writes. */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
   openSettingsQuestions,
   type Chats,
 } from "../../src/index.ts";
+import { cleanupTempRoots } from "../support.ts";
 import { call, fixture, ok, post, refused, type Fixture } from "./support.ts";
 
 const ALPHA = {
@@ -22,6 +23,8 @@ const ALPHA = {
     check: { run: ["true"], queue: "checks" },
   },
 };
+
+afterAll(cleanupTempRoots);
 
 let open: Fixture | undefined;
 
