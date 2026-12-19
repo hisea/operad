@@ -468,6 +468,50 @@
           },
           "description": "Connected, a passed check mark, strings in code. Reads as text on sheet and fill."
         },
+        "lift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/color"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
+        },
+        "well": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/color"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
+        },
         "scrim": {
           "type": "object",
           "additionalProperties": false,
@@ -689,7 +733,7 @@
           "description": "macOS window control (zoom) in window mocks only; not an app color."
         }
       },
-      "description": "The 29 semantic colors."
+      "description": "The 31 semantic colors."
     },
     "font": {
       "type": "object",
@@ -806,7 +850,7 @@
               "type": "object"
             }
           },
-          "description": "The title of the open thing. One per view. Line height 1.3."
+          "description": "The title of the open thing. One per view."
         },
         "question": {
           "type": "object",
@@ -1253,7 +1297,7 @@
               "type": "object"
             }
           },
-          "description": "Rows in a well, options, notices, code blocks."
+          "description": "Menus, notices, code blocks."
         },
         "14": {
           "type": "object",
@@ -1297,7 +1341,7 @@
               "type": "object"
             }
           },
-          "description": "Blocks: a group in a well, the filter track, menus, dialogs."
+          "description": "Blocks: a well, a card, a notice, a popover, the person's messages."
         },
         "20": {
           "type": "object",
@@ -1319,7 +1363,29 @@
               "type": "object"
             }
           },
-          "description": "The sheet, the message field and the question card."
+          "description": "The sheet, the message field, the question card."
+        },
+        "pill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "$value"
+          ],
+          "properties": {
+            "$value": {
+              "$ref": "#/$defs/dimension"
+            },
+            "$type": {
+              "type": "string"
+            },
+            "$description": {
+              "type": "string"
+            },
+            "$extensions": {
+              "type": "object"
+            }
+          },
+          "description": "Buttons, the filter and its pills, the answer field."
         },
         "$type": {
           "const": "dimension"
@@ -1580,7 +1646,7 @@
               "type": "object"
             }
           },
-          "description": "A raised surface: secondary buttons, the selected pill or row in a well. Wears the lift shadow. Hosts ink, mid and weak text."
+          "description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
         },
         "well": {
           "type": "object",
@@ -1602,7 +1668,7 @@
               "type": "object"
             }
           },
-          "description": "The recess a group of task rows, the filter and the link pills sit in. Hosts the raised surface."
+          "description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
         }
       },
       "description": "The raised look's surfaces."
@@ -1640,7 +1706,7 @@
               "type": "object"
             }
           },
-          "description": "The shadow of a raised surface: on controls, the selected row and cards, nowhere else. CSS box-shadow layers."
+          "description": "The one soft shadow, with a hairline ring: on every lift surface and nowhere else. In the dark themes it is mostly a light top edge."
         },
         "pri": {
           "type": "object",
@@ -1662,7 +1728,7 @@
               "type": "object"
             }
           },
-          "description": "The highlight and shadow of the primary button. CSS box-shadow layers."
+          "description": "The highlight and shadow of the primary button and the send button."
         }
       },
       "description": "The raised look's shadows."

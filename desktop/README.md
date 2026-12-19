@@ -57,9 +57,9 @@ asked).
   the list alone, and a back button from the sheet. Packaging is a later task.
 - **Themes** (`src/logic/theme.ts`). A theme is a file in the W3C Design
   Tokens format (`$value`, `$type`, `$description`, aliases such as
-  `{color.now}`) checked by `theme.schema.json`: the 29 colors, the fonts
-  (`sans`, `read`, `mono`), the sizes, radii, spaces, the raised look's
-  surfaces (`lift`, `well`) and shadows (`lift`, `pri`) and the disabled
+  `{color.now}`) checked by `theme.schema.json`: the 31 colors (with the
+  raised look's surfaces `lift` and `well`), the fonts
+  (`sans`, `read`, `mono`), the sizes, radii, spaces, the shadows (`lift`, `pri`) and the disabled
   opacity, and no other names. The four built-in themes (`themes/`, light,
   dark, paper and paper-dark) are the design system's tokens. A person adds
   or overrides one with `<id>.tokens` in the `themes` folder beside
