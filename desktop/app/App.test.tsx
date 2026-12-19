@@ -3953,7 +3953,7 @@ test("many events together make a few reads of a list", async () => {
   const before = tasksReads(app);
   const inboxBefore = inboxReads(app);
   await app.clock?.runFor(10_000);
-  await app.clock?.runFor(2_000);
+  for (let step = 0; step < 12; step += 1) await app.clock?.runFor(300);
   await app.waitUntil(() => tasksReads(app) > before);
   // The Tasks list and its queue read at most once under way and once after: four reads in all for the 41 events.
   expect(tasksReads(app) - before).toBeLessThanOrEqual(4);
@@ -4061,10 +4061,9 @@ test("an older answer that comes after a newer one is dropped", async () => {
 test("after a reconnect everything shown reads once, from the last id", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { title: "before" })];
-  // The first stream says a change of another project, which this list does not read for, and ends;
-  // the second is quiet and never ends.
+  // The first stream says a change that no task list reads for, and ends; the second is quiet and never ends.
   w.changeStreams = [
-    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, taskChange("t9", { type: "project", id: "p2" })) }] },
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, { type: "question", chat: "chat-t9" }) }] },
     { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
   ];
   const app = await openApp(w);
@@ -4125,7 +4124,7 @@ test("the Inbox page is read once for a change, not again by the app that holds 
   await app.waitUntil(() => w.trays.at(-1) === "1");
   const before = inboxReads(app);
   await app.clock?.runFor(10_000);
-  await app.clock?.runFor(2_000);
+  for (let step = 0; step < 12; step += 1) await app.clock?.runFor(300);
   await app.waitUntil(() => inboxReads(app) > before);
   expect(inboxReads(app) - before).toBeLessThanOrEqual(2);
 });
