@@ -29,3 +29,14 @@ export {
   type TerminalProcess,
   type TerminalsOptions,
 } from "./terminals.ts";
+export { toolsOffered } from "./offered.ts";
+export {
+  APPLY_CHOICE,
+  DECLINE_CHOICE,
+  openSettingsQuestions,
+  offersSettingsTools,
+  SETTINGS_TOOLS,
+  settingsQuestionText,
+  type SettingsQuestions,
+  type SettingsQuestionsOptions,
+} from "./settings-tools.ts";

@@ -9,6 +9,7 @@ import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents
 import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
+  openSettingsQuestions,
   readListenSettings,
   readTailnetSettings,
   startMcpServer,
@@ -330,6 +331,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }),
     );
     undo.push(() => runner.stop());
+    time("settings changes", () =>
+      openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log }).recover(),
+    );
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
       "terminals",
