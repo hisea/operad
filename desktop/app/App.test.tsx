@@ -4061,9 +4061,10 @@ test("an older answer that comes after a newer one is dropped", async () => {
 test("after a reconnect everything shown reads once, from the last id", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { title: "before" })];
-  // The first stream says one change and then ends; the second is quiet and never ends.
+  // The first stream says a change of another project, which this list does not read for, and ends;
+  // the second is quiet and never ends.
   w.changeStreams = [
-    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, taskChange("t1")) }] },
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, taskChange("t9", { type: "project", id: "p2" })) }] },
     { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
   ];
   const app = await openApp(w);
@@ -4083,12 +4084,12 @@ test("after a reconnect everything shown reads once, from the last id", async ()
 test("the menu bar reads when the stream says so, and every 30 seconds only while the stream is away", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending") }];
-  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") })];
+  w.changeStreams = [changesAt({ after: 40_000, event: taskChange("t2") })];
   const app = await openApp(w);
   await app.waitUntil(() => w.trays.at(-1) === "1");
   // The stream is live: the 30 second read does not happen.
   w.inbox = [...w.inbox, { kind: "task", task: task("t2", "pending") }];
-  await app.clock?.runFor(9_000);
+  await app.clock?.runFor(39_000);
   expect(w.trays.at(-1)).toBe("1");
   // The event is what reads it.
   await app.clock?.runFor(1_000);
@@ -4112,4 +4113,19 @@ test("a task's opened confirmation stays when its own row changes in the backgro
   await app.waitFor("text:first, renamed");
   expect(app.shows(`text:${line}`)).toBe(true);
   expect(app.shows("id:confirm:t1")).toBe(true);
+});
+
+test("the Inbox page is read once for a change, not again by the app that holds the inbox", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "only" }) }];
+  const burst = Array.from({ length: 40 }, () => ({ after: 0, event: taskChange("t1") }));
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, ...burst)];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  const before = inboxReads(app);
+  await app.clock?.runFor(10_000);
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => inboxReads(app) > before);
+  expect(inboxReads(app) - before).toBeLessThanOrEqual(2);
 });
