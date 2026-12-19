@@ -695,10 +695,13 @@ test("starts a terminal in a project with a command, and closes a running one on
   const app = await openApp(w);
   await app.press("id:nav:terminal");
   await app.waitFor("text:Nothing here");
+  // The form is a popover: New terminal opens it, its Command choice shows the field, its own New terminal starts.
+  await app.press("id:new-terminal");
   await app.waitFor("id:where:p1");
   await app.press("id:where:p1");
+  await app.press("id:mode:command");
   await app.type("id:command", " bun test ");
-  await app.press("id:new-terminal");
+  await app.press("id:start-terminal");
   await app.waitFor("text:bun test · p1");
   expect((w.sent.get("start") ?? []).map((body) => JSON.parse(body) as unknown)).toEqual([{ cols: 80, rows: 24, project: "p1", command: "bun test" }]);
   w.terminals = [];
@@ -2696,4 +2699,107 @@ test("an opened task's Checks row shows the time from its own detail", async () 
   await app.waitFor("id:open:t1");
   await app.press("id:open:t1");
   await app.waitFor("id:meta-checks >> text:48s");
+});
+
+// 261219-drtm part 2: the New terminal popover.
+const bodiesOf = (w: World, key: string): unknown[] => (w.sent.get(key) ?? []).map((body) => JSON.parse(body) as unknown);
+
+test("New terminal opens a popover with Login shell and Command, the projects, Home folder, Cancel and New terminal; nothing of it is on the page before", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Nothing here");
+  expect(app.shows("id:new-terminal-popover")).toBe(false);
+  expect(app.shows("id:command")).toBe(false);
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  for (const word of ["Login shell", "Command", "Alpha", "Home folder", "Cancel", "New terminal"]) expect(app.shows(`id:new-terminal-popover >> text:${word}`)).toBe(true);
+  expect(app.layout("id:new-terminal-popover")?.width).toBe(288 - 20);
+  // The Command field shows with the Command choice only.
+  expect(app.shows("id:command")).toBe(false);
+  await app.press("id:mode:command");
+  await app.waitFor("id:command");
+});
+
+test("each choice of the popover reaches the server: a login shell at home, a login shell in a project, a command in a project, a command at home", async () => {
+  const w = running();
+  w.streams.set("x2", { body: "", open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:Nothing here");
+  const run = async (steps: () => Promise<void>): Promise<void> => {
+    await app.press("id:new-terminal");
+    await app.waitFor("id:new-terminal-popover");
+    await steps();
+    await app.press("id:start-terminal");
+    await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  };
+  await run(async () => undefined);
+  await run(async () => app.press("id:where:p1"));
+  await run(async () => {
+    await app.press("id:where:p1");
+    await app.press("id:mode:command");
+    await app.type("id:command", "bun test");
+  });
+  await run(async () => {
+    await app.press("id:where:home");
+    await app.press("id:mode:command");
+    await app.type("id:command", "ls");
+  });
+  expect(bodiesOf(w, "start")).toEqual([
+    { cols: 80, rows: 24 },
+    { cols: 80, rows: 24, project: "p1" },
+    { cols: 80, rows: 24, project: "p1", command: "bun test" },
+    { cols: 80, rows: 24, command: "ls" },
+  ]);
+});
+
+test("a command typed and then left by choosing Login shell is not sent; Return in the command field starts", async () => {
+  const w = running();
+  w.streams.set("x2", { body: "", open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.press("id:new-terminal");
+  await app.press("id:mode:command");
+  await app.type("id:command", "rm -rf x");
+  await app.press("id:mode:shell");
+  await app.press("id:start-terminal");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  expect(bodiesOf(w, "start")).toEqual([{ cols: 80, rows: 24 }]);
+  w.terminals = [];
+  await app.press("id:new-terminal");
+  await app.press("id:mode:command");
+  await app.type("id:command", "top");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  expect(bodiesOf(w, "start").at(-1)).toEqual({ cols: 80, rows: 24, command: "top" });
+});
+
+test("Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button", async () => {
+  const w = running();
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: sse({ type: "output", data: "hi" }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:tab:x1");
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  // The focus is on the popover's first control: Tab moves to Command, Return chooses it.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:command");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  // The focus is back on the button: Return opens the popover again.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover");
+  await app.press("id:tab:x1");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  await app.press("id:new-terminal");
+  await app.waitFor("id:new-terminal-popover");
+  await app.press("id:cancel-terminal");
+  await app.waitFor("id:new-terminal-popover", { state: "gone" });
+  await app.keyboard.press("enter");
+  await app.waitFor("id:new-terminal-popover");
+  expect(w.sent.get("start")).toBeUndefined();
 });

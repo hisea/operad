@@ -1851,3 +1851,6 @@ merge.
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
 | 261219-drtm-M1 | desktop/src/logic/steps.ts | took the first check link instead of the latest finished one | checkDuration is the latest finished check link's length, and nothing when the detail cannot say |
+| 261219-drtm-M2 | desktop/app/terminal.tsx | sent the typed command although Login shell was chosen | a command typed and then left by choosing Login shell is not sent; Return in the command field starts |
+| 261219-drtm-M3 | desktop/app/terminal.tsx | did not give the focus back to the New terminal button when the popover closed | Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button |
+| 261219-drtm-M4 | desktop/app/terminal.tsx | did not move the focus into the popover when it opened | Escape, a click outside and Cancel close the popover without starting; focus goes into it and back to the button |
