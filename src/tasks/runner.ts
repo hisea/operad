@@ -472,7 +472,7 @@ class TaskRunner implements Runner {
         ? {}
         : { maxCheckFailures: options.maxCheckFailures }),
     }));
-    time("projects", () => {
+    time("project checks and merges", () => {
       for (const { project, settings: projectSettings } of initial) {
         const served = this.openServedProject(project, projectSettings);
         this.byId.set(project.id, served);
@@ -482,7 +482,7 @@ class TaskRunner implements Runner {
     time("bot settings", () => {
       for (const bot of this.botsList()) this.applyBotSettings(bot);
     });
-    time("stop markers", () => {
+    time("stopped tasks", () => {
       this.clearTerminalStopMarkers();
     });
     this.chats = time("reading chats", () => openChats({
@@ -495,7 +495,7 @@ class TaskRunner implements Runner {
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     }));
     // A place can free after the last task fact, and a queued task may wait for it.
-    const watches = time("watching settings", () => {
+    const watches = time("settings changes", () => {
       const unwatchPlaces = limiter.onRelease(() => this.schedule());
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;

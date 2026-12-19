@@ -1589,3 +1589,4 @@ merge.
 | 261218-376f-M1 | desktop/app/pages.tsx | kept QuestionCard text and pick in local signals instead of the page drafts map | App.test.tsx › a docked question keeps its typed answer and pick across live events, then sends what was typed |
 | 261218-u86e-M1 | src/platform/process-tree.ts | ignored the table read before the signal, so a session leader reparented to init was not a stop target | the process table > a session leader reparented to init is still a stop target if the table before the signal named it |
 | 261218-ghy7-M1 | src/cli/start-time.ts | named a start step only when it took more than 1000000 ms | start lines > a slow start step is named and a fast one is not |
+| 261218-x4ge-M1 | src/cli/serve.ts | named the network step with its internal module name | start lines > start lines use words a person sees, not internal module or file names |

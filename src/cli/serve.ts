@@ -236,11 +236,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
   try {
     await acquired.promise;
   } catch (error) {
-    noteStartStep(log, "lock", now() - lockStarted);
+    noteStartStep(log, "server start", now() - lockStarted);
     reportTotal();
     throw error;
   }
-  noteStartStep(log, "lock", now() - lockStarted);
+  noteStartStep(log, "server start", now() - lockStarted);
 
   const undo: (() => void | Promise<void>)[] = [];
   const unwind = async (): Promise<void> => {
@@ -259,7 +259,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
   };
 
   try {
-    const read = await time("settings files", async () => {
+    const read = await time("settings", async () => {
       const agents = await readAgentsSettings(home);
       if (!agents.ok) throw new Error(agents.message);
       const projects = await readHomeProjects(home);
@@ -285,11 +285,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         }
       }
     };
-    time("briefs", () => {
+    time("project briefs", () => {
       ensureBriefs(projects.projects.map((project) => project.path));
     });
 
-    const store = time("store", () => openStore({ path: storePath(home) }));
+    const store = time("chats and tasks", () => openStore({ path: storePath(home) }));
     undo.push(() => store.close());
     const bots = time("bots", () => {
       const opened = openBots({
@@ -311,10 +311,10 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
     const adaptersFor = (names: readonly string[], settings: typeof agents.settings) =>
       makeHomeAdapters(names, settings, home);
-    const adapters = time("agents", () =>
+    const adapters = time("agent settings", () =>
       adaptersFor(defaultAgentNames(agents.settings), agents.settings),
     );
-    const runner = time("tasks", () =>
+    const runner = time("tasks, chats and bots", () =>
       openRunner({
         store,
         adapters,
@@ -330,7 +330,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }),
     );
     undo.push(() => runner.stop());
-    undo.push(time("timers", () => tickTimer(options.clock, () => runner.tick())));
+    undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
       "terminals",
       () =>
@@ -390,7 +390,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
     const injected = options.tailnet;
-    const tailnet = await time("tailnet", () =>
+    const tailnet = await time("network", () =>
       startTailnet({
         home,
         store,
@@ -410,7 +410,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }),
     );
     undo.push(() => tailnet.stop());
-    time("run file", () => {
+    time("server address", () => {
       const run: RunFile = { pid: process.pid, port, url: mcp.url };
       writeJsonAtomicSync(runFilePath(home), run);
     });

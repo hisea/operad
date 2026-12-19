@@ -43,7 +43,7 @@ describe("start lines", () => {
     timeStartStep(
       () => now,
       log,
-      "store",
+      "settings",
       () => {
         now += SLOW_START_MS;
       },
@@ -71,8 +71,37 @@ describe("start lines", () => {
     const starts = lines.filter((line) => line.startsWith("start: "));
     expect(starts).toContain("start: listen 0.2 s");
     expect(starts.some((line) => line.startsWith("start: Telegram"))).toBe(false);
-    expect(starts.some((line) => line.startsWith("start: store"))).toBe(false);
+    expect(starts.some((line) => line.startsWith("start: chats and tasks"))).toBe(false);
     expect(starts).toContain("start: total 0.2 s");
     expect(serve.url.startsWith("http://127.0.0.1:")).toBe(true);
+  });
+
+  test("start lines use words a person sees, not internal module or file names", async () => {
+    const home = await tempRoot();
+    let now = 0;
+    const lines: string[] = [];
+    const serve = await startServe({
+      home,
+      port: 0,
+      clock: () => {
+        now += 200;
+        return now;
+      },
+      log: (line) => {
+        lines.push(line);
+      },
+      listen: listening(() => undefined),
+    });
+    running.push(serve);
+    const starts = lines.filter((line) => line.startsWith("start: "));
+    for (const internal of ["store", "agents", "projects", "stop markers", "watching settings", "run file", "tailnet"]) {
+      expect(starts.some((line) => line.includes(internal))).toBe(false);
+    }
+    expect(starts.some((line) => line.startsWith("start: settings "))).toBe(true);
+    expect(starts.some((line) => line.startsWith("start: project briefs "))).toBe(true);
+    expect(starts.some((line) => line.startsWith("start: agent settings "))).toBe(true);
+    expect(starts.some((line) => line.startsWith("start: network "))).toBe(true);
+    expect(starts.some((line) => line.startsWith("start: server address "))).toBe(true);
+    expect(starts.some((line) => line.startsWith("start: total "))).toBe(true);
   });
 });
