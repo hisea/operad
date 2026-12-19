@@ -1934,3 +1934,23 @@ merge.
 | 261219-drtm-M20 | desktop/app/App.tsx | the Settings entry of the sidebar opened another page | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
 | 261219-drtm-M21 | desktop/app/settings.tsx | made the settings column 720 wide instead of 680 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
 | 261219-drtm-M22 | desktop/app/settings.tsx | made the list of sections 220 wide instead of 200 | Settings is the last page of the sidebar, open and closed, and opens the page with its bar, its list and the 680px column |
+| 261219-fbvj-M1 | desktop/app/ui.tsx | gave the row's middle line no height of its own, so an empty one collapsed | every row beside the sheet is 88 high whatever it holds, with the steps on one line |
+| 261219-fbvj-M2 | desktop/app/ui.tsx | let the row's text run to two lines | every row beside the sheet is 88 high whatever it holds, with the steps on one line |
+| 261219-fbvj-M3 | desktop/app/pages.tsx | put a project's queued task's waiting-for note beside the steps again | a project's tasks use the same row: 88 high, the waiting-for note on the middle line |
+| 261219-fbvj-M4 | desktop/app/pages.tsx | left an Inbox queued task's waiting-for note off the middle line | a row that has only a waiting-for note shows it on the middle line, not beside the steps |
+| 261219-fbvj-M5 | desktop/src/logic/listwidth.ts | made the widest list 520 instead of 420 | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys; the saved width comes back |
+| 261219-fbvj-M6 | desktop/src/logic/listwidth.ts | made an arrow key move the edge by 8 instead of 16 | a double click on the edge, and Return, put the list back to 316; the arrows move it by 16 |
+| 261219-fbvj-M7 | desktop/src/logic/listwidth.ts | let the list take the room the sheet needs for its buttons | the list's limits > a wide window allows 420 and a narrow one less, never under 260; a smaller window gives the list less than 420 so the sheet keeps room for its buttons |
+| 261219-fbvj-M8 | desktop/src/logic/listwidth.ts | wrote the width without the file's other keys | the saved width > writing keeps every other key; the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M9 | desktop/src/logic/listwidth.ts | kept a saved width that was out of range as it was | the saved width > a value out of range is brought into range |
+| 261219-fbvj-M10 | desktop/app/listedge.tsx | wrote the width at every move of the drag, not once at its end | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M11 | desktop/app/listedge.tsx | took a single press for a double click | a double click puts it back and a press does not move it |
+| 261219-fbvj-M12 | desktop/app/pages.tsx | drew the edge in a narrow window too | in a narrow window there is no edge, and the saved width stays as it is |
+| 261219-fbvj-M13 | desktop/app/listedge.tsx | kept the 3px line of now when no drag was on | the edge shows 3px of now only while it is dragged |
+| 261219-fbvj-M14 | desktop/app/listedge.tsx | did not end the drag when the pointer was released | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |
+| 261219-fbvj-M15 | desktop/app/App.tsx | did not read the saved width when the app started | the saved width comes back: one for every page with a list, a missing or broken value is 316 and an out-of-range one is brought into range |
+| 261219-fbvj-M16 | desktop/app/listedge.tsx | gave the edge the role of a button, not an adjustable one | the keys, the role and the value |
+| 261219-fbvj-M17 | desktop/app/listedge.tsx | gave the edge no keys when it took the focus | the keys, the role and the value |
+| 261219-fbvj-M18 | desktop/app/listedge.tsx | did not say the width as the edge's value | the keys, the role and the value |
+| 261219-fbvj-M19 | desktop/app/listedge.tsx | ignored the pointer's movement while it was dragged | a drag moves the edge, goes on outside the 8px, and is kept once at its end |
+| 261219-fbvj-M20 | desktop/app/pages.tsx | read the saved width where the list and the sheet are drawn, so a drag drew them again | the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys |

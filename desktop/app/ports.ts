@@ -11,6 +11,7 @@ import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { Choice } from "../src/logic/host";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
+import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import {
   askedOf,
   choiceOf,
@@ -130,6 +131,16 @@ export async function readSidebarClosed(): Promise<boolean> {
 /** Persists the sidebar choice in `desktop.json`, keeping every other key. */
 export async function writeSidebarClosed(closed: boolean): Promise<void> {
   await updateSettings((current) => withSidebarClosed(current, closed));
+}
+
+/** The list width saved in `desktop.json`: 316 when missing or broken, brought into range when out of it. */
+export async function readListWidth(): Promise<number> {
+  return listWidthOf(await readSettings());
+}
+
+/** Persists the list width in `desktop.json`, keeping every other key. */
+export async function writeListWidth(width: number): Promise<void> {
+  await updateSettings((current) => withListWidth(current, width));
 }
 
 /** Persists a theme choice in `desktop.json`, keeping every other key. */
