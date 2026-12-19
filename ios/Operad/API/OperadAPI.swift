@@ -201,6 +201,57 @@ public struct Review: Codable, Sendable, Equatable {
     }
 }
 
+/// One link of the chain fixed when the task opened: who does it, its queue or brief or
+/// commands, and its flags.
+public struct ChainLink: Codable, Sendable, Equatable {
+    public var kind: String
+    /// agent, exec or person.
+    public var doer: String
+    public var queue: String?
+    public var brief: String?
+    public var commands: [String]?
+    public var changes: Bool
+    public var reviews: Bool
+    /// The server commits the agent's changes when this is server.
+    public var commit: String?
+
+    public init(kind: String, doer: String, queue: String? = nil, brief: String? = nil, commands: [String]? = nil, changes: Bool, reviews: Bool, commit: String? = nil) {
+        self.kind = kind
+        self.doer = doer
+        self.queue = queue
+        self.brief = brief
+        self.commands = commands
+        self.changes = changes
+        self.reviews = reviews
+        self.commit = commit
+    }
+}
+
+/// One link a task ran or runs: its number, kind, state, start and end times, commit and, for
+/// a review, its review task.
+public struct TaskLink: Codable, Sendable, Equatable {
+    public var number: Int
+    public var kind: String
+    public var state: String
+    public var startedAt: Int
+    public var endedAt: Int?
+    public var commit: String?
+    /// The id of the review task this review link belongs to.
+    public var reviewTaskId: String?
+    public var reenteredAt: [Int]?
+
+    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, reenteredAt: [Int]? = nil) {
+        self.number = number
+        self.kind = kind
+        self.state = state
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.commit = commit
+        self.reviewTaskId = reviewTaskId
+        self.reenteredAt = reenteredAt
+    }
+}
+
 public struct TaskDetail: Codable, Sendable, Equatable {
     public var id: String
     public var title: String?
@@ -222,12 +273,16 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     /// The project's brief file added to the first message for the agent, relative to the
     /// project.
     public var brief: String?
+    /// The chain fixed when a project task was opened.
+    public var chain: [ChainLink]?
+    /// The links the task has run, in the order they were opened.
+    public var links: [TaskLink]?
     public var reports: [Report]
     public var result: String?
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], brief: String? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], brief: String? = nil, chain: [ChainLink]? = nil, links: [TaskLink]? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -245,6 +300,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.openerMayAccept = openerMayAccept
         self.instructions = instructions
         self.brief = brief
+        self.chain = chain
+        self.links = links
         self.reports = reports
         self.result = result
         self.check = check
@@ -1170,7 +1227,7 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/projects/\(Self.segment(project))", query: [], body: Optional<NoBody>.none)
     }
 
-    /// One task with its rules, reports, check and result.
+    /// One task with its rules, chain, links, reports, check and result.
     public func readTask(task: String) async throws -> TaskDetail {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))", query: [], body: Optional<NoBody>.none)
     }

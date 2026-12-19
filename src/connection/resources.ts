@@ -19,6 +19,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
+import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { tailnetLoginItem } from "./tailnet/index.ts";
 import {
@@ -468,6 +469,8 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const review = reviewView(tasks, task);
   return {
     ...taskSummary(tasks, task),
+    ...optional("chain", taskChainView(task)),
+    ...optional("links", taskLinksView(task)),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
     doneBy: task.rules.doneBy,

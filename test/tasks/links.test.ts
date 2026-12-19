@@ -676,3 +676,135 @@ describe("a killed server and the links it stored", () => {
     }
   });
 });
+
+describe("the chain and links a reader sees", () => {
+  test("read_task carries the chain and links, including a review link's review task id", async () => {
+    const f = await fixture({
+      alpha: {
+        checks: ["true"],
+        queues: { default: { agents: ["fake"], places: 2 } },
+        review: { queue: "default", rounds: 2 },
+      },
+    });
+    try {
+      const opened = await ok(f, "open_task", {
+        project: "alpha",
+        title: "one",
+        text: "do one",
+      });
+      const id = String(opened.task);
+      f.alpha.tasks.finishWork(id, { commit: "c1" });
+      f.alpha.tasks.checkPassed(id);
+      const review = f.alpha.tasks.open({
+        owner: { type: "project", id: "alpha" },
+        opener: { type: "chat", id: "project-alpha" },
+        message: "review it",
+        review: { of: id, commit: "c1" },
+        reviewAutomatic: true,
+        rules: { queue: "default", checks: [], doneBy: "checks", openerAuthorised: false },
+      });
+      f.alpha.tasks.reviewStarted(id, review.id);
+      const read = await ok(f, "read_task", { task: id });
+      expect(read.chain).toEqual([
+        {
+          kind: "code",
+          doer: "agent",
+          queue: "default",
+          brief: "work.md",
+          changes: true,
+          reviews: false,
+        },
+        {
+          kind: "check",
+          doer: "exec",
+          commands: ["true"],
+          changes: false,
+          reviews: false,
+        },
+        {
+          kind: "review",
+          doer: "agent",
+          queue: "default",
+          brief: "review.md",
+          changes: false,
+          reviews: true,
+        },
+      ]);
+      expect(read.links).toEqual([
+        {
+          number: 1,
+          kind: "code",
+          state: "passed",
+          startedAt: expect.any(Number),
+          endedAt: expect.any(Number),
+          commit: "c1",
+        },
+        {
+          number: 2,
+          kind: "check",
+          state: "passed",
+          startedAt: expect.any(Number),
+          endedAt: expect.any(Number),
+        },
+        {
+          number: 3,
+          kind: "review",
+          state: "open",
+          startedAt: expect.any(Number),
+          commit: "c1",
+          reviewTaskId: review.id,
+        },
+      ]);
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test("the HTTP task detail carries chain and links, while list_tasks stays a summary", async () => {
+    const h = await httpFixture();
+    try {
+      const opened = await h.api.openTask("alpha", { title: "one", text: "do one" });
+      expect(opened).not.toHaveProperty("chain");
+      expect(opened).not.toHaveProperty("links");
+      const listed = (await h.api.listTasks()).tasks[0];
+      expect(listed).not.toHaveProperty("chain");
+      expect(listed).not.toHaveProperty("links");
+      h.alpha.tasks.finishWork(opened.id, { commit: "c1" });
+      h.alpha.tasks.checkPassed(opened.id);
+      const review = h.alpha.tasks.open({
+        owner: { type: "project", id: "alpha" },
+        opener: { type: "chat", id: "project-alpha" },
+        message: "review it",
+        review: { of: opened.id, commit: "c1" },
+        reviewAutomatic: true,
+        rules: { queue: "default", checks: [], doneBy: "checks", openerAuthorised: false },
+      });
+      h.alpha.tasks.reviewStarted(opened.id, review.id);
+      const detail = await h.api.readTask(opened.id);
+      expect(detail.chain?.map((link) => link.kind)).toEqual(["code", "check"]);
+      expect(detail.chain?.[0]).toMatchObject({
+        doer: "agent",
+        queue: "default",
+        brief: "work.md",
+        changes: true,
+        reviews: false,
+      });
+      expect(detail.links?.[0]).toMatchObject({
+        number: 1,
+        kind: "code",
+        state: "passed",
+        commit: "c1",
+      });
+      expect(detail.links?.[1]).toMatchObject({ number: 2, kind: "check", state: "passed" });
+      expect(detail.links?.[2]).toMatchObject({
+        number: 3,
+        kind: "review",
+        state: "open",
+        commit: "c1",
+        reviewTaskId: review.id,
+      });
+    } finally {
+      await h.stop();
+    }
+  });
+});

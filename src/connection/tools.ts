@@ -21,6 +21,7 @@ import type { Store } from "../store/index.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
+import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
 import type { SessionGrant } from "./tokens.ts";
 
@@ -272,6 +273,8 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const review = reviewView(project.projects.tasks, task);
   return {
     ...summaryOf(project, task),
+    ...(taskChainView(task) === undefined ? {} : { chain: taskChainView(task) }),
+    ...(taskLinksView(task) === undefined ? {} : { links: taskLinksView(task) }),
     opened_by_you: isOpener(context, task),
     rules: {
       after: task.rules.after,

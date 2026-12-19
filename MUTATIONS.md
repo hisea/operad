@@ -1602,3 +1602,7 @@ merge.
 | 261218-fk3v-M12 | src/tasks/tasks.ts | a person's reply during a check did not end the check link and enter the code link again | links record what each step ran > a person's reply during a check returns to the same code link |
 | 261218-fk3v-M13 | src/tasks/link-check.ts | ignored two open links on one task | the link check > accepts a good record and names what is broken in a broken one |
 | 261218-fk3v-M14 | src/cli/doctor.ts | did not run the link check on open tasks | the link check > doctor reports an open task whose links are broken |
+| 261218-fk3v-M15 | src/connection/tools.ts | left links out of read_task | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-fk3v-M16 | src/connection/resources.ts | left chain and links out of the HTTP task detail | the chain and links a reader sees > the HTTP task detail carries chain and links, while list_tasks stays a summary |
+| 261218-fk3v-M17 | src/tasks/view.ts | showed a review link without its review task id | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-fk3v-M18 | src/tasks/view.ts | left commands out of the chain a reader sees | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |

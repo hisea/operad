@@ -103,6 +103,39 @@ export interface Review {
   readonly findings?: readonly Finding[];
 }
 
+/**
+ * One link of the chain fixed when the task opened: who does it, its queue or brief or
+ * commands, and its flags.
+ */
+export interface ChainLink {
+  readonly kind: string;
+  /** agent, exec or person. */
+  readonly doer: string;
+  readonly queue?: string;
+  readonly brief?: string;
+  readonly commands?: readonly string[];
+  readonly changes: boolean;
+  readonly reviews: boolean;
+  /** The server commits the agent's changes when this is server. */
+  readonly commit?: string;
+}
+
+/**
+ * One link a task ran or runs: its number, kind, state, start and end times, commit and, for
+ * a review, its review task.
+ */
+export interface TaskLink {
+  readonly number: number;
+  readonly kind: string;
+  readonly state: string;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  readonly commit?: string;
+  /** The id of the review task this review link belongs to. */
+  readonly reviewTaskId?: string;
+  readonly reenteredAt?: readonly number[];
+}
+
 export interface TaskDetail {
   readonly id: string;
   readonly title?: string;
@@ -126,6 +159,10 @@ export interface TaskDetail {
    * project.
    */
   readonly brief?: string;
+  /** The chain fixed when a project task was opened. */
+  readonly chain?: readonly ChainLink[];
+  /** The links the task has run, in the order they were opened. */
+  readonly links?: readonly TaskLink[];
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;
@@ -633,7 +670,7 @@ export interface OperadClient {
   readInbox(signal?: AbortSignal): Promise<Inbox>;
   /** One project. */
   readProject(project: string, signal?: AbortSignal): Promise<Project>;
-  /** One task with its rules, reports, check and result. */
+  /** One task with its rules, chain, links, reports, check and result. */
   readTask(task: string, signal?: AbortSignal): Promise<TaskDetail>;
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;

@@ -9,6 +9,7 @@ export * from "./rules.ts";
 export * from "./chain.ts";
 export * from "./links.ts";
 export * from "./link-check.ts";
+export * from "./view.ts";
 export * from "./tasks.ts";
 export * from "./project-settings.ts";
 export * from "./findings.ts";
