@@ -1195,6 +1195,42 @@ describe("review regressions", () => {
     }
   });
 
+  test("starting chats with many conversations reads open questions without a store watch for each", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    let watches = 0;
+    const store = openStore({
+      path,
+      watch: () => {
+        watches += 1;
+        return () => undefined;
+      },
+    });
+    try {
+      const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      const opened = [];
+      for (let index = 0; index < 12; index += 1) {
+        opened.push(chats.open({ agent: "fake", folder: "/work" }));
+      }
+      const target = opened[0];
+      if (target === undefined) throw new Error("no chat was opened");
+      store.append([
+        {
+          kind: "chat.question",
+          payload: { id: "q-many", prompt: "Still there?" },
+          cause: "test",
+          object: { type: "chat", id: target.id },
+        },
+      ]);
+      watches = 0;
+      const restarted = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      expect(watches).toBe(0);
+      expect((await restarted.pending(target.id)).map((question) => question.id)).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
   test("a question left open by a crash is closed on restart", async () => {
     const f = await setup();
     let stream: ChatEventStream | undefined;

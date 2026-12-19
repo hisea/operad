@@ -275,7 +275,7 @@ class SqliteStore implements Store {
       throw new InvalidPayloadError("watch error callback must be a function");
     }
     this.assertOpen();
-    this.ensureFollow();
+    if (options.follow !== false) this.ensureFollow();
     const latest = this.maxSeq();
     const start = options.after ?? latest;
     const entry: WatchEntry = {
