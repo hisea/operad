@@ -394,7 +394,8 @@ test("a change through the tailnet is refused while reading is allowed, and a fo
     body: JSON.stringify({ enabled: false }),
   });
   expect(refused.status).toBe(403);
-  expect(await refused.json()).toEqual({ message: TAILNET_CHANGE_REFUSAL });
+  expect(await refused.json()).toEqual({ message: "the tailnet node is not running" });
+  expect(TAILNET_CHANGE_REFUSAL).toBe("the tailnet node is not running");
   expect(tailnetFile(w).enabled).toBe(true);
   expect(binding.node.closeCount).toBe(0);
 
