@@ -16,7 +16,8 @@ export interface Swatch {
   readonly name: string;
   readonly sheet: string;
   readonly ink: string;
-  readonly now: string;
+  /** The accent bar: the theme's `step` colour, as the boards draw it. */
+  readonly step: string;
 }
 
 /**
@@ -29,7 +30,7 @@ export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly
   return [...themes.values()].map((theme) => {
     const name = taken.has(theme.name) ? theme.id : theme.name;
     taken.add(name);
-    return { id: theme.id, name, sheet: hexOf(theme.color.sheet), ink: hexOf(theme.color.ink), now: hexOf(theme.color.now) };
+    return { id: theme.id, name, sheet: hexOf(theme.color.sheet), ink: hexOf(theme.color.ink), step: hexOf(theme.color.step) };
   });
 }
 

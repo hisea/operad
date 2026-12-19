@@ -136,6 +136,20 @@ export interface TaskLink {
   readonly reenteredAt?: readonly number[];
 }
 
+/**
+ * One of a task's instructions as a chat message: the text as the chat holds it (the first
+ * with its brief), the text the server added, who sent it and when. A session's secret is
+ * never in it.
+ */
+export interface InstructionMessage {
+  readonly from: MessageFrom;
+  readonly text: string;
+  /** Text the server added to the message for the agent, kept apart from its own text. */
+  readonly added?: string;
+  readonly sender?: Sender;
+  readonly time: number;
+}
+
 export interface TaskDetail {
   readonly id: string;
   readonly title?: string;
@@ -154,6 +168,11 @@ export interface TaskDetail {
   readonly openerMayAccept: boolean;
   /** The task's messages that say what to do, the first as its opener wrote it. */
   readonly instructions: readonly string[];
+  /**
+   * The same messages as the chat will show them once the task starts, one for each of
+   * instructions in the same order: who sent each and when. Absent from older servers.
+   */
+  readonly instructionMessages?: readonly InstructionMessage[];
   /**
    * The project's brief file added to the first message for the agent, relative to the
    * project.
