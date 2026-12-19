@@ -1,9 +1,18 @@
 /** Person links of a chain: it waits for the person, holding no place, with real git. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chainWorld, commits, findsNothing, says, type ChainProjectOptions } from "../fixtures/chain-world.ts";
-import { git } from "../fixtures/runner-world.ts";
-import { cleanupTempRoots } from "../support.ts";
+import { join } from "node:path";
+import {
+  chainWorld,
+  commits,
+  findsNothing,
+  makeChainProject,
+  openChainWorld,
+  says,
+  type ChainProjectOptions,
+} from "../fixtures/chain-world.ts";
+import { commitFile, git } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -192,6 +201,71 @@ describe("a chain at a person link", () => {
       expect(w.task(task.id).state).toBe("closed");
       expect(w.links(task.id)).toEqual(["1 code passed", "2 look stoppedByPerson"]);
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+describe("an approval no longer holds", () => {
+  test("after a new commit that came before the merge: the person is asked about that one", async () => {
+    const root = await tempRoot();
+    const gate = join(root, "gate");
+    const started = join(root, "started");
+    makeChainProject(root, {
+      chain: ["code", "look"],
+      person: ["look"],
+      check: `touch '${started}'; while [ ! -f '${gate}' ]; do sleep 0.01; done`,
+    });
+    const w = openChainWorld(root);
+    try {
+      const first = w.open("first");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      const second = w.open("second");
+      const session = await w.adapter.session();
+      commits(session, "b.txt", "Written.");
+      await w.asked(first.id);
+      await w.asked(second.id);
+      // The first task's merge holds the second one's, which the person approved.
+      w.accept(first.id);
+      await waitForFile(started);
+      w.accept(second.id);
+      commitFile(session.request.cwd, "late.txt");
+      const late = git(session.request.cwd, ["rev-parse", "HEAD"]);
+      await Bun.write(gate, "");
+      await w.done(first.id);
+      const again = await w.reach(second.id, (item) => item.links?.length === 3);
+      expect(again).toMatchObject({ state: "pending", accepted: false, chainRun: { position: 1, rounds: 0 } });
+      expect(again.acceptedBy).toBeUndefined();
+      expect(w.links(second.id)).toEqual(["1 code passed", "2 look passed", "3 look open"]);
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).not.toContain("b.txt");
+      w.accept(second.id);
+      await w.done(second.id);
+      expect(w.task(second.id).links?.at(-1)?.commit).toBe(late);
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toContain("late.txt");
+    } finally {
+      await Bun.write(gate, "");
+      await w.close();
+    }
+  });
+
+  test("after a merge that failed and returned: the work is done again and the person asked again", async () => {
+    const w = await personWorld(["code", "look"], { check: "test ! -f bad.txt" });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "bad.txt", "Written.");
+      await w.asked(task.id);
+      w.accept(task.id);
+      const fix = await w.adapter.session();
+      expect(w.task(task.id)).toMatchObject({ accepted: false, chainRun: { position: 0 } });
+      git(fix.request.cwd, ["rm", "-q", "bad.txt"]);
+      git(fix.request.cwd, ["commit", "-qm", "fix"]);
+      commits(fix, "good.txt", "Fixed.");
+      const asked = await w.reach(task.id, (item) => item.state === "pending" && item.links?.at(-1)?.state === "open");
+      expect(asked.accepted).toBe(false);
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
+      w.accept(task.id);
+      await w.done(task.id);
     } finally {
       await w.close();
     }

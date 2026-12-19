@@ -18,7 +18,13 @@ import {
   usedWorkTree,
   type LinkReturnCause,
 } from "./links.ts";
-import { asksBeforeWork, openPersonLink, waitForPerson } from "./person-link.ts";
+import {
+  askPersonAgain,
+  asksBeforeWork,
+  endsApproved,
+  openPersonLink,
+  waitForPerson,
+} from "./person-link.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
@@ -335,6 +341,7 @@ export function atCheckAgain(task: Task): Task | undefined {
 /** A chain with no check of its own whose checks changed: a merge that started is decided anew. */
 export function withoutCheck(task: Task, wasAccepted: boolean, now: number): Task {
   if (!wasAccepted) return task;
+  if (endsApproved(task)) return askPersonAgain(task, now);
   if (currentLink(task)?.reviews === true) return enterReview(task, now);
   return { ...task, state: "pending", step: undefined, reason: WAITING, updatedAt: now };
 }

@@ -355,7 +355,12 @@ export interface TaskCheckRunner {
 
 export type MergeRunResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly conflict: string };
+  | {
+      readonly ok: false;
+      readonly conflict: string;
+      /** The branch has this commit, and the person approved another: they are asked again. */
+      readonly notApproved?: string | undefined;
+    };
 
 /**
  * Merges a task; the projects module supplies the real one later.

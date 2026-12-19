@@ -68,7 +68,7 @@ import {
   withoutCheck,
 } from "./chain-run.ts";
 import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
-import { personApproved } from "./approval.ts";
+import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
@@ -2316,6 +2316,8 @@ class TaskService implements Tasks {
     }
     if (committed) return current;
     if (!this.mergeStillActive(current, controller, revision)) return current;
+    const { notApproved } = result;
+    if (notApproved !== undefined) return this.moveChain(id, "tasks:approval-stale", (at, now) => approvalWentStale(at, now, notApproved));
     return this.mergeConflicted(id, result.conflict, revision);
   }
 

@@ -1,12 +1,13 @@
 /**
- * What the person's approval at a person link does to its chain
- * (docs/backlog/task-kinds.md, rule 6). Pure functions over
+ * What the person's approval at a person link does to its chain, and when it no
+ * longer holds (docs/backlog/task-kinds.md, rules 6 and 7). Pure functions over
  * a task record.
  */
 
 import { linkPassed } from "./chain-run.ts";
 import { execStartCommit } from "./exec-link.ts";
-import { openPersonLink } from "./person-link.ts";
+import { linkChainOf, taskLinks, type TaskLink } from "./links.ts";
+import { askPersonAgain, endsApproved, openPersonLink } from "./person-link.ts";
 import type { Task } from "./types.ts";
 
 /**
@@ -26,4 +27,23 @@ function withCommit(task: Task, commit: string | undefined): Task {
  */
 export function personApproved(task: Task, now: number, commit: string | undefined): Task {
   return openPersonLink(task) === undefined ? task : linkPassed(withCommit(task, commit), now, commit);
+}
+
+/** Whether the chain's approval to merge was given for another commit than this one. */
+export function approvalIsStale(task: Task, commit: string | undefined): boolean {
+  const approved = endsApproved(task) && task.accepted ? execStartCommit(task) : undefined;
+  return approved !== undefined && commit !== undefined && approved !== commit;
+}
+
+/** A merge that found another commit than the approved one: the person is asked about that one. */
+export function approvalWentStale(task: Task, now: number, commit: string): Task {
+  return askPersonAgain(withCommit(task, commit), now);
+}
+
+/** The person's last approval in a chain before now, which names the commit they saw. */
+export function previousApproval(task: Task): TaskLink | undefined {
+  const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));
+  return taskLinks(task).findLast(
+    (link) => persons.has(link.kind) && link.state === "passed" && link.commit !== undefined,
+  );
 }

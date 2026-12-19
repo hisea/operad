@@ -2,8 +2,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src/index.ts";
-import { personApproved } from "../../src/tasks/approval.ts";
-import { atCheckAgain, linkPassed, replyReturn } from "../../src/tasks/chain-run.ts";
+import { approvalIsStale, approvalWentStale, personApproved, previousApproval } from "../../src/tasks/approval.ts";
+import { atCheckAgain, linkPassed, replyReturn, withoutCheck } from "../../src/tasks/chain-run.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink } from "../../src/tasks/person-link.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q", brief: "code.md" };
@@ -96,6 +96,37 @@ describe("a person link", () => {
     expect(after).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
     expect(after?.chainRun).toEqual({ position: 0, rounds: 0, news: 1 });
     expect(after === undefined ? undefined : openPersonLink(after)?.number).toBe(1);
+  });
+});
+
+describe("the approval to merge", () => {
+  const approved: Task = {
+    ...personApproved(AT_END, 5, "c1"),
+    accepted: true,
+    acceptedBy: "person",
+    state: "working",
+    step: "merge",
+    reason: undefined,
+    mergingRevision: 1,
+  };
+
+  test("holds for its own commit, and for no other", () => {
+    expect(linkProblem(approved)).toBeUndefined();
+    expect(approvalIsStale(approved, "c1")).toBe(false);
+    expect(approvalIsStale(approved, "c2")).toBe(true);
+    expect(previousApproval(approved)?.commit).toBe("c1");
+  });
+
+  test("for another commit is asked again, with no round and no return", () => {
+    const again = approvalWentStale(approved, 7, "c2");
+    expect(linkProblem(again)).toBeUndefined();
+    expect(again).toMatchObject({ state: "pending", accepted: false, head: 2, chainRun: { position: 1, rounds: 0 } });
+    expect(again.acceptedBy).toBeUndefined();
+    expect(states(again)).toEqual(["1 code passed", "2 look passed", "3 look open"]);
+  });
+
+  test("is asked again when the checks it had in view changed and the chain has none", () => {
+    expect(states(withoutCheck(approved, true, 7))?.at(-1)).toBe("3 look open");
   });
 });
 

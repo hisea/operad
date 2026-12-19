@@ -47,6 +47,15 @@ function endsWithPerson(task: Task): boolean {
   return personLinkApprovesMerge(chain, chain.length - 1);
 }
 
+/** Whether a chain went past its end by the approval of its last person link. */
+export function endsApproved(task: Task): boolean {
+  return (
+    task.chainRun !== undefined &&
+    task.chainRun.position >= linkChainOf(task).length &&
+    endsWithPerson(task)
+  );
+}
+
 /**
  * Whether the approval of the person link a chain waits at opens the next link
  * and merges nothing.
@@ -64,6 +73,21 @@ export function onlyPersonEnds(task: Task): boolean {
   return (
     endsWithPerson(task) ||
     linkChainOf(task).slice(task.chainRun.position).some((link) => link.doer === "person")
+  );
+}
+
+/** Rule 7: the approval a chain ended with no longer holds, so its last person link is opened again. */
+export function askPersonAgain(task: Task, now: number): Task {
+  if (task.chainRun === undefined) return task;
+  return waitForPerson(
+    {
+      ...task,
+      accepted: false,
+      acceptedBy: undefined,
+      unchecked: undefined,
+      chainRun: { ...task.chainRun, position: linkChainOf(task).length - 1 },
+    },
+    now,
   );
 }
 

@@ -12,6 +12,7 @@ import type { Clock } from "../platform/index.ts";
 import { releaseFolder } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import { approvalIsStale } from "../tasks/approval.ts";
 import { mergeCheckDecides } from "../tasks/chain-run.ts";
 import { MergeCancelledError } from "../tasks/errors.ts";
 import type {
@@ -889,7 +890,7 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
         const entries: MergeEntry[] = [];
         const firstEntry = await entryFor(first);
         if (firstEntry.kind === "failed") {
-          settle(first, { ok: false, conflict: firstEntry.message });
+          settle(first, { ok: false, conflict: firstEntry.message, notApproved: firstEntry.notApproved });
           continue;
         }
         entries.push(firstEntry.entry);
@@ -907,7 +908,7 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
           }
           const built = await entryFor(next);
           if (built.kind === "failed") {
-            settle(next, { ok: false, conflict: built.message });
+            settle(next, { ok: false, conflict: built.message, notApproved: built.notApproved });
             continue;
           }
           entries.push(built.entry);
@@ -940,7 +941,7 @@ async function runQueue(key: string, state: QueueState, initialBatch: number): P
 
 async function entryFor(
   request: MergeRequest,
-): Promise<{ readonly kind: "entry"; readonly entry: MergeEntry } | { readonly kind: "failed"; readonly message: string }> {
+): Promise<{ readonly kind: "entry"; readonly entry: MergeEntry } | { readonly kind: "failed"; readonly message: string; readonly notApproved?: string | undefined }> {
   const task = request.task;
   if (request.signal.aborted) return { kind: "failed", message: "cancelled" };
   const unchecked = skipsChecks(task);
@@ -953,6 +954,10 @@ async function entryFor(
     };
   }
   const context = request.context;
+  const now = commitOf(context.projectPath, workBranch(task.id));
+  if (approvalIsStale(task, now)) {
+    return { kind: "failed", message: "The approval was for another commit.", notApproved: now };
+  }
   const record =
     context.store === undefined || checkedHere
       ? undefined
