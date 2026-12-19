@@ -1698,3 +1698,8 @@ merge.
 | 261219-n52n-M2 | src/cli/doctor.ts | failed doctor on a store of another schema | doctor reads the task links without changing the store > a store at the previous schema stays byte-identical and keeps its version |
 | 261219-n52n-M3 | src/cli/doctor.ts | failed doctor on a locked store | doctor reads the task links without changing the store > a store locked by a running server is reported in one line and does not fail |
 | 261219-n52n-M4 | src/cli/doctor.ts | opened a missing store instead of reporting none yet | doctor reads the task links without changing the store > a missing store creates nothing |
+| 261219-9u6v-M16 | desktop/app/pages.tsx | the question card kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M17 | desktop/app/pages.tsx | the question's option rows kept radius 6 | a docked question keeps its typed answer and pick across live events, then sends what was typed |
+| 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
+| 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
