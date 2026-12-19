@@ -1967,3 +1967,6 @@ merge.
 | 261219-m5wf-M11 | src/connection/api.json | made ItemEvent's index optional in the description | the description > a body is checked against its schema |
 | 261219-m5wf-M12 | src/connection/stream.ts | replayed the running reply's items before the missed stored events | the stream > a late joiner gets missed replies before the running reply's words and steps |
 | 261219-m5wf-M13 | src/chats/items.ts | did not publish a tool call when it started, so an open call stayed missing from the live stream until it ended | a reply's steps > two overlapping tool calls keep their indexes when they end in the other order |
+| 261219-fbvj-M21 | desktop/app/listedge.tsx | gave the edge the default pointer instead of the resize pointer | the edge shows the resize pointer under the mouse (a source check: the test harness reports no cursor) |
+| 261219-fbvj-M22 | desktop/app/listedge.tsx | drew the dragged line in ink instead of the theme's now colour | the dragged line is the theme's now colour |
+| 261219-fbvj-M23 | desktop/app/listedge.tsx | made the catching area 24px wide so it covered the rows' right ends | the 8px edge takes no press from a row or the sheet beside it |

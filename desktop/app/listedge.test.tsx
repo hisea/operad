@@ -62,3 +62,24 @@ test("the keys, the role and the value", async () => {
   await app.keyboard.press("enter");
   expect(app.layout("id:list")?.width).toBe(316);
 });
+
+test("the dragged line is the theme's now colour", async () => {
+  for (const [scheme, now] of [["light", "#35569eff"], ["dark", "#8faef0ff"]] as const) {
+    const app = await open("./listedge-check.tsx", { ...options, colorScheme: scheme });
+    await app.dragAndHold("id:list-edge", { x: 20 });
+    expect(app.viewStyle("id:list-edge-line")?.backgroundColor).toBe(now);
+    await app.drop();
+  }
+});
+
+test("the 8px edge takes no press from a row or the sheet beside it", async () => {
+  const app = await open("./listedge-check.tsx", options);
+  const row = app.layout("id:row:0");
+  const sheet = app.layout("id:sheet-press");
+  expect(row !== null && row.x + row.width <= 316 - 8).toBe(true);
+  await app.press("id:row:0", { position: { x: (row?.width ?? 0) - 1, y: 10 } });
+  await app.press("id:sheet-press", { position: { x: 1, y: 10 } });
+  expect(sheet?.x).toBe(316);
+  expect(app.texts()).toContain("pressed row 0,sheet");
+  expect(app.texts()).toContain("saved ");
+});
