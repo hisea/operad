@@ -23,7 +23,34 @@ export const ICONS = {
   "term": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 6l6 6-6 6\"/><path style=\"stroke:var(--mark,currentColor)\" d=\"M13.5 18h6\"/></svg>",
   "x": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg>",
 } as const;
-export type IconName = keyof typeof ICONS;
+
+const STATE_SVG = (inner: string): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+const DISC = '<circle cx="10" cy="10" r="7.9" fill="currentColor" stroke="none"/>';
+const CUT = (path: string): string => `<path style="stroke:var(--mark,currentColor)" d="${path}"/>`;
+
+/**
+ * The state icons that start a task row, from the raised look's boards (Tasks,
+ * TasksDark, Chain): a 20 grid, line 1.5, shown at 16. A disc's glyph is cut
+ * out in the `mark` color (the board's `sheet`). Which task gets which is
+ * ./stateicon.ts.
+ */
+export const STATE_ICONS = {
+  "state-working": STATE_SVG('<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/>'),
+  "state-checking": STATE_SVG('<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 1 0 7 7h-7z" fill="currentColor"/>'),
+  "state-reviewing": STATE_SVG('<circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2L17 17"/>'),
+  "state-waiting": STATE_SVG('<circle cx="10" cy="10" r="7" stroke-dasharray="2.6 3.2"/>'),
+  "state-queued": STATE_SVG('<circle cx="10" cy="10" r="7"/>'),
+  "state-later": STATE_SVG('<circle cx="10" cy="10" r="7"/>'),
+  "state-pending": STATE_SVG(DISC + CUT("M10 6v4.6M10 13.7v.1")),
+  "state-failed": STATE_SVG(DISC + CUT("M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4")),
+  "state-done": STATE_SVG(DISC + CUT("M6.6 10.3l2.3 2.3 4.5-4.9")),
+  "state-asking": STATE_SVG(DISC + CUT("M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.7.4-1.2.9-1.2 1.7M10 14v.1")),
+} as const;
+export type StateIconName = keyof typeof STATE_ICONS;
+export type IconName = keyof typeof ICONS | StateIconName;
+
+const svgOf = (name: IconName): string => (name in STATE_ICONS ? STATE_ICONS[name as StateIconName] : ICONS[name as keyof typeof ICONS]);
 
 const MARK = /style="stroke:var\(--mark,\s*currentColor\)"/g;
 
@@ -37,7 +64,7 @@ function svgColor(color: string): string {
  * `mark` (the current page's, in `now`), else in `color` too.
  */
 export function iconSvg(name: IconName, color: string, mark?: string): string {
-  return ICONS[name].replace(MARK, `stroke="${svgColor(mark ?? color)}"`).replaceAll("currentColor", svgColor(color));
+  return svgOf(name).replace(MARK, `stroke="${svgColor(mark ?? color)}"`).replaceAll("currentColor", svgColor(color));
 }
 
 /** The icon as an image source (a data URI of its SVG text). */

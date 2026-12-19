@@ -8,6 +8,7 @@ import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
+import type { StateIcon } from "../src/logic/stateicon";
 import { stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
@@ -230,7 +231,7 @@ export function SidebarItem(props: {
   );
 }
 
-/** Filters as pill tabs in a 1px edge-outlined track (radius 17, 3px padding; buttons 28px tall, radius 14). */
+/** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type). */
 export function Tabs<T extends string>(props: {
   readonly options: readonly T[];
   readonly chosen: () => T;
@@ -240,24 +241,45 @@ export function Tabs<T extends string>(props: {
   readonly trackTestID?: string;
 }) {
   return (
-    <View
-      testID={props.trackTestID}
-      role="tablist"
-      class="flex-row items-center gap-0.5 rounded-[17px] border border-edge p-[3px]"
-    >
+    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-0.5 rounded-[18px] bg-well p-[3px]">
       {props.options.map((option) => (
         <BaseButton
           role="tab"
           testID={props.testID(option)}
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
-          class={`h-7 justify-center rounded-(--radius-14) px-[13px] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-fill" : ""}`}
+          style={props.chosen() === option ? { boxShadow: shadow("lift") } : undefined}
+          class={`h-[30px] justify-center rounded-[15px] px-3.5 focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
         >
-          <Text class={`text-[13px] ${props.chosen() === option ? "font-medium text-ink" : "text-weak"}`}>{props.label(option)}</Text>
+          <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </BaseButton>
       ))}
     </View>
   );
+}
+
+/**
+ * A group of rows in a well (radius 16, 4px padding, 2px between rows): the
+ * raised row inside it is the selected one. A heading (14px, 600) with its
+ * count above.
+ */
+export function Group(props: { readonly title: string; readonly count: number; readonly testID?: string; readonly children?: JSX.Element }) {
+  return (
+    <View testID={props.testID}>
+      <View class="flex-row items-baseline gap-2 px-1 pt-[22px] pb-2">
+        <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
+        <Text class="text-sm font-normal tabular-nums text-weak">{String(props.count)}</Text>
+      </View>
+      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-0.5 rounded-(--radius-16) bg-well p-1">
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
+/** The icon that starts a task row: 16px, its drawing and color from the task's state; a disc's glyph is cut out in `sheet`. */
+export function StateMark(props: { readonly icon: StateIcon }) {
+  return <Icon name={props.icon.name} color={token(props.icon.color)} mark={token("sheet")} />;
 }
 
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */

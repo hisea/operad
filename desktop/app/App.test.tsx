@@ -675,10 +675,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", lift: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", lift: "#34343cff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#92929dff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", lift: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", lift: "#3d352dff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#a89a88ff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -2097,10 +2097,12 @@ test("the radii: the sheet 20, blocks 14 (not yet moved to 16), pills for contro
   expect(app.viewStyle("id:question-card:q1")?.cornerRadii).toEqual([14, 14, 14, 14]);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([6, 6, 6, 6]);
 
-  // Tasks table row hover container uses radius-8 (changed from 10) and menu item uses radius-8 (changed from 7).
+  // A Tasks row is radius-12 in a radius-16 well; the More button is round; its menu radius-16 with radius-8 items.
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:t1");
-  expect(app.viewStyle("id:task:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:task:t1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+  expect(app.viewStyle("id:group:pending")?.cornerRadii).toBeUndefined();
+  expect(app.viewStyle("id:more:t1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   await app.press("id:more:t1");
   await app.waitFor("id:close:t1");
   expect(app.viewStyle("id:close:t1")?.cornerRadii).toEqual([8, 8, 8, 8]);
@@ -2139,22 +2141,26 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.shows("id:task:t-d")).toBe(false);
     expect(app.shows("id:task:t-c")).toBe(false);
 
-    // Pill track: 1px edge outline, no fill, radius 17.
+    // The filter sits in a well (radius 18, no outline); the chosen pill is raised.
     const trackStyle = app.viewStyle("id:tasks-filter");
-    expect(trackStyle?.cornerRadii).toEqual([17, 17, 17, 17]);
-    expect(trackStyle?.borderWidths).toEqual([1, 1, 1, 1]);
-    expect(trackStyle?.backgroundColor).toBeUndefined();
+    expect(trackStyle?.cornerRadii).toEqual([18, 18, 18, 18]);
+    expect(trackStyle?.borderWidths).toBeUndefined();
+    expect(trackStyle?.backgroundColor).toBe(theme.well);
+    expect(trackStyle?.boxShadow).toBeUndefined();
 
-    // Buttons: 28px tall, radius 14; active is fill + ink weight 500; inactive is transparent + weak.
-    expect(app.layout("id:filter:active")?.height).toBe(28);
-    expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([14, 14, 14, 14]);
-    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.fill);
+    // Buttons: 30px tall, radius 15, 14px type; the chosen one is lift with its shadow and ink weight 500; the others transparent and weak.
+    expect(app.layout("id:filter:active")?.height).toBe(30);
+    expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([15, 15, 15, 15]);
+    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:filter:active")?.boxShadow?.length).toBe(3);
     expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
     expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
+    expect(app.spanStyle("id:filter:active >> text:Active").fontSize).toBe(14);
 
-    expect(app.layout("id:filter:done")?.height).toBe(28);
-    expect(app.viewStyle("id:filter:done")?.cornerRadii).toEqual([14, 14, 14, 14]);
+    expect(app.layout("id:filter:done")?.height).toBe(30);
+    expect(app.viewStyle("id:filter:done")?.cornerRadii).toEqual([15, 15, 15, 15]);
     expect(app.viewStyle("id:filter:done")?.backgroundColor).toBeUndefined();
+    expect(app.viewStyle("id:filter:done")?.boxShadow).toBeUndefined();
     expect(app.spanStyle("id:filter:done >> text:Done").color).toBe(theme.weak);
 
     // Filter order: Active, Pending, Working, Queued, Done, Closed.
@@ -2331,4 +2337,97 @@ test("the collapsed rail (a narrow window): a round toggle, 40 by 34 items of ra
   expect(app.viewStyle("id:nav:inbox")?.cornerRadii).toEqual([8, 8, 8, 8]);
   expect([app.layout("id:nav:inbox")?.width, app.layout("id:nav:inbox")?.height]).toEqual([40, 34]);
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
+});
+
+// --- The raised look: the Tasks page (owner, 2026-12-19) ---------------------
+
+const TASK_ICONS: readonly { readonly id: string; readonly state: string; readonly extra: Record<string, unknown>; readonly icon: string }[] = [
+  { id: "a1", state: "pending", extra: { reason: "Waiting for acceptance" }, icon: "state-pending" },
+  { id: "a2", state: "pending", extra: { reason: "waiting" }, icon: "state-failed" },
+  { id: "a3", state: "working", extra: { step: "work" }, icon: "state-working" },
+  { id: "a4", state: "working", extra: { step: "check" }, icon: "state-checking" },
+  { id: "a5", state: "working", extra: { step: "review" }, icon: "state-reviewing" },
+  { id: "a6", state: "queued", extra: { reason: "waiting for a1" }, icon: "state-waiting" },
+  { id: "a7", state: "queued", extra: {}, icon: "state-queued" },
+];
+
+for (const theme of [FOUR[0], FOUR[1]] as const) {
+  test(`${theme.id}: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px`, async () => {
+    const w = running();
+    w.tasks = TASK_ICONS.map((entry) => task(entry.id, entry.state, { title: `title ${entry.id}`, ...entry.extra }));
+    w.taskDetails.set("a2", {
+      ...task("a2", "pending", { reason: "waiting" }),
+      after: [],
+      checks: ["bun test"],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      check: { passed: false, current: true, reason: "a test failed" },
+    });
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:a7");
+    // The page's title is 26px.
+    expect(app.spanStyle("id:title >> text:Tasks").fontSize).toBe(26);
+    // The icon of each row, drawn through Icon.
+    for (const entry of TASK_ICONS) {
+      await app.waitFor(`id:task:${entry.id} >> id:icon:${entry.icon}`);
+    }
+    // A row: radius 12, no shadow unless selected; the group's well is behind it (radius 16 in `well`).
+    expect(app.viewStyle("id:task:a1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+    expect(app.viewStyle("id:task:a1")?.backgroundColor).toBeUndefined();
+    expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
+    expect(app.layout("id:task:a1 >> id:icon:state-pending")).toMatchObject({ width: 16, height: 16 });
+    expect(app.layout("id:task:a1")?.height).toBeGreaterThanOrEqual(58);
+    // Title 15px, second line 13px.
+    expect(app.spanStyle("id:title:a1 >> text:title a1").fontSize).toBe(15);
+    expect(app.spanStyle("id:task:a1 >> text:Waiting for acceptance").fontSize).toBe(13);
+    // The well and its group heading: 14px, 600.
+    expect(app.spanStyle("id:group:pending >> text:Pending").fontSize).toBe(14);
+    expect(app.spanStyle("id:group:pending >> text:Pending").fontWeight).toBe(600);
+    expect(app.viewStyle("id:group:pending")?.backgroundColor).toBeUndefined();
+    expect(app.viewStyle("id:well:group:pending")?.backgroundColor).toBe(theme.well);
+    expect(app.viewStyle("id:well:group:pending")?.cornerRadii).toEqual([16, 16, 16, 16]);
+    expect(app.viewStyle("id:well:group:pending")?.boxShadow).toBeUndefined();
+  });
+}
+
+test("a task opened from Tasks is the raised row when the page comes back; a new filter clears it", async () => {
+  const w = running();
+  w.tasks = [task("a1", "pending", { title: "first", reason: "waiting" }), task("a2", "pending", { title: "second", reason: "waiting" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:a2");
+  expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
+  expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
+  await app.press("id:open:a2");
+  await app.waitFor("id:back");
+  await app.press("id:back");
+  await app.waitFor("id:task:a2");
+  expect(app.viewStyle("id:task:a2")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:task:a2")?.boxShadow?.length).toBe(3);
+  expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
+  await app.press("id:filter:pending");
+  await app.waitFor("id:task:a2");
+  expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
+});
+
+test("a person's theme file sets lift and its shadow: the chosen filter pill takes both", async () => {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "soft" } }));
+  w.files.set(
+    `${THEMES}/soft.tokens`,
+    JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, surface: { lift: { $value: "#FAFAFA" } }, shadow: { lift: { $value: "0 1px 2px rgba(0,0,0,.3)" } } }),
+  );
+  w.tasks = [task("t1", "pending", { title: "first", reason: "waiting" })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:active");
+  await app.waitUntil(() => app.viewStyle("id:filter:active")?.backgroundColor === "#fafafaff");
+  expect(app.viewStyle("id:filter:active")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
+  expect(app.viewStyle("id:more:t1")?.boxShadow).toBeUndefined();
 });
