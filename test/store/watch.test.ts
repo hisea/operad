@@ -102,34 +102,6 @@ test("a same-process watch gets new facts, replays after a cursor and filters by
   }
 });
 
-test("a watch with follow false replays facts without starting a directory watch or poll", async () => {
-  const path = join(await tempRoot(), "store.sqlite");
-  let watches = 0;
-  let repeats = 0;
-  const store = openStore({
-    path,
-    watch: () => {
-      watches += 1;
-      return () => undefined;
-    },
-    repeat: () => {
-      repeats += 1;
-      return () => undefined;
-    },
-  });
-  try {
-    store.append([{ kind: "one", payload: {}, cause: "seed" }]);
-    const seen: number[] = [];
-    const stop = store.watch((fact) => seen.push(fact.seq), { after: 0, follow: false });
-    stop();
-    expect(seen).toEqual([1]);
-    expect(watches).toBe(0);
-    expect(repeats).toBe(0);
-  } finally {
-    store.close();
-  }
-});
-
 test("a watch learns of another connection's append through the injected poll", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const timer = fireableRepeat();

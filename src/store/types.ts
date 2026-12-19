@@ -86,11 +86,6 @@ export interface WatchOptions extends ReadOptions {
    * which the watch ends. Without it the watch ends silently.
    */
   readonly onError?: ((error: unknown) => void) | undefined;
-  /**
-   * False reads the replay once without following later changes, so no
-   * directory watch or fallback timer starts. Defaults to true.
-   */
-  readonly follow?: boolean | undefined;
 }
 
 /** Options for listing objects of one type with equality filters on top-level fields. */
