@@ -21,6 +21,11 @@ export interface ChainLink {
   readonly queue?: string | undefined;
   readonly brief?: string | undefined;
   readonly commands?: readonly CheckCommand[] | undefined;
+  /**
+   * True for an exec link that runs in the chain's work tree: every one but the
+   * project's check, which runs on the commit in a tree of its own.
+   */
+  readonly inWorkTree?: boolean | undefined;
   /** True when this link may change files. */
   readonly changes: boolean;
   /** True when this link's result is a findings list and it may only read. */
@@ -42,6 +47,8 @@ export interface GeneratedDefaultChain {
 }
 
 export const GENERATED_DEFAULT_FIRST_KIND = "code";
+/** The kind of the project's check, in the generated chain and in `kinds`. */
+export const GENERATED_CHECK_KIND = "check";
 export const GENERATED_WORK_BRIEF = "work.md";
 export const GENERATED_REVIEW_BRIEF = "review.md";
 
@@ -135,7 +142,7 @@ export function generatedDefaultChain(
       reviews: false,
     },
     {
-      kind: "check",
+      kind: GENERATED_CHECK_KIND,
       doer: "exec",
       ...(settings.checksQueue === undefined ? {} : { queue: settings.checksQueue }),
       commands: settings.checks,
@@ -341,8 +348,8 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 }
 
 /**
- * The chain stored when a project task opens: agent links in any order, the
- * project's check and its automatic review. It starts with an agent link, so a
+ * The chain stored when a project task opens: agent links and exec links in any
+ * order and the project's automatic review. It starts with an agent link, so a
  * reply always has a link to go to, and no link changes files after the review,
  * so the review reads everything that merges. `then` replaces the kinds' own order for
  * this task.
@@ -368,15 +375,20 @@ export function openingChain(
   const isWork = (link: ChainLink): boolean =>
     link.doer === "agent" && !link.reviews && link.commit === undefined;
   const tail = generated.slice(1);
+  const isGenerated = (link: ChainLink): boolean =>
+    tail.some((known) => chainEqual([link], [known]));
+  // The name `check` is the project's check, so it cannot stand for other commands.
+  const isOwnExec = (link: ChainLink): boolean =>
+    link.doer === "exec" && link.kind !== GENERATED_CHECK_KIND;
   const first = expanded[0];
   const review = expanded.findIndex((link) => link.reviews);
   if (
     first === undefined ||
     !isWork(first) ||
     (review >= 0 && expanded.slice(review).some((link) => isWork(link) && link.changes)) ||
-    !expanded.every((link) => isWork(link) || tail.some((known) => chainEqual([link], [known])))
+    !expanded.every((link) => isWork(link) || isOwnExec(link) || isGenerated(link))
   ) {
     throw new TaskRuleError(KINDS_BEYOND_DEFAULT);
   }
-  return expanded;
+  return expanded.map((link) => (isOwnExec(link) ? { ...link, inWorkTree: true } : link));
 }

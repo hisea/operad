@@ -1904,6 +1904,18 @@ merge.
 | 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
 | 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
 | 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-8q7j-M1 | src/tasks/chain-run.ts | skipped the exec links of a chain that changed nothing | an exec link > runs after a link that changed nothing, and after the review |
+| 261219-8q7j-M2 | src/projects/exec-link.ts | passed an exec link that changed tracked files | an exec link > that changed tracked files fails and names the first of them |
+| 261219-8q7j-M3 | src/projects/exec-link.ts | did not end what a killed server left before the link ran again | an exec link > runs again from its first command after a killed server, with its number, once the old run is gone |
+| 261219-8q7j-M4 | src/tasks/exec-link.ts | told the agent of a failed check in place of the failed exec link | an exec link > that failed goes back to the changing link with the end of its output, and counts a round |
+| 261219-8q7j-M5 | src/projects/merge.ts | took a passed check for the merged content whatever main holds | the check of a chain > is run again at the merge when main moved after it passed |
+| 261219-8q7j-M6 | src/projects/merge.ts | ran a chain's check again at the merge on the content it passed on | the check of a chain > is not run again at the merge on the content it passed on |
+| 261219-8q7j-M7 | src/projects/work.ts | gave the latest link's output for every link number | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M8 | src/tasks/exec-link.ts | left the output of a running link out of read_task | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M9 | src/tasks/tasks.ts | did not stop the running link at Done | while a link of commands runs > Done stops it, leaves out the links after it and merges what passes the checks |
+| 261219-8q7j-M10 | src/projects/review.ts | refused Done for a review of an earlier commit | while a link of commands runs > Done is not held by the review of a commit the chain has gone past |
+| 261219-8q7j-M11 | src/tasks/tasks.ts | asked for passed checks of a chain that changed nothing | while a link of commands runs > Done ends a chain that changed nothing with its last message |
+| 261219-8q7j-M12 | src/tasks/tasks.ts | did not stop the running link at a reply | while a link of commands runs > a reply stops it and goes to the agent link before it, which starts once its processes are gone |
 | 261219-77ww-M1 | desktop/src/logic/settings.ts | wrote a theme choice without the other appearance's choice and the theme's other keys | withThemeChoice > sets one appearance, keeps the other one and every other key |
 | 261219-77ww-M2 | desktop/app/theme.ts | chose a theme in the file only, so the window kept the old one | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M3 | desktop/app/theme.ts | marked the chosen but missing or refused theme as the one in use instead of the built-in one | a chosen theme that is missing or refused: the built-in one shows in use, with the refusal line |
@@ -1992,3 +2004,7 @@ merge.
 | 261219-fucu-M7 | ios/native/nsh-tailnet/scripts/build-libtailscale.sh | dropped libtailscale-ios from the cache folder path | ios/native/nsh-tailnet/scripts/build-libtailscale.sh > builds from another cwd with an empty NSH_TAILNET_CACHE and reuses the cache |
 | 261219-68rv-M14 | src/connection/resources.ts | a project chat not begun yet read only its queue entry's own models, not the agent settings' model | chats > a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's |
 | 261219-fbvj-M24 | desktop/app/listedge.tsx | left the edge's key bindings in place when the edge went away | the edge's keys go when the edge goes: a narrow window and another page leave the width, the file and the focused control's keys alone |
+| 261219-8q7j-M13 | src/projects/merge.ts | took a passed check for the merge whatever commands the settings ask for now | the check of a chain > is run again at the merge when the prepare commands changed or its record does not say what it ran |
+| 261219-8q7j-M14 | src/projects/check-plan.ts | forgot at the next check that a check command was added | the check of a chain > does not stand for a check command added after it passed, which runs at every merge from then on |
+| 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
+| 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |

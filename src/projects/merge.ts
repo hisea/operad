@@ -33,6 +33,8 @@ import {
   checksWorkerNode,
   releaseCheckPlace,
 } from "./check-queue.ts";
+import { checksAddedSince, ranWhatIsAsked } from "./check-plan.ts";
+import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import { MergeError } from "./errors.ts";
@@ -51,6 +53,7 @@ import {
   isRegistered,
   mergeCommit,
   mergeInProgress,
+  treeOf,
 } from "./git.ts";
 import {
   loadProjectSettingsSync,
@@ -245,8 +248,41 @@ function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
 }
 
+/**
+ * Whether the check link of a task's chain passed on just what the gate holds
+ * and ran all that the settings ask for now, so the merge need not run it
+ * again. The fixed steps always run it again.
+ */
+function passedOnThis(
+  task: Task,
+  context: MergeContext,
+  settings: ResolvedProjectSettings,
+  gate: string,
+): boolean {
+  if (task.chainRun === undefined || task.checked !== task.head || context.store === undefined) {
+    return false;
+  }
+  const record = readCheckRecord(context.store, context.projectPath, task.id);
+  if (record?.passed !== true || record.revision !== task.head) return false;
+  if (!ranWhatIsAsked(record.plan, task, settings)) return false;
+  const tree = treeOf(context.projectPath, record.commit);
+  return tree !== undefined && tree === treeOf(gate, "HEAD");
+}
+
+/** The project's checks that a chain never ran, because they were added after its first check. */
+function addedChecks(
+  task: Task,
+  context: MergeContext,
+  settings: ResolvedProjectSettings,
+): readonly CheckCommand[] {
+  if (task.chainRun === undefined || context.store === undefined) return [];
+  const record = readCheckRecord(context.store, context.projectPath, task.id);
+  return checksAddedSince(record?.plan, task, settings);
+}
+
 function mergeCommands(
   entries: readonly MergeEntry[],
+  context: MergeContext,
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
   const commands: CheckCommand[] = [];
@@ -259,6 +295,7 @@ function mergeCommands(
   };
   for (const entry of entries) {
     for (const command of taskCheckDefinitions(entry.task, settings)) add(command);
+    for (const command of addedChecks(entry.task, context, settings)) add(command);
   }
   for (const command of settings.mergedCheck.commands) add(command);
   return commands;
@@ -350,10 +387,11 @@ function uncommittedWorktree(
   projectPath: string,
   settings: ProjectSettings,
   taskId: string,
+  store: Store | undefined,
 ): { readonly dirty: false } | { readonly dirty: true; readonly message: string } | { readonly error: string } {
   const path = worktreePath(projectPath, settings, taskId);
   if (!existsSync(path)) return { dirty: false };
-  const status = git(path, ["status", "--porcelain", "--untracked-files=normal"]);
+  const status = uncommittedStatus(path, filesExecMade(store, projectPath, taskId));
   if (!status.ok) {
     return {
       error: `cannot read the task worktree status at ${path}: ${status.err || status.out || "git status failed"}`,
@@ -444,7 +482,7 @@ async function attemptLand(
       for (let index = 0; index < entries.length; index += 1) {
         const entry = entries[index];
         if (entry === undefined) continue;
-        const changes = uncommittedWorktree(projectPath, resolved, entry.task.id);
+        const changes = uncommittedWorktree(projectPath, resolved, entry.task.id, context.store);
         if ("error" in changes) return { kind: "error", message: changes.error };
         if (changes.dirty) {
           return { kind: "conflict", index, files: [], message: changes.message };
@@ -494,8 +532,11 @@ async function attemptLand(
 
       // A task accepted past its checks is always alone and runs none.
       const unchecked = entries.some((entry) => skipsChecks(entry.task));
-      const prepareCommands = unchecked ? [] : resolved.prepare;
-      const checkCommands = unchecked ? [] : mergeCommands(entries, resolved);
+      const unproven = entries.filter((entry) => !passedOnThis(entry.task, context, resolved, gate));
+      const checkCommands = unchecked ? [] : mergeCommands(unproven, context, resolved);
+      // With every check already passed on this content, nothing is left to prepare for.
+      const proven = unproven.length === 0 && checkCommands.length === 0;
+      const prepareCommands = unchecked || proven ? [] : resolved.prepare;
       const runsCommands =
         prepareCommands.length > 0 || checkCommands.length > 0;
       const checks = checkQueueOf(resolved);
