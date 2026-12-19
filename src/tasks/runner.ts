@@ -35,6 +35,8 @@ import type { ChatMessage, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
+import { cleanupEndedTask, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
+import { git } from "../projects/git.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { commitOf, headOf } from "../projects/git.ts";
 import {
@@ -160,6 +162,8 @@ export interface Runner {
   done(taskId: string, options: RunnerDoneOptions): Task;
   /** Opens due repeat runs and starts what can start now. */
   tick(): void;
+  /** Cleans up ended tasks after the server is listening. */
+  sweepEnded(): Promise<void>;
   /** Stops running commands and sessions without recording them as failed. */
   stop(): Promise<void>;
 }
@@ -378,6 +382,7 @@ class TaskRunner implements Runner {
   private readonly invalidLogged = new Map<string, string>();
   private projectsKey = "";
   private readonly drivers = new Map<string, Promise<void>>();
+  private readonly cleanupTried = new Set<string>();
   /** How many of a task's messages the running round has, by task. */
   private readonly rounds = new Map<string, number>();
   /** Tasks that were working when this runner opened and were not resumed yet. */
@@ -389,6 +394,7 @@ class TaskRunner implements Runner {
   private scheduling = false;
   private closed = false;
   private stopping: Promise<void> | undefined;
+  private cleanupSweep: Promise<void> | undefined;
   private readonly stopController = new AbortController();
   private readonly mergeAttempts: MergeAttempts = createMergeAttempts();
 
@@ -899,6 +905,24 @@ class TaskRunner implements Runner {
     return this.stopping;
   }
 
+  sweepEnded(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.cleanupSweep !== undefined) return this.cleanupSweep;
+    const projects = new Set<string>();
+    this.cleanupSweep = sweepCleanup(
+      this.tasks.list(),
+      async (task) => {
+        if (this.closed || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
+        const project = this.byId.get(task.owner.id);
+        if (project !== undefined) projects.add(project.projects.projectPath);
+        return this.cleanupTask(task.id, false);
+      },
+      () => { for (const project of projects) git(project, ["worktree", "prune"]); },
+      this.log,
+    );
+    return this.cleanupSweep;
+  }
+
   private async stopRunning(): Promise<void> {
     this.stopController.abort();
     this.tasks.stopActive();
@@ -919,6 +943,7 @@ class TaskRunner implements Runner {
       }
     }
     await this.mergeAttempts.wait();
+    await this.cleanupSweep;
     this.retiredTasks.clear();
   }
 
@@ -982,7 +1007,35 @@ class TaskRunner implements Runner {
       });
     }
     if (task?.state === "working") this.drive(id);
+    if (task?.state === "done" || task?.state === "closed") {
+      this.cleanupTask(task.id);
+      if (task.review !== undefined) this.cleanupTask(task.review.of);
+    }
     if (schedule) this.schedule();
+  }
+
+  private cleanupTask(id: string, prune = true): RemovalResult | "wait" | "nothing" {
+    if (this.closed || this.cleanupTried.has(id)) return "nothing";
+    const task = this.tasks.get(id);
+    if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
+    const served = this.retiredTasks.get(id) ?? this.byId.get(task.owner.id);
+    if (served === undefined) return "nothing";
+    try {
+      const result = cleanupEndedTask({
+        task, tasks: this.tasks, project: served.projects, store: this.store, chats: this.chats,
+        inUse: (candidate) => this.drivers.has(candidate), log: this.log,
+      });
+      if (result !== "wait") {
+        this.cleanupTried.add(id);
+        if (result !== "nothing") this.store.put("task-tree-cleanup", id, { result }, "tasks:tree-cleanup");
+      }
+      if (prune && (result === "removed" || result === "branch-failed")) git(served.projects.projectPath, ["worktree", "prune"]);
+      return result;
+    } catch (error) {
+      this.cleanupTried.add(id);
+      this.log(`task ${id}: ${messageOf(error)}`);
+      return "failed";
+    }
   }
 
   private advanceReview(task: Task): void {
@@ -1256,7 +1309,12 @@ class TaskRunner implements Runner {
         this.drivers.delete(id);
         // A change that came while this driver was ending.
         if (this.tasks.get(id)?.state === "working") this.drive(id);
-        else this.retiredTasks.delete(id);
+        else {
+          const ended = this.tasks.get(id);
+          this.cleanupTask(id);
+          if (ended?.review !== undefined) this.cleanupTask(ended.review.of);
+          this.retiredTasks.delete(id);
+        }
       });
     this.drivers.set(id, run);
   }

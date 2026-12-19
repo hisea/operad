@@ -1615,9 +1615,39 @@ merge.
 | 261218-x4ge-M1 | src/cli/serve.ts | named the network step with its internal module name | start lines > start lines use words a person sees, not internal module or file names |
 | 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
 | 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
+| 261218-57mw-M1 | src/projects/cleanup.ts | ignored the dirty status | keeps tracked and untracked changes |
+| 261218-57mw-M2 | src/projects/cleanup.ts | skipped deleting the merged branch | removes a clean tree and its merged branch even with ignored files |
+| 261218-57mw-M3 | src/projects/cleanup.ts | deleted the branch when asked to keep it | keeps the branch when removal is requested without branch deletion |
+| 261218-57mw-M4 | src/projects/cleanup.ts | treated an unregistered folder as absent | does not remove an unregistered folder |
+| 261218-57mw-M5 | src/projects/cleanup.ts | treated reviews as owning a tree | cleanup decision 5 |
+| 261218-57mw-M6 | src/projects/cleanup.ts | ignored an open review | cleanup decision 3 |
+| 261218-57mw-M7 | src/projects/cleanup.ts | ignored an in-use tree | cleanup decision 4 |
+| 261218-57mw-M8 | src/projects/cleanup.ts | kept the branch after a merge | cleanup decision 0 |
+| 261218-57mw-M9 | src/projects/cleanup.ts | ignored a failed branch deletion | reports when a branch cannot be deleted |
+| 261218-57mw-M10 | src/projects/cleanup.ts | limited a pass to two tasks at a time | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M11 | src/projects/cleanup.ts | omitted pruning after the pass | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M12 | src/projects/cleanup.ts | omitted kept trees from the count | sweeps three at a time and prunes and reports once |
+| 261218-57mw-M13 | src/projects/cleanup.ts | let a failed removal end the pass | continues the pass when a removal throws |
+| 261218-57mw-M14 | src/projects/cleanup.ts | kept a merged task's branch | a merged task removes its tree and branch after its merged check |
+| 261218-57mw-M15 | src/projects/cleanup.ts | treated an unchanged task as owning no tree | a task that changed nothing removes its tree without merging |
+| 261218-57mw-M16 | src/projects/cleanup.ts | treated a closed task as merged | closing a task waits for its session and keeps the branch |
+| 261218-57mw-M17 | src/projects/cleanup.ts | did not record a dirty tree | a closed task keeps and records uncommitted changes |
+| 261218-57mw-M18 | src/projects/cleanup.ts | ignored reviews using the task tree | a review keeps the reviewed tree until the review ends |
+| 261218-57mw-M19 | src/projects/cleanup.ts | omitted remote branch deletion | removes a merged branch from the remote but keeps a closed branch |
+| 261218-57mw-M20 | src/cli/doctor.ts | omitted kept trees from the project line | a closed task keeps and records uncommitted changes |
+| 261218-57mw-M21 | src/cli/serve.ts | omitted the startup cleanup pass | the listener answers while the cleanup pass is held open |
+| 261218-57mw-M22 | src/projects/worktree.ts | omitted releasing a folder for an explicit removal with a home | an explicit removal releases a held folder when given a home |
 | 261218-x4ge-M2 | src/store/sqlite.ts | ignored the kinds filter when reading facts | the append-only fact log > appends facts with cause and injected time, and reads them in order |
 | 261218-x4ge-M3 | src/chats/recovery.ts | read every fact of every chat in startup question recovery | review regressions > starting chats with 300 long histories reads only question facts and closes both open questions |
 | 261218-x4ge-M4 | src/cli/start-time.ts | wrote the total start line with zero duration | start lines > a slow start step is named and a fast one is not |
 | 261218-x4ge-M5 | src/cli/start-time.ts | finished a promise step before its promise settled | start lines > a pending promise step names its time only after it settles |
 | 261218-x4ge-M6 | src/store/schema.ts | created no facts_by_kind index on fresh or migrated stores | the sqlite file, schema and migration > migrates a version 1 store to the current schema and keeps its data |
 | 261218-x4ge-M7 | src/store/sqlite.ts | readSync ignored the after position | the append-only fact log > appends facts with cause and injected time, and reads them in order |
+| 261218-57mw-M23 | src/projects/worktree.ts | refused force removal and skipped the fallback | explicit removal discards a dirty tree and unmerged branch |
+| 261218-57mw-M24 | src/projects/worktree.ts | left an unregistered folder | explicit removal discards an unregistered folder |
+| 261218-57mw-M25 | src/projects/worktree.ts | refused to delete an unmerged branch | explicit removal discards a dirty tree and unmerged branch |
+| 261218-57mw-M26 | src/projects/worktree.ts | skipped remote branch deletion | explicit removal deletes the remote branch |
+| 261218-57mw-M27 | src/tasks/runner.ts | retried a failed removal during the same run | a failed removal is attempted once and retried at the next start |
+| 261218-57mw-M28 | src/tasks/runner.ts and src/projects/cleanup.ts | removed trees of tasks that had not ended | a finished review does not remove the still-open task's tree |
+| 261218-57mw-M29 | src/tasks/runner.ts | ignored the running task driver | closing waits for a prepare command to end before removing its tree |
+| 261218-57mw-M30 | src/projects/worktree.ts | skipped the fallback after Git refused removal | explicit removal falls back when Git refuses a locked tree |

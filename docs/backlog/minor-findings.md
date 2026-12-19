@@ -42,3 +42,15 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - `src/tasks/tasks.ts:183`: a task waiting for a quiet machine still holds its queue place (`holdsPlace` is true at the check step); ADR 0002 D3 says the wait holds no queue place. Make the stored wait not hold a place, or say "checks queue place" in D3.
 - `src/projects/flaky.ts:229`: `isFlaky` compares the load with `cores * 2`, `judgeCheck` with `check.flakyLoadLimit`; use one.
 - Wording the task wanted and did not ship (a new line a person sees, owner to decide): "the task did not touch it".
+
+## Work trees removed when a task ends (task 261218-57mw, 2026-12-19)
+
+- `src/projects/cleanup.ts:14`: a merged task's branch deletion is not tried again once its work tree is gone (review 261219-umw5).
+- First start with the sweep on the owner's machine: 107 work trees removed, 2 kept with changes; the server printed `could not delete branch work/<id>` for several tasks and 14 `work/*` branches that are ancestors of main are still there. Find why `git branch -d` refused them.
+- Closing a task does not stop its running prepare command; the command runs to its end (found by 57mw's held-command test).
+
+## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
+
+- `src/cli/doctor.ts:188`: `checkTaskLinks` opens the store with `openStore()`, read-write, which can create or migrate the store `doctor` is diagnosing. Read through a read-only connection as `checkStore` does.
+- `src/tasks/links.ts:149`: a check link ended by the person or by a restart carries no commit; pass the work link's commit on.
+- `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.

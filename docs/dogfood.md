@@ -202,6 +202,10 @@ channel messages.
    changing the task's own lines keeps the review; any other change makes it
    stale. Without a `review` setting, open a review yourself before accepting.
 
+In the new server, a closed task keeps its `work/<id>` branch; continue its
+work from that branch. Its clean folder is removed after the task ends; a folder
+with uncommitted changes stays.
+
 Move one task first and watch it reach `done`. Then open new work only in the
 new server, and move the remaining tasks over one at a time. Keep the old
 server untouched until no task is left in it.
