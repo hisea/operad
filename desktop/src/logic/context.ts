@@ -9,7 +9,8 @@ import { WORDS } from "./words";
  * A ring turns to the warning colour when this share of the window or more is
  * used, that is when 15% or less is left: the limit at which a usage row says a
  * subscription is nearly used up (design system: `warn` is usage that is nearly
- * spent; the MenuBar board shows it at 12% left and not at 44%).
+ * spent; the MenuBar board shows it at 12% left and not at 44%). The owner
+ * settled 85% used on 2026-12-19.
  */
 export const NEARLY_USED_UP_PERCENT = 85;
 
