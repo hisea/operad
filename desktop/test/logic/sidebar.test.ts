@@ -8,10 +8,12 @@ import {
   sidebarClosed,
   sidebarToggleLabel,
   SidebarLoad,
+  SIDEBAR_OPEN_PADDING_X,
   SIDEBAR_RAIL_WIDTH,
   TITLE_BAR_HEIGHT,
-  TOOLBAR_ROW_CENTRE,
+  TITLE_ROW_PADDING_X,
   toggleSidebar,
+  trafficLightsOffset,
   TRAFFIC_LIGHT_HEIGHT,
   TRAFFIC_LIGHTS_WIDTH,
   windowTitleBar,
@@ -101,27 +103,38 @@ describe("sidebar state", () => {
     expect(railItemLabel("Tasks")).toBe("Tasks");
   });
 
-  test("passes the centred window controls offset only on macOS and keeps the 52px hidden title bar everywhere", () => {
+  test("the buttons' centre equals the toggle row's centre and the group is centred in the rail", () => {
     const appSource = readFileSync(join(DESKTOP, "app", "App.tsx"), "utf8");
     const config = JSON.parse(readFileSync(join(DESKTOP, "app", "nsh.json"), "utf8")) as {
       readonly theme: { readonly cssVars: { readonly light: Record<string, string> } };
     };
 
-    expect(appSource).toContain("titleBar={windowTitleBar(platform.os)}");
+    expect(appSource).toContain("titleBar={windowTitleBar(platform.os, isSidebarClosed())}");
+    expect(appSource).toContain("TITLE_BAR_HEIGHT");
     expect(config.theme.cssVars.light["size-sidebar-icon"]).toBe(`${SIDEBAR_RAIL_WIDTH}px`);
 
-    const mac = windowTitleBar("macos");
-    expect(mac.style).toBe("hidden");
-    expect(mac.height).toBe(TITLE_BAR_HEIGHT);
-    const left = mac.controlsOffset?.x ?? -1;
+    const rowCentre = TITLE_BAR_HEIGHT / 2;
+    const closed = trafficLightsOffset(true);
+    const open = trafficLightsOffset(false);
+    expect(closed.y + TRAFFIC_LIGHT_HEIGHT / 2).toBe(rowCentre);
+    expect(open.y + TRAFFIC_LIGHT_HEIGHT / 2).toBe(rowCentre);
+    expect(closed.y).toBe(open.y);
+    const left = closed.x;
     const right = SIDEBAR_RAIL_WIDTH - (left + TRAFFIC_LIGHTS_WIDTH);
     expect(left).toBe(6);
     expect(right).toBe(left);
-    expect((mac.controlsOffset?.y ?? -1) + TRAFFIC_LIGHT_HEIGHT / 2).toBe(TOOLBAR_ROW_CENTRE);
-    expect(TOOLBAR_ROW_CENTRE).toBe(37);
+    expect(open.x).toBe(SIDEBAR_OPEN_PADDING_X + TITLE_ROW_PADDING_X);
+    expect(open.x).toBe(18);
+
+    const macClosed = windowTitleBar("macos", true);
+    const macOpen = windowTitleBar("macos", false);
+    expect(macClosed.style).toBe("hidden");
+    expect(macClosed.height).toBe(TITLE_BAR_HEIGHT);
+    expect(macClosed.controlsOffset).toEqual(closed);
+    expect(macOpen.controlsOffset).toEqual(open);
 
     for (const os of ["windows", "linux"]) {
-      const titleBar = windowTitleBar(os);
+      const titleBar = windowTitleBar(os, true);
       expect(titleBar.style).toBe("hidden");
       expect(titleBar.height).toBe(TITLE_BAR_HEIGHT);
       expect(titleBar.controlsOffset).toBeUndefined();

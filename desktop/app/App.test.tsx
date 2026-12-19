@@ -3,6 +3,7 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -1851,29 +1852,26 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   expect(restartedOpen.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
 });
 
-test("window controls are centred in the rail and level with the toolbar's first row", async () => {
+test("the sidebar toggle's frame centre equals the window controls offset centre when open, and the title row when closed", async () => {
   const w = running();
-  w.tasks = [task("t1", "pending", { title: "Pending task" })];
   const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
-  await app.waitFor("id:open:t1");
-  await app.press("id:open:t1");
-  await app.waitFor("id:back");
+  await app.waitFor("id:sidebar-toggle");
+  const lightsCentreY = (closed: boolean): number => {
+    const y = windowTitleBar("macos", closed).controlsOffset?.y ?? -1;
+    return y + TRAFFIC_LIGHT_HEIGHT / 2;
+  };
+  const toggleCentreY = (): number => {
+    const box = app.layout("id:sidebar-toggle");
+    return box !== null ? box.y + box.height / 2 : -1;
+  };
 
-  // Open sidebar keeps its toggle 6px from its right edge, and the toolbar row centres at 37px.
   const openSidebar = app.layout("id:sidebar");
   const openToggle = app.layout("id:sidebar-toggle");
   expect(openSidebar?.width).toBe(196);
   expect(openToggle !== null && openSidebar !== null && openSidebar.x + openSidebar.width - (openToggle.x + openToggle.width)).toBe(6);
-  const back = app.layout("id:back");
-  const breadcrumbId = app.layout("id:id:t1");
-  expect(back).not.toBeNull();
-  expect(breadcrumbId).not.toBeNull();
-  expect(back !== null ? back.y + back.height / 2 : -1).toBe(37);
-  expect(breadcrumbId !== null ? breadcrumbId.y + breadcrumbId.height / 2 : -1).toBe(37);
+  expect(toggleCentreY()).toBe(lightsCentreY(false));
+  expect(lightsCentreY(false)).toBe(TITLE_BAR_HEIGHT / 2);
 
-  // Closed rail: 72px wide, the toggle centred on the group's axis, and the toolbar row still at 37px.
   await app.press("id:sidebar-toggle");
   await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
@@ -1882,9 +1880,10 @@ test("window controls are centred in the rail and level with the toolbar's first
   expect(rail?.width).toBe(72);
   expect(railToggle).not.toBeNull();
   expect(railToggle !== null ? railToggle.x + railToggle.width / 2 : -1).toBe((rail?.x ?? 0) + (rail?.width ?? 0) / 2);
+  expect(lightsCentreY(true)).toBe(TITLE_BAR_HEIGHT / 2);
   expect(app.layout("id:sheet")?.x).toBe(72);
-  const railBack = app.layout("id:back");
-  expect(railBack !== null ? railBack.y + railBack.height / 2 : -1).toBe(37);
+  // InboxRail: the closed toggle sits under the 52px title row, not in it.
+  expect(railToggle !== null && railToggle.y >= TITLE_BAR_HEIGHT).toBe(true);
 });
 
 test("three radii: blocks use radius-14, controls use radius-8, and inner items use radius-6", async () => {
