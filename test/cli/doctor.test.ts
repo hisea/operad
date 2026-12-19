@@ -203,6 +203,29 @@ describe("doctor", () => {
     });
   });
 
+  test("a stored stopped node with a start failure note fails and names the note", async () => {
+    const root = await tempRoot();
+    const store = openStore({ path: join(root, "store.sqlite") });
+    try {
+      store.put(
+        NODE_TYPE,
+        NODE_ID,
+        {
+          state: "stopped",
+          enabled: true,
+          hostname: "operad-test",
+          note: "the node did not start: the node is not ready",
+        },
+        "test",
+      );
+    } finally {
+      store.close();
+    }
+    expect(
+      (await lines(root, { tailnetLibrary: () => "/lib/libtailscale.dylib" })).get("tailnet"),
+    ).toMatchObject({ ok: false, detail: "the node did not start: the node is not ready" });
+  });
+
   test("listen settings: valid, a bad file and a refused address fail", async () => {
     const root = await tempRoot();
     const interfaces = { en0: [{ address: "192.168.1.20" }] };

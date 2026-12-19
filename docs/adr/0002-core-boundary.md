@@ -204,6 +204,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
+- "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
