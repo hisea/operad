@@ -66,7 +66,7 @@ function saveExecRun(store: Store, projectPath: string, taskId: string, record: 
 }
 
 /** The untracked files of a work tree that git does not ignore. */
-function untrackedFiles(tree: string): readonly string[] {
+export function untrackedFiles(tree: string): readonly string[] {
   const listed = git(tree, ["ls-files", "--others", "--exclude-standard", "-z"], true);
   if (!listed.ok) throw new Error(`git ls-files: ${listed.err || listed.out || "git failed"}`);
   return listed.out.split("\u0000").filter((file) => file.length > 0);

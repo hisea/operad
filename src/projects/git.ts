@@ -265,9 +265,10 @@ export function mergeInProgress(cwd: string): boolean {
 
 /** The files git reports as unmerged in a working tree. */
 export function conflictedFiles(cwd: string): readonly string[] {
-  const result = git(cwd, ["diff", "--name-only", "--diff-filter=U"]);
-  if (!result.ok || result.out.length === 0) return [];
-  return [...new Set(result.out.split("\n").map((line) => line.trim()).filter((line) => line !== ""))].sort();
+  // NUL ends each name: otherwise git quotes one that is not ASCII, and trimming loses a space at an end.
+  const result = git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"], true);
+  if (!result.ok) return [];
+  return [...new Set(result.out.split("\u0000").filter((name) => name !== ""))].sort();
 }
 
 export function canonicalPath(path: string): string {

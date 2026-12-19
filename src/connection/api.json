@@ -558,9 +558,21 @@
           "endedAt": { "type": "integer" },
           "commit": { "type": "string" },
           "reviewTaskId": { "type": "string", "description": "The id of the review task this review link belongs to." },
-          "reenteredAt": { "type": "array", "items": { "type": "integer" } }
+          "reenteredAt": { "type": "array", "items": { "type": "integer" } },
+          "asks": { "$ref": "#/components/schemas/ApprovalAsked" }
         },
         "required": ["number", "kind", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "ApprovalAsked": {
+        "type": "object",
+        "description": "What an open person link asks the person to approve: the result before it, the commit, and the names of the files changed since the person last approved, or since the task left main, with those not committed yet.",
+        "properties": {
+          "result": { "type": "string" },
+          "commit": { "type": "string" },
+          "files": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["files"],
         "additionalProperties": false
       },
       "LinkOutput": {
