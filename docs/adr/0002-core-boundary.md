@@ -206,6 +206,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
+- "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
