@@ -535,6 +535,18 @@ describe("pi worker behaviour ported from the old heavy tests", () => {
       expect(texts(events)).toBe("");
     });
 
+    test("a cancelled turn that said nothing has no final text, not the text of the turn before", async () => {
+      const { root, sessionId } = await earlier();
+      const second = await setup({ root, responses: [{ text: "", endless: true }] });
+      const session = await second.adapter.resume({ ...startOptions(second, { prompt: long }), sessionId });
+      const running = runSession(session);
+      await second.provider.started;
+      await session.stop();
+      const { events, end } = await running;
+      expect(end.reason).toBe("cancelled");
+      expect(texts(events)).toBe("");
+    });
+
     test("length after some text fails the turn when the compaction does not help", async () => {
       const second = await setup({
         root: await tempRoot(),
