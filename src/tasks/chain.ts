@@ -343,7 +343,8 @@ export function chainEqual(left: readonly ChainLink[], right: readonly ChainLink
 /**
  * The chain stored when a project task opens: agent links in any order, the
  * project's check and its automatic review. It starts with an agent link, so a
- * reply always has a link to go to. `then` replaces the kinds' own order for
+ * reply always has a link to go to, and no link changes files after the review,
+ * so the review reads everything that merges. `then` replaces the kinds' own order for
  * this task.
  */
 export function openingChain(
@@ -368,9 +369,11 @@ export function openingChain(
     link.doer === "agent" && !link.reviews && link.commit === undefined;
   const tail = generated.slice(1);
   const first = expanded[0];
+  const review = expanded.findIndex((link) => link.reviews);
   if (
     first === undefined ||
     !isWork(first) ||
+    (review >= 0 && expanded.slice(review).some((link) => isWork(link) && link.changes)) ||
     !expanded.every((link) => isWork(link) || tail.some((known) => chainEqual([link], [known])))
   ) {
     throw new TaskRuleError(KINDS_BEYOND_DEFAULT);

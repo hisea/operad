@@ -1722,3 +1722,4 @@ merge.
 | 261219-9u6v-M18 | desktop/app/ui.tsx | the Notice kept radius 14 | the radii: the sheet 20, blocks 16, the question card 20, pills for controls, radius-8 for sidebar items, radius-6 inside |
 | 261219-9u6v-M19 | desktop/app/ui.tsx | the selected rail item kept the hov fill | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
 | 261219-9u6v-M20 | desktop/app/ui.tsx | rail icons drew at 16px | sidebar closes to the 72px rail with project initials and now dot, navigates, opens again, and remembers across restarts |
+| 261219-wwxa-M17 | src/tasks/chain.ts | accepted a link that changes files after the review | refuses a link that changes files after the review, which would not have read it |

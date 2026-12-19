@@ -33,6 +33,19 @@ describe("opening chains", () => {
     expect(openingChain({ ...base, kinds: undefined }, undefined, "q", ["check"]).map((link) => link.kind)).toEqual(["code", "check"]);
   });
 
+  test("refuses a link that changes files after the review, which would not have read it", () => {
+    const image: ProjectKind = { ...code, then: undefined };
+    const kinds = { plan, code: { ...code, then: "review" }, check, review: { ...review, then: "image" }, image };
+    const late = [undefined, ["code", "review", "image"], ["code", "check", "review", "image"]];
+    for (const then of late) {
+      expect(() => openingChain({ ...base, kinds }, undefined, "q", then)).toThrow(KINDS_BEYOND_DEFAULT);
+    }
+    const kindsOf = (then: readonly string[], kind?: string) =>
+      openingChain({ ...base, kinds }, kind, "q", then).map((link) => link.kind);
+    expect(kindsOf(["code", "image", "review"])).toEqual(["plan", "code", "image", "review"]);
+    expect(kindsOf(["review", "plan"], "code")).toEqual(["code", "review", "plan"]);
+  });
+
   test("refuses links that cannot run yet and other checks or reviews", () => {
     const variants: readonly Readonly<Record<string, ProjectKind>>[] = [
       { plan: { doer: "person", person: true, then: "code" }, code, check, review },
