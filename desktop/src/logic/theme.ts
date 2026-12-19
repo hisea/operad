@@ -269,11 +269,9 @@ function fontOf(value: unknown): string {
 
 /**
  * Lays `file` over its base (the built-in theme it extends) and resolves every
- * token. A file that extends nothing must give every token. `checkContrast` is
- * false for the shipped built-in themes, so a contrast pair awaiting the owner's
- * ruling still leaves the app its themes.
+ * token. A file that extends nothing must give every token.
  */
-export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, ThemeFile>, checkContrast = true): Checked<ResolvedTheme> {
+export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, ThemeFile>): Checked<ResolvedTheme> {
   const base = file.extends === undefined ? undefined : builtIns.get(file.extends);
   const values = new Map<string, unknown>([...(base?.values ?? []), ...file.values]);
   const out: Record<string, Record<string, unknown>> = {};
@@ -296,12 +294,7 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
     ...(baseId === undefined ? {} : { base: baseId }),
     ...out,
   } as unknown as ResolvedTheme;
-  let failing: string | undefined;
-  if (checkContrast) {
-    const baseTheme = base === undefined ? undefined : resolveTheme(base, builtIns, false);
-    if (baseTheme !== undefined && !baseTheme.ok) return baseTheme;
-    failing = contrastFailure(theme, baseTheme?.ok === true ? baseTheme.value : undefined);
-  }
+  const failing = contrastFailure(theme);
   if (failing !== undefined) return refuse(failing);
   return { ok: true, value: theme };
 }
@@ -419,10 +412,9 @@ export function pairRatio(theme: ResolvedTheme, pair: ContrastPair): number {
   return contrastRatio(text, ground);
 }
 
-/** The first pair of `theme` below its minimum that differs from `base`, as one line; undefined when all pass. */
-export function contrastFailure(theme: ResolvedTheme, base?: ResolvedTheme): string | undefined {
+/** The first pair of `theme` below its minimum, as one line; undefined when all pass. */
+export function contrastFailure(theme: ResolvedTheme): string | undefined {
   for (const pair of CONTRAST_PAIRS) {
-    if (base !== undefined && base.color[pair.text] === theme.color[pair.text] && base.color[pair.on] === theme.color[pair.on]) continue;
     const ratio = pairRatio(theme, pair);
     if (ratio < pair.min) return THEME_REFUSAL_WORDS.contrast(pair.text, pair.on, (Math.floor(ratio * 100) / 100).toFixed(2), pair.min);
   }
@@ -459,7 +451,7 @@ export function loadThemes(builtIns: ReadonlyMap<string, ThemeFile>, files: Read
   const themes = new Map<string, ResolvedTheme>();
   const refused: string[] = [];
   for (const file of builtIns.values()) {
-    const theme = resolveTheme(file, builtIns, false);
+    const theme = resolveTheme(file, builtIns);
     if (!theme.ok) throw new Error(`built-in theme ${file.id}: ${theme.reason}`);
     themes.set(file.id, theme.value);
   }
