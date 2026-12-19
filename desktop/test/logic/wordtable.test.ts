@@ -34,7 +34,7 @@ describe("the table of words", () => {
     expect(rows.filter((row) => row.key === "spanText").map((row) => row.zh)).toEqual(["45 分钟", "2 小时 5 分钟", "3 天 4 小时"]);
     expect(rows.filter((row) => row.key === "questionEnded").map((row) => row.zh)).toEqual(["已回答", "已回答：yes", "已不再等待"]);
     expect(rows.filter((row) => row.key === "tokenCount").map((row) => row.zh)).toEqual(["86k Token", "1 Token"]);
-    expect(rows.filter((row) => row.key === "usageLine").map((row) => row.zh)).toEqual(["5h 60% 剩余 · 2 小时 5 分钟后重置", "7d 20% 剩余"]);
+    expect(rows.filter((row) => row.key === "usageLine").map((row) => row.zh)).toEqual(["5h 剩余 60% · 2 小时 5 分钟后重置", "7d 剩余 20%"]);
     expect(rows.find((row) => row.key === "readAgo")?.zh).toBe("5 分钟前读取");
     expect(rows.find((row) => row.key === "checksFailed")?.zh).toBe("检查失败");
     expect(rows.filter((row) => row.key === "endedLine").map((row) => row.zh)).toEqual(["已结束", "已结束（退出码 1）"]);
@@ -42,7 +42,7 @@ describe("the table of words", () => {
     expect(rows.find((row) => row.key === "joined")?.zh).toBe("工作中，审查中");
     expect(rows.find((row) => row.key === "backTo")?.zh).toBe("返回：收件箱");
     expect(rows.find((row) => row.key === "closeTerminalNamed")?.zh).toBe("关闭终端 main");
-    expect(rows.find((row) => row.key === "notCurrentLine")?.zh).toBe("不是最新：grok is not logged in");
+    expect(rows.find((row) => row.key === "notCurrentLine")?.zh).toBe("数据不是最新：grok is not logged in");
     expect(rows.find((row) => row.key === "contextUsed")?.zh).toBe("已用上下文：38%");
     expect(rows.find((row) => row.key === "notUsed")?.zh).toBe("未使用：weak on sheet is 3.1:1, below 4.5:1");
   });

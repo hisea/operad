@@ -125,12 +125,12 @@ describe("times in the menu and the lists", () => {
     expect(span(45 * minute)).toBe("45 分钟");
     expect(span(125 * minute)).toBe("2 小时 5 分钟");
     expect(span((3 * 24 + 4) * 60 * minute)).toBe("3 天 4 小时");
-    expect(windowLine({ label: "5h", leftPercent: 60, resetsAt: 180 * minute }, 0)).toBe("5h 60% 剩余 · 3 小时后重置");
-    expect(windowLine({ label: "5h", leftPercent: 62 }, 0)).toBe("5h 62% 剩余");
+    expect(windowLine({ label: "5h", leftPercent: 60, resetsAt: 180 * minute }, 0)).toBe("5h 剩余 60% · 3 小时后重置");
+    expect(windowLine({ label: "5h", leftPercent: 62 }, 0)).toBe("5h 剩余 62%");
     expect(WORDS.readAgo(span(5 * minute))).toBe("5 分钟前读取");
     expect(WORDS.agoLine(ago(10 * minute, 0))).toBe("10 分钟前");
     const labels = usageEntries({ agent: "x", title: "Grok", windows: [], stale: true, error: "e" } as never, 0).map((entry) => ("label" in entry ? entry.label : ""));
-    expect(labels).toEqual(["Grok · 还没有数据", "  不是最新：e"]);
+    expect(labels).toEqual(["Grok · 还没有数据", "  数据不是最新：e"]);
   });
 });
 

@@ -7,50 +7,7 @@ export interface WordRow {
   readonly key: string;
   readonly en: string;
   readonly zh: string;
-  /** Not in docs/backlog/i18n.md: a word of this task, for the owner to accept. */
-  readonly isNew: boolean;
 }
-
-/** Keys whose Chinese is not in docs/backlog/i18n.md (from the Settings boards, or a draft of this task). */
-export const NEW_KEYS: ReadonlySet<string> = new Set([
-  "themeFiles",
-  "importTheme",
-  "remove",
-  "notUsed",
-  "themeFileHint",
-  "vsCodeTheme",
-  "fonts",
-  "fontInterface",
-  "fontReading",
-  "fontCode",
-  "fontInterfaceHint",
-  "fontReadingHint",
-  "fontCodeHint",
-  "size",
-  "smaller",
-  "larger",
-  "weight",
-  "weightLight",
-  "weightRegular",
-  "weightMedium",
-  "weightSemibold",
-  "useThemeFonts",
-  "interfaceScale",
-  "textAndSpacing",
-  "sample",
-  "spanText",
-  "durationText",
-  "questionEnded",
-  "underSecond",
-  "agoLine",
-  "notCurrentLine",
-  "inboxCount",
-  "endedLine",
-  "closeTerminalNamed",
-  "backTo",
-  "joined",
-  "checksFailed",
-]);
 
 type Table = Readonly<Record<string, unknown>>;
 
@@ -116,7 +73,7 @@ export function wordRows(): readonly WordRow[] {
   const zhExamples = examples(WORD_TABLES["zh-Hans"]);
   const rows: WordRow[] = [];
   const add = (key: string, english: string, chinese: string): void => {
-    rows.push({ key, en: english, zh: chinese, isNew: NEW_KEYS.has(key) });
+    rows.push({ key, en: english, zh: chinese });
   };
   for (const key of Object.keys(en)) {
     const english = en[key];
@@ -134,12 +91,12 @@ export function wordRows(): readonly WordRow[] {
   return rows;
 }
 
-/** The table as markdown: English, 中文, and `new` for a word that is not in the backlog's table. */
+/** The table as markdown: English and 中文; the owner approved every line on 2026-12-19. */
 export function wordTableMarkdown(): string {
   const cell = (text: string): string => text.replace(/\|/g, "\\|");
   return [
-    "| English | 中文 | |",
-    "|---|---|---|",
-    ...wordRows().map((row) => `| ${cell(row.en)} | ${cell(row.zh)} | ${row.isNew ? "new" : ""} |`),
+    "| English | 中文 |",
+    "|---|---|",
+    ...wordRows().map((row) => `| ${cell(row.en)} | ${cell(row.zh)} |`),
   ].join("\n");
 }

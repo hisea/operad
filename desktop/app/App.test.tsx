@@ -2747,7 +2747,7 @@ test("language: the pages, the task actions and the menu bar follow the language
   const menu = labels(w.menus.at(-1) ?? []);
   expect(menu).toContain("收件箱（1）");
   expect(menu).toContain("退出 operad");
-  expect(menu).toContain("Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 20% 剩余");
+  expect(menu).toContain("Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 剩余 20%");
   // A change of language draws the menu again.
   await app.press("id:nav:settings");
   await app.press("id:section:language:item");

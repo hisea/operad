@@ -270,8 +270,8 @@ const zhHans: Words = {
   active: "进行中",
   you: "你",
 
-  usageLine: (name, percent, reset) => `${name} ${percent}% 剩余${reset === undefined ? "" : ` · ${reset}后重置`}`,
-  resetsIn: "后重置",
+  usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${reset}后重置`}`,
+  resetsIn: "重置时间",
   readAgo: (span) => `${span}前读取`,
   agoLine: (span) => `${span}前`,
   spanText: (parts) =>
@@ -292,7 +292,7 @@ const zhHans: Words = {
       .join(" "),
   underSecond: "不到 1 秒",
   tokenCount: (amount) => `${amount} Token`,
-  notCurrentLine: (reason) => `不是最新：${reason}`,
+  notCurrentLine: (reason) => `数据不是最新：${reason}`,
   noNumbers: "还没有数据",
   inboxCount: (count) => `收件箱（${count}）`,
 
@@ -365,9 +365,9 @@ const zhHans: Words = {
   fontInterfaceHint: "列表、按钮和菜单",
   fontReadingHint: "标题、问题和聊天文字",
   fontCodeHint: "代码、命令和终端",
-  size: "大小",
-  smaller: "更小",
-  larger: "更大",
+  size: "字号",
+  smaller: "缩小",
+  larger: "放大",
   weight: "字重",
   weightLight: "细体",
   weightRegular: "常规",
