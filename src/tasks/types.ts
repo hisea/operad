@@ -2,6 +2,7 @@
 
 import type { AgentLimiter, AgentPlace, AgentsSettings } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
+import type { ChainLink } from "./chain.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 
 /** The five user-visible task states of ADR 0002 D3. */
@@ -180,6 +181,11 @@ export interface Task {
   readonly prepareCancelled?: boolean | undefined;
   /** Internal: a prepare conflict means the next work round runs prepare first. */
   readonly prepareAgain?: boolean | undefined;
+  /**
+   * The chain fixed when a project task was opened. Absent on a bot task, a
+   * review task, and a task opened before chains were stored.
+   */
+  readonly chain?: readonly ChainLink[] | undefined;
   /** The model named when the task was opened, when it named one. */
   readonly model?: string | undefined;
   /** The model the task's agent runs or last ran with, when one was resolved. */
@@ -244,6 +250,8 @@ export interface OpenTaskInput {
   readonly reviewSeries?: number | undefined;
   /** A model its queue allows; omit to use the queue's default for whichever agent takes it. */
   readonly model?: string | undefined;
+  /** The first kind. Omit for the project's default. Only the generated default chain is accepted. */
+  readonly kind?: string | undefined;
   readonly rules: TaskRuleInput;
 }
 

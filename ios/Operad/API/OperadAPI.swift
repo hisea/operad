@@ -266,15 +266,19 @@ public struct OpenTask: Codable, Sendable, Equatable {
     public var text: String
     public var queue: String?
     public var model: String?
+    /// The kind the task starts with. Omit for the project's default. A kind other than the
+    /// default is not run yet.
+    public var kind: String?
     public var after: [String]?
     public var checks: [String]?
     public var done: DoneRule?
 
-    public init(title: String, text: String, queue: String? = nil, model: String? = nil, after: [String]? = nil, checks: [String]? = nil, done: DoneRule? = nil) {
+    public init(title: String, text: String, queue: String? = nil, model: String? = nil, kind: String? = nil, after: [String]? = nil, checks: [String]? = nil, done: DoneRule? = nil) {
         self.title = title
         self.text = text
         self.queue = queue
         self.model = model
+        self.kind = kind
         self.after = after
         self.checks = checks
         self.done = done

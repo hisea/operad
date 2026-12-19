@@ -531,6 +531,7 @@
           "text": { "type": "string", "minLength": 1, "description": "What to do: the task's first message." },
           "queue": { "type": "string" },
           "model": { "type": "string" },
+          "kind": { "type": "string", "description": "The kind the task starts with. Omit for the project's default. A kind other than the default is not run yet." },
           "after": { "type": "array", "items": { "type": "string" } },
           "checks": { "type": "array", "items": { "type": "string" } },
           "done": { "$ref": "#/components/schemas/DoneRule" }

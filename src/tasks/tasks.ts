@@ -27,6 +27,7 @@ import {
   TaskStartRefusedError,
   TaskStateError,
 } from "./errors.ts";
+import { openingChain } from "./chain.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -351,6 +352,22 @@ function accumulatedChanged(
 
 function changeTask(task: Task, now: number, changes: Partial<Task>): Task {
   return { ...task, ...changes, updatedAt: now };
+}
+
+/** The chain fixed at opening. A bot task and a review task have none. */
+function chainForNewTask(
+  input: OpenTaskInput,
+  settings: ProjectSettings | undefined,
+  rules: TaskRules,
+): ReturnType<typeof openingChain> | undefined {
+  if (input.owner.type !== "project" || input.review !== undefined) return undefined;
+  const base =
+    settings ?? {
+      defaultQueue: rules.queue,
+      queues: {},
+      checks: [...rules.checks],
+    };
+  return openingChain(base, input.kind, rules.queue);
 }
 
 class TaskService implements Tasks {
@@ -680,6 +697,7 @@ class TaskService implements Tasks {
     }
     assertAfterExists(rules.after, (dep) => map.has(dep));
     const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
+    const chain = chainForNewTask(input, settings, rules);
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
@@ -720,6 +738,7 @@ class TaskService implements Tasks {
       ...(internal.proposed === true ? { proposed: true } : {}),
       ...(internal.localOnly === true ? { localOnly: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
+      ...(chain === undefined ? {} : { chain }),
     };
     const initial =
       internal.proposed === true
