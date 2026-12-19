@@ -441,6 +441,8 @@ export const TAILNET_WORDS = {
   caption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
   logIn: "Log in",
   logOut: "Log out",
+  connected: "Connected",
+  unpair: "Unpair",
   stopped: "stopped",
   needsLogin: "needs login",
   running: "running",
