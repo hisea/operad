@@ -3,8 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src/index.ts";
 import { personApproved } from "../../src/tasks/approval.ts";
-import { atCheckAgain, linkPassed } from "../../src/tasks/chain-run.ts";
-import { approvesNextLink, onlyPersonEnds } from "../../src/tasks/person-link.ts";
+import { atCheckAgain, linkPassed, replyReturn } from "../../src/tasks/chain-run.ts";
+import { approvesNextLink, onlyPersonEnds, openPersonLink } from "../../src/tasks/person-link.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q", brief: "code.md" };
 const check: ChainLink = { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["true"], queue: "checks" };
@@ -88,6 +88,14 @@ describe("a person link", () => {
   test("is reached again when the checks are run again before it", () => {
     const asked = standing([code, check, look], 2, [link(1, "code", "passed"), link(2, "check", "passed"), link(3, "look", "open")]);
     expect(states(atCheckAgain(asked) ?? asked)?.at(-1)).toBe("3 look stoppedByPerson");
+  });
+
+  test("with no agent link before it goes on asking after a reply", () => {
+    const first = standing([look, code], 0, [link(1, "look", "open")]);
+    const after = replyReturn(first, { ...first, messages: [...first.messages, { text: "b too", time: 2 }], reason: undefined }, 5);
+    expect(after).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(after?.chainRun).toEqual({ position: 0, rounds: 0, news: 1 });
+    expect(after === undefined ? undefined : openPersonLink(after)?.number).toBe(1);
   });
 });
 

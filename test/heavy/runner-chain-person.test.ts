@@ -95,6 +95,78 @@ describe("a chain at a person link", () => {
     }
   });
 
+  test("a reply goes to the nearest agent link before it, a read-only plan too, and the person is asked again", async () => {
+    const w = await personWorld(["plan", "look", "code", "check"]);
+    try {
+      const task = w.open("one");
+      const plan = await w.adapter.session();
+      says(plan, "Plan A.");
+      await w.asked(task.id);
+      await w.runner.reply(task.id, "Think of b too.");
+      expect(w.task(task.id).links?.[1]).toMatchObject({ state: "returned", returnedTo: 1, returnedBy: "person" });
+      expect(w.task(task.id).chainRun).toMatchObject({ position: 0, rounds: 0 });
+      const again = await w.adapter.session();
+      expect(again.request.prompt).toContain("Think of b too.");
+      says(again, "Plan B.");
+      const asked = await w.reach(task.id, (item) => item.state === "pending" && item.links?.at(-1)?.number === 3);
+      expect(w.links(task.id)).toEqual(["1 plan passed", "2 look returned", "3 look open"]);
+      expect(asked.result).toBe("Plan B.");
+      w.accept(task.id);
+      const code = await w.adapter.session();
+      expect(code.request.prompt).toContain("Plan B.");
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a reply sets the rounds to zero and makes the person approve again", async () => {
+    const w = await personWorld(["image", "look", "code", "check", "approve"], { rounds: 2 });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Drawn.");
+      await w.asked(task.id);
+      w.accept(task.id);
+      commits(await w.adapter.session(), "bad.txt", "Written.");
+      const fix = await w.adapter.session();
+      expect(w.task(task.id).chainRun).toMatchObject({ rounds: 1 });
+      git(fix.request.cwd, ["rm", "-q", "bad.txt"]);
+      git(fix.request.cwd, ["commit", "-qm", "fix"]);
+      commits(fix, "b.txt", "Fixed.");
+      await w.reach(task.id, (item) => item.links?.at(-1)?.kind === "approve");
+      await w.runner.reply(task.id, "Another blue.");
+      expect(w.task(task.id)).toMatchObject({ accepted: false, chainRun: { position: 2, rounds: 0 } });
+      commits(await w.adapter.session(), "c.txt", "Blue.");
+      await w.reach(task.id, (item) => item.links?.at(-1)?.kind === "approve" && item.links.at(-1)?.state === "open");
+      expect(w.links(task.id).filter((line) => line.includes("approve"))).toEqual([
+        expect.stringMatching(/ approve returned$/),
+        expect.stringMatching(/ approve open$/),
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a person link before any work waits first, and a reply there is for the first agent link", async () => {
+    const w = await personWorld(["look", "code", "check"]);
+    try {
+      const task = w.open("one");
+      await w.asked(task.id);
+      expect(w.links(task.id)).toEqual(["1 look open"]);
+      await w.runner.reply(task.id, "Only the header.");
+      expect(w.links(task.id)).toEqual(["1 look open"]);
+      expect(w.adapter.sessions).toHaveLength(0);
+      w.accept(task.id);
+      const code = await w.adapter.session();
+      expect(code.request.prompt).toContain("do one");
+      expect(code.request.prompt).toContain("Only the header.");
+      commits(code, "a.txt", "Written.");
+      await w.reach(task.id, (item) => item.state === "pending" && item.links?.length === 3);
+      expect(w.links(task.id)).toEqual(["1 look passed", "2 code passed", "3 check passed"]);
+    } finally {
+      await w.close();
+    }
+  });
+
   test("is asked when nothing changed, and its approval ends the chain with the last result", async () => {
     const w = await personWorld(["plan", "look"]);
     try {

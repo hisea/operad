@@ -18,7 +18,7 @@ import {
   usedWorkTree,
   type LinkReturnCause,
 } from "./links.ts";
-import { openPersonLink, waitForPerson } from "./person-link.ts";
+import { asksBeforeWork, openPersonLink, waitForPerson } from "./person-link.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
@@ -284,7 +284,8 @@ export function chainFailed(
 /**
  * Rule 1 for a reply: the agent link the chain stands at, or else the nearest
  * agent link before it, read-only ones included. Undefined when the reply only
- * adds a message: the link is queued, or its agent runs.
+ * adds a message: the link is queued, or its agent runs. A chain that asks the
+ * person before any work goes on asking.
  */
 export function replyReturn(before: Task, after: Task, now: number): Task | undefined {
   const run = before.chainRun;
@@ -294,6 +295,7 @@ export function replyReturn(before: Task, after: Task, now: number): Task | unde
   if (before.state === "working" && (before.step === "prepare" || before.step === "work")) {
     return undefined;
   }
+  if (asksBeforeWork(before) && openPersonLink(before) !== undefined) return waitForPerson(after, now);
   const chain = linkChainOf(before);
   const position = isAgent(chain[run.position])
     ? run.position
@@ -307,6 +309,8 @@ export function replyChanges(task: Task, fromPersonOrOpener: boolean): Partial<T
   if (task.chainRun === undefined) return {};
   return {
     result: task.result,
+    // No work answers it before the person is asked, so it does not hold the approval.
+    ...(asksBeforeWork(task) ? { unworked: undefined } : {}),
     ...(fromPersonOrOpener && task.state !== "queued"
       ? { chainRun: { ...task.chainRun, rounds: 0 } }
       : {}),

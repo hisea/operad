@@ -2013,3 +2013,4 @@ merge.
 | 261219-c6j7-M3 | src/tasks/person-link.ts | took the approval of the last link for the approval of a next one | a chain at a person link > the approval of the last link is the approval to merge |
 | 261219-c6j7-M4 | src/tasks/chain-run.ts | skipped the person link of a chain that changed nothing | a chain at a person link > is asked when nothing changed, and its approval ends the chain with the last result |
 | 261219-c6j7-M5 | src/tasks/approval.ts | an approved commit that no link made kept the revision the checks passed on | a person link > approved on a commit no link made is a new revision, which no check has passed |
+| 261219-c6j7-M6 | src/tasks/chain-run.ts | a reply at a person link with no agent link before it did not keep it waiting | a chain at a person link > a person link before any work waits first, and a reply there is for the first agent link |

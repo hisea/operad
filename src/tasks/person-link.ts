@@ -7,7 +7,7 @@
 
 import type { ChainLink } from "./chain.ts";
 import { beginPersonLink, linkChainOf, taskLinks, type TaskLink } from "./links.ts";
-import { personLinkApprovesMerge } from "./rules.ts";
+import { personLinkApprovesMerge, personReplyReturnTarget } from "./rules.ts";
 import type { Task } from "./types.ts";
 
 /** The reason a task shows while it waits for the person at a person link. */
@@ -64,5 +64,17 @@ export function onlyPersonEnds(task: Task): boolean {
   return (
     endsWithPerson(task) ||
     linkChainOf(task).slice(task.chainRun.position).some((link) => link.doer === "person")
+  );
+}
+
+/**
+ * Whether a chain stands at a person link with no agent link before it: a reply
+ * has no work to return to, so the chain still waits for the person, and the
+ * first agent link gets the message with the rest (rule 1).
+ */
+export function asksBeforeWork(task: Task): boolean {
+  return (
+    personLinkAt(task) !== undefined &&
+    personReplyReturnTarget(linkChainOf(task), task.chainRun?.position ?? 0) === undefined
   );
 }
