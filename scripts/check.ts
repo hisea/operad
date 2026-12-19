@@ -310,6 +310,7 @@ export function planForClassification(
   options: PlanOptions = {},
 ): CheckPlan {
   const all = options.all === true;
+  const forcedReason = options.allReason ?? "forced";
   const selected = new Set<Part>(classification.parts);
   if (classification.shared) {
     selected.add("desktop");
@@ -339,16 +340,18 @@ export function planForClassification(
   addOrSkip(
     "server",
     SERVER_COMMAND,
-    `server files changed${sharedNote}`,
+    all ? forcedReason : `server files changed${sharedNote}`,
     "no server files changed",
   );
-  const desktopReason =
-    classification.counts.desktop > 0
+  const desktopReason = all
+    ? forcedReason
+    : classification.counts.desktop > 0
       ? "desktop files changed"
       : "shared or generated files changed";
   addOrSkip("desktop", DESKTOP_COMMAND, desktopReason, "no desktop files changed");
-  const phoneReason =
-    classification.counts.phone > 0
+  const phoneReason = all
+    ? forcedReason
+    : classification.counts.phone > 0
       ? "phone files changed"
       : "shared or generated files changed";
   addOrSkip("phone", PHONE_COMMAND, phoneReason, "no phone files changed");
@@ -356,7 +359,9 @@ export function planForClassification(
   if (selected.has("phone") && nshExists) {
     commands.push({
       command: PHONE_NSH_COMMAND,
-      reason: "phone files changed and the nsh phone check script is present",
+      reason: all
+        ? `${forcedReason}; the nsh phone check script is present`
+        : "phone files changed and the nsh phone check script is present",
     });
   } else {
     skipped.push({

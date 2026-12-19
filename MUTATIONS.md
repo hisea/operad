@@ -1453,3 +1453,13 @@ merge.
 | 261218-r3pm-M14 | scripts/check.ts | did not print the run's total time after the server suite | scripts/check.ts changed files > prints the ten slowest server tests and the total time at the end |
 | 261218-r3pm-M15 | scripts/check.ts | left lint out of the checks that always run | scripts/check.ts changed files > every run installs, type-checks and lints |
 | 261218-r3pm-M16 | scripts/check.ts | removed the break so later commands ran after a failed command | scripts/check.ts changed files > stops at the first failed command and does not report a pass |
+| 261218-kv2y-M1 | scripts/check.ts | always used main instead of the project's mainBranch setting | scripts/check.ts changed files > uses the project's mainBranch setting |
+| 261218-kv2y-M2 | scripts/check.ts | checked only the phoneNshExists override and never looked for scripts/verify-ios-nsh.sh | scripts/check.ts changed files > the nsh phone check script is planned only when the file is in the repository |
+| 261218-kv2y-M3 | scripts/check.ts | returned 0 instead of a failed shell command's exit code | scripts/check.ts changed files > the real shell runner forwards a failed command's exit code and the run stops there |
+| 261218-kv2y-M4 | scripts/check.ts | removed the stop so later commands ran after a failed real shell command | scripts/check.ts changed files > the real shell runner forwards a failed command's exit code and the run stops there |
+| 261218-kv2y-M5 | scripts/check.ts | printed no slowest-test lines from the real server suite | scripts/check.ts changed files > the real server-suite runner prints its slowest test and removes its temporary report |
+| 261218-kv2y-M6 | scripts/check.ts | left the temporary report directory behind after the real server suite | scripts/check.ts changed files > the real server-suite runner prints its slowest test and removes its temporary report |
+| 261218-kv2y-M7 | scripts/check.ts | dropped a failed real light or heavy step's exit code | scripts/check.ts changed files > the real server-suite runner carries a failed light or heavy step's exit code |
+| 261218-kv2y-M8 | scripts/check.ts | ignored a failed git diff and reported no changed files instead | scripts/check.ts changed files > a failed git diff or git ls-files runs everything with its reason |
+| 261218-kv2y-M9 | scripts/check.ts | ignored a failed git ls-files and reported no changed files instead | scripts/check.ts changed files > a failed git diff or git ls-files runs everything with its reason |
+| 261218-kv2y-M10 | scripts/check.ts | labelled the forced server command as server files changed | scripts/check.ts changed files > the printed plan says why every part command runs when everything is forced |
