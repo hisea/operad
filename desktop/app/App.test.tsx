@@ -1359,6 +1359,9 @@ test("a task in review shows under Working in Tasks, the project page and the me
   expect(app.shows("id:row:task:t5")).toBe(false);
   await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("Working"));
   expect(labels(w.menus.at(-1) ?? [])).toContain("Reviewed change · in review");
+  // It is not counted as waiting: neither the Inbox's badge nor the menu bar's Inbox row.
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+  expect(labels(w.menus.at(-1) ?? [])[0]).toBe("Inbox");
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:t5");
   expect(app.shows("id:group:working")).toBe(true);
@@ -2145,11 +2148,11 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
 
   const app = await openApp(w);
   await app.waitFor("id:check-failure");
-  // Open a risk Notice so we check its radius-14 block too.
+  // Open a risk Notice so we check its block too.
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
 
-  // The sheet is radius-20; the Notice and the check-failure card keep radius-14 until their boards' step.
+  // The sheet is radius-20; the Notice and the check-failure card are radius-16.
   expect(app.viewStyle("id:sheet")?.cornerRadii).toEqual([20, 20, 20, 20]);
   expect(app.viewStyle("id:risk-done:t1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.viewStyle("id:check-failure")?.cornerRadii).toEqual([16, 16, 16, 16]);

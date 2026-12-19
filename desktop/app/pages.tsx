@@ -13,7 +13,7 @@ import { httpsLink } from "../src/logic/links";
 import { ago, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, type TaskAction } from "../src/logic/tasks";
+import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
@@ -578,11 +578,6 @@ export function TaskMetadata(props: {
   );
 }
 
-/**
- * A question an agent asks, answered in place: outlined with `edge` (radius-20),
- * options `radius-12` (chosen on `fill` with number and check in `now`), and the
- * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
- */
 export interface QuestionDrafts {
   readonly text: (id: string) => string;
   readonly picked: (id: string) => readonly string[];
@@ -620,6 +615,11 @@ export function useQuestionDrafts(): QuestionDrafts {
   };
 }
 
+/**
+ * A question an agent asks, answered in place: outlined with `edge` (radius-20),
+ * options `radius-12` (chosen on `fill` with number and check in `now`), and the
+ * answer field on `fill` (`radius-6`, 4px padding, clicking anywhere focuses it).
+ */
 export function QuestionCard(props: {
   readonly chat: string;
   readonly question: Question;
@@ -1056,8 +1056,8 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
 
   const { loaded, reload, set } = load(async () => {
     const inbox = await props.client.readInbox();
-    props.onRead(inbox);
-    const visible = { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
+    const visible = withoutReviews(inbox);
+    props.onRead(visible);
     const pendingTasks = visible.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
     checks.ensure(pendingTasks);
     return visible;

@@ -1,7 +1,7 @@
 import type { Inbox, InboxItem, TaskList, TaskSummary, Usage, UsageList, UsageWindow } from "../api/operad-api";
 import { messageOf, type OpenTarget } from "./host";
 import { LOGIN_ITEM, openInboxLink } from "./links";
-import { isReviewStep, taskNote } from "./tasks";
+import { isReviewStep, taskNote, withoutReviews } from "./tasks";
 import { STATE_WORDS, WORDS } from "./words";
 
 /** One entry of the menu bar's menu; `nativeMenu` turns it into nsh's tray menu. */
@@ -314,7 +314,7 @@ export class MenuBar {
   }
 
   private show(): void {
-    const items = this.inbox?.items ?? [];
+    const items = this.inbox === undefined ? [] : withoutReviews(this.inbox).items;
     const now = this.clock.now();
     this.options.port.setTitle(barTitle(items.length, this.usage));
     const usage = this.usage.flatMap((row) => usageEntries(row, now));

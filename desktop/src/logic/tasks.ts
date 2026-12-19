@@ -3,12 +3,17 @@
  * task, the confirmation a refused Done asks for, and the body of an answer.
  * The Native Shell app uses it.
  */
-import type { Answer, Done, Question, Review, TaskSummary } from "../api/operad-api";
+import type { Answer, Done, Inbox, Question, Review, TaskSummary } from "../api/operad-api";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
 export function isReviewStep(task: Pick<TaskSummary, "state" | "step">): boolean {
   return task.state === "working" && task.step === "review";
+}
+
+/** The inbox without the tasks in review: they show under Working, so they are neither listed nor counted. */
+export function withoutReviews(inbox: Inbox): Inbox {
+  return { items: inbox.items.filter((item) => !(item.kind === "task" && isReviewStep(item.task))) };
 }
 
 /** Whether the review is still queued or working. */

@@ -14,6 +14,7 @@ import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
+import { withoutReviews } from "../src/logic/tasks";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -132,7 +133,7 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
     () => undefined,
   );
   void now.readInbox().then(
-    (inbox) => waiting.set(inbox.items.length),
+    (inbox) => waiting.set(withoutReviews(inbox).items.length),
     () => undefined,
   );
   await menuBar.refresh();
