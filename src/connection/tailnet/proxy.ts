@@ -18,6 +18,7 @@ import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
 import { messageOf } from "../../platform/support.ts";
 import type { TailscaleWhois } from "./binding.ts";
+import { TAILNET_MARK_HEADER, TAILNET_MARK_VALUE } from "./mark.ts";
 
 /** Where serve listens on this machine. */
 export interface ServeTarget {
@@ -123,6 +124,9 @@ function requestHeaders(request: Request): Headers {
   // A direct local request gets an explicit value so serve still sees that the
   // call did not come straight to its listener.
   headers.set("x-forwarded-for", forwardedAddress(request.headers.get("x-forwarded-for")) ?? "tailscale");
+  // A caller cannot claim or drop that a request came through the node.
+  headers.delete(TAILNET_MARK_HEADER);
+  headers.set(TAILNET_MARK_HEADER, TAILNET_MARK_VALUE);
   return headers;
 }
 

@@ -7,7 +7,11 @@
   "prepare": ["bun install"],
   "checks": [
     {
-      "run": "bash scripts/verify.sh"
+      "run": "bash scripts/verify.sh",
+      "failed": {
+        "match": "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
+        "rerun": "bun scripts/rerun-test.ts {pattern}"
+      }
     }
   ],
   "queues": {

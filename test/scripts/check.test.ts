@@ -463,7 +463,16 @@ describe("scripts/check.ts changed files", () => {
       };
       writeCase("test/light.test.ts", "light case", failing !== "light");
       writeCase("test/heavy/heavy.test.ts", "heavy case", failing !== "heavy");
-      const outcome = await runServerSuite(repo, { PATH: process.env.PATH ?? "" });
+      // The fixture's own `(fail) ...` line stays in this test: printed into the
+      // real suite's output, the server would take it for a failed test.
+      const printed: string[] = [];
+      const outcome = await runServerSuite(
+        repo,
+        { PATH: process.env.PATH ?? "" },
+        { write: (text) => void printed.push(text), writeError: () => undefined },
+      );
+      expect(printed.join("")).toContain(`(fail) ${failing} case`);
+      expect(outcome.testsOnly).toBe(true);
       expect(outcome.exitCode).toBe(1);
       expect(outcome.tests.map((entry) => entry.name).sort()).toEqual([
         "heavy case",

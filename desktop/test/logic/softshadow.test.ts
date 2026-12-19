@@ -37,9 +37,13 @@ describe("the soft shadow", () => {
     }
   });
 
-  test("the design system has no such token, so it is the app's own", () => {
-    const design = JSON.parse(text("design/system/tokens.json")) as { shadow: { tokens: { name: string }[] } };
-    expect(design.shadow.tokens.map((token) => token.name)).not.toContain("soft");
+  test("the design system has it as soft-shadow, equal to the four themes", () => {
+    const design = JSON.parse(text("design/system/tokens.json")) as {
+      shadow: { tokens: { name: string; value: Record<string, string> }[] };
+    };
+    const token = design.shadow.tokens.find((entry) => entry.name === "soft-shadow");
+    if (token === undefined) throw new Error("no soft-shadow");
+    for (const id of ["light", "dark", "paper", "paper-dark"]) expect(set.themes.get(id)?.shadow.soft).toBe(token.value[id]);
   });
 
   test("only the message field and the question card use it", () => {

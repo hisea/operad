@@ -21,6 +21,7 @@ import {
 } from "./api.ts";
 import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
 import { chatEventStream, type OpenStream } from "./stream.ts";
+import { isTailnetRequest } from "./tailnet/mark.ts";
 import { TERMINAL_BODY_BYTES, terminalEventStream } from "./terminals.ts";
 import {
   CLIENT_TOKEN_OBJECT_TYPE,
@@ -132,6 +133,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
     const { route, params } = match;
     const operation = route.operation;
     const authorised = (): boolean => verifyClientToken(options.store, token) !== undefined;
+    const viaTailnet = isTailnetRequest(request);
     const terminal = TERMINAL_OPERATIONS.has(operation.operationId);
     try {
       // Refused before anything of the request is read.
@@ -198,7 +200,15 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
       // An action may wait for an agent to take a message.
       keepOpen();
       const result = await handler(
-        { params, query: url.searchParams, body, request, local, starter: { client: grant.client, authorised } },
+        {
+          params,
+          query: url.searchParams,
+          body,
+          request,
+          local,
+          viaTailnet,
+          starter: { client: grant.client, authorised },
+        },
         options,
       );
       return Response.json(result, {

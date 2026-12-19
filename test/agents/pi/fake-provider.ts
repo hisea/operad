@@ -38,6 +38,8 @@ export interface FakeResponse {
   before?: Promise<void>;
   /** Streams its content and then never finishes; an abort ends it. */
   endless?: boolean;
+  /** The message stops for lack of room instead of finishing. */
+  length?: boolean;
   /** Fail the request with this provider message instead of answering. */
   error?: string;
 }
@@ -235,7 +237,7 @@ export class FakeProvider {
         totalTokens: input + output + 5,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: response.cost ?? 0 },
       },
-      stopReason: response.toolCall === undefined ? "stop" : "toolUse",
+      stopReason: response.length === true ? "length" : response.toolCall === undefined ? "stop" : "toolUse",
       timestamp: Date.now(),
     };
     if (response.noPrice === true) Reflect.deleteProperty(message.usage, "cost");
@@ -359,7 +361,7 @@ export class FakeProvider {
       }
     }
 
-    const reason = message.stopReason === "toolUse" ? "toolUse" : "stop";
+    const reason = message.stopReason === "toolUse" ? "toolUse" : message.stopReason === "length" ? "length" : "stop";
     if (response.endless === true) {
       const drained = await waitFor(stream.drained(), options?.signal);
       if (drained === "aborted") {

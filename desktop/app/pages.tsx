@@ -14,7 +14,7 @@ import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
@@ -48,11 +48,15 @@ export interface PageProps {
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
+  /** The inbox the app holds, whose questions name the tasks waiting on the person. */
+  readonly inbox?: () => Inbox | undefined;
   readonly reset?: () => number;
   readonly sidebarClosed?: () => boolean;
   /** Keeps the list's width in `desktop.json` (once, when a drag ends). */
   readonly saveListWidth?: (width: number) => void;
   readonly onConnectionChange?: (state: FollowState) => void;
+  /** A question of an opened chat was answered or ended: the inbox the app holds loses it at once. */
+  readonly onQuestionClosed?: (chat: string, question: string) => void;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -263,7 +267,8 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-16) border border-edge bg-sheet p-1.5 shadow-lg"
+      popupClass="w-[176px] rounded-(--radius-16) bg-sheet p-1.5"
+      popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
@@ -482,11 +487,11 @@ export function useTaskControls(options: {
 }
 
 /** The line under a task title: step bars, state said once, and model at the right end. No id, no elapsed time. */
-export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult }) {
+export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
   const model = shortModel(props.task.model);
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
-      <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} />
+      <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
       <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-[13px] leading-[18px] text-weak line-clamp-1">
         {taskStateLine(props.task)}
       </Text>
@@ -759,11 +764,7 @@ export function QuestionCard(props: {
   );
 }
 
-function itemKey(item: InboxItem): string {
-  if (item.kind === "task") return `task:${item.task.id}`;
-  if (item.kind === "login") return `login:${item.url}`;
-  return `question:${item.chat}:${item.question.id}`;
-}
+const itemKey = inboxItemKey;
 
 function itemTitle(item: InboxItem): string {
   if (item.kind === "login") return item.prompt;
@@ -829,6 +830,7 @@ function TableRow(props: {
   readonly dependents?: () => readonly TaskSummary[];
   readonly waitingText?: string;
   readonly statusText?: string;
+  readonly asking?: () => boolean;
   readonly selected?: boolean;
   readonly onOpen?: () => void;
   readonly onStatus?: (line: string) => void;
@@ -896,7 +898,7 @@ function TableRow(props: {
           <View class="w-[104px] shrink-0">
             {() => {
               const check = props.check?.();
-              return <Steps task={task} {...(check === undefined ? {} : { check })} />;
+              return <Steps task={task} {...(check === undefined ? {} : { check })} asking={props.asking?.() === true} />;
             }}
           </View>
           {props.cols.showId ? (
@@ -999,7 +1001,7 @@ function InboxTaskSheet(props: {
                 <View>
                   {() => {
                     const check = props.checkOf(task);
-                    return <StateLine task={task} {...(check === undefined ? {} : { check })} />;
+                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: [item] } })} />;
                   }}
                 </View>
               )}
@@ -1129,9 +1131,9 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   };
   const shown = (): InboxItem | undefined => items().find((item) => itemKey(item) === chosen()) ?? items()[0];
   const without = (key: string): void => {
-    const left = items().filter((item) => itemKey(item) !== key);
-    set({ items: left });
-    props.onRead({ items: left });
+    const left = inboxWithout({ items: items() }, key);
+    set(left);
+    props.onRead(left);
   };
   const replace = (key: string, task: TaskSummary): void => {
     checks.ensure([task]);
@@ -1182,7 +1184,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                                   const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
                                   return (
                                     <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                      <Steps task={task} {...(check === undefined ? {} : { check })} />
+                                      <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: all } })} />
                                       {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                                     </View>
                                   );
@@ -1287,6 +1289,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                             from={{ page: "inbox" }}
                             client={props.client}
                             go={props.go}
+                            asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
                             onChange={(changed) => working.set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })}
                           />
                         ))}
@@ -1424,6 +1427,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                             task={task}
                             check={() => checks.checkOf(task)}
                             dependents={() => waitingForTask(task.id, queuedTasks())}
+                            asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
                             onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
                             {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
                             {...(waitText === undefined ? {} : { waitingText: waitText })}
@@ -1518,7 +1522,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
                           const check = checks.checkOf(task);
                           return (
                             <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                              <Steps task={task} {...(check === undefined ? {} : { check })} />
+                              <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
                               {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                             </View>
                           );
@@ -1555,7 +1559,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-[13px] text-weak">{props.name}</Text>
       </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} />
+      <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
     </View>
   );
 

@@ -40,10 +40,11 @@ import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { workingLine } from "../src/logic/working";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
-import { waitingForTask } from "../src/logic/tasks";
-import { messagePieces, runWords, type CallLine, type Piece, type Run, type RunLine } from "../src/logic/transcript";
+import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
+import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
@@ -62,6 +63,7 @@ import {
   type Route,
 } from "./pages";
 import { FindingsList } from "./findings";
+import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
@@ -76,6 +78,8 @@ export interface ChatPageProps {
   readonly initialRisk?: RiskKind;
   readonly onConnectionChange?: (state: FollowState) => void;
   readonly onRefusal?: (message: string) => void;
+  /** An open question of this chat was answered or ended: the app's inbox drops it. */
+  readonly onQuestionClosed?: (chat: string, question: string) => void;
   /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
   readonly bare?: boolean;
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
@@ -637,6 +641,75 @@ function MessageRow(props: {
   );
 }
 
+/** What the working line reads of the chat: only its own changes redraw it. */
+type WorkingSource = {
+  readonly task: TaskSummary;
+  readonly steps: readonly LiveStep[];
+  readonly output: string;
+  readonly detail?: Pick<TaskDetail, "links">;
+  readonly asking: boolean;
+};
+
+/**
+ * The working line of an opened running task: a pulsing `step` dot, the action
+ * in `mid`, its object in code in `weak`, and the current step's time in
+ * `weak`, after the last message in the reading column. Hidden while words
+ * arrive (the caret stands for it) and when the task is not working. Its own
+ * clock state keeps its changes from redrawing the list or the rows.
+ */
+function WorkingLineView(props: { readonly source: () => WorkingSource | undefined }) {
+  const tick = signal(Date.now());
+  const timer = setInterval(() => tick.set(Date.now()), 1000);
+  cleanup(() => clearInterval(timer));
+  const pulse = pulseOpacity(() => {
+    const now = props.source();
+    return now !== undefined && now.task.state === "working" && now.output === "" && barPulses(now.task, { asking: now.asking });
+  });
+  const current = () => {
+    const now = props.source();
+    if (now === undefined || now.task.state !== "working" || now.output !== "") return undefined;
+    return workingLine({
+      task: now.task,
+      steps: now.steps,
+      output: now.output,
+      ...(now.detail === undefined ? {} : { detail: now.detail }),
+      now: tick(),
+    });
+  };
+  return (
+    <View testID="working-line-wrap" class="w-full">
+      {() => {
+        const line = current();
+        if (line === undefined) return null;
+        return (
+          <View
+            testID="working-line"
+            role="status"
+            accessible
+            accessibilityLabel={line.announce}
+            class="h-5 flex-row items-center gap-2 text-[13px] leading-5 text-weak"
+          >
+            <View testID="working-dot" style={{ opacity: pulse }} class="mx-px size-1.5 shrink-0 rounded-[3px] bg-step" />
+            <Text testID="working-word" class="shrink-0 text-mid">
+              {line.word}
+            </Text>
+            {line.object === undefined ? null : (
+              <Text testID="working-object" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
+                {line.object}
+              </Text>
+            )}
+            {line.time === undefined ? null : (
+              <Text testID="working-time" class="shrink-0 tabular-nums text-weak">
+                {line.time}
+              </Text>
+            )}
+          </View>
+        );
+      }}
+    </View>
+  );
+}
+
 /**
  * The chat foot slot (one place for message composer or future docked question):
  * a raised card (`lift` with its shadow, radius 20); clicking anywhere focuses
@@ -967,6 +1040,32 @@ export function ChatPage(props: ChatPageProps) {
     },
     { equals: sameContext },
   );
+  // Whether the task waits for an answer: the bars stand still then. A value, so a stream event leaves the header alone.
+  const askingNow = computed(() => {
+    const task = view()?.task;
+    return task !== undefined && taskIsAsking(task, { chatQuestions: view()?.questions ?? [] });
+  });
+  const workingSource = (): WorkingSource | undefined => {
+    const now = view();
+    if (now?.task === undefined) return undefined;
+    const loaded = detail();
+    return {
+      task: now.task,
+      steps: now.steps,
+      output: now.output,
+      ...(loaded === undefined ? {} : { detail: loaded }),
+      asking: askingNow(),
+    };
+  };
+  // A question that was open and is not now was answered here or ended: say so once for each.
+  let openQuestions: readonly string[] = [];
+  effect(() => {
+    const ids = (view()?.questions ?? []).map((question) => question.id);
+    const closed = openQuestions.filter((id) => !ids.includes(id));
+    openQuestions = ids;
+    if (view() === undefined) return;
+    for (const id of closed) untracked(() => props.onQuestionClosed?.(chat, id));
+  });
   const foot = computed(
     (): FootState | undefined => {
       const now = view();
@@ -987,6 +1086,13 @@ export function ChatPage(props: ChatPageProps) {
     <>
       {() => {
         const current = item();
+        if (current.kind === "working") {
+          return (
+            <View class={`w-full self-center ${columnClass}`}>
+              <WorkingLineView source={workingSource} />
+            </View>
+          );
+        }
         const context = rowContext();
         if (context === undefined) return null;
         builds.rows += 1;
@@ -1057,7 +1163,7 @@ export function ChatPage(props: ChatPageProps) {
           const deps = dependents();
           return (
             <View testID="task">
-              <StateLine task={task} {...(check === undefined ? {} : { check })} />
+              <StateLine task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />
               {() => {
                 builds.notice += 1;
                 const note = controls.noticeContent();
@@ -1120,7 +1226,7 @@ export function ChatPage(props: ChatPageProps) {
                 <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
-                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} />}
+                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />}
                 {task === undefined ? null : (
                   <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}

@@ -974,7 +974,7 @@ export function openProjects(options: ProjectsOptions): Projects {
         ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue, input.then) : undefined;
       // The task is in the queue of its own link and starts from its brief.
       const work = settings.kinds === undefined || chain === undefined
-        ? undefined : (chain[ownLinkPosition(chain)] ?? chain[0]);
+        ? undefined : (chain[ownLinkPosition(chain)] ?? chain.find((link) => link.doer === "agent"));
       const workBrief = work?.brief === GENERATED_WORK_BRIEF ? undefined : work?.brief;
       const briefName = input.treeOf !== undefined ? input.brief : workBrief;
       const brief = briefName !== undefined

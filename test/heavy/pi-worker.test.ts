@@ -485,6 +485,89 @@ describe("pi worker behaviour ported from the old heavy tests", () => {
     expect(end.compaction).toMatchObject({ flushed: false });
   });
 
+  describe("a message that stopped for lack of room is not a finished turn", () => {
+    const long = "word ".repeat(40_000);
+    const earlier = async (): Promise<{ root: string; sessionId: string }> => {
+      const root = await tempRoot();
+      const first = await setup({ root, responses: [{ text: "EARLIER" }] });
+      const run = await runSession(await first.adapter.start(startOptions(first, { prompt: long })));
+      return { root, sessionId: String(run.end.sessionId) };
+    };
+    const texts = (events: readonly AgentEvent[]): string =>
+      events.filter((event) => event.type === "text").map((event) => event.text).join("");
+
+    test("empty last message after an earlier turn with text: compaction helps and the same turn goes on", async () => {
+      const { root, sessionId } = await earlier();
+      const second = await setup({
+        root,
+        responses: [{ text: "", length: true }, { text: "SUMMARY" }, { text: "CONTINUED" }],
+      });
+      const { events, end } = await runSession(
+        await second.adapter.resume({ ...startOptions(second, { prompt: long }), sessionId }),
+      );
+      expect(end.message).toBeUndefined();
+      expect(end.reason).toBe("done");
+      expect(texts(events)).toBe("CONTINUED");
+      expect(second.contexts()).toHaveLength(3);
+    });
+
+    test("empty last message after an earlier turn with text: no earlier text, the turn fails with the context full", async () => {
+      const { root, sessionId } = await earlier();
+      const second = await setup({
+        root,
+        responses: [{ text: "", length: true }, { text: "SUMMARY" }, { text: "", length: true }],
+      });
+      const { events, end } = await runSession(
+        await second.adapter.resume({ ...startOptions(second, { prompt: long }), sessionId }),
+      );
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe("the context is full");
+      expect(texts(events)).not.toContain("EARLIER");
+    });
+
+    test("a failed turn that said nothing has no final text, not the text of the turn before", async () => {
+      const { root, sessionId } = await earlier();
+      const second = await setup({ root, responses: [{ text: "", error: "the model is down" }] });
+      const { events, end } = await runSession(
+        await second.adapter.resume({ ...startOptions(second, { prompt: long }), sessionId }),
+      );
+      expect(end.reason).toBe("failed");
+      expect(texts(events)).toBe("");
+    });
+
+    test("a cancelled turn that said nothing has no final text, not the text of the turn before", async () => {
+      const { root, sessionId } = await earlier();
+      const second = await setup({ root, responses: [{ text: "", endless: true }] });
+      const session = await second.adapter.resume({ ...startOptions(second, { prompt: long }), sessionId });
+      const running = runSession(session);
+      await second.provider.started;
+      await session.stop();
+      const { events, end } = await running;
+      expect(end.reason).toBe("cancelled");
+      expect(texts(events)).toBe("");
+    });
+
+    test("length after some text fails the turn when the compaction does not help", async () => {
+      const second = await setup({
+        root: await tempRoot(),
+        responses: [{ text: "PART", length: true }, { text: "SUMMARY" }, { text: "PART2", length: true }],
+      });
+      const { end } = await runSession(await second.adapter.start(startOptions(second, { prompt: long })));
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe("the context is full");
+    });
+
+    test("a compaction that cannot run fails the turn with no second call", async () => {
+      const second = await setup({
+        root: await tempRoot(),
+        responses: [{ text: "", length: true }],
+      });
+      const { end } = await runSession(await second.adapter.start(startOptions(second)));
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe("the context is full");
+    });
+  });
+
   test("compact.only compacts a resumed session without running a reply", async () => {
     const root = await tempRoot();
     const flush = "Write what you must remember, then say ok.";

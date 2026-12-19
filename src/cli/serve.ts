@@ -20,7 +20,9 @@ import {
   type Interfaces,
   type McpListenerStarter,
   type RetryPolicy,
+  type RunningTailnet,
   type RunningTelegram,
+  type TailnetControl,
   type TailscaleBinding,
 } from "../connection/index.ts";
 import type { Clock } from "../platform/process-group.ts";
@@ -67,6 +69,9 @@ export interface ServeOptions {
     readonly machine?: string | undefined;
     readonly readAuthKey?: (() => Promise<string | undefined>) | undefined;
     readonly watchOptions?: FileWatchOptions | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
+    readonly library?: (() => string | undefined) | undefined;
+    readonly tailnetLibrary?: (() => string | undefined) | undefined;
   } | undefined;
 }
 
@@ -190,6 +195,11 @@ function tickTimer(clock: ServeOptions["clock"], callback: () => void): () => vo
     if (handle !== undefined) timers.clearTimeout?.(handle);
     handle = undefined;
   };
+}
+
+function requireTailnet(running: RunningTailnet | undefined): RunningTailnet {
+  if (running === undefined) throw new Error("the tailnet node is not running");
+  return running;
 }
 
 /** Starts the server on a home. Rejects when another serve holds the home. */
@@ -349,6 +359,12 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         return runner.currentAgentsSettings().agents;
       },
     };
+    let runningTailnet: RunningTailnet | undefined;
+    const tailnetControl: TailnetControl = {
+      status: async () => await requireTailnet(runningTailnet).status(),
+      setEnabled: async (enabled) => await requireTailnet(runningTailnet).setEnabled(enabled),
+      logOut: async () => await requireTailnet(runningTailnet).logOut(),
+    };
     const mcp = time("listen", () =>
       startMcpServer({
         store,
@@ -370,6 +386,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
               projects: runner.served.map((served) => served.projects),
             }),
           terminals,
+          tailnet: tailnetControl,
         },
       }),
     );
@@ -411,8 +428,12 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         ...(injected?.machine === undefined ? {} : { machine: injected.machine }),
         ...(injected?.readAuthKey === undefined ? {} : { readAuthKey: injected.readAuthKey }),
         ...(injected?.watchOptions === undefined ? {} : { watchOptions: injected.watchOptions }),
+        ...(injected?.platform === undefined ? {} : { platform: injected.platform }),
+        ...(injected?.library === undefined ? {} : { library: injected.library }),
+        ...(injected?.tailnetLibrary === undefined ? {} : { tailnetLibrary: injected.tailnetLibrary }),
       }),
     );
+    runningTailnet = tailnet;
     undo.push(() => tailnet.stop());
     time("server address", () => {
       const run: RunFile = { pid: process.pid, port, url: mcp.url };
