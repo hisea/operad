@@ -258,6 +258,19 @@ export interface AnswerQuestionOptions {
   readonly relayedBy?: string | undefined;
 }
 
+/**
+ * Who answers the questions the server itself asks a person (not an agent's
+ * session): a change to a project's settings. `owns` says whether a waiting
+ * question is one of these; `answer` acts on the person's answer.
+ */
+export interface ServerQuestions {
+  owns(chatId: string, questionId: string): boolean;
+  /** Stores the answer; it changes nothing else. The answered question is recorded right after. */
+  answer(chatId: string, questionId: string, answer: AgentAnswer): Promise<void> | void;
+  /** Acts on a stored answer, after the question is recorded as answered. */
+  settle(chatId: string, questionId: string): Promise<void> | void;
+}
+
 /** The chats module on one store. */
 export interface Chats {
   open(input: OpenChatInput): Chat;
@@ -301,6 +314,15 @@ export interface Chats {
     answer: AgentAnswer,
     options?: AnswerQuestionOptions,
   ): Promise<boolean>;
+
+  /**
+   * Asks the person a question of the server's own in a chat, running or not.
+   * It waits until someone answers it or the server starts again. Refused when
+   * nothing has been set to answer such questions.
+   */
+  ask(id: string, question: AgentQuestion): Promise<PendingQuestion>;
+  /** Sets who answers the questions of `ask`. */
+  setServerQuestions(handler: ServerQuestions): void;
 
   /**
    * The agent's output of the running reply as it comes, which is stored only

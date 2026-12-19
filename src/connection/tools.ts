@@ -58,16 +58,16 @@ export interface ToolDefinition {
   readonly run: (args: Record<string, unknown>, context: ToolContext) => Promise<unknown> | unknown;
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   if (typeof value !== "string") throw new ToolRefused("a text argument is missing");
   return value;
 }
 
-function optionalText(value: unknown): string | undefined {
+export function optionalText(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function list(value: unknown): string[] | undefined {
+export function list(value: unknown): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
 }
 
@@ -102,11 +102,11 @@ export function clipEvent(
   return `${value.slice(0, MESSAGE_CHARS)}\n[${value.length - MESSAGE_CHARS} characters were cut; ${where}]`;
 }
 
-function visible(context: ToolContext): readonly ServedProject[] {
+export function visible(context: ToolContext): readonly ServedProject[] {
   return context.served.filter((project) => context.grant.projects.includes(project.id));
 }
 
-function projectNamed(context: ToolContext, id: string): ServedProject {
+export function projectNamed(context: ToolContext, id: string): ServedProject {
   const found = visible(context).find((project) => project.id === id);
   if (found === undefined) throw new ToolRefused(`there is no project "${id}"`);
   return found;
@@ -651,13 +651,13 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
   return { inbox: items, follow_ups: followUps };
 }
 
-const string = (description: string, values?: readonly string[]): PropertySchema => ({
+export const string = (description: string, values?: readonly string[]): PropertySchema => ({
   type: "string",
   description,
   ...(values === undefined ? {} : { enum: values }),
 });
 
-const strings = (description: string): PropertySchema => ({
+export const strings = (description: string): PropertySchema => ({
   type: "array",
   description,
   items: { type: "string" },
@@ -668,7 +668,7 @@ const number = (description: string): PropertySchema => ({
   description,
 });
 
-function schema(
+export function schema(
   properties: Record<string, PropertySchema>,
   required: readonly string[] = [],
 ): InputSchema {
