@@ -1,0 +1,216 @@
+// `nsh test`: the menu bar's panel (./panel.tsx) in both languages: its
+// sections, the rows that open their windows, the keyboard, what a screen
+// reader hears, and the colors of the bars in the themes.
+import { expect, open, test } from "nsh/test";
+
+const said = (app: { texts(): string[] }, text: string): boolean => app.texts().some((line) => line.includes(text));
+
+type Scenario = "full" | "empty" | "failed" | "waiting" | "usage";
+
+function openPanel(scenario: Scenario, options: { languages?: string[]; colorScheme?: "light" | "dark" } = {}) {
+  return open("./panel-check.tsx", {
+    platform: "macos",
+    width: 440,
+    height: 700,
+    clock: {},
+    colorScheme: options.colorScheme ?? "light",
+    host: { params: { scenario } },
+    localeSettings: { languages: options.languages ?? ["en-US"] },
+  });
+}
+
+const WORDS = {
+  en: {
+    resets: "resets in",
+    open: "Open operad",
+    settings: "Settings",
+    quit: "Quit operad",
+    share12: "12% left",
+    share58: "58% left",
+    staleRead: "Not current: read 25m ago",
+    staleReason: "Not current: pi is not logged in",
+    noNumbers: "no numbers yet",
+    failure: "Not current: the server does not answer",
+    age: "2m",
+  },
+  zh: {
+    resets: "重置时间",
+    open: "打开 operad",
+    settings: "设置",
+    quit: "退出 operad",
+    share12: "剩余 12%",
+    share58: "剩余 58%",
+    staleRead: "数据不是最新：25 分钟前读取",
+    staleReason: "数据不是最新：pi is not logged in",
+    noNumbers: "还没有数据",
+    failure: "数据不是最新：the server does not answer",
+    age: "2 分钟",
+  },
+} as const;
+
+for (const [name, languages] of [
+  ["en", ["en-US"]],
+  ["zh", ["zh-CN"]],
+] as const) {
+  const words = WORDS[name];
+
+  test(`${name}: the three sections, as the board draws them`, async () => {
+    const app = await openPanel("full", { languages: [...languages] });
+    // What waits: title, reason and the steps, by the app's own Steps.
+    await app.waitFor("id:waiting:task:t1");
+    expect(app.shows("id:waiting:task:t1 >> text:Phone: pair again after a token is revoked")).toBe(true);
+    expect(app.shows("id:waiting:task:t1 >> text:Waiting for acceptance, checks passed")).toBe(true);
+    expect(app.shows("id:waiting:task:t1 >> id:steps:t1")).toBe(true);
+    expect(app.shows("id:waiting:task:t3 >> id:bar:bad")).toBe(false);
+    // A question shows its text and its task's steps.
+    expect(app.shows("id:waiting:question:chat-t2:q1 >> id:steps:t2")).toBe(true);
+    // A login has a title and no steps.
+    expect(app.shows("id:waiting:login:https://login.tailscale.com/a/abc >> text:Log in to Tailscale")).toBe(true);
+    // One heading over the column of times, one row per agent.
+    expect(app.texts().filter((text) => text === words.resets)).toHaveLength(1);
+    for (const agent of ["claude", "codex", "grok", "pi"]) expect(app.shows(`id:agent:${agent}`)).toBe(true);
+    expect(app.shows(`id:agent:claude >> text:${words.share12}`)).toBe(true);
+    expect(app.shows(`id:agent:codex >> text:${words.share58}`)).toBe(true);
+    // A row whose numbers are old or could not be read stays, with its line.
+    expect(app.shows(`text:${words.staleRead}`)).toBe(true);
+    expect(app.shows(`text:${words.staleReason}`)).toBe(true);
+    expect(app.shows(`id:agent:pi >> text:${words.noNumbers}`)).toBe(true);
+    // The last section.
+    for (const row of ["open", "settings", "quit"]) expect(app.shows(`id:action:${row}`)).toBe(true);
+    expect(app.shows(`id:action:open >> text:${words.open}`)).toBe(true);
+    expect(app.shows(`id:action:settings >> text:${words.settings}`)).toBe(true);
+    expect(app.shows(`id:action:quit >> text:${words.quit}`)).toBe(true);
+  });
+
+  test(`${name}: a click on a row opens its other windows below it, one at a time`, async () => {
+    const app = await openPanel("full", { languages: [...languages] });
+    await app.waitFor("id:agent:claude");
+    expect(app.shows("id:bar:claude:7d")).toBe(false);
+    await app.press("id:agent:claude");
+    await app.waitFor("id:bar:claude:7d");
+    expect(app.shows("id:bar:claude:5h")).toBe(true);
+    // The windows sit below the row, in the same block.
+    expect(app.shows("id:agent-block:claude >> id:bar:claude:7d")).toBe(true);
+    // Another row closes it and opens its own.
+    await app.press("id:agent:codex");
+    await app.waitFor("id:bar:codex:5h");
+    expect(app.shows("id:bar:claude:7d")).toBe(false);
+    // A second click on the same row closes it.
+    await app.press("id:agent:codex");
+    expect(app.shows("id:bar:codex:5h")).toBe(false);
+  });
+
+  test(`${name}: choosing an item or a last-section row says what to do and closes the panel`, async () => {
+    const app = await openPanel("full", { languages: [...languages] });
+    await app.waitFor("id:waiting:task:t1");
+    await app.press("id:waiting:task:t1");
+    expect(app.texts()).toContain(`{"action":"open-chat","data":{"chat":"chat-t1"}} closed`);
+    await app.press("id:waiting:login:https://login.tailscale.com/a/abc");
+    expect(said(app, '"action":"open-login"')).toBe(true);
+    await app.press("id:action:settings");
+    expect(said(app, '"action":"open-settings"')).toBe(true);
+    await app.press("id:action:open");
+    expect(said(app, '"action":"open-inbox"')).toBe(true);
+    await app.press("id:action:quit");
+    expect(said(app, '"action":"quit"')).toBe(true);
+  });
+
+  test(`${name}: nothing waiting leaves no section and no empty line; no usage leaves no heading`, async () => {
+    const empty = await openPanel("empty", { languages: [...languages] });
+    await empty.waitFor("id:action:open");
+    expect(empty.texts().includes(words.resets)).toBe(false);
+    expect(empty.shows("id:usage")).toBe(false);
+    expect(empty.count("id:waiting:task:t1")).toBe(0);
+    expect(empty.count("id:divider")).toBe(0);
+    const usageOnly = await openPanel("usage", { languages: [...languages] });
+    await usageOnly.waitFor("id:agent:claude");
+    expect(usageOnly.texts().includes(words.resets)).toBe(true);
+    const waitingOnly = await openPanel("waiting", { languages: [...languages] });
+    await waitingOnly.waitFor("id:waiting:task:t1");
+    expect(waitingOnly.texts().includes(words.resets)).toBe(false);
+  });
+
+  test(`${name}: when no usage could be read at all, the line says so under the heading`, async () => {
+    const app = await openPanel("failed", { languages: [...languages] });
+    await app.waitFor("id:usage-failure");
+    expect(app.texts()).toContain(words.failure);
+  });
+
+  test(`${name}: arrows move through the rows, Return chooses, and the shortcuts work while the panel is open`, async () => {
+    const app = await openPanel("full", { languages: [...languages] });
+    await app.waitFor("id:waiting:task:t1");
+    // Tab reaches the first row; the arrows go on from it. Three items and a login come first.
+    await app.keyboard.press("tab");
+    for (let step = 0; step < 4; step += 1) await app.keyboard.press("down");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:bar:claude:7d");
+    // Up goes back to the login, and Return chooses it.
+    await app.keyboard.press("up");
+    await app.keyboard.press("enter");
+    expect(said(app, '"action":"open-login"')).toBe(true);
+    await app.keyboard.press("mod+o");
+    expect(said(app, '"action":"open-inbox"')).toBe(true);
+    await app.keyboard.press("mod+,");
+    expect(said(app, '"action":"open-settings"')).toBe(true);
+  });
+
+  test(`${name}: a screen reader hears the rows as buttons with their text, and a bar as its share`, async () => {
+    const app = await openPanel("full", { languages: [...languages] });
+    await app.waitFor("id:agent:claude");
+    type Node = { role?: string | null; name: string; value?: string | null; children: Node[] };
+    const flat = (node: Node): Node[] => [node, ...node.children.flatMap(flat)];
+    const root = app.accessibility();
+    const all = root === null ? [] : flat(root as Node);
+    const claude = all.find((node) => node.role === "button" && node.name.includes("Claude"));
+    expect(claude?.name).toContain(words.share12);
+    expect(all.some((node) => node.role === "button" && node.name.includes(words.open))).toBe(true);
+    expect(all.some((node) => node.role === "button" && node.name.includes("Phone: pair again"))).toBe(true);
+    expect(all.some((node) => node.role === "progressbar" && node.value === words.share12)).toBe(true);
+  });
+}
+
+const WARN = { light: "#9c5600ff", dark: "#edb04fff" } as const;
+const INK = { light: "#1a1a1eff", dark: "#ededf0ff" } as const;
+const FAINT = { light: "#dcdce2ff", dark: "#42424cff" } as const;
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: the bar and the share of a row with little left are in warn, the others are not; the track is faint`, async () => {
+    const app = await openPanel("full", { colorScheme: scheme });
+    await app.waitFor("id:agent:claude");
+    expect(app.viewStyle("id:fill:claude")?.backgroundColor).toBe(WARN[scheme]);
+    expect(app.spanStyle(`id:agent:claude >> text:${"12% left"}`).color).toBe(WARN[scheme]);
+    expect(app.viewStyle("id:fill:grok")?.backgroundColor).toBe(INK[scheme]);
+    expect(app.spanStyle(`id:agent:grok >> text:${"91% left"}`).color).not.toBe(WARN[scheme]);
+    expect(app.viewStyle("id:bar:grok")?.backgroundColor).toBe(FAINT[scheme]);
+  });
+
+  test(`${scheme}: the card is a sheet of radius 16 with the pop shadow, 392px wide`, async () => {
+    const app = await openPanel("full", { colorScheme: scheme });
+    await app.waitFor("id:panel");
+    const card = app.viewStyle("id:panel");
+    expect(card?.cornerRadii).toEqual([16, 16, 16, 16]);
+    expect(card?.backgroundColor).toBe(scheme === "light" ? "#ffffffff" : "#1c1c21ff");
+    expect(card?.boxShadow?.length).toBe(2);
+    expect(app.layout("id:panel")?.width).toBe(392);
+  });
+}
+
+test("the share is a width of the track: 12% of it for 12% left", async () => {
+  const app = await openPanel("full");
+  await app.waitFor("id:fill:claude");
+  const track = app.layout("id:bar:claude");
+  const fill = app.layout("id:fill:claude");
+  expect(track).not.toBeNull();
+  expect(Math.round(((fill?.width ?? 0) / (track?.width ?? 1)) * 100)).toBe(12);
+});
+
+test("the panel reports its height, which grows when a row opens its windows", async () => {
+  const app = await openPanel("full");
+  await app.waitFor("id:agent:claude");
+  const heightNow = (): number => Number(app.texts().find((line) => /^\d+(\.\d+)?$/.test(line)) ?? 0);
+  const before = heightNow();
+  expect(before).toBeGreaterThan(200);
+  await app.press("id:agent:claude");
+  await app.waitFor("id:bar:claude:7d");
+  expect(heightNow()).toBeGreaterThan(before);
+});
