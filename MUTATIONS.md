@@ -1960,3 +1960,4 @@ merge.
 | 261219-m5wf-M11 | src/connection/api.json | made ItemEvent's index optional in the description | the description > a body is checked against its schema |
 | 261219-m5wf-M12 | src/connection/stream.ts | replayed the running reply's items before the missed stored events | the stream > a late joiner gets missed replies before the running reply's words and steps |
 | 261219-m5wf-M13 | src/chats/items.ts | did not publish a tool call when it started, so an open call stayed missing from the live stream until it ended | a reply's steps > two overlapping tool calls keep their indexes when they end in the other order |
+| 261219-68rv-M14 | src/connection/resources.ts | a project chat not begun yet read only its queue entry's own models, not the agent settings' model | chats > a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's |

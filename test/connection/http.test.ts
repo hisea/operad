@@ -322,14 +322,18 @@ describe("chats", () => {
 
   test("a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's", async () => {
     const f = await httpFixture();
+    // Nothing is opened yet: the project's chat has not begun when it is read.
+    expect((await f.api.readChat("bot-helper")).model).toBe("small");
+    // A queue that lists its agent by name gets the model the agent's settings name.
+    expect((await f.api.readChat("project-alpha")).model).toBe("small");
+    // A queue entry with its own model gets that one.
     writeSettings(f.alpha.projectPath, {
       queues: { default: { agents: [{ agent: "fake", models: ["queue-model"] }], places: 1 } },
     });
     await f.alpha.reloadSettings();
+    expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
     const task = await openOne(f);
     expect((await f.api.readChat(task)).model).toBe("queue-model");
-    expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
-    expect((await f.api.readChat("bot-helper")).model).toBe("small");
     await f.stop();
   });
 
