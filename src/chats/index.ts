@@ -7,4 +7,5 @@ export * from "./errors.ts";
 export * from "./types.ts";
 export * from "./attachments.ts";
 export * from "./items.ts";
+export { chatContext, contextOfUsage } from "./context.ts";
 export { promptFor, openChats } from "./chats.ts";

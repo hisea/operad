@@ -645,6 +645,16 @@
         ],
         "discriminator": { "propertyName": "kind" }
       },
+      "Context": {
+        "type": "object",
+        "description": "How much of the model's context a chat has used, as its agent last reported it. Present only when both numbers are known; the chat's is that of its latest agent reply.",
+        "properties": {
+          "used": { "type": "integer", "minimum": 0, "description": "Tokens of context used." },
+          "window": { "type": "integer", "minimum": 1, "description": "The model's context window in tokens." }
+        },
+        "required": ["used", "window"],
+        "additionalProperties": false
+      },
       "Message": {
         "type": "object",
         "properties": {
@@ -657,6 +667,7 @@
           "failed": { "type": "boolean", "description": "The agent ended its reply without finishing." },
           "tookMs": { "type": "integer", "minimum": 0, "description": "How long an agent's reply took, in milliseconds, from the start of its turn to its last piece. Absent when not known." },
           "tokens": { "type": "integer", "minimum": 0, "description": "The input and output tokens an agent's reply used, as its agent reported them. Absent when the agent reported none." },
+          "context": { "$ref": "#/components/schemas/Context" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/MessageItem" }, "description": "The agent reply's steps in order, between its pieces of text. Absent on old messages and messages without steps." },
           "itemsOmitted": { "type": "integer", "minimum": 0, "description": "How many items were left out past the per-message limit. Absent when none were." },
           "time": { "type": "integer" }
@@ -713,6 +724,7 @@
           "owner": { "type": "string", "description": "The id of the task, project or bot the chat belongs to." },
           "agent": { "type": "string" },
           "model": { "type": "string" },
+          "context": { "$ref": "#/components/schemas/Context" },
           "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } },
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },

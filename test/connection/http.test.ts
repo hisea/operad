@@ -292,6 +292,34 @@ describe("chats", () => {
     await f.stop();
   });
 
+  test("a chat and its latest reply carry the context only when both numbers are known", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const first = f.chats.sendMessage("project-alpha", { text: "one" });
+    await f.adapter.session();
+    const one = f.adapter.lastSession;
+    if (one === undefined) throw new Error("no session");
+    one.text("a");
+    one.end("done", { usage: { contextUsed: 30, contextWindow: 120 } });
+    await first;
+    const read = await f.api.readChat("project-alpha");
+    expect(read.context).toEqual({ used: 30, window: 120 });
+    expect(read.messages.at(-1)?.context).toEqual({ used: 30, window: 120 });
+    expect(read.messages[0]?.context).toBeUndefined();
+
+    const second = f.chats.sendMessage("project-alpha", { text: "two" });
+    await f.adapter.session();
+    const two = f.adapter.lastSession;
+    if (two === undefined) throw new Error("no session");
+    two.text("b");
+    two.end("done", { usage: { contextUsed: 30, contextWindow: 0 } });
+    await second;
+    const after = await f.api.readChat("project-alpha");
+    expect(after.context).toBeUndefined();
+    expect(after.messages.at(-1)?.context).toBeUndefined();
+    await f.stop();
+  });
+
   test("a reply's steps are on the HTTP message, and person messages have none", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });

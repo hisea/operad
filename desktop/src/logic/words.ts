@@ -136,6 +136,9 @@ export const WORDS = {
   whenSystemLight: "When the system is light",
   whenSystemDark: "When the system is dark",
   notUsed: "Not used:",
+
+  // ADR 0002 D2: the context ring of a chat's message field (owner, 2026-12-19).
+  contextUsed: "Context used",
 } as const;
 
 /** ADR 0002 D2: the lines that refuse a theme file, which name the theme's tokens. */

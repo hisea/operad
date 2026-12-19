@@ -78,6 +78,13 @@ export interface AttachmentInput {
  * One message of a chat, stored as a fact. The server's `appended` text is
  * part of what a client shows, as the message's `added` text.
  */
+/** How much of the model's context a reply left used, in tokens. */
+export interface ChatContext {
+  readonly used: number;
+  /** Above zero. */
+  readonly window: number;
+}
+
 export interface ChatMessage {
   readonly id: string;
   readonly role: ChatMessageRole;
@@ -111,6 +118,8 @@ export interface ChatMessage {
    * reported for the turn. Absent when the agent reported none.
    */
   readonly tokens?: number | undefined;
+  /** The context the agent reported at the end of the reply: what is used and the window. Absent unless both are known. */
+  readonly context?: ChatContext | undefined;
   /** The reply's steps in order, between its pieces of text; absent on old and other messages. */
   readonly items?: readonly ChatMessageItem[] | undefined;
   /** How many items were left out past the per-message limit; absent when none were. */

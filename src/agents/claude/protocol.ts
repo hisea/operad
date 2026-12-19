@@ -11,21 +11,26 @@ export type { WorkerUsage } from "../worker/lines.ts";
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type WorkerEffort = (typeof EFFORT_LEVELS)[number];
 
-/** The context window of each model claude lists, in tokens. */
-export const CLAUDE_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
-  opus: 200_000,
-  sonnet: 200_000,
-  haiku: 200_000,
-  "opus[1m]": 1_000_000,
-  "sonnet[1m]": 1_000_000,
-};
-
-/** The context window a model name names, when claude's list knows it. */
-export function claudeContextWindow(model: string | null | undefined): number | undefined {
-  if (model === null || model === undefined) return undefined;
-  const name = model.toLowerCase();
-  if (name.startsWith("claude-") && name.endsWith("[1m]")) return 1_000_000;
-  return CLAUDE_CONTEXT_WINDOWS[name];
+/**
+ * The context window claude reported in a result's per-model usage
+ * (`modelUsage[model].contextWindow`). With one model in the result that is it;
+ * with several (a sub-agent on another model) the entry named by the session's
+ * own model is it. No entry that can be told apart, or no positive window,
+ * gives undefined. No size is ever guessed from a model name.
+ */
+export function claudeContextWindow(
+  modelUsage: Readonly<Record<string, { readonly contextWindow?: unknown } | undefined>> | undefined,
+  sessionModels: readonly (string | null | undefined)[],
+): number | undefined {
+  if (modelUsage === undefined) return undefined;
+  const names = Object.keys(modelUsage);
+  let key = names.length === 1 ? names[0] : undefined;
+  for (const model of sessionModels) {
+    if (key !== undefined) break;
+    if (typeof model === "string" && names.includes(model)) key = model;
+  }
+  const window = key === undefined ? undefined : modelUsage[key]?.contextWindow;
+  return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : undefined;
 }
 
 /** What one claude session runs. */

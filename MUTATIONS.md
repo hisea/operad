@@ -1850,3 +1850,14 @@ merge.
 | 261219-77ww-M6 | desktop/app/theme.ts | did not write the choice to desktop.json | picking a theme for the system's appearance changes the window at once and is kept in desktop.json with its other keys |
 | 261219-77ww-M7 | desktop/app/settings.tsx | showed the column in a narrow window instead of the list alone | in a narrow window the list of sections shows alone, and a back button leads to it |
 | 261219-77ww-M8 | desktop/src/logic/settingspage.ts | named a swatch by its theme's id instead of its name | swatchesOf > one swatch per theme in order, each in its own theme's colours |
+| 261219-68rv-M1 | src/agents/claude/protocol.ts | guessed a window of 200000 for any result instead of reading the one claude reports | the context window of a claude session > the window is the one claude reports for the model in its result |
+| 261219-68rv-M2 | src/chats/chats.ts | left the context out of the stored reply | the context a reply leaves > a reply stores the numbers its agent ended with, and they survive a restart |
+| 261219-68rv-M3 | src/chats/context.ts | accepted a window of zero | the context a reply leaves > only a pair with both numbers known and a window above zero counts, and the later report wins |
+| 261219-68rv-M4 | src/chats/context.ts | skipped a latest reply without numbers and showed an older reply's | the context a reply leaves > a chat shows the context of its latest agent reply and nothing older |
+| 261219-68rv-M5 | src/chats/chats.ts | ignored the usage events of a run, so a run that ended without numbers had none | the context a reply leaves > the last step's numbers fill in what a run that ended without them did not say |
+| 261219-68rv-M6 | src/connection/resources.ts | left the context out of the chat read | chats > a chat and its latest reply carry the context only when both numbers are known |
+| 261219-68rv-M7 | desktop/src/logic/context.ts | did not cap a share over the whole at full | the context ring > over the window shows as full |
+| 261219-68rv-M8 | desktop/src/logic/context.ts | warned only above the limit, not at it | the context ring > near full is the warning colour's limit, from the share used |
+| 261219-68rv-M9 | desktop/src/logic/chatstate.ts | kept an older reply's numbers beside a newer reply with none | the context of an open chat > comes with the read and is replaced by each agent reply, which brings its own numbers or none |
+| 261219-68rv-M10 | desktop/src/logic/context.ts | drew the used share in `weak` even when nearly used up | the context ring > the ring is drawn in faint and weak, and in warn when nearly used up |
+| 261219-68rv-M11 | desktop/app/chat.tsx | drew a ring without numbers | Chat.test.tsx > without numbers the field has no ring, and over the window the ring shows as full |

@@ -13,7 +13,7 @@ import {
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import type { Bot, Bots } from "../bots/index.ts";
-import type { Chat, ChatMessage, ChatMessageItem, Chats, PendingQuestion } from "../chats/index.ts";
+import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
@@ -299,6 +299,7 @@ export function messageJson(message: ChatMessage): Json {
     ...(message.failed === true ? { failed: true } : {}),
     ...optional("tookMs", message.tookMs),
     ...optional("tokens", message.tokens),
+    ...optional("context", message.context),
     ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
     ...optional("itemsOmitted", message.itemsOmitted),
     time: message.time,
@@ -333,6 +334,7 @@ function chatJson(id: string, target: ChatTarget, chat: Chat | undefined, lastEv
     ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
     ...optional("model", chat?.model),
     messages: (chat?.messages ?? []).map(messageJson),
+    ...optional("context", chatContext(chat?.messages ?? [])),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
