@@ -296,3 +296,120 @@ describe("one limit of automatic returns", () => {
     }
   });
 });
+
+describe("a reply", () => {
+  test("reaches the running agent of a changing link and changes nothing else", async () => {
+    const w = await chainWorld({ chain: ["image", "code", "check"], settings: { doneBy: "checks" } });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "image.txt", "Drawn.");
+      const code = await w.adapter.session();
+      await w.runner.reply(task.id, "use blue");
+      expect(code.messages).toEqual(["use blue"]);
+      expect(code.stopCalls).toBe(0);
+      expect(w.links(task.id)).toEqual(["1 image passed", "2 code open"]);
+      commits(code, "code.txt", "Blue.");
+      await w.done(task.id);
+      expect(w.adapter.sessions).toHaveLength(2);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("to a waiting chain goes to the nearest agent link before, a read-only one included", async () => {
+    const w = await chainWorld({ chain: ["code", "read", "check"], settings: { doneBy: "accept" } });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      const read = await w.adapter.session();
+      says(read, "Read it.");
+      await w.reach(task.id, (item) => item.state === "pending");
+      await w.runner.reply(task.id, "look at the tests too");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(read.id);
+      expect(again.request.prompt).toContain("look at the tests too");
+      expect(w.links(task.id)).toEqual(["1 code passed", "2 read open", "3 check passed"]);
+      says(again, "Read the tests.");
+      await w.reach(task.id, (item) => item.state === "pending" && item.links?.length === 4);
+      expect(w.links(task.id)).toEqual([
+        "1 code passed", "2 read passed", "3 check passed", "4 check passed",
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("during the check stops it and returns, and the check runs again as a new link", async () => {
+    const root = await tempRoot();
+    const started = join(root, "check-started");
+    const release = join(root, "check-release");
+    const check = `touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`;
+    makeChainProject(root, { chain: ["code", "check"], check, settings: { doneBy: "checks" } });
+    const w = openChainWorld(root);
+    try {
+      const task = w.open("one");
+      const first = await w.adapter.session();
+      commits(first, "a.txt", "Written.");
+      await waitForFile(started);
+      await w.runner.reply(task.id, "add a second file");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(first.id);
+      expect(again.request.prompt).toContain("add a second file");
+      expect(w.links(task.id)).toEqual(["1 code open", "2 check returned"]);
+      expect(w.task(task.id).links?.[1]?.returnedBy).toBe("person");
+      writeFileSync(release, "go\n");
+      commits(again, "b.txt", "Added.");
+      await w.done(task.id);
+      expect(w.links(task.id)).toEqual(["1 code passed", "2 check returned", "3 check passed"]);
+    } finally {
+      writeFileSync(release, "go\n");
+      await w.close();
+    }
+  });
+
+  test("during the review stops it and returns, and a new review runs", async () => {
+    const w = await chainWorld({ chain: ["code", "check", "review"] });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      const review = await w.adapter.session();
+      await w.runner.reply(task.id, "one more file");
+      const again = await w.adapter.session();
+      expect(review.stopped).toBe(true);
+      expect(again.request.prompt).toContain("one more file");
+      expect(w.links(task.id)).toEqual(["1 code open", "2 check passed", "3 review returned"]);
+      commits(again, "b.txt", "Added.");
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+      expect(w.links(task.id).slice(3)).toEqual(["4 check passed", "5 review passed"]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("after a clean review makes the review stale: a new one runs on the new commit", async () => {
+    const w = await chainWorld({ chain: ["code", "check", "review"], acceptWhenClean: false });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      findsNothing(await w.adapter.session());
+      const clean = await w.waiting(task.id);
+      expect(clean.reason).toBe("review is clean");
+      await w.runner.reply(task.id, "one more file");
+      const again = await w.adapter.session();
+      expect(() => w.accept(task.id)).toThrow();
+      commits(again, "b.txt", "Added.");
+      // The older clean review does not answer for the new commit.
+      findsNothing(await w.adapter.session());
+      const second = await w.waiting(task.id);
+      expect(second.reason).toBe("review is clean");
+      w.accept(task.id);
+      await w.done(task.id);
+      expect(w.links(task.id).filter((link) => link.includes("review"))).toEqual([
+        "3 review passed", "5 review passed",
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+});
