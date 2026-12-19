@@ -8,11 +8,13 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { messageOf } from "../platform/support.ts";
+import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
 import { composeBrief } from "./brief.ts";
 import type {
   CheckRunResult,
+  CheckWaitHooks,
   OpenTaskInput,
   OpenTaskOptions,
   Task,
@@ -38,6 +40,12 @@ import {
 } from "./flaky.ts";
 import { baseRef, commitOf, git, headOf, noMergeCommits, treeOf } from "./git.ts";
 import { projectLogDirectoryFor } from "./log.ts";
+import {
+  acquireCheckPlace,
+  checkQueueOf,
+  releaseCheckPlace,
+  setCheckQueueForProject,
+} from "./check-queue.ts";
 import {
   createMergeAttempts,
   createProjectMerger,
@@ -79,6 +87,7 @@ export interface ProjectRunnerOptions {
   readonly home: string;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly timerClock?: Clock | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly mergeAttempts?: MergeAttempts | undefined;
 }
@@ -99,6 +108,7 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.mergeAttempts === undefined ? {} : { attempts: options.mergeAttempts }),
   });
@@ -107,6 +117,8 @@ function resolveContext(options: ProjectRunnerOptions): MergeContext {
 export interface ProjectCheckOptions extends ProjectRunnerOptions {
   readonly task: Task;
   readonly signal?: AbortSignal | undefined;
+  /** Tells the task when its check waits for a place and when the command starts. */
+  readonly wait?: CheckWaitHooks | undefined;
 }
 
 function failedCheck(
@@ -275,38 +287,60 @@ export async function runProjectChecks(
     return failedCheck(recreated);
   }
   try {
-    const prepared = await runPrepareCommands({
-      cwd: gate,
-      commands: settings.prepare,
-      logDirectory,
-      logName: `task-${task.id}-r${task.head}-check-prepare`,
-      timeoutSecs: settings.commandTimeoutSecs,
-      ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
-      ...(context.env === undefined ? {} : { env: context.env }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      readNothingAnswer: false,
-    });
+    const checkCommands = taskCheckDefinitions(task, settings);
+    const checks = checkQueueOf(settings);
+    let heldCheckPlace = false;
+    if (checks !== undefined) {
+      const acquired = await acquireCheckPlace({
+        projectPath: options.projectPath,
+        queue: checks.queue,
+        places: checks.places,
+        kind: "task",
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.wait?.onWait === undefined ? {} : { onWait: options.wait.onWait }),
+        ...(options.wait?.onStart === undefined ? {} : { onStart: options.wait.onStart }),
+      });
+      if (!acquired) return failedCheck("cancelled");
+      heldCheckPlace = true;
+    }
     let outcome: CheckRunOutcome;
-    if (prepared.kind === "failed") {
-      outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
-    } else {
-      outcome = await runCheckCommands({
+    try {
+      const prepared = await runPrepareCommands({
         cwd: gate,
-        commands: taskCheckDefinitions(task, settings),
+        commands: settings.prepare,
         logDirectory,
-        logName: `task-${task.id}-r${task.head}-check`,
+        logName: `task-${task.id}-r${task.head}-check-prepare`,
         timeoutSecs: settings.commandTimeoutSecs,
         ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
-        rerun: settings.check.rerun,
         ...(context.env === undefined ? {} : { env: context.env }),
+        ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(context.store === undefined ? {} : { store: context.store }),
-        repository: options.projectPath,
-        projectPath: options.projectPath,
-        taskId: task.id,
-        flakyTask: settings.check.flakyTask,
-        ...(context.clock === undefined ? {} : { now: context.clock }),
+        readNothingAnswer: false,
       });
+      if (prepared.kind === "failed") {
+        outcome = failedCheck(prepared.reason ?? "prepare failed", prepared.log ?? "");
+      } else {
+        outcome = await runCheckCommands({
+          cwd: gate,
+          commands: checkCommands,
+          logDirectory,
+          logName: `task-${task.id}-r${task.head}-check`,
+          timeoutSecs: settings.commandTimeoutSecs,
+          ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
+          rerun: settings.check.rerun,
+          ...(context.env === undefined ? {} : { env: context.env }),
+          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(context.store === undefined ? {} : { store: context.store }),
+          repository: options.projectPath,
+          projectPath: options.projectPath,
+          taskId: task.id,
+          flakyTask: settings.check.flakyTask,
+          ...(context.clock === undefined ? {} : { now: context.clock }),
+        });
+      }
+    } finally {
+      if (heldCheckPlace) releaseCheckPlace(options.projectPath);
     }
     let work: readonly string[] = [];
     let changedTree = false;
@@ -354,7 +388,7 @@ export async function runProjectChecks(
 export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskCheckRunner {
   const context = resolveContext(options);
   return {
-    async run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> {
+    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
       const outcome = await runProjectChecks({
         projectPath: context.projectPath,
         settings: context.settings,
@@ -364,8 +398,10 @@ export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskChe
         home: context.home,
         ...(context.env === undefined ? {} : { env: context.env }),
         ...(context.clock === undefined ? {} : { clock: context.clock }),
+        ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
         task,
         ...(signal === undefined ? {} : { signal }),
+        ...(wait === undefined ? {} : { wait }),
       });
       return {
         passed: outcome.passed,
@@ -561,6 +597,7 @@ export interface ProjectsOptions {
   readonly logDirectory?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
+  readonly timerClock?: Clock | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly mergeAttempts?: MergeAttempts | undefined;
   readonly maxCheckFailures?: number | undefined;
@@ -614,11 +651,12 @@ export function openProjects(options: ProjectsOptions): Projects {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
     ...(options.log === undefined ? {} : { log: options.log }),
     attempts: options.mergeAttempts ?? createMergeAttempts(),
   };
   const checkRunner: TaskCheckRunner = {
-    async run(task: Task, signal?: AbortSignal): Promise<CheckRunResult> {
+    async run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
       const outcome = await runProjectChecks({
         projectPath,
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
@@ -628,8 +666,10 @@ export function openProjects(options: ProjectsOptions): Projects {
         home: options.home,
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
+        ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
         task,
         ...(signal === undefined ? {} : { signal }),
+        ...(wait === undefined ? {} : { wait }),
       });
       return {
         passed: outcome.passed,
@@ -648,6 +688,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
   };
   const queuePlaces =
     options.queuePlaces ??
@@ -686,10 +727,12 @@ export function openProjects(options: ProjectsOptions): Projects {
     settings: () => settings,
     applySettings(next) {
       settings = resolveProjectSettings(next);
+      setCheckQueueForProject(projectPath, settings);
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
     },
     async reloadSettings() {
       settings = resolveProjectSettings(await loadProjectSettings(projectPath));
+      setCheckQueueForProject(projectPath, settings);
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
       return settings;
     },

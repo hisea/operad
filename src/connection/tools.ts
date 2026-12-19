@@ -19,6 +19,7 @@ import {
 } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskError } from "../tasks/errors.ts";
+import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
 import type { SessionGrant } from "./tokens.ts";
@@ -137,11 +138,14 @@ function sessionSender(context: ToolContext): { readonly type: "session"; readon
 
 /** Where a task is now: its state, with the reason or the step a person sees. */
 function whereIs(task: Task): Record<string, string> {
+  const reason =
+    task.reason !== undefined &&
+    (task.state === "queued" ||
+      task.state === "pending" ||
+      (task.state === "working" && isFullQueueReason(task.reason)));
   return {
     state: task.state,
-    ...((task.state === "queued" || task.state === "pending") && task.reason !== undefined
-      ? { reason: task.reason }
-      : {}),
+    ...(reason ? { reason: task.reason } : {}),
     ...(task.state === "working" && task.step !== undefined ? { step: task.step } : {}),
   };
 }

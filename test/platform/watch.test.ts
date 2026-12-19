@@ -74,7 +74,9 @@ test("a change in the directory is reported with its entry name", () => {
 });
 
 test("watching a missing directory does nothing and can be stopped", () => {
-  const stop = watchDirectory(join(tmpdir(), "operad-no-such-directory-xyz"), () => {
+  const root = mkdtempSync(join(tmpdir(), "operad-watch-missing-"));
+  directories.push(root);
+  const stop = watchDirectory(join(root, "no-such-directory"), () => {
     throw new Error("unexpected change");
   });
   expect(() => stop()).not.toThrow();

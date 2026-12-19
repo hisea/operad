@@ -218,7 +218,7 @@
               ]
             },
             "default": [],
-            "description": "The agents that work on this queue, in the order they are tried. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name. An agent may appear only once."
+            "description": "The agents that work on this queue, in the order they are tried; empty or omitted means no agent works on this queue. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name. An agent may appear only once."
           },
           "places": {
             "type": "integer",
@@ -240,6 +240,11 @@
       "minLength": 1,
       "default": "default",
       "description": "The queue a task belongs to when it names none."
+    },
+    "checksQueue": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The queue the project's check commands take a place in while they run. Absent means check runs take no place and are not bounded."
     },
     "openerMayAccept": {
       "type": "boolean",

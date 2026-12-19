@@ -238,7 +238,7 @@ describe("project settings", () => {
       JSON.stringify({
         checks: ["true"],
         doneBy: "checks",
-        queues: { default: { places: 1 } },
+        queues: { default: { agents: ["pi"], places: 1 } },
       }),
     );
     const store = openStore({ path: join(root, "store.sqlite") });

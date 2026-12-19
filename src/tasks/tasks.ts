@@ -39,6 +39,7 @@ import {
   assertOpener,
   assertOwner,
   assertStart,
+  fullQueueReason,
   isStartDue,
   nextRepeatTime,
   normalizeAfter,
@@ -79,6 +80,7 @@ import type {
   TasksOptions,
   TickResult,
   WorkResult,
+  CheckWaitHooks,
 } from "./types.ts";
 
 const TASK_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -642,6 +644,13 @@ class TaskService implements Tasks {
     ) {
       throw new TaskRuleError(`queue "${rules.queue}" is not in the project settings`);
     }
+    if (
+      settings !== undefined &&
+      input.owner.type === "project" &&
+      settings.queues[rules.queue]?.agents.length === 0
+    ) {
+      throw new TaskRuleError(`queue "${rules.queue}" has no agents`);
+    }
     const model = input.model === undefined ? undefined : requireText(input.model, "model");
     if (model !== undefined) {
       const allowed = queueAllowedModels(this.queueConfigForOwner(input.owner, rules.queue));
@@ -811,11 +820,18 @@ class TaskService implements Tasks {
       ) {
         throw new TaskRuleError(`queue "${queue}" is not in the project settings`);
       }
+      if (
+        settings !== undefined &&
+        task.owner.type === "project" &&
+        settings.queues[queue]?.agents.length === 0
+      ) {
+        throw new TaskRuleError(`queue "${queue}" has no agents`);
+      }
       if (holdsPlace(task)) {
         const moved = { ...task, rules: { ...task.rules, queue } };
         const places = this.placesFor(queue, moved);
         if (places !== undefined && this.usedPlaces(queue, map, moved) >= places) {
-          throw new TaskStartRefusedError(`queue "${queue}" is full`, "queue");
+          throw new TaskStartRefusedError(fullQueueReason(queue), "queue");
         }
       }
     }
@@ -1768,9 +1784,13 @@ class TaskService implements Tasks {
     const controller = new AbortController();
     this.abortActive(id);
     this.active.set(id, controller);
+    const wait: CheckWaitHooks = {
+      onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
+      onStart: () => this.clearWaitReason(id, controller, "check"),
+    };
     let result;
     try {
-      result = await Promise.resolve(runner.run(task, controller.signal));
+      result = await Promise.resolve(runner.run(task, controller.signal, wait));
     } catch (error) {
       if (controller.signal.aborted) return this.requireTask(id);
       throw error;
@@ -2128,8 +2148,12 @@ class TaskService implements Tasks {
       committed = true;
     };
     let result;
+    const wait: CheckWaitHooks = {
+      onWait: (reason) => this.setWaitReason(id, controller, "merge", reason),
+      onStart: () => this.clearWaitReason(id, controller, "merge"),
+    };
     try {
-      result = await Promise.resolve(merger.merge(task, controller.signal, commit));
+      result = await Promise.resolve(merger.merge(task, controller.signal, commit, wait));
     } catch (error) {
       if (committed || controller.signal.aborted) return this.requireTask(id);
       throw error;
@@ -2377,7 +2401,15 @@ class TaskService implements Tasks {
     }
     const places = this.placesFor(task.rules.queue, task);
     if (places !== undefined && this.usedPlaces(task.rules.queue, map, task) >= places) {
-      return { ok: false, reason: `queue "${task.rules.queue}" is full`, blockedBy: "queue" };
+      return { ok: false, reason: fullQueueReason(task.rules.queue), blockedBy: "queue" };
+    }
+    const configured = this.queueConfigFor(task);
+    if (configured !== undefined && configured.agents.length === 0) {
+      return {
+        ok: false,
+        reason: `queue "${task.rules.queue}" has no agents`,
+        blockedBy: "queue",
+      };
     }
     const entries = this.agentEntriesFor(task);
     if (entries === undefined && task.model !== undefined) {
@@ -2450,6 +2482,45 @@ class TaskService implements Tasks {
     const place = this.agentPlaces.get(id);
     if (place === undefined) return;
     void stopAgentPlace(place).catch(() => undefined);
+  }
+
+  private setWaitReason(
+    id: string,
+    controller: AbortController,
+    step: "check" | "merge",
+    reason: string,
+  ): void {
+    if (this.active.get(id) !== controller) return;
+    const task = readTask(this.store, id);
+    if (task === undefined || task.state !== "working" || task.step !== step) return;
+    if (task.reason === reason) return;
+    saveTask(
+      this.store,
+      changeTask(task, this.clock(), { reason }),
+      "tasks:waiting",
+    );
+  }
+
+  private clearWaitReason(
+    id: string,
+    controller: AbortController,
+    step: "check" | "merge",
+  ): void {
+    if (this.active.get(id) !== controller) return;
+    const task = readTask(this.store, id);
+    if (
+      task === undefined ||
+      task.state !== "working" ||
+      task.step !== step ||
+      task.reason === undefined
+    ) {
+      return;
+    }
+    saveTask(
+      this.store,
+      changeTask(task, this.clock(), { reason: undefined }),
+      "tasks:waiting",
+    );
   }
 
   private leaveWorking(id: string): void {

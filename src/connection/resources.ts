@@ -18,6 +18,7 @@ import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { acceptProjectTask, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
+import { isFullQueueReason } from "../tasks/rules.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { tailnetLoginItem } from "./tailnet/index.ts";
 import {
@@ -204,12 +205,17 @@ function ownChatIds(options: ResourcesOptions): string[] {
 // --- shapes --------------------------------------------------------------
 
 export function taskSummary(tasks: Tasks, task: Task): Json {
+  const reason =
+    task.reason !== undefined &&
+    (task.state === "queued" ||
+      task.state === "pending" ||
+      (task.state === "working" && isFullQueueReason(task.reason)));
   return {
     id: task.id,
     ...optional("title", task.title),
     owner: { type: task.owner.type, id: task.owner.id },
     state: task.state,
-    ...((task.state === "queued" || task.state === "pending") ? optional("reason", task.reason) : {}),
+    ...(reason ? optional("reason", task.reason) : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
     ...optional("model", tasks.modelOf(task)),
