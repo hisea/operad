@@ -1,0 +1,175 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { changeEventStream } from "../../src/connection/stream.ts";
+import { API, schemaProblem } from "../../src/connection/api.ts";
+import { NODE_ID, NODE_TYPE } from "../../src/connection/tailnet/index.ts";
+import { readEvents, type ChangeEvent, type StreamEvent } from "../../desktop/src/api/operad-api.ts";
+import {
+  createClientToken,
+  markClientTokenUsed,
+  revokeClientToken,
+  verifyClientToken,
+} from "../../src/index.ts";
+import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { httpFixture, type HttpFixture } from "./http-support.ts";
+
+afterAll(cleanupTempRoots);
+
+/** The change stream over HTTP, each event checked against the description. */
+async function followChanges(f: HttpFixture, lastEventId?: string) {
+  const abort = new AbortController();
+  const response = await f.api.changeEvents(lastEventId, abort.signal);
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+  const events = readEvents<ChangeEvent>(response);
+  return {
+    async next(): Promise<StreamEvent<ChangeEvent>> {
+      const result = await events.next();
+      if (result.done === true) throw new Error("the stream ended");
+      expect(schemaProblem(API, { $ref: "#/components/schemas/ChangeEvent" }, result.value.data, "the event")).toBeUndefined();
+      return result.value;
+    },
+    close: () => abort.abort(),
+  };
+}
+
+const openTask = async (f: HttpFixture, title: string): Promise<string> =>
+  (await f.api.openTask("alpha", { title, text: `do ${title}` })).id;
+
+describe("the change stream", () => {
+  test("a task's state change is sent with its id and owner, and no content", async () => {
+    const f = await httpFixture();
+    const task = await openTask(f, "one");
+    const stream = await followChanges(f);
+    f.alpha.tasks.finishWork(task);
+    const event = await stream.next();
+    expect(event.data).toEqual({ type: "task", task, owner: { type: "project", id: "alpha" } });
+    expect(event.id).toBeDefined();
+    stream.close();
+    await f.stop();
+  });
+
+  test("a task that opens, and a rename, are sent", async () => {
+    const f = await httpFixture();
+    const stream = await followChanges(f);
+    const task = await openTask(f, "one");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    f.alpha.tasks.rename(task, "renamed");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    stream.close();
+    await f.stop();
+  });
+
+  test("a question opened and ended is sent with its chat", async () => {
+    const f = await httpFixture();
+    const task = await openTask(f, "one");
+    f.chats.open({ id: task, agent: "fake", folder: f.root });
+    const count = f.adapter.sessions.length;
+    const round = f.chats.sendMessage(task, { text: "start" });
+    await waitUntil(() => f.adapter.sessions.length > count);
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const stream = await followChanges(f);
+    session.ask({ id: "q1", prompt: "Which branch?", freeText: true });
+    expect((await stream.next()).data).toEqual({ type: "question", chat: task });
+    session.end("done");
+    await round;
+    // The question ends with the reply.
+    expect((await stream.next()).data).toEqual({ type: "question", chat: task });
+    stream.close();
+    await f.stop();
+  });
+
+  test("a bot and a waiting login are sent, and a login that stays is not sent again", async () => {
+    const f = await httpFixture();
+    const stream = await followChanges(f);
+    const bot = f.bots.create({ name: "second", agent: "fake", model: "small" });
+    expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
+    const node = { state: "needs login", enabled: true, authUrl: "https://login.example/a", checkedAt: 5 };
+    f.store.put(NODE_TYPE, NODE_ID, node, "test");
+    expect((await stream.next()).data).toEqual({ type: "login" });
+    // The same link checked again changes nothing a person sees; the next event is the task's.
+    f.store.put(NODE_TYPE, NODE_ID, { ...node, checkedAt: 9 }, "test");
+    const task = await openTask(f, "after");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    stream.close();
+    await f.stop();
+  });
+
+  test("a change nobody sees is not sent", async () => {
+    const f = await httpFixture();
+    const hidden = await openTask(f, "hidden");
+    const shown = await openTask(f, "shown");
+    const stream = await followChanges(f);
+    // A report is stored on the task but does not change its row.
+    f.alpha.tasks.report(hidden, "something");
+    f.alpha.tasks.rename(shown, "seen");
+    const event = await stream.next();
+    expect(event.data).toMatchObject({ type: "task", task: shown });
+    // The same row again is not sent either.
+    f.alpha.tasks.report(shown, "again");
+    f.alpha.tasks.finishWork(hidden);
+    expect((await stream.next()).data).toMatchObject({ type: "task", task: hidden });
+    stream.close();
+    await f.stop();
+  });
+
+  test("starts at the present, and a reconnect with the last id gets what it missed", async () => {
+    const f = await httpFixture();
+    const before = await openTask(f, "before");
+    const first = await followChanges(f);
+    const during = await openTask(f, "during");
+    const seen = await first.next();
+    expect(seen.data).toMatchObject({ type: "task", task: during });
+    first.close();
+    // Missed while away.
+    f.alpha.tasks.rename(before, "missed one");
+    f.alpha.tasks.rename(during, "missed two");
+    const again = await followChanges(f, seen.id);
+    // Each task changed while away is sent once, whatever its facts were.
+    const got = new Set([(await again.next()).data, (await again.next()).data].map((event) => (event.type === "task" ? event.task : "")));
+    expect(got).toEqual(new Set([before, during]));
+    again.close();
+    // Without an id nothing old is sent.
+    const fresh = await followChanges(f);
+    const last = await openTask(f, "last");
+    expect((await fresh.next()).data).toMatchObject({ type: "task", task: last });
+    fresh.close();
+    await f.stop();
+  });
+
+  test("a last id that is not an id of the stream is refused", async () => {
+    const f = await httpFixture();
+    const error = await f.api.changeEvents("nope").catch((thrown: unknown) => thrown);
+    expect(String(error)).toContain("Last-Event-ID");
+    await f.stop();
+  });
+
+  test("is closed when the client's token is revoked", async () => {
+    const f = await httpFixture();
+    const mac = createClientToken(f.store, { client: "mac" }).token;
+    const ended = Promise.withResolvers<void>();
+    const response = changeEventStream(f.resources, {
+      lastEventId: null,
+      authorised: () => verifyClientToken(f.store, mac) !== undefined,
+      track: () => () => ended.resolve(),
+    });
+    markClientTokenUsed(f.store, "mac", f.now);
+    revokeClientToken(f.store, "mac");
+    await ended.promise;
+    expect(await response.text()).toStartWith(": open");
+    await f.stop();
+  });
+
+  test("a heartbeat of the injected clock keeps it written to, and a reader that does not read is closed", async () => {
+    const f = await httpFixture();
+    let closed = false;
+    const response = changeEventStream(
+      { ...f.resources, heartbeatMs: 15_000, streamLimitBytes: 40 },
+      { lastEventId: null, authorised: () => true, track: () => () => void (closed = true) },
+    );
+    // Nothing reads: the heartbeats pile up past the limit.
+    for (let beat = 0; beat < 10 && !closed; beat += 1) f.beats.fireTimeoutsOf(15_000);
+    expect(closed).toBe(true);
+    expect(await response.text()).toContain(": ping");
+    await f.stop();
+  });
+});
