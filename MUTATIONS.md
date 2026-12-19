@@ -1969,3 +1969,4 @@ merge.
 | 261219-m5wf-M11 | src/connection/api.json | made ItemEvent's index optional in the description | the description > a body is checked against its schema |
 | 261219-m5wf-M12 | src/connection/stream.ts | replayed the running reply's items before the missed stored events | the stream > a late joiner gets missed replies before the running reply's words and steps |
 | 261219-m5wf-M13 | src/chats/items.ts | did not publish a tool call when it started, so an open call stayed missing from the live stream until it ended | a reply's steps > two overlapping tool calls keep their indexes when they end in the other order |
+| 261219-xaff-M25 | scripts/check.ts | read process.cwd() in main without the guard, so a folder gone before main printed a stack instead of one line and exit 2 | test/scripts/check.test.ts › scripts/check.ts working folder › a real check started in a folder deleted before main runs ends with one line and exit 2 |

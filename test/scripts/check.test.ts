@@ -739,6 +739,56 @@ describe("scripts/check.ts working folder", () => {
     expect(log).toEqual([`check: the working folder does not exist: ${missing}`]);
   });
 
+  test("a real check started in a folder deleted before main runs ends with one line and exit 2", async () => {
+    const scratch = tempRootSync();
+    const cwd = join(scratch, "cwd");
+    mkdirSync(cwd, { recursive: true });
+    const started = join(scratch, "started");
+    const release = join(scratch, "release");
+    const preload = join(scratch, "preload.cjs");
+    writeFileSync(
+      preload,
+      [
+        'const { existsSync, writeFileSync } = require("node:fs");',
+        `writeFileSync(${JSON.stringify(started)}, "ready\\n");`,
+        `while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(5);`,
+        "",
+      ].join("\n"),
+    );
+    const script = join(import.meta.dir, "..", "..", "scripts", "check.ts");
+    const child = Bun.spawn([process.execPath, "--preload", preload, script], {
+      cwd,
+      env: { ...process.env },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const pid = checkedPid(child.pid, "the check child pid");
+    try {
+      await waitForFile(started);
+      rmSync(cwd, { recursive: true, force: true });
+      writeFileSync(release, "go\n");
+      const [out, err, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const lines = `${out}${err}`
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0);
+      expect(code).toBe(2);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toStartWith("check: the working folder ");
+      await waitForGone(pid);
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
   test("a real check whose folder is deleted during the last command ends with one line and exit 2", async () => {
     const repo = makeRepo();
     branchWith(repo, { "docs/guide.md": "guide\n" });

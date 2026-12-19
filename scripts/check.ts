@@ -1069,7 +1069,13 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
 }
 
 async function main(): Promise<void> {
-  const result = await runCheck({ cwd: process.cwd(), env: process.env });
+  let cwd = "";
+  try {
+    cwd = process.cwd();
+  } catch {
+    cwd = "";
+  }
+  const result = await runCheck({ cwd, env: process.env });
   process.exitCode = result.exitCode;
 }
 
