@@ -2072,3 +2072,9 @@ merge.
 | 261219-bqpa-M9 | src/platform/process-group.ts | decoded each chunk without carrying a cut character to the next | a command's output log > a character cut between two chunks is logged whole |
 | 261219-bqpa-M10 | src/platform/process-group.ts | did not wait for the write chain when the command ended | a command's output log > the end waits for every write and keeps their order |
 | 261219-9puu-M11 | desktop/app/chat.tsx | compared the whole task detail, not the parts the page shows, before setting a reloaded detail, so a state or time that changed with the task event made the header again | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |
+| 261219-c6j7-M18 | src/projects/git.ts | read the names of conflicted files a line at a time, as git quotes them | the server's commit of a merge > leaves a conflict in "é.txt" to be settled, and commits it once it is |
+| 261219-c6j7-M19 | src/projects/server-commit.ts | took a conflicted file that cannot be read as settled | the server's commit of a merge > does not take a file it cannot read as settled |
+| 261219-c6j7-M20 | src/projects/server-commit.ts | took an image with no conflict marks as settled | the server's commit of a merge > does not choose a side for two versions of an image until it was added |
+| 261219-c6j7-M21 | src/tasks/approval.ts | kept an approval a return cleared as the base of the files asked about | the files an approval is asked for > are all of them again after a return went back through the person link |
+| 261219-c6j7-M22 | src/projects/approval.ts | left out the files not committed yet | the files an approval is asked for > name work that is not committed, which the approval does not merge |
+| 261219-c6j7-M23 | src/projects/approval.ts | named the files exec links made | an open person link > names what is not committed yet too, without what commands made or git ignores |

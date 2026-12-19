@@ -4,7 +4,7 @@
  * not ignore, without the files exec links made.
  */
 
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../store/index.ts";
 import { filesExecMade, untrackedFiles } from "./exec-record.ts";
@@ -14,12 +14,23 @@ import type { Projects } from "./projects.ts";
 /** How many names one git command is given, well under what a system takes as arguments. */
 const NAMES_PER_COMMAND = 200;
 
-/** Whether a file still holds the marks git leaves where a merge met a conflict. */
-function holdsConflict(tree: string, file: string): boolean {
+/**
+ * Whether a conflict git still reports was settled in the file itself. Only a
+ * text that both sides have can show it: git marked the conflict there, and the
+ * marks are gone. Of anything else git leaves one side in place, or nothing, so
+ * it is settled only once it was added or removed in git.
+ */
+function settledInFile(tree: string, file: string): boolean {
+  const listed = git(tree, ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", file], true);
+  const sides = listed.out.split("\u0000").map((entry) => entry.split("\t")[0] ?? "");
+  const has = (stage: number): boolean => sides.some((side) => side.endsWith(` ${stage}`));
+  if (!listed.ok || !has(2) || !has(3)) return false;
+  const path = join(tree, file);
   try {
-    return /^<{7} /m.test(readFileSync(join(tree, file), "utf8"));
+    if (!lstatSync(path).isFile()) return false;
+    const text = readFileSync(path, "utf8");
+    return !text.includes("\u0000") && !/^<{7} /m.test(text);
   } catch {
-    // The file was taken away, which settles its conflict.
     return false;
   }
 }
@@ -40,7 +51,7 @@ export function commitLeftWork(
   if (worktree.kind !== "ready") throw new Error(worktree.message);
   const tree = worktree.path;
   // Adding a file says its conflict is settled: git refuses the commit while one is not.
-  if (!conflictedFiles(tree).some((file) => holdsConflict(tree, file))) {
+  if (conflictedFiles(tree).every((file) => settledInFile(tree, file))) {
     const made = filesExecMade(store, project.projectPath, taskId);
     gitOrThrow(tree, ["add", "--update"]);
     // A name ending in a slash is a repository of its own, which is not this task's work.

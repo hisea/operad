@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
+import { beginExecRun, endExecRun, resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
 import { TOOLS } from "../../src/connection/tools.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -101,6 +101,26 @@ describe("an open person link", () => {
         asks: { result: "The page.", commit: written, files: ["notes.txt", "page.txt"] },
       });
       expect(read.filter((link) => "asks" in link)).toHaveLength(1);
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test("names what is not committed yet too, without what commands made or git ignores", async () => {
+    const { f, path, id, tree, links } = await chainTask();
+    try {
+      commitFile(tree, "a.txt");
+      const run = beginExecRun(f.store, path, id, 1, tree);
+      writeFileSync(join(tree, "built.txt"), "built");
+      endExecRun(f.store, path, id, run, tree);
+      f.alpha.tasks.finishWork(id, { result: "A draft.", changed: true, commit: git(tree, ["rev-parse", "HEAD"]) });
+      writeFileSync(join(tree, ".gitignore"), ".operad/\n.operad-worktrees/\n*.tmp\n");
+      writeFileSync(join(tree, "héro.png"), "png");
+      writeFileSync(join(tree, "draft.tmp"), "ignored");
+      expect((await links()).at(-1)).toMatchObject({
+        kind: "look",
+        asks: { commit: git(tree, ["rev-parse", "HEAD"]), files: [".gitignore", "a.txt", "héro.png"] },
+      });
     } finally {
       await f.stop();
     }

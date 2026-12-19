@@ -1,7 +1,7 @@
 /** Person links of a chain: it waits for the person, holding no place, with real git. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   chainWorld,
@@ -12,6 +12,7 @@ import {
   says,
   type ChainProjectOptions,
 } from "../fixtures/chain-world.ts";
+import { approvalAsked } from "../../src/index.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
@@ -267,6 +268,58 @@ describe("an approval no longer holds", () => {
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
       w.accept(task.id);
       await w.done(task.id);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+describe("the files an approval is asked for", () => {
+  const asked = (w: Awaited<ReturnType<typeof personWorld>>, id: string) =>
+    approvalAsked(w.project(), w.store, w.task(id))?.files;
+
+  test("are all of them again after a return went back through the person link", async () => {
+    const w = await personWorld(["image", "look", "check", "approve"]);
+    try {
+      const task = w.open("one");
+      const image = await w.adapter.session();
+      commitFile(image.request.cwd, "a.png");
+      commits(image, "bad.txt", "Drawn.");
+      await w.asked(task.id);
+      expect(asked(w, task.id)).toEqual(["a.png", "bad.txt"]);
+      w.accept(task.id);
+      const fix = await w.adapter.session();
+      expect(w.links(task.id)).toEqual(["1 image open", "2 look passed", "3 check returned"]);
+      git(fix.request.cwd, ["rm", "-q", "bad.txt"]);
+      git(fix.request.cwd, ["commit", "-qm", "fix"]);
+      says(fix, "Fixed.");
+      await w.reach(task.id, (item) => item.links?.at(-1)?.number === 4 && item.state === "pending");
+      // The first approval was cleared: the picture is asked about again, not only what changed since.
+      expect(asked(w, task.id)).toEqual(["a.png"]);
+      w.accept(task.id);
+      await w.reach(task.id, (item) => item.links?.at(-1)?.kind === "approve");
+      // This one holds, and nothing changed after it.
+      expect(asked(w, task.id)).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("name work that is not committed, which the approval does not merge", async () => {
+    const w = await personWorld(["code", "look"]);
+    try {
+      const task = w.open("one");
+      const code = await w.adapter.session();
+      writeFileSync(join(code.request.cwd, "left.txt"), "left");
+      commits(code, "a.txt", "Written.");
+      await w.asked(task.id);
+      expect(asked(w, task.id)).toEqual(["a.txt", "left.txt"]);
+      w.accept(task.id);
+      // The merge refuses it and the work goes back, as for any task.
+      const again = await w.adapter.session();
+      expect(again.request.prompt).toContain("The task worktree has uncommitted changes.");
+      expect(w.task(task.id).accepted).toBe(false);
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
     } finally {
       await w.close();
     }

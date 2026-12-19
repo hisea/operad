@@ -280,7 +280,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
     task,
     (id) => project.projects.tasks.get(id)?.findings,
     (link) => project.projects.linkOutput(task, link),
-    approvalAsked(project.projects, task),
+    approvalAsked(project.projects, context.store, task),
   );
   return {
     ...summaryOf(project, task),

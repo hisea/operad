@@ -256,7 +256,7 @@ public struct TaskLink: Codable, Sendable, Equatable {
 
 /// What an open person link asks the person to approve: the result before it, the commit, and
 /// the names of the files changed since the person last approved, or since the task left
-/// main.
+/// main, with those not committed yet.
 public struct ApprovalAsked: Codable, Sendable, Equatable {
     public var result: String?
     public var commit: String?

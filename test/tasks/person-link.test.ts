@@ -134,6 +134,19 @@ describe("the approval to merge", () => {
     expect(previousApproval(approved)?.commit).toBe("c1");
   });
 
+  test("is no base for the next one once a return went to a link before it, and one after the return is", () => {
+    const first: TaskLink = { ...link(1, "code", "passed", "c2"), reenteredAt: [4] };
+    const links = [first, link(2, "look", "passed", "c1"), link(3, "check", "returned"), link(4, "look", "open")];
+    expect(previousApproval(standing(CHAIN, 1, links))).toBeUndefined();
+    const after = [...links.slice(0, 3), link(4, "look", "passed", "c2"), link(5, "check", "passed"), link(6, "approve", "open")];
+    const again = [{ ...first, reenteredAt: [3] }, ...after.slice(1)];
+    expect(previousApproval(standing(CHAIN, 3, again))?.number).toBe(4);
+    // A return to a link after the approval leaves it as it was.
+    const polish: ChainLink = { ...code, kind: "polish" };
+    const later = [link(1, "code", "passed", "c1"), link(2, "look", "passed", "c1"), { ...link(3, "polish", "passed", "c2"), reenteredAt: [9] }, link(4, "approve", "open")];
+    expect(previousApproval(standing([code, look, polish, approve], 3, later))?.number).toBe(2);
+  });
+
   test("for another commit is asked again, with no round and no return", () => {
     const again = approvalWentStale(approved, 7, "c2");
     expect(linkProblem(again)).toBeUndefined();
