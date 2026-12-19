@@ -1,8 +1,9 @@
 /** Safe removal of a task's own worktree. */
 
 import { existsSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { branchExists, currentBranch, git, isRegistered } from "./git.ts";
-import { workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
+import { resolveRemote, workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
 
 export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" | "absent";
 
@@ -19,6 +20,13 @@ export function removeTaskWorktree(options: RemoveWorktreeOptions): RemovalResul
     const branch = workBranch(taskId);
     if (currentBranch(projectPath) !== branch && branchExists(projectPath, branch)) {
       if (!git(projectPath, ["branch", "-d", branch]).ok) return "branch-failed";
+      const remote = resolveRemote(projectPath, settings).remote;
+      if (remote !== undefined && branchExists(projectPath, branch, remote)) {
+        const deleted = git(projectPath, ["push", remote, "--delete", branch], {
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        });
+        if (!deleted.ok) return "branch-failed";
+      }
     }
   }
   return "removed";
@@ -59,9 +67,75 @@ export async function sweepCleanup<T>(
   };
   for (const task of tasks) {
     batch.push(Promise.resolve().then(() => remove(task)).catch(() => "failed"));
-    if (batch.length === 3) await finishBatch();
+    if (batch.length === 3) {
+      await finishBatch();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
   if (batch.length > 0) await finishBatch();
   prune();
   log(`removed ${removed}, kept with changes ${changes}`);
+}
+
+export const KEPT_TREE_TYPE = "kept-task-tree";
+
+/** Apply the decision after the runner's users of this tree have settled. */
+export function cleanupEndedTask(options: {
+  readonly task: import("../tasks/types.ts").Task;
+  readonly tasks: import("../tasks/types.ts").Tasks;
+  readonly project: import("./projects.ts").Projects;
+  readonly store: import("../store/index.ts").Store;
+  readonly chats: import("../chats/types.ts").Chats;
+  readonly inUse: (id: string) => boolean;
+  readonly log: (message: string) => void;
+}): RemovalResult | "wait" | "nothing" {
+  const { task, tasks, project, store, chats, inUse, log } = options;
+  if (task.state !== "done" && task.state !== "closed") return "nothing";
+  const reviews = tasks.list({ owner: task.owner }).filter((candidate) => candidate.review?.of === task.id);
+  const decision = decideCleanup({
+    ending: task.state === "closed" ? "closed" : task.merged >= 0 ? "merged" : "done",
+    ownsTree: task.owner.type === "project" && task.review === undefined,
+    reviewOpen: reviews.some((review) => review.state !== "done" && review.state !== "closed"),
+    inUse: inUse(task.id) || reviews.some((review) => inUse(review.id)),
+  });
+  if (decision === "wait" || decision === "nothing") return decision;
+  const result = removeTaskWorktree({
+    projectPath: project.projectPath,
+    settings: project.settings(),
+    taskId: task.id,
+    branch: decision === "remove-branch",
+  });
+  if (result === "changes") {
+    if (store.get(KEPT_TREE_TYPE, task.id) === undefined) {
+      store.put(KEPT_TREE_TYPE, task.id, { project: task.owner.id, path: project.worktreePath(task.id) }, "tasks:tree-kept");
+      try {
+        chats.note(task.id, "The work tree was kept because it has uncommitted changes.");
+      } catch (error) {
+        log(`task ${task.id}: ${String(error)}`);
+      }
+    }
+  } else if (result === "removed" || result === "branch-failed" || result === "absent") {
+    if (store.get(KEPT_TREE_TYPE, task.id) !== undefined) store.remove(KEPT_TREE_TYPE, task.id, "tasks:tree-removed");
+  }
+  if (result === "branch-failed") log(`task ${task.id}: could not delete branch ${workBranch(task.id)}`);
+  return result;
+}
+
+/** Count recorded trees still present for one project. */
+export function countKeptTrees(databasePath: string, project: string): number {
+  if (!existsSync(databasePath)) return 0;
+  let db: Database | undefined;
+  try {
+    db = new Database(databasePath, { readonly: true });
+    const rows = db.query<{ data: string }, [string]>("SELECT data FROM objects WHERE type = ?").all(KEPT_TREE_TYPE);
+    return rows.filter((row) => {
+      const data: unknown = JSON.parse(row.data);
+      return typeof data === "object" && data !== null && "project" in data && data.project === project &&
+        "path" in data && typeof data.path === "string" && existsSync(data.path);
+    }).length;
+  } catch {
+    return 0;
+  } finally {
+    db?.close();
+  }
 }

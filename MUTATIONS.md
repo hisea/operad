@@ -1603,3 +1603,11 @@ merge.
 | 261218-57mw-M11 | src/projects/cleanup.ts | omitted pruning after the pass | sweeps three at a time and prunes and reports once |
 | 261218-57mw-M12 | src/projects/cleanup.ts | omitted kept trees from the count | sweeps three at a time and prunes and reports once |
 | 261218-57mw-M13 | src/projects/cleanup.ts | let a failed removal end the pass | continues the pass when a removal throws |
+| 261218-57mw-M14 | src/projects/cleanup.ts | kept a merged task's branch | a merged task removes its tree and branch after its merged check |
+| 261218-57mw-M15 | src/projects/cleanup.ts | treated an unchanged task as owning no tree | a task that changed nothing removes its tree without merging |
+| 261218-57mw-M16 | src/projects/cleanup.ts | treated a closed task as merged | closing a task waits for its session and keeps the branch |
+| 261218-57mw-M17 | src/projects/cleanup.ts | did not record a dirty tree | a closed task keeps and records uncommitted changes |
+| 261218-57mw-M18 | src/projects/cleanup.ts | ignored reviews using the task tree | a review keeps the reviewed tree until the review ends |
+| 261218-57mw-M19 | src/projects/cleanup.ts | omitted remote branch deletion | removes a merged branch from the remote but keeps a closed branch |
+| 261218-57mw-M20 | src/cli/doctor.ts | omitted kept trees from the project line | a closed task keeps and records uncommitted changes |
+| 261218-57mw-M21 | src/cli/serve.ts | omitted the startup cleanup pass | the listener answers while the cleanup pass is held open |

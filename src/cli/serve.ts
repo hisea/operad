@@ -372,6 +372,17 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const run: RunFile = { pid: process.pid, port, url: mcp.url };
     writeJsonAtomicSync(runFilePath(home), run);
 
+    const cleanupClock = typeof options.clock === "object" ? options.clock : undefined;
+    const cleanup = (): void => {
+      void runner.sweepEnded().catch((error: unknown) => log(`cleanup failed: ${messageOf(error)}`));
+    };
+    if (cleanupClock === undefined) {
+      const timer = setTimeout(cleanup, 0);
+      undo.push(() => clearTimeout(timer));
+    } else {
+      const timer = cleanupClock.setTimeout(cleanup, 0);
+      undo.push(() => cleanupClock.clearTimeout(timer));
+    }
     let stopping: Promise<void> | undefined;
     return {
       url: mcp.url,

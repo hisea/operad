@@ -7,6 +7,7 @@
 
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { releaseFolder } from "../platform/index.ts";
 import {
   assertInsideProject,
   baseName,
@@ -288,6 +289,9 @@ export interface RemoveWorktreeOptions {
 
 /** Removes a clean task worktree and optionally its merged local branch. */
 export async function removeWorktree(options: RemoveWorktreeOptions): Promise<void> {
+  if (options.home !== undefined) {
+    await releaseFolder(options.home, worktreePath(options.projectPath, options.settings, options.taskId));
+  }
   const result = removeTaskWorktree(options);
   if (result === "removed" || result === "branch-failed") {
     git(options.projectPath, ["worktree", "prune"]);

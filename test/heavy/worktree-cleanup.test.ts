@@ -75,3 +75,21 @@ test("reports when a branch cannot be deleted", async () => {
   expect(existsSync(tree)).toBe(false);
   expect(git(root, ["branch", "--list", "work/task"])).toContain("work/task");
 });
+
+test("removes a merged branch from the remote but keeps a closed branch", async () => {
+  const first = await repo();
+  const remote = join(first.root, "remote.git");
+  git(first.root, ["init", "-q", "--bare", remote]);
+  git(first.root, ["remote", "add", "origin", remote]);
+  git(first.root, ["push", "-q", "-u", "origin", "main", "work/task"]);
+  expect(removeTaskWorktree(options(first.root, true))).toBe("removed");
+  expect(git(first.root, ["ls-remote", "--heads", "origin", "work/task"])).toBe("");
+
+  const second = await repo();
+  const otherRemote = join(second.root, "remote.git");
+  git(second.root, ["init", "-q", "--bare", otherRemote]);
+  git(second.root, ["remote", "add", "origin", otherRemote]);
+  git(second.root, ["push", "-q", "-u", "origin", "main", "work/task"]);
+  expect(removeTaskWorktree(options(second.root, false))).toBe("removed");
+  expect(git(second.root, ["ls-remote", "--heads", "origin", "work/task"])).toContain("refs/heads/work/task");
+});

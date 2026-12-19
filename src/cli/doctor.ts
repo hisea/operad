@@ -26,6 +26,7 @@ import { messageOf } from "../platform/support.ts";
 import { SCHEMA_VERSION } from "../store/index.ts";
 import { expandChain } from "../tasks/chain.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
+import { countKeptTrees } from "../projects/cleanup.ts";
 import { checkProjectBriefs } from "../projects/brief.ts";
 import { projectLogDirectory } from "../projects/log.ts";
 import {
@@ -263,6 +264,7 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
         }
       }
     }
+    const keptTrees = countKeptTrees(storePath(home), project.id);
     add(
       settings.ok && refusal === undefined,
       check,
@@ -271,7 +273,7 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
         : settings.ok
           ? `${project.path}, settings ${existsSync(projectSettingsPath(project.path)) ? projectSettingsPath(project.path) : "default"}, tasks ${expandChain(settings.settings)
               .map((link) => link.kind)
-              .join(" → ")}`
+              .join(" → ")}${keptTrees > 0 ? `, ${keptTrees} work ${keptTrees === 1 ? "tree" : "trees"} kept with changes` : ""}`
           : settings.message,
     );
     const briefs = checkProjectBriefs(project.path);
