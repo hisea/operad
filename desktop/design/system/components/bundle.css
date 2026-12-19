@@ -33,7 +33,7 @@
 
 .op-steps{display:inline-flex;gap:3px;flex:none}
 .op-steps i{display:flex;justify-content:space-between;width:var(--step-w);height:var(--step-h);border-radius:var(--radius-2);background:var(--faint)}
-.op-steps i.done{background:var(--ink)}.op-steps i.now{background:var(--step)}
+.op-steps i.done{background:var(--past)}.op-steps i.now{background:var(--step)}
 .op-steps i.bad{background:transparent}.op-steps i.bad::before,.op-steps i.bad::after{content:"";width:9px;background:var(--err);border-radius:1px}
 
 .op-row{display:block;width:100%;text-align:left;border:0;border-radius:var(--radius-12);padding:12px 14px 13px;background:transparent;color:var(--ink);cursor:pointer}

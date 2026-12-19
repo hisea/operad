@@ -9,8 +9,9 @@ import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
-import { stepBars, type Bar } from "../src/logic/steps";
+import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
@@ -102,12 +103,20 @@ export function IconButton(props: {
   );
 }
 
-const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-ink", now: "bg-step", todo: "bg-faint" };
+const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };
 
-/** The four step bars; a failed step is broken in two, and the state is said beside it for a screen reader. */
-export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult }) {
+/** The four step bars; a failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
+export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
+  const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });
+  const pulse = pulseOpacity(pulsing);
   return (
-    <View role="image" accessibilityLabel={STATE_WORDS[props.task.state]} testID={`steps:${props.task.id}`} class="shrink-0 flex-row gap-[3px]">
+    <View
+      role="image"
+      accessibilityLabel={STATE_WORDS[props.task.state]}
+      accessibilityState={{ busy: pulsing() }}
+      testID={`steps:${props.task.id}`}
+      class="shrink-0 flex-row gap-[3px]"
+    >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
           <View testID="bar:bad" class="h-(--size-step-h) w-(--size-step-w) flex-row justify-between">
@@ -115,7 +124,11 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
             <View class="h-full w-[9px] rounded-[1px] bg-err" />
           </View>
         ) : (
-          <View testID={`bar:${bar}`} class={`h-(--size-step-h) w-(--size-step-w) rounded-(--radius-2) ${BAR[bar]}`} />
+          <View
+            testID={`bar:${bar}`}
+            style={bar === "now" ? { opacity: pulse } : undefined}
+            class={`h-(--size-step-h) w-(--size-step-w) rounded-(--radius-2) ${BAR[bar]}`}
+          />
         ),
       )}
     </View>

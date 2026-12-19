@@ -9,13 +9,13 @@
 import { linkedSignal, mount, network, openUrl, platform, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
-import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
+import type { Bot, Inbox, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
-import { withoutReviews } from "../src/logic/tasks";
+import { inboxWithout, questionItemKey, withoutReviews } from "../src/logic/tasks";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -40,6 +40,8 @@ const pageReset = signal(0);
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
 const waiting = signal(0);
+/** The inbox the app holds, whose questions name the tasks waiting on the person. */
+const inboxView = signal<Inbox | undefined>(undefined);
 /** The Terminal page's state for the server in use, and a count that moves when it changes. */
 const terminals = signal<Terminals | undefined>(undefined);
 const terminalsVersion = signal(0);
@@ -83,6 +85,7 @@ function onToggleSidebar(): void {
 const menuBar = startMenuBar({
   client: () => client(),
   open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
+  onInbox: (inbox) => inboxView.set(withoutReviews(inbox)),
 });
 
 function ownerName(owner: Owner): string {
@@ -141,10 +144,25 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
     () => undefined,
   );
   void now.readInbox().then(
-    (inbox) => waiting.set(withoutReviews(inbox).items.length),
+    (inbox) => {
+      const visible = withoutReviews(inbox);
+      inboxView.set(visible);
+      waiting.set(visible.items.length);
+    },
     () => undefined,
   );
   await menuBar.refresh();
+}
+
+/** A question of an opened chat was answered or ended: the held inbox, the count and the menu bar lose it at once. */
+function questionClosed(chat: string, question: string): void {
+  const held = inboxView();
+  if (held === undefined) return;
+  const next = inboxWithout(held, questionItemKey(chat, question));
+  if (next.items.length === held.items.length) return;
+  inboxView.set(next);
+  waiting.set(next.items.length);
+  menuBar.inboxRead(next);
 }
 
 /** Opens the inbox's login link: only one the server lists now, and only https. */
@@ -363,16 +381,19 @@ function Page(props: { readonly client: OperadClient }) {
           client: props.client,
           go,
           ownerName,
+          inbox: () => inboxView(),
           reset: pageReset,
           sidebarClosed: isSidebarClosed,
           saveListWidth: (width: number) => void writeListWidth(width),
           onConnectionChange: (state: FollowState) => streamReconnecting.set(state === "reconnecting"),
+          onQuestionClosed: questionClosed,
         };
         if (now.page === "inbox") {
           return (
             <InboxPage
               {...common}
               onRead={(inbox) => {
+                inboxView.set(inbox);
                 waiting.set(inbox.items.length);
                 menuBar.inboxRead(inbox);
               }}
@@ -399,6 +420,7 @@ function Page(props: { readonly client: OperadClient }) {
                 go={go}
                 ownerName={ownerName}
                 onConnectionChange={(state) => streamReconnecting.set(state === "reconnecting")}
+                onQuestionClosed={questionClosed}
                 {...(origin === undefined ? {} : { origin, backLabel: originLabel(origin) })}
                 {...(onBack === undefined ? {} : { onBack })}
                 {...(now.risk === undefined ? {} : { initialRisk: now.risk })}

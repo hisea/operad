@@ -11,7 +11,7 @@
  */
 import { THEME_REFUSAL_WORDS } from "./words";
 
-/** The 31 semantic colors: the only color names components use and a theme may set. */
+/** The 32 semantic colors: the only color names components use and a theme may set. */
 export const COLOR_TOKENS = [
   "ground",
   "sheet",
@@ -25,6 +25,7 @@ export const COLOR_TOKENS = [
   "pri",
   "onpri",
   "now",
+  "past",
   "step",
   "tint",
   "err",
@@ -72,8 +73,8 @@ export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] a
 export const OPACITY_TOKENS = ["disabled"] as const;
 /** The two surfaces of the raised look: a raised thing and the well it sits in. */
 export const SURFACE_TOKENS = ["lift", "well"] as const;
-/** The shadows of the raised look: a raised surface's, the primary button's highlight, and the larger soft shadow of the message field and the question card. */
-export const SHADOW_TOKENS = ["lift", "pri", "soft"] as const;
+/** The shadows of the raised look: a raised surface's, the primary button's highlight, the larger soft shadow of the message field and the question card, and the pop shadow of menus, popovers and dialogs. */
+export const SHADOW_TOKENS = ["lift", "pri", "soft", "pop"] as const;
 
 /** Tokens an earlier version of the app had, which a person's theme file may still name: they are ignored, not refused. */
 export const RETIRED_TOKENS: readonly string[] = ["size.text-column"];
@@ -405,6 +406,12 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { text: "onerr", on: "err", min: TEXT },
   { text: "step", on: "ground", min: MARK },
   { text: "step", on: "sheet", min: MARK },
+  // `past` on `hov` is left out: the owner accepted light `past` on `hov` (2.89:1) on 2026-12-19.
+  { text: "past", on: "ground", min: MARK },
+  { text: "past", on: "sheet", min: MARK },
+  { text: "past", on: "fill", min: MARK },
+  { text: "past", on: "lift", min: MARK },
+  { text: "past", on: "well", min: MARK },
 ];
 
 /** The ratio of one pair in `theme`; a translucent ground is drawn over `sheet`, a translucent text over its ground. */
