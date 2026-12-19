@@ -1,0 +1,251 @@
+/** Where a chain goes after a failure or a reply, with real git. */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { openStore } from "../../src/index.ts";
+import { readTask, saveTask } from "../../src/tasks/persistence.ts";
+import {
+  chainWorld,
+  commits,
+  findsMajor,
+  findsNothing,
+  makeChainProject,
+  openChainWorld,
+  says,
+} from "../fixtures/chain-world.ts";
+import { commitFile, git } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+/** Removes the file the check refuses, as the agent that was told would. */
+function removesBad(cwd: string): void {
+  git(cwd, ["rm", "-q", "bad.txt"]);
+  git(cwd, ["commit", "-qm", "remove bad.txt"]);
+}
+
+describe("returns", () => {
+  test("a failed check goes back to the nearest changing link, in its own chat, with its number", async () => {
+    const w = await chainWorld({ chain: ["image", "code", "check", "review"] });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "image.txt", "Drawn.");
+      const first = await w.adapter.session();
+      commits(first, "bad.txt", "Written.");
+      const second = await w.adapter.session();
+      expect(second.id).toBe(first.id);
+      expect(second.request.prompt).toContain("failed");
+      expect(second.request.prompt).not.toContain("do one");
+      expect(w.links(task.id)).toEqual(["1 image passed", "2 code open", "3 check returned"]);
+      expect(w.task(task.id).links?.[1]?.reenteredAt).toHaveLength(1);
+      expect(w.task(task.id).links?.[2]).toMatchObject({ returnedTo: 2, returnedBy: "failure" });
+      expect(w.task(task.id).chainRun).toMatchObject({ position: 1, rounds: 1 });
+      removesBad(second.request.cwd);
+      says(second, "Fixed.");
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+      expect(w.links(task.id)).toEqual([
+        "1 image passed", "2 code passed", "3 check returned", "4 check passed", "5 review passed",
+      ]);
+      expect(w.runner.tasks.list().filter((item) => item.treeOf === task.id)).toHaveLength(1);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a major finding goes back to the changing link, and the links after it run as new ones", async () => {
+    const w = await chainWorld({ chain: ["code", "read", "check", "review"] });
+    try {
+      const task = w.open("one");
+      const work = await w.adapter.session();
+      commits(work, "a.txt", "Written.");
+      says(await w.adapter.session(), "Read it.");
+      findsMajor(await w.adapter.session(), "It loses the second row.");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(work.id);
+      expect(again.request.prompt).toContain("It loses the second row.");
+      commits(again, "b.txt", "Kept the row.");
+      const read = await w.adapter.session();
+      expect(read.request.access.readOnly).toBe(true);
+      expect(w.task(`${task.id}-5`).treeOf).toBe(task.id);
+      says(read, "Read it again.");
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+      expect(w.links(task.id)).toEqual([
+        "1 code passed", "2 read passed", "3 check passed", "4 review returned",
+        "5 read passed", "6 check passed", "7 review passed",
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a merge conflict goes back, clears the acceptance and needs a new review", async () => {
+    const w = await chainWorld({ chain: ["code", "check", "review"] });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.", "ours\n");
+      const review = await w.adapter.session();
+      commitFile(w.path, "a.txt", "theirs\n");
+      findsNothing(review);
+      const again = await w.adapter.session();
+      const returned = w.task(task.id);
+      expect(returned.accepted).toBe(false);
+      expect(returned.acceptedBy).toBeUndefined();
+      expect(returned.chainRun).toMatchObject({ position: 0, rounds: 1 });
+      expect(w.links(task.id)).toEqual(["1 code open", "2 check passed", "3 review passed"]);
+      git(again.request.cwd, ["reset", "-q", "--hard", "main"]);
+      commits(again, "b.txt", "Moved to another file.");
+      // The clean review of the older commit does not count: a new one runs.
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+      expect(w.links(task.id)).toEqual([
+        "1 code passed", "2 check passed", "3 review passed", "4 check passed", "5 review passed",
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a failed check of the merged content goes back to the changing link", async () => {
+    const w = await chainWorld({
+      chain: ["code", "check", "review"],
+      check: "test ! -f a.txt || test ! -f b.txt",
+    });
+    try {
+      const task = w.open("one");
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      const review = await w.adapter.session();
+      commitFile(w.path, "b.txt");
+      findsNothing(review);
+      const again = await w.adapter.session();
+      expect(w.task(task.id)).toMatchObject({ accepted: false, chainRun: { position: 0, rounds: 1 } });
+      git(again.request.cwd, ["reset", "-q", "--hard", "main"]);
+      commits(again, "c.txt", "Another file.");
+      findsNothing(await w.adapter.session());
+      await w.done(task.id);
+      expect(git(w.path, ["ls-tree", "--name-only", "main"])).not.toContain("a.txt");
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("a failure with no changing link before it waits for the person, whose reply goes to the read-only link", async () => {
+    const root = await tempRoot();
+    makeChainProject(root, { chain: ["plan", "check", "code"] });
+    commitFile(join(root, "p"), "bad.txt");
+    const w = openChainWorld(root);
+    try {
+      const task = w.open("one");
+      const plan = await w.adapter.session();
+      says(plan, "A plan.");
+      const waiting = await w.waiting(task.id);
+      expect(waiting.reason).toStartWith("check failed 1 times: ");
+      expect(w.links(task.id)).toEqual(["1 plan passed", "2 check failed"]);
+      expect(w.adapter.sessions).toHaveLength(1);
+      await w.runner.reply(task.id, "plan around it");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(plan.id);
+      expect(again.request.access.readOnly).toBe(true);
+      expect(w.links(task.id)).toEqual(["1 plan open", "2 check failed"]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  for (const recorded of [true, false]) test(`a killed server goes on in the link the chain returned to, its task ${recorded ? "recorded" : "given its message but not yet recorded"}`, async () => {
+    const root = await tempRoot();
+    makeChainProject(root, { chain: ["image", "code", "check"], settings: { doneBy: "checks" } });
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/chain-child.ts"), root, "returned"],
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    try {
+      await waitForFile(join(root, "reached"));
+      const id = readFileSync(join(root, "reached"), "utf8");
+      child.kill("SIGKILL");
+      await child.exited;
+      const store = openStore({ path: join(root, "store.sqlite"), follow: false });
+      const chain = readTask(store, id);
+      const linkTask = readTask(store, `${id}-2`);
+      if (chain === undefined || linkTask === undefined) throw new Error("the stored tasks are missing");
+      if (!recorded) {
+        // As the server leaves them when it dies between its two writes.
+        saveTask(store, { ...linkTask, state: "queued", step: undefined, agent: undefined }, "test:before-recorded");
+        const links = chain.links?.map((link) => (link.number === 2 ? { ...link, taskId: undefined, commit: undefined } : link));
+        saveTask(store, { ...chain, links }, "test:before-recorded");
+      }
+      store.close();
+      const w = openChainWorld(root);
+      try {
+        const code = await w.adapter.session();
+        expect(w.task(`${id}-2`).messages).toHaveLength(linkTask.messages.length);
+        expect(w.links(id)).toEqual(["1 image passed", "2 code open", "3 check returned"]);
+        expect(w.task(id).links?.[1]?.taskId).toBe(`${id}-2`);
+        expect(w.task(id).chainRun?.rounds).toBe(1);
+        removesBad(code.request.cwd);
+        says(code, "Fixed after the restart.");
+        await w.done(id);
+        expect(w.links(id)).toEqual([
+          "1 image passed", "2 code passed", "3 check returned", "4 check passed",
+        ]);
+      } finally {
+        await w.close();
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+
+  for (const { when, chain } of [
+    { when: "the check", chain: ["image", "code", "check"] },
+    { when: "the merge check of a chain with no check", chain: ["image", "code"] },
+  ]) test(`a server killed during ${when} runs it again, not the agent links`, async () => {
+    const root = await tempRoot();
+    const started = join(root, "check-started");
+    const release = join(root, "check-release");
+    const pidFile = join(root, "check.pid");
+    const check = `echo $$ > '${pidFile}'; touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`;
+    makeChainProject(root, {
+      chain,
+      check,
+      settings: { doneBy: "checks" },
+    });
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/chain-child.ts"), root, "check"],
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    try {
+      await waitForFile(started);
+      const command = await waitForPid(pidFile);
+      const id = readFileSync(join(root, "task"), "utf8");
+      child.kill("SIGKILL");
+      await child.exited;
+      writeFileSync(release, "go\n");
+      await waitForGone(command);
+      const w = openChainWorld(root);
+      try {
+        await w.done(id);
+        expect(w.adapter.sessions).toHaveLength(0);
+        const links = w.links(id);
+        expect(links.slice(0, 2)).toEqual(["1 image passed", "2 code passed"]);
+        expect(links.at(-1)).toEndWith(`${chain.at(-1) ?? ""} passed`);
+        expect(w.task(id).merged).toBe(w.task(id).head);
+      } finally {
+        await w.close();
+      }
+    } finally {
+      writeFileSync(release, "go\n");
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+});

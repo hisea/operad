@@ -1681,8 +1681,12 @@ merge.
 | 261219-89vj-M28 | src/tasks/tasks.ts | did not close the link tasks when their chain was closed | closing a chain closes every failed link task |
 | 261219-wwxa-M1 | src/tasks/runner.ts | gave a second changing link's task read-only access | runs as a task of its own on the chain's branch, and its commits are the chain's |
 | 261219-wwxa-M2 | src/tasks/runner.ts | took the last link's lack of changes for the whole chain's | keeps the changes of the first link when the second changes nothing |
+| 261219-wwxa-M3 | src/tasks/runner.ts | sent a link task its message again when the server had stopped before recording it | a killed server goes on in the link the chain returned to, its task given its message but not yet recorded |
 | 261219-wwxa-M4 | src/tasks/chain-run.ts | never let the merge's check decide for a chain with no check | a chain with no check still merges only when the checks pass on the merged content |
 | 261219-wwxa-M5 | src/tasks/chain-run.ts | ran the check and review of a chain that changed nothing | a chain that changed nothing ends with its last link's message and no check |
 | 261219-wwxa-M6 | src/tasks/links.ts | ignored the kinds given for one task | replace the settings' order for that task only |
 | 261219-wwxa-M7 | src/connection/resources.ts | dropped `then` from the HTTP request | the HTTP request takes then as open_task does |
+| 261219-wwxa-M8 | src/tasks/links.ts | gave the link a chain returned to a new number | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M9 | src/tasks/chain-run.ts | returned every failure to the task's own link | a failed check goes back to the nearest changing link, in its own chat, with its number |
+| 261219-wwxa-M10 | src/tasks/chain-run.ts | returned a failure that has no changing link before it | a failure with no changing link before it waits for the person, whose reply goes to the read-only link |
 | 261219-wwxa-M15 | src/tasks/link-check.ts | accepted a link kept from before an earlier link ran again | must agree with the links, the state and the approvals |
