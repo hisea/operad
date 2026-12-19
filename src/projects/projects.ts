@@ -12,6 +12,7 @@ import { messageOf } from "../platform/support.ts";
 import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
+import { openingChain } from "../tasks/chain.ts";
 import {
   clearCheckWait,
   readCheckWait,
@@ -943,13 +944,20 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
     openTask(input, openOptions) {
       const kind = input.review === undefined ? "work" : "review";
-      const brief = input.treeOf !== undefined && input.brief !== undefined
-        ? { message: `${input.message}${BRIEF_SEPARATOR}${readFileSync(join(projectPath, ".operad", "brief", input.brief), "utf8")}`, brief: `.operad/brief/${input.brief}` }
+      const chain = input.review === undefined && input.treeOf === undefined
+        ? openingChain(settings, input.kind, input.rules?.queue ?? settings.defaultQueue) : undefined;
+      const first = chain?.[0];
+      const work = first?.doer === "agent" && !first.changes && !first.reviews
+        ? chain?.find((link) => link.doer === "agent" && link.changes && !link.reviews) : undefined;
+      const briefName = input.treeOf !== undefined ? input.brief : work?.brief;
+      const brief = briefName !== undefined
+        ? { message: `${input.message}${BRIEF_SEPARATOR}${readFileSync(join(projectPath, ".operad", "brief", briefName), "utf8")}`, brief: `.operad/brief/${briefName}` }
         : composeBrief(projectPath, kind, input.message);
       return openProjectTask(
         tasks,
         {
           ...input,
+          ...(work?.queue === undefined || input.rules?.queue !== undefined ? {} : { rules: { ...input.rules, queue: work.queue } }),
           message: brief.message,
           brief: brief.brief,
           openerText: input.message,

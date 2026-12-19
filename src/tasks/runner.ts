@@ -511,6 +511,12 @@ class TaskRunner implements Runner {
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;
         const id = fact.object.id;
+        const changed = fact.cause === "tasks:reply" ? this.tasks.get(id) : undefined;
+        const forwarded = changed?.messages.at(-1);
+        const linkTask = changed?.links?.find((link) => link.state === "open")?.taskId;
+        if (linkTask !== undefined && forwarded !== undefined && forwarded.delivered !== true) {
+          void this.forwardAgentReply(linkTask, forwarded).catch((error: unknown) => this.log(`task ${id}: ${messageOf(error)}`));
+        }
         // The end of a merge schedules the next merge and the queue itself.
         const schedule = fact.cause !== "tasks:merged";
         queueMicrotask(() => this.changed(id, schedule));
@@ -1023,6 +1029,7 @@ class TaskRunner implements Runner {
     if (task?.state === "done" || task?.state === "closed") {
       this.cleanupTask(task.id);
       if (task.review !== undefined) this.cleanupTask(task.review.of);
+      if (task.treeOf !== undefined) this.cleanupTask(task.treeOf);
     }
     if (schedule) this.schedule();
   }
@@ -1080,6 +1087,16 @@ class TaskRunner implements Runner {
     else if (commit !== open.commit) this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} changed files`);
     else this.tasks.agentLinkFinished(task.id, "passed", commit);
     this.schedule();
+  }
+
+  private async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
+    const child = this.tasks.get(id);
+    if (child === undefined || child.state === "done" || child.state === "closed") return;
+    let delivered = false;
+    if (child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined) {
+      delivered = await this.chats.deliver(id, message.text, { sender: message.sender });
+    }
+    this.tasks.reply(id, message.text, { delivered, sender: message.sender });
   }
 
   private openAgentLink(task: Task, projects: Projects): void {
@@ -1372,6 +1389,7 @@ class TaskRunner implements Runner {
           const ended = this.tasks.get(id);
           this.cleanupTask(id);
           if (ended?.review !== undefined) this.cleanupTask(ended.review.of);
+          if (ended?.treeOf !== undefined) this.cleanupTask(ended.treeOf);
           this.retiredTasks.delete(id);
         }
       });
@@ -1453,6 +1471,8 @@ class TaskRunner implements Runner {
         commit =
           headOf(worktree.path) ??
           commitOf(site.projects.projectPath, task.review.commit);
+      } else if (task.treeOf !== undefined || taskLinks(task).some((link) => link.taskId !== undefined && link.state === "passed")) {
+        commit = headOf(worktree.path);
       }
     }
 
@@ -1656,6 +1676,7 @@ class TaskRunner implements Runner {
         const previous = taskLinks(task).findLast((item) => item.state === "passed" && item.taskId !== undefined);
         const result = previous?.taskId === undefined ? undefined : this.tasks.get(previous.taskId)?.result;
         if (previous !== undefined && result !== undefined) trailing.push(`${previous.kind}:\n${result}`);
+        if (previous !== undefined && commit !== undefined) trailing.push(`Commit: ${commit}`);
       }
       if (posts.length === 0) {
         posts.push({
@@ -1666,7 +1687,7 @@ class TaskRunner implements Runner {
       }
       // Only a new session reads from the start: what is committed afterwards,
       // or before it goes on, may never be read, so the record keeps this one.
-      if (full && commit !== undefined) this.tasks.reviewRead(id, commit);
+      if (full && commit !== undefined && task.review !== undefined) this.tasks.reviewRead(id, commit);
       if (full && site.kind === "project") {
         trailing.push(
           task.review === undefined && task.treeOf === undefined

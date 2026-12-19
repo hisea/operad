@@ -1660,3 +1660,16 @@ merge.
 | 261219-89vj-M7 | src/tasks/links.ts | did not open the next read-only link after a pass | read-only links run in order and retries get new numbers before work |
 | 261219-89vj-M8 | src/tasks/link-check.ts | allowed a link before its predecessor passed | read-only links run in order and retries get new numbers before work |
 | 261219-89vj-M9 | src/tasks/link-check.ts | allowed the chain task to keep an agent during a separate link | read-only links run in order and retries get new numbers before work |
+| 261219-89vj-M10 | src/tasks/runner.ts | omitted the plan result from the work agent's first message | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M11 | src/tasks/links.ts | reversed the read-only links | two read-only links pass their results in order |
+| 261219-89vj-M12 | src/tasks/runner.ts | changed the failure reason | failure waits for a reply and starts a newly numbered link |
+| 261219-89vj-M13 | src/tasks/runner.ts | did not forward a reply to the link task | a reply while planning reaches that agent |
+| 261219-89vj-M14 | src/tasks/tasks.ts | counted the waiting chain against its queue | a full plan queue holds the link task, not the chain task |
+| 261219-89vj-M15 | src/tasks/runner.ts | accepted a changed branch commit | a read-only task that commits fails its link |
+| 261219-89vj-M16 | src/tasks/runner.ts | did not close the link task when its parent closed | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M17 | src/tasks/runner.ts | changed the closed-link reason | closing a link waits for a reply and closing its parent closes the link |
+| 261219-89vj-M18 | src/tasks/runner.ts | changed the failure reason when the link could not open | a missing brief leaves the chain waiting |
+| 261219-89vj-M19 | src/tasks/links.ts | restarted the chain's open read-only link as ordinary work | a killed server resumes the same open read-only link |
+| 261219-89vj-M20 | src/tasks/runner.ts | changed a task-service reply while forwarding it | a task-service reply is forwarded to the running link |
+| 261219-89vj-M21 | src/projects/projects.ts | ignored the work kind's queue | plan hands its result to work and the chain reaches review |
+| 261219-89vj-M22 | src/projects/projects.ts | ignored the work kind's brief | plan hands its result to work and the chain reaches review |

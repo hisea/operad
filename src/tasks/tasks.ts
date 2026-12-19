@@ -1100,6 +1100,10 @@ class TaskService implements Tasks {
         ? { reviewSeries: (task.reviewSeries ?? 0) + 1 }
         : {}),
     });
+    if (task.state === "working" && task.step === "work" && options.delivered !== true &&
+      task.links?.some((link) => link.state === "open" && link.taskId !== undefined) === true) {
+      return saveTask(this.store, withMessage, "tasks:reply");
+    }
     if (task.state === "queued") {
       // A reply changes what it will do; it still waits for what it waited for,
       // and it will work on the reply before any check from an older round.
