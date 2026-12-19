@@ -931,7 +931,7 @@ export class TailscaleRuntime {
 
   private redact(text: string): string {
     let safe = text;
-    for (const secret of this.secrets) safe = safe.split(secret).join("[redacted]");
+    for (const secret of this.secrets) safe = safe.split(secret).join("");
     return safe;
   }
 

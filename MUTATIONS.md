@@ -2078,3 +2078,4 @@ merge.
 | 261219-yutb-M22 | src/connection/resources.ts | used the old refusal line instead of the owner's settled line | a change through the tailnet is refused while reading is allowed, and a forged header is not the node |
 | 261219-yutb-M23 | src/connection/resources.ts | refused tailnet settings changes that came over the home network's address too | a change over the home network's address stays allowed |
 | 261219-9puu-M11 | desktop/app/chat.tsx | compared the whole task detail, not the parts the page shows, before setting a reloaded detail, so a state or time that changed with the task event made the header again | busy task chat: 600 events of the reply make no part of the page again, and a task event makes the header once |
+| 261219-yutb-M24 | src/connection/tailnet/runtime.ts | put a new "[redacted]" placeholder into logs and the log-out error when removing a secret | the login URL and the node's key never reach a log or an error line |

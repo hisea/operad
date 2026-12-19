@@ -562,7 +562,9 @@ test("the login URL and the node's key never reach a log or an error line", asyn
   expect(failed.status).toBe(409);
   expect(JSON.stringify(failed.body)).not.toContain(secretUrl);
   expect(JSON.stringify(failed.body)).not.toContain(authKey);
+  expect(JSON.stringify(failed.body)).not.toContain("[redacted]");
   const all = w.logs.join("\n");
   expect(all).not.toContain(secretUrl);
   expect(all).not.toContain(authKey);
+  expect(all).not.toContain("[redacted]");
 });
