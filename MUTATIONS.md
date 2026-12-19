@@ -1606,3 +1606,5 @@ merge.
 | 261218-fk3v-M16 | src/connection/resources.ts | left chain and links out of the HTTP task detail | the chain and links a reader sees > the HTTP task detail carries chain and links, while list_tasks stays a summary |
 | 261218-fk3v-M17 | src/tasks/view.ts | showed a review link without its review task id | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
 | 261218-fk3v-M18 | src/tasks/view.ts | left commands out of the chain a reader sees | the chain and links a reader sees > read_task carries the chain and links, including a review link's review task id |
+| 261218-5tpu-M1 | src/projects/node-check.ts | reported that the worker node does not answer when bringing content fails | a check on a worker node > a failed bring reports the reason and gives the place back without running locally |
+| 261218-5tpu-M2 | src/projects/node-session.ts | disconnected the push from the abort signal, as before the fix | a check on a worker node > aborting a push ends it and gives the place back |
