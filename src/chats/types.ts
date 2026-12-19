@@ -42,8 +42,8 @@ export interface Attachment {
   readonly caption?: string | undefined;
 }
 
-/** How a tool call ended. */
-export type ChatMessageToolResult = "ok" | "failed" | "refused";
+/** How a tool call stands: running while open on the live stream, then how it ended. */
+export type ChatMessageToolResult = "ok" | "failed" | "refused" | "running";
 
 /**
  * One item of an agent's reply, in the order it happened: a piece of text,

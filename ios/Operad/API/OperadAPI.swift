@@ -401,10 +401,13 @@ public struct Attachment: Codable, Sendable, Equatable {
     }
 }
 
+/// How a tool call stands: running while it is open on the live stream, then how it ended.
+/// Stored messages never have running.
 public enum MessageToolResult: String, Codable, Sendable, Equatable, CaseIterable {
     case ok
     case failed
     case refused
+    case running
 }
 
 public struct MessageTextItem: Codable, Sendable, Equatable {

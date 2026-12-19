@@ -1596,7 +1596,7 @@ describe("a reply's steps", () => {
     }
   });
 
-  test("sends thinking and finished tool calls on the live stream as they happen", async () => {
+  test("sends thinking and tool calls as they start and end", async () => {
     const f = await setup();
     try {
       const chat = f.chats.open({ agent: "fake", folder: "/work" });
@@ -1623,10 +1623,17 @@ describe("a reply's steps", () => {
         item: { kind: "thinking", text: "weigh it" },
       });
 
-      const tool = nextEvent(stream);
+      const started = nextEvent(stream);
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      expect(await started).toEqual({
+        type: "item",
+        index: 1,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+      });
+      const ended = nextEvent(stream);
       session.emit({ type: "tool-end", id: "t1", name: "bash" });
-      expect(await tool).toEqual({
+      expect(await ended).toEqual({
         type: "item",
         index: 1,
         at: 0,
@@ -1650,7 +1657,7 @@ describe("a reply's steps", () => {
       const session = await waitForSession(f.adapter, 1);
       const processed = Promise.withResolvers<void>();
       const stopEvents = f.chats.watchItems(chat.id, (item) => {
-        if (item.item.kind === "tool") processed.resolve();
+        if (item.item.kind === "tool" && item.item.result === "ok") processed.resolve();
       });
       session.emit({ type: "thinking", text: "weigh it" });
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
@@ -1722,10 +1729,17 @@ describe("a reply's steps", () => {
         at: 5,
         item: { kind: "thinking", text: "weigh it more" },
       });
-      const tool = nextEvent(again);
+      const toolStarted = nextEvent(again);
       session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      expect(await toolStarted).toEqual({
+        type: "item",
+        index: 1,
+        at: 5,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+      });
+      const toolEnded = nextEvent(again);
       session.emit({ type: "tool-end", id: "t1", name: "bash" });
-      expect(await tool).toEqual({
+      expect(await toolEnded).toEqual({
         type: "item",
         index: 1,
         at: 5,
@@ -1795,7 +1809,7 @@ describe("a reply's steps", () => {
       const tool = Promise.withResolvers<void>();
       const stop = f.chats.watchItems(chat.id, (item) => {
         seen.push({ type: "item", index: item.index, at: item.at, item: item.item });
-        if (item.item.kind === "tool") tool.resolve();
+        if (item.item.kind === "tool" && item.item.result === "ok") tool.resolve();
       });
       const exact = "a".repeat(4_000);
       const cut = `${"a".repeat(3_999)}…`;
@@ -1810,6 +1824,7 @@ describe("a reply's steps", () => {
       expect(seen).toEqual([
         { type: "item", index: 0, at: 0, item: { kind: "thinking", text: exact } },
         { type: "item", index: 0, at: 0, item: { kind: "thinking", text: cut } },
+        { type: "item", index: 1, at: 0, item: { kind: "tool", name: "bash", summary: "ls", result: "running" } },
         { type: "item", index: 1, at: 0, item: { kind: "tool", name: "bash", summary: "ls", result: "ok" } },
       ]);
       session.end("done");
@@ -1830,9 +1845,9 @@ describe("a reply's steps", () => {
       const chat = f.chats.open({ agent: "fake", folder: "/work" });
       const sending = f.chats.sendMessage(chat.id, { text: "go" });
       const session = await waitForSession(f.adapter, 1);
-      const live: ChatEvent[] = [];
+      const live = new Map<number, ChatEvent>();
       const stop = f.chats.watchItems(chat.id, (item) => {
-        live.push({ type: "item", index: item.index, at: item.at, item: item.item });
+        live.set(item.index, { type: "item", index: item.index, at: item.at, item: item.item });
       });
       for (let index = 0; index < 500; index += 1) {
         session.emit({ type: "tool-start", id: `t${index}`, name: "bash", summary: `run ${index}` });
@@ -1851,11 +1866,151 @@ describe("a reply's steps", () => {
       const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
       expect(reply?.items).toHaveLength(500);
       expect(reply?.itemsOmitted).toBe(2);
-      expect(live).toHaveLength(500);
-      expect(live.map((event) => (event.type === "item" ? event.index : -1))).toEqual([
+      expect(live.size).toBe(500);
+      expect([...live.values()].map((event) => (event.type === "item" ? event.index : -1))).toEqual([
         ...Array.from({ length: 500 }, (_, index) => index),
       ]);
-      expect(live.length).toBe(reply?.items?.filter((item) => item.kind !== "text").length ?? -1);
+      expect(live.size).toBe(reply?.items?.filter((item) => item.kind !== "text").length ?? -1);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("two overlapping tool calls keep their indexes when they end in the other order", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const person = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      await person;
+      const session = await waitForSession(f.adapter, 1);
+
+      const firstStart = nextEvent(stream);
+      session.emit({ type: "tool-start", id: "a", name: "bash", summary: "first" });
+      expect(await firstStart).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "first", result: "running" },
+      });
+      const secondStart = nextEvent(stream);
+      session.emit({ type: "tool-start", id: "b", name: "bash", summary: "second" });
+      expect(await secondStart).toEqual({
+        type: "item",
+        index: 1,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "second", result: "running" },
+      });
+      const secondEnd = nextEvent(stream);
+      session.emit({ type: "tool-end", id: "b", name: "bash" });
+      expect(await secondEnd).toEqual({
+        type: "item",
+        index: 1,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "second", result: "ok" },
+      });
+      const firstEnd = nextEvent(stream);
+      session.emit({ type: "tool-end", id: "a", name: "bash" });
+      expect(await firstEnd).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "first", result: "ok" },
+      });
+
+      session.end("done");
+      await sending;
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toEqual([
+        { kind: "tool", name: "bash", summary: "first", result: "ok" },
+        { kind: "tool", name: "bash", summary: "second", result: "ok" },
+      ]);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a thought while a tool call is open takes the next index and the call keeps its own", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const person = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      await person;
+      const session = await waitForSession(f.adapter, 1);
+
+      const started = nextEvent(stream);
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "open" });
+      expect(await started).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "open", result: "running" },
+      });
+      const thought = nextEvent(stream);
+      session.emit({ type: "thinking", text: "while open" });
+      expect(await thought).toEqual({
+        type: "item",
+        index: 1,
+        at: 0,
+        item: { kind: "thinking", text: "while open" },
+      });
+      const ended = nextEvent(stream);
+      session.emit({ type: "tool-end", id: "t1", name: "bash" });
+      expect(await ended).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "open", result: "ok" },
+      });
+
+      session.end("done");
+      await sending;
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toEqual([
+        { kind: "tool", name: "bash", summary: "open", result: "ok" },
+        { kind: "thinking", text: "while open" },
+      ]);
+      stream.close();
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("a call still running when the reply is stopped is live running and stored without it", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const stream = f.chats.stream(chat.id);
+      const person = nextEvent(stream);
+      const sending = f.chats.sendMessage(chat.id, { text: "go" });
+      const outcome = sending.then(
+        () => "ok",
+        (error: unknown) => error,
+      );
+      await person;
+      const session = await waitForSession(f.adapter, 1);
+      const started = nextEvent(stream);
+      session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+      expect(await started).toEqual({
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+      });
+
+      await f.chats.stop(chat.id);
+      const stopped = await outcome;
+      expect(stopped).toBeInstanceOf(ChatReplyFailedError);
+      const reply = (await f.chats.messages(chat.id)).find((message) => message.role === "agent");
+      expect(reply?.items).toEqual([
+        { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      ]);
+      expect(JSON.stringify(reply)).not.toContain('"running"');
+      stream.close();
     } finally {
       f.store.close();
     }

@@ -160,13 +160,14 @@ export class MessageItemBuilder {
       kind: "tool",
       name: event.name,
       ...(summary === undefined ? {} : { summary }),
-      result: "ok",
+      result: "running",
     };
     const entry = this.add(item);
     this.open.set(event.id, { item, entry });
+    this.publish(entry);
   }
 
-  /** Records how a tool call ended and sends the finished item on the live stream. */
+  /** Records how a tool call ended and sends it again at the same index on the live stream. */
   toolEnd(event: {
     readonly id: string;
     readonly name?: string | undefined;
@@ -210,7 +211,7 @@ export class MessageItemBuilder {
 
   /** The stored items and the count left out past the limit. */
   build(): BuiltItems {
-    // A call with no end yet still shows how it started.
+    // A call with no end yet is stored as before: ok, or refused by its access summary.
     for (const opened of this.open.values()) {
       opened.item.result = deniedSummary(opened.item.summary) ? "refused" : "ok";
       if (opened.item.result === "refused") {

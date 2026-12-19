@@ -220,7 +220,11 @@ export interface Attachment {
   readonly caption?: string;
 }
 
-export type MessageToolResult = "ok" | "failed" | "refused";
+/**
+ * How a tool call stands: running while it is open on the live stream, then how it ended.
+ * Stored messages never have running.
+ */
+export type MessageToolResult = "ok" | "failed" | "refused" | "running";
 
 export interface MessageTextItem {
   readonly kind: "text";

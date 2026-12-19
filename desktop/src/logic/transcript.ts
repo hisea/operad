@@ -197,6 +197,7 @@ export function withStep(
   step: Step,
   at: number,
 ): readonly LiveStep[] {
+  // The server publishes every step when it starts, so indexes arrive in order with no gap.
   if (index < 0 || index > steps.length) return steps;
   const next = [...steps];
   next[index] = { step, at };

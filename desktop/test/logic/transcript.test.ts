@@ -205,6 +205,7 @@ describe("a step sent by the stream", () => {
     steps = withStep(steps, 2, thinking("one more"), 12);
     expect(steps).toHaveLength(3);
     expect(steps.map((step) => step.at)).toEqual([0, 12, 12]);
+    expect(withStep([], 1, call("a", "1"), 0)).toHaveLength(0);
   });
 
   test("a thought of exactly 4000 characters followed by the same cut at 3999 stays one step", () => {

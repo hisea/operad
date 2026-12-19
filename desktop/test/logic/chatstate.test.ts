@@ -52,6 +52,33 @@ describe("the chat's events", () => {
     expect(pieces[2]).toEqual({ kind: "words", text: "world" });
   });
 
+  test("a running call counts as one step, names itself as latest, and its end replaces it", () => {
+    let view = applyEvent(chatView(chat()), {
+      data: {
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+      },
+    });
+    const running = livePieces(view.steps, view.output)[0];
+    expect(running?.kind === "run" && running.run.steps).toBe(1);
+    expect(running?.kind === "run" && running.run.failed).toBe(0);
+    expect(running?.kind === "run" && running.run.refused).toBe(0);
+    expect(running?.kind === "run" && running.run.latest).toBe("bash ls");
+    view = applyEvent(view, {
+      data: {
+        type: "item",
+        index: 0,
+        at: 0,
+        item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+      },
+    });
+    expect(view.steps).toEqual([
+      { step: { kind: "tool", name: "bash", summary: "ls", result: "ok" }, at: 0 },
+    ]);
+  });
+
   test("the agent's message replaces the steps sent, and a person's message leaves them", () => {
     let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", result: "ok" } } });
     view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m9", from: "person" }) } });

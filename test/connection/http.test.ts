@@ -484,6 +484,12 @@ describe("the stream", () => {
       item: { kind: "thinking", text: "weigh it" },
     });
     session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    expect((await stream.next())?.data).toEqual({
+      type: "item",
+      index: 1,
+      at: 0,
+      item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+    });
     session.emit({ type: "tool-end", id: "t1", name: "bash" });
     expect((await stream.next())?.data).toEqual({
       type: "item",
@@ -547,16 +553,58 @@ describe("the stream", () => {
       at: 6,
       item: { kind: "thinking", text: "weigh it more" },
     });
-    const tool = again.next();
+    const toolStarted = again.next();
     session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    expect((await toolStarted)?.data).toEqual({
+      type: "item",
+      index: 1,
+      at: 6,
+      item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+    });
+    const toolEnded = again.next();
     session.emit({ type: "tool-end", id: "t1", name: "bash" });
-    expect((await tool)?.data).toEqual({
+    expect((await toolEnded)?.data).toEqual({
       type: "item",
       index: 1,
       at: 6,
       item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
     });
     again.close();
+    session.end();
+    await f.stop();
+  });
+
+  test("a client that joins while a call is open sees it running and its end replaces it", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    const running = Promise.withResolvers<void>();
+    const stop = f.chats.watchItems("bot-helper", (item) => {
+      if (item.item.kind === "tool" && item.item.result === "running") running.resolve();
+    });
+    session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
+    await running.promise;
+    stop();
+
+    const chat = await f.api.readChat("bot-helper");
+    const joined = await follow(f, "bot-helper", chat.lastEventId);
+    expect((await joined.next())?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 0,
+      item: { kind: "tool", name: "bash", summary: "ls", result: "running" },
+    });
+    const ended = joined.next();
+    session.emit({ type: "tool-end", id: "t1", name: "bash" });
+    expect((await ended)?.data).toEqual({
+      type: "item",
+      index: 0,
+      at: 0,
+      item: { kind: "tool", name: "bash", summary: "ls", result: "ok" },
+    });
+    joined.close();
     session.end();
     await f.stop();
   });
@@ -570,7 +618,7 @@ describe("the stream", () => {
     session.emit({ type: "thinking", text: "weigh it" });
     const toolSeen = Promise.withResolvers<void>();
     const stop = f.chats.watchItems("bot-helper", (item) => {
-      if (item.item.kind === "tool") toolSeen.resolve();
+      if (item.item.kind === "tool" && item.item.result === "ok") toolSeen.resolve();
     });
     session.emit({ type: "tool-start", id: "t1", name: "bash", summary: "ls" });
     session.emit({ type: "tool-end", id: "t1", name: "bash" });
