@@ -1842,3 +1842,15 @@ merge.
 | 261219-u4vf-M16 | src/tasks/runner.ts | did not log that a setting is ignored | a clean review > merges the chain, with the old acceptWhenClean off |
 | 261219-u4vf-M17 | src/tasks/settings-limits.ts | let an agent propose adding a review to a project whose tasks wait to be accepted | the list of what cannot be loosened > review-added: a loosening is refused with one line, a tightening is not |
 | 261219-u4vf-M18 | src/tasks/runner.ts | ended a waiting chain by the fixed steps' rules, which need a passed check | a clean review > merges the chain, with no check of its own |
+| 261219-8q7j-M1 | src/tasks/chain-run.ts | skipped the exec links of a chain that changed nothing | an exec link > runs after a link that changed nothing, and after the review |
+| 261219-8q7j-M2 | src/projects/exec-link.ts | passed an exec link that changed tracked files | an exec link > that changed tracked files fails and names the first of them |
+| 261219-8q7j-M3 | src/projects/exec-link.ts | did not end what a killed server left before the link ran again | an exec link > runs again from its first command after a killed server, with its number, once the old run is gone |
+| 261219-8q7j-M4 | src/tasks/exec-link.ts | told the agent of a failed check in place of the failed exec link | an exec link > that failed goes back to the changing link with the end of its output, and counts a round |
+| 261219-8q7j-M5 | src/projects/merge.ts | took a passed check for the merged content whatever main holds | the check of a chain > is run again at the merge when main moved after it passed |
+| 261219-8q7j-M6 | src/projects/merge.ts | ran a chain's check again at the merge on the content it passed on | the check of a chain > is not run again at the merge on the content it passed on |
+| 261219-8q7j-M7 | src/projects/work.ts | gave the latest link's output for every link number | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M8 | src/tasks/exec-link.ts | left the output of a running link out of read_task | the output of a link > is read while its commands run and after they ended |
+| 261219-8q7j-M9 | src/tasks/tasks.ts | did not stop the running link at Done | while a link of commands runs > Done stops it, leaves out the links after it and merges what passes the checks |
+| 261219-8q7j-M10 | src/projects/review.ts | refused Done for a review of an earlier commit | while a link of commands runs > Done is not held by the review of a commit the chain has gone past |
+| 261219-8q7j-M11 | src/tasks/tasks.ts | asked for passed checks of a chain that changed nothing | while a link of commands runs > Done ends a chain that changed nothing with its last message |
+| 261219-8q7j-M12 | src/tasks/tasks.ts | did not stop the running link at a reply | while a link of commands runs > a reply stops it and goes to the agent link before it, which starts once its processes are gone |
