@@ -231,8 +231,14 @@ class FakeKernel implements JobKernel {
   }
 }
 
-test("on Windows the reading starts claude in a job and its close ends that job", async () => {
-  const root = await tempRoot("operad-usage-claude-heavy-");
+interface WindowsUsage {
+  readonly session: Awaited<ReturnType<typeof startClaudeSession>>;
+  readonly kernel: FakeKernel;
+  readonly pidFile: string;
+  readonly doneFile: string;
+}
+
+async function startWindowsUsage(root: string): Promise<WindowsUsage> {
   const script = join(root, "windows-claude.js");
   const pidFile = join(root, "windows-claude.pid");
   const doneFile = join(root, "windows-claude.done");
@@ -278,20 +284,76 @@ test("on Windows the reading starts claude in a job and its close ends that job"
     { platform: "win32", jobKernel: kernel, launcherPath: FAKE_LAUNCHER, warn: () => undefined },
     manualClock(),
   );
-  const pid = await waitForPid(pidFile);
-  expect(parseClaudeUsage(await session.askUsage())).toEqual({
-    plan: "max",
-    windows: [{ label: "5h", usedPercent: 5 }],
-  });
+  return { session, kernel, pidFile, doneFile };
+}
+
+async function closeWindowsClaude(
+  session: Awaited<ReturnType<typeof startClaudeSession>>,
+  pid: number | undefined,
+  doneFile: string,
+): Promise<void> {
+  await session.close();
+  if (pid === undefined) return;
+  if (alive(pid)) {
+    process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
+  }
+  await waitForFile(doneFile);
+  await waitForGone(pid);
+}
+
+test("on Windows the reading starts claude in a job and its close ends that job", async () => {
+  const root = await tempRoot("operad-usage-claude-heavy-");
+  const { session, kernel, pidFile, doneFile } = await startWindowsUsage(root);
+  let pid: number | undefined;
   try {
+    pid = await waitForPid(pidFile);
+    expect(parseClaudeUsage(await session.askUsage())).toEqual({
+      plan: "max",
+      windows: [{ label: "5h", usedPercent: 5 }],
+    });
     await session.close();
     // The job is the handle: the close ended it rather than looking up a marker.
     expect([...kernel.jobs.values()].map(({ terminated, closed }) => ({ terminated, closed }))).toEqual([
       { terminated: true, closed: true },
     ]);
   } finally {
-    if (alive(pid)) process.kill(checkedPid(pid, "the windows claude child"), "SIGTERM");
-    await waitForFile(doneFile);
+    await closeWindowsClaude(session, pid, doneFile);
   }
-  await waitForGone(pid);
+}, 20_000);
+
+test("closing a Windows usage session from a failed test ends its claude", async () => {
+  const root = await tempRoot("operad-usage-claude-heavy-");
+  const previous = process.env.OPERAD_TEST_ROOT;
+  process.env.OPERAD_TEST_ROOT = root;
+  let started: WindowsUsage;
+  try {
+    started = await startWindowsUsage(root);
+  } finally {
+    if (previous === undefined) delete process.env.OPERAD_TEST_ROOT;
+    else process.env.OPERAD_TEST_ROOT = previous;
+  }
+  const { session, kernel, pidFile, doneFile } = started;
+  let pid: number | undefined;
+  try {
+    pid = await waitForPid(pidFile);
+    await closeWindowsClaude(session, pid, doneFile);
+    await waitForGone(pid);
+    expect(alive(pid)).toBe(false);
+    expect([...kernel.jobs.values()].map(({ terminated, closed }) => ({ terminated, closed }))).toEqual([
+      { terminated: true, closed: true },
+    ]);
+  } finally {
+    await closeWindowsClaude(session, pid, doneFile).catch(() => undefined);
+    if (pid !== undefined && alive(pid)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    if (pid !== undefined) {
+      await waitForFile(doneFile);
+      await waitForGone(pid);
+    }
+  }
 }, 20_000);

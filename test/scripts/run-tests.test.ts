@@ -4,12 +4,14 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import {
   CHECK_ALL_ENV,
   HEAVY_PARALLEL_ENV,
+  LEFTOVER_PROCESS_EXIT,
   LIGHT_PARALLEL_ENV,
   SERIAL_TEST_FILES,
   TEST_TIMEOUT_MS,
@@ -21,7 +23,7 @@ import {
   type TestStepRunner,
 } from "../../scripts/check.ts";
 import { isRealAgentTestFile } from "../../scripts/test-real.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { alive, checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -350,4 +352,109 @@ describe("the test runner", () => {
       expect(readFileSync(join(directory, "seen"), "utf8")).toBe("yes");
     }
   });
+});
+
+describe("the run's leftover processes", () => {
+  test("a real test file that leaves a detached child fails naming its command and test file", async () => {
+    const root = await tempRoot();
+    const pidFile = join(root, "leftover.pid");
+    const path = join(root, "test", "leaves.test.ts");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(
+      path,
+      [
+        'import { test } from "bun:test";',
+        'import { spawn } from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'test("leaves a child", () => {',
+        `  const child = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore", env: process.env });`,
+        "  child.unref();",
+        `  writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const errors: string[] = [];
+    const written: string[] = [];
+    let pid: number | undefined;
+    try {
+      const result = await runTests({
+        cwd: root,
+        env: { PATH: process.env.PATH ?? "" },
+        write: (text) => {
+          written.push(text);
+        },
+        writeError: (text) => {
+          errors.push(text);
+        },
+      });
+      await waitForFile(pidFile);
+      pid = checkedPid(readFileSync(pidFile, "utf8").trim(), "the leftover pid");
+      expect(result.exitCode).toBe(LEFTOVER_PROCESS_EXIT);
+      const text = errors.join("");
+      expect(text).toContain(`${pid} `);
+      expect(text).toContain("setInterval");
+      expect(text).toContain("test/leaves.test.ts");
+      expect(alive(pid)).toBe(true);
+      expect(written.join("")).toContain("(pass) leaves a child");
+    } finally {
+      if (pid !== undefined && alive(pid)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      if (pid !== undefined) await waitForGone(pid);
+    }
+  });
+});
+
+test("a missing working folder fails the test runner with one line and starts no step", async () => {
+  const root = await tempRoot();
+  const missing = join(root, "missing");
+  let ran = false;
+  const errors: string[] = [];
+  const result = await runTests({
+    cwd: missing,
+    env: {},
+    runStep: async () => {
+      ran = true;
+      return { exitCode: 0, output: "" };
+    },
+    write: () => undefined,
+    writeError: (text) => {
+      errors.push(text);
+    },
+  });
+  expect(result.exitCode).toBe(2);
+  expect(ran).toBe(false);
+  expect(errors).toEqual([`check: the working folder does not exist: ${missing}\n`]);
+});
+
+test("a folder deleted during the last test step ends with one line and exit 2", async () => {
+  const serialFile = SERIAL_TEST_FILES[0];
+  if (serialFile === undefined) throw new Error("no serial test file is named");
+  const root = await tempRoot();
+  const path = join(root, serialFile);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, "");
+  const errors: string[] = [];
+  const steps: string[] = [];
+  const result = await runTests({
+    cwd: root,
+    env: {},
+    runStep: async (step) => {
+      steps.push(step.name);
+      rmSync(root, { recursive: true, force: true });
+      return { exitCode: 7, output: "" };
+    },
+    write: () => undefined,
+    writeError: (text) => {
+      errors.push(text);
+    },
+  });
+  expect(steps).toEqual(["serial"]);
+  expect(result.exitCode).toBe(2);
+  expect(errors).toEqual([`check: the working folder does not exist: ${root}\n`]);
 });

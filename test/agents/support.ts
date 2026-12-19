@@ -3,12 +3,14 @@
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { waitForChange } from "../../src/platform/index.ts";
+import { waitingEnded } from "../fixtures/waiting.ts";
 import type { AgentEvent, AgentSession } from "../../src/agents/index.ts";
 
 export {
   alive,
   checkedPid,
   cleanupTempRoots,
+  endEnvCarriers,
   manualClock,
   tempRoot,
   waitForFile,
@@ -21,7 +23,9 @@ export {
 /** Resolves when a fake server's release file exists. */
 export async function waitForRelease(path: string | undefined): Promise<void> {
   if (path === undefined || existsSync(path)) return;
+  const parent = process.ppid;
   while (!existsSync(path)) {
+    if (waitingEnded(path, parent)) process.exit(0);
     await waitForChange(dirname(path), basename(path), 100);
   }
 }

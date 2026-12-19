@@ -7,6 +7,9 @@ import { GrokAdapter } from "../../../src/agents/grok/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
   cleanupTempRoots,
+  checkedPid,
+  alive,
+  endEnvCarriers,
   runSession,
   tempRoot,
   waitForFile,
@@ -18,7 +21,14 @@ afterAll(cleanupTempRoots);
 
 const FAKE = fileURLToPath(new URL("./fake-grok-acp-server.ts", import.meta.url));
 const restores: Array<() => void> = [];
-afterEach(() => {
+const roots: string[] = [];
+
+async function cleanRoots(): Promise<void> {
+  for (const root of roots.splice(0)) await endEnvCarriers("OPERAD_TEST_ROOT", root);
+}
+
+afterEach(async () => {
+  await cleanRoots();
   while (restores.length > 0) restores.pop()?.();
 });
 
@@ -54,6 +64,8 @@ async function setup(
   } = {},
 ): Promise<TestEnv> {
   const root = await tempRoot();
+  roots.push(root);
+  setEnv("OPERAD_TEST_ROOT", root);
   const record = join(root, "record.jsonl");
   const marker = join(root, "marker");
   const release = join(root, "release");
@@ -508,4 +520,35 @@ describe("the grok adapter", () => {
     expect(end.reason).toBe("failed");
     expect(end.message).toMatch(/not found on PATH/);
   });
+});
+
+test("the grok adapter clean-up ends a fake server left by a failed test", async () => {
+  const root = await tempRoot();
+  roots.push(root);
+  const marker = join(root, "started");
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => undefined, 1000);`,
+    ],
+    {
+      env: { ...process.env, OPERAD_TEST_ROOT: root },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    },
+  );
+  const pid = checkedPid(child.pid, "the fake server pid");
+  try {
+    await waitForFile(marker);
+    await cleanRoots();
+    await waitForGone(pid);
+    expect(alive(pid)).toBe(false);
+  } finally {
+    if (alive(pid)) {
+      process.kill(pid, "SIGKILL");
+      await child.exited;
+    }
+  }
 });
