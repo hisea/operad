@@ -197,6 +197,8 @@ class ChatService implements Chats {
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
+  /** The steps of the running reply sent so far, by chat; cleared when the reply is stored. */
+  private readonly liveItems = new Map<string, ChatMessageItem[]>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
   private readonly itemListeners = new Map<string, Set<(item: ChatMessageItem) => void>>();
   private readonly secrets: readonly string[];
@@ -590,6 +592,8 @@ class ChatService implements Chats {
       this.itemListeners.set(chatId, listeners);
     }
     listeners.add(listener);
+    const sofar = this.liveItems.get(chatId);
+    if (sofar !== undefined) for (const item of [...sofar]) listener(item);
     return () => {
       const current = this.itemListeners.get(chatId);
       current?.delete(listener);
@@ -598,6 +602,9 @@ class ChatService implements Chats {
   }
 
   private emitItem(chatId: string, item: ChatMessageItem): void {
+    const sofar = this.liveItems.get(chatId) ?? [];
+    sofar.push(item);
+    this.liveItems.set(chatId, sofar);
     for (const listener of [...(this.itemListeners.get(chatId) ?? [])]) {
       listener(item);
     }
@@ -933,6 +940,7 @@ class ChatService implements Chats {
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
+      this.liveItems.delete(chatId);
       const appended = this.store.append([
         {
           kind: MESSAGE_FACT,
@@ -1005,6 +1013,7 @@ class ChatService implements Chats {
       active.ended = true;
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
+      this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }
   }
