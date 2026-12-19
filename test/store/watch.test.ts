@@ -102,6 +102,28 @@ test("a same-process watch gets new facts, replays after a cursor and filters by
   }
 });
 
+test("a watch filters replay and new facts by kind", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    const seen: number[] = [];
+    const stop = store.watch((fact) => seen.push(fact.seq), { after: 0, kinds: ["two"] });
+    expect(seen).toEqual([2]);
+    store.append([
+      { kind: "one", payload: {}, cause: "seed" },
+      { kind: "two", payload: {}, cause: "seed" },
+    ]);
+    expect(seen).toEqual([2, 4]);
+    stop();
+  } finally {
+    store.close();
+  }
+});
+
 test("a watch learns of another connection's append through the injected poll", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const timer = fireableRepeat();

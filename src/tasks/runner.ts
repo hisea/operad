@@ -131,6 +131,11 @@ export interface RunnerOptions {
   readonly clock?: (() => number) | Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /**
+   * Times a step of opening the runner. Only the server start passes it, so a
+   * test that opens a runner does not write start lines.
+   */
+  readonly timeStep?: (<T>(name: string, run: () => T) => T) | undefined;
   /** Replaces ssh, so a test can use a fake worker node. */
   readonly nodes?: WorkerNodeHost | undefined;
 }
@@ -412,6 +417,8 @@ class TaskRunner implements Runner {
     this.botsSource = options.bots;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
+    const time = <T>(name: string, run: () => T): T =>
+      options.timeStep === undefined ? run() : options.timeStep(name, run);
     const agents = options.agents ?? { agents: {} };
     this.agentsSettings = agents;
     const limiter = new AgentLimiter({ settings: agents });
@@ -420,17 +427,19 @@ class TaskRunner implements Runner {
       if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
       return found.projects;
     };
-    const initial = options.projects.map((project) => {
-      const read = readProjectSettingsSync(project.path);
-      if (!read.ok) this.reportInvalid(projectSettingsPath(project.path), read.message);
-      else this.reportWorkerNodes(project.path, read.settings);
-      return { project, settings: read.settings };
-    });
+    const initial = time("project settings", () =>
+      options.projects.map((project) => {
+        const read = readProjectSettingsSync(project.path);
+        if (!read.ok) this.reportInvalid(projectSettingsPath(project.path), read.message);
+        else this.reportWorkerNodes(project.path, read.settings);
+        return { project, settings: read.settings };
+      }),
+    );
     const settings = Object.fromEntries(
       initial.map(({ project, settings: projectSettings }) => [project.id, projectSettings]),
     );
     this.projectsKey = projectsSignature(options.projects);
-    this.tasks = openTasks({
+    this.tasks = time("restoring tasks", () => openTasks({
       store: options.store,
       limiter,
       agentsSettings: agents,
@@ -468,15 +477,21 @@ class TaskRunner implements Runner {
       ...(options.maxCheckFailures === undefined
         ? {}
         : { maxCheckFailures: options.maxCheckFailures }),
+    }));
+    time("project checks and merges", () => {
+      for (const { project, settings: projectSettings } of initial) {
+        const served = this.openServedProject(project, projectSettings);
+        this.byId.set(project.id, served);
+        this.served.push(served);
+      }
     });
-    for (const { project, settings: projectSettings } of initial) {
-      const served = this.openServedProject(project, projectSettings);
-      this.byId.set(project.id, served);
-      this.served.push(served);
-    }
-    for (const bot of this.botsList()) this.applyBotSettings(bot);
-    this.clearTerminalStopMarkers();
-    this.chats = openChats({
+    time("bot settings", () => {
+      for (const bot of this.botsList()) this.applyBotSettings(bot);
+    });
+    time("stopped tasks", () => {
+      this.clearTerminalStopMarkers();
+    });
+    this.chats = time("reading chats", () => openChats({
       store: options.store,
       adapters: this.adapters,
       sessions: new AgentSessions({ limiter, settings: agents }),
@@ -484,45 +499,52 @@ class TaskRunner implements Runner {
       memoryFor: (chatId, text) => this.memoryFor(chatId, text),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
-    });
+    }));
     // A place can free after the last task fact, and a queued task may wait for it.
-    this.unwatchPlaces = limiter.onRelease(() => this.schedule());
-    this.unwatch = this.store.watch((fact) => {
-      if (fact.object?.type !== TASK_OBJECT_TYPE) return;
-      const id = fact.object.id;
-      // The end of a merge schedules the next merge and the queue itself.
-      const schedule = fact.cause !== "tasks:merged";
-      queueMicrotask(() => this.changed(id, schedule));
+    const watches = time("settings changes", () => {
+      const unwatchPlaces = limiter.onRelease(() => this.schedule());
+      const unwatch = this.store.watch((fact) => {
+        if (fact.object?.type !== TASK_OBJECT_TYPE) return;
+        const id = fact.object.id;
+        // The end of a merge schedules the next merge and the queue itself.
+        const schedule = fact.cause !== "tasks:merged";
+        queueMicrotask(() => this.changed(id, schedule));
+      });
+      this.watchHome();
+      for (const project of this.served) this.watchProject(project);
+      return { unwatchPlaces, unwatch };
     });
-    this.watchHome();
-    for (const project of this.served) this.watchProject(project);
-    for (const project of this.served) {
-      for (const task of this.tasks.list({
-        owner: { type: "project", id: project.id },
-      })) {
-        if (task.state === "working" && task.step !== "review") {
+    this.unwatchPlaces = watches.unwatchPlaces;
+    this.unwatch = watches.unwatch;
+    time("reviews", () => {
+      for (const project of this.served) {
+        for (const task of this.tasks.list({
+          owner: { type: "project", id: project.id },
+        })) {
+          if (task.state === "working" && task.step !== "review") {
+            this.restarted.add(task.id);
+            this.drive(task.id);
+          }
+          if (task.review !== undefined) {
+            if (task.state === "done" || task.state === "pending" || task.state === "closed") {
+              this.advanceReview(task);
+            }
+          } else if (task.state === "pending") {
+            this.advanceReview(task);
+          }
+        }
+      }
+      for (const bot of this.botsList()) {
+        for (const task of this.tasks.list({
+          owner: { type: "bot", id: bot.id },
+          state: "working",
+        })) {
+          if (task.step === "review") continue;
           this.restarted.add(task.id);
           this.drive(task.id);
         }
-        if (task.review !== undefined) {
-          if (task.state === "done" || task.state === "pending" || task.state === "closed") {
-            this.advanceReview(task);
-          }
-        } else if (task.state === "pending") {
-          this.advanceReview(task);
-        }
       }
-    }
-    for (const bot of this.botsList()) {
-      for (const task of this.tasks.list({
-        owner: { type: "bot", id: bot.id },
-        state: "working",
-      })) {
-        if (task.step === "review") continue;
-        this.restarted.add(task.id);
-        this.drive(task.id);
-      }
-    }
+    });
     this.schedule();
   }
 
