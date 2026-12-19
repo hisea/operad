@@ -570,6 +570,12 @@ export interface SpawnWatchedEnvironment {
  * when claude exits. A kill asked of the process ends the job, so claude and
  * everything it started goes; a worker that dies closes the handle with it.
  */
+/** A reported permission mode for a log line, without control characters and capped. */
+function reportedMode(mode: unknown): string {
+  if (typeof mode !== "string" || mode.length === 0) return "no mode";
+  return mode.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 40);
+}
+
 function spawnWatchedWindows(options: SpawnOptions, environment: SpawnWatchedEnvironment): SpawnedProcess {
   const kernel = environment.jobKernel ?? realJobKernel();
   const found = findProgram(options.command, {
@@ -916,10 +922,7 @@ class ClaudeSession {
         if (message.subtype === "init") {
           if (liveAccess(turn.profile).background === true) {
             if (this.taskMode === undefined) {
-              const reported =
-                typeof message.permissionMode === "string" && message.permissionMode.length > 0
-                  ? message.permissionMode
-                  : "no mode";
+              const reported = reportedMode(message.permissionMode);
               if (message.permissionMode === "auto") {
                 this.taskMode = "auto";
               } else if (message.permissionMode === "default") {
@@ -1266,7 +1269,7 @@ class ClaudeSession {
       return;
     }
     this.taskMode = "other";
-    const reported = mode.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 40);
+    const reported = reportedMode(mode);
     const reason = oneLine(`claude reported ${reported}; this task now refuses calls that would ask`);
     turn.io.log(reason);
     turn.io.line({ type: "log", text: reason });

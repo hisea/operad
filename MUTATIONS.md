@@ -1652,3 +1652,4 @@ merge.
 | 261217-x2fz-M5 | src/projects/work.ts | returned nothing when the recorded check log was missing instead of the one-line reason | MCP over a git project > a missing check log gives a one-line reason in read_task |
 | 261217-x2fz-M6 | src/projects/log.ts | dropped the original-name hash from changed project log folder names so distinct ids collided | project log folders > distinct project ids give distinct folders and safe names stay as they are |
 | 261217-x2fz-M7 | src/agents/pi/index.ts | ignored the home passed in the pi adapter options and used another folder | the pi adapter session > uses the home from its options for the agent and session folders |
+| 261219-am3t-M2 | src/agents/claude/worker.ts | wrote the raw first-init permission mode into the log line | claude background runs > a first init reported mode is capped and control characters are dropped from the log |

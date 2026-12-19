@@ -15,8 +15,9 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## 261218-wh54 Minor findings in files the person accepts (review 261218-6ye4)
 - minor `src/platform/watch.ts` The `watch` option's doc comment now says "Parent mode only", but the option replaces the platform watch in either mode; only `clock` and `pollMs` are parent-mode only.
-- minor `src/agents/claude/worker.ts:918` Only `followReportedMode` strips control characters and caps the reported mode; the first-init path still writes the raw `message.permissionMode` into the log line. One helper for both, with a test of the first-init path.
+  Waits for a task that may change `src/platform/`.
 - minor `src/agents/access/command.ts:346` A redirection between a find primary and its operand (`find . -path 2>/dev/null '*/node_modules/*'`) is taken as the operand, so the pattern is judged as a path and the command is refused though it is harmless; `<<< word` is read as a glued redirection. Parse find positions over the words with redirections and their targets removed.
+  Waits for a task that may change `src/agents/access/`.
 
 ## Worker nodes, step 1 (review 261218-tc9f of task 261218-vrrg, 2026-12-18)
 
