@@ -68,7 +68,8 @@ import {
   withoutCheck,
 } from "./chain-run.ts";
 import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
-import { personLinkAt, waitForPerson } from "./person-link.ts";
+import { personApproved } from "./approval.ts";
+import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
@@ -1901,6 +1902,16 @@ class TaskService implements Tasks {
       });
       return saveTask(this.store, opened, "tasks:proposed-opened");
     }
+    if (by !== "person" && onlyPersonEnds(task)) {
+      throw new TaskAuthorisationError(
+        `task "${id}" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true`,
+      );
+    }
+    if (approvesNextLink(task)) {
+      this.assertDependenciesDone(task);
+      return this.moveChain(id, "tasks:approved", (at, time) => personApproved(at, time, options.commit));
+    }
+    const approves = openPersonLink(task) !== undefined;
     if (task.unworked === true) {
       throw new TaskStateError(
         `no work has answered the latest reply to task "${id}"; reply again to have it done`,
@@ -1909,7 +1920,7 @@ class TaskService implements Tasks {
     const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
     const passed =
       noChecks ||
-      (stopsExec && task.changed !== true) ||
+      ((stopsExec || approves) && task.changed !== true) ||
       (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
     const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
     if (failed && by !== "person") {
@@ -1936,7 +1947,9 @@ class TaskService implements Tasks {
       this.abortActive(id);
     }
     const now = this.clock();
-    const ended = endOpenLink(task, now, by === "server" ? "passed" : "stoppedByPerson");
+    const ended = approves
+      ? personApproved(task, now, options.commit)
+      : endOpenLink(task, now, by === "server" ? "passed" : "stoppedByPerson");
     const accepted = changeTask(ended, now, {
       accepted: true,
       acceptedBy: by,

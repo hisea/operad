@@ -2,7 +2,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src/index.ts";
+import { personApproved } from "../../src/tasks/approval.ts";
 import { atCheckAgain, linkPassed } from "../../src/tasks/chain-run.ts";
+import { approvesNextLink, onlyPersonEnds } from "../../src/tasks/person-link.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q", brief: "code.md" };
 const check: ChainLink = { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["true"], queue: "checks" };
@@ -47,6 +49,7 @@ function standing(chain: readonly ChainLink[], position: number, links: readonly
 
 const CHAIN = [code, look, check, approve];
 const AT_LOOK = standing(CHAIN, 1, [link(1, "code", "passed", "c1"), link(2, "look", "open")]);
+const AT_END = standing([code, look], 1, [link(1, "code", "passed", "c1"), link(2, "look", "open")]);
 const states = (task: Task) => task.links?.map((item) => `${item.number} ${item.kind} ${item.state}`);
 
 describe("a person link", () => {
@@ -57,6 +60,29 @@ describe("a person link", () => {
     expect(asked).toMatchObject({ state: "pending", reason: "waiting for acceptance", chainRun: { position: 1 } });
     expect(asked.agent).toBeUndefined();
     expect(states(asked)).toEqual(["1 code passed", "2 look open"]);
+  });
+
+  test("that the person approves names the commit and begins the next link in the same record", () => {
+    const next = personApproved(AT_LOOK, 5, "c1");
+    expect(linkProblem(next)).toBeUndefined();
+    expect(next).toMatchObject({ state: "working", step: "check", head: 1, chainRun: { position: 2 } });
+    expect(next.links?.[1]).toMatchObject({ state: "passed", commit: "c1", endedAt: 5 });
+    expect(states(next)).toEqual(["1 code passed", "2 look passed", "3 check open"]);
+  });
+
+  test("approved on a commit no link made is a new revision, which no check has passed", () => {
+    expect(personApproved({ ...AT_LOOK, checked: 1 }, 5, "c2")).toMatchObject({ head: 2, checked: 1 });
+  });
+
+  test("approves the next link, and the merge only at the end", () => {
+    expect(approvesNextLink(AT_LOOK)).toBe(true);
+    expect(approvesNextLink(AT_END)).toBe(false);
+  });
+
+  test("leaves the end of its chain to the person while it is to come, and when it is the last", () => {
+    expect(onlyPersonEnds(AT_LOOK)).toBe(true);
+    expect(onlyPersonEnds(standing([code, look, check], 3, []))).toBe(false);
+    expect(onlyPersonEnds(standing([code, look], 2, []))).toBe(true);
   });
 
   test("is reached again when the checks are run again before it", () => {
@@ -73,6 +99,7 @@ describe("the checking function", () => {
     ["an agent at a person link", { ...AT_LOOK, agent: "fake" }, "has an agent while it waits for the person"],
     ["a person link that failed", { ...AT_LOOK, links: [passed, link(2, "look", "failed"), link(3, "look", "open")] }, "but it runs nothing"],
     ["a person link with a task", { ...AT_LOOK, links: [passed, { ...link(2, "look", "open"), taskId: "x" }] }, "but a person does it"],
+    ["a session's acceptance of a chain that asks the person", standing([code, look], 2, [passed, link(2, "look", "passed")], { accepted: true, acceptedBy: "opener", state: "working", step: "merge", reason: undefined, mergingRevision: 1 }), "not by the person its chain asks"],
   ];
   for (const [name, task, problem] of cases) {
     test(`refuses ${name}`, () => expect(linkProblem(task)).toContain(problem));

@@ -7,6 +7,7 @@
 
 import type { ChainLink } from "./chain.ts";
 import { beginPersonLink, linkChainOf, taskLinks, type TaskLink } from "./links.ts";
+import { personLinkApprovesMerge } from "./rules.ts";
 import type { Task } from "./types.ts";
 
 /** The reason a task shows while it waits for the person at a person link. */
@@ -38,4 +39,30 @@ export function waitForPerson(task: Task, now: number): Task {
     updatedAt: now,
   };
   return taskLinks(task).some((link) => link.state === "open") ? waiting : beginPersonLink(waiting, now);
+}
+
+/** Whether a chain ends with a person link, whose approval is the approval to merge (rule 6). */
+function endsWithPerson(task: Task): boolean {
+  const chain = linkChainOf(task);
+  return personLinkApprovesMerge(chain, chain.length - 1);
+}
+
+/**
+ * Whether the approval of the person link a chain waits at opens the next link
+ * and merges nothing.
+ */
+export function approvesNextLink(task: Task): boolean {
+  return (
+    openPersonLink(task) !== undefined &&
+    !personLinkApprovesMerge(linkChainOf(task), task.chainRun?.position ?? -1)
+  );
+}
+
+/** Whether only the person may end a chain where it stands: a person link is to come, or ends it. */
+export function onlyPersonEnds(task: Task): boolean {
+  if (task.chainRun === undefined) return false;
+  return (
+    endsWithPerson(task) ||
+    linkChainOf(task).slice(task.chainRun.position).some((link) => link.doer === "person")
+  );
 }

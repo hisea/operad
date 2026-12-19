@@ -2009,3 +2009,7 @@ merge.
 | 261219-8q7j-M15 | src/projects/cleanup.ts | kept a tree for the files an exec link made | what only an exec link made goes with the tree, and anything else keeps it |
 | 261219-8q7j-M16 | src/tasks/settings-chains.ts | called every exec kind the checks | a change worked out before anyone is asked > another exec kind stands with its own name, and only the project's check as checks |
 | 261219-c6j7-M1 | src/tasks/chain-run.ts | a chain did not wait when it reached a person link | a person link > is reached pending, with its record open and no agent |
+| 261219-c6j7-M2 | src/tasks/tasks.ts | let an authorised opener accept a chain that asks the person | a chain at a person link > no session approves for the person: not its opener, authorised or not, and not during a review before it |
+| 261219-c6j7-M3 | src/tasks/person-link.ts | took the approval of the last link for the approval of a next one | a chain at a person link > the approval of the last link is the approval to merge |
+| 261219-c6j7-M4 | src/tasks/chain-run.ts | skipped the person link of a chain that changed nothing | a chain at a person link > is asked when nothing changed, and its approval ends the chain with the last result |
+| 261219-c6j7-M5 | src/tasks/approval.ts | an approved commit that no link made kept the revision the checks passed on | a person link > approved on a commit no link made is a new revision, which no check has passed |

@@ -6,7 +6,7 @@
  */
 
 import { isProjectCheck } from "./chain-run.ts";
-import { personLinkAt } from "./person-link.ts";
+import { onlyPersonEnds, personLinkAt } from "./person-link.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import {
   expectedLinkKind,
@@ -209,7 +209,8 @@ function chainRunProblem(task: Task, run: ChainRun): string | undefined {
 /**
  * Why a chain's person links are none: one is open exactly while its chain is
  * pending at it, unless a closed earlier task or a proposal holds the chain. It
- * runs nothing, so it never fails, is never resumed, and is new each time.
+ * runs nothing, so it never fails, is never resumed, and is new each time. Only
+ * the person accepts a chain that asks them.
  */
 function personLinksProblem(task: Task): string | undefined {
   const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));
@@ -221,6 +222,9 @@ function personLinksProblem(task: Task): string | undefined {
     if (link.state === "failed" || link.state === "stoppedByRestart") {
       return `person link ${link.id} is ${link.state}, but it runs nothing`;
     }
+  }
+  if (task.accepted && task.acceptedBy !== "person" && onlyPersonEnds(task)) {
+    return `task ${task.id} was accepted by ${task.acceptedBy ?? "nobody"}, not by the person its chain asks`;
   }
   if (personLinkAt(task) === undefined) return undefined;
   if (task.state === "working") return `task ${task.id} works at a person link`;
