@@ -13,7 +13,7 @@ import type { Bot, OperadClient, Owner, Project } from "../src/api/operad-api";
 import type { PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { Session } from "../src/logic/session";
-import { projectInitial, sidebarClosed, sidebarToggleLabel, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
+import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import { startMenuBar } from "./menubar";
@@ -45,7 +45,7 @@ const narrowSidebarOpen = linkedSignal(() => {
   isNarrow();
   return false;
 });
-let sidebarTouched = false;
+const sidebarLoad = new SidebarLoad();
 
 function currentSidebarState(): SidebarState {
   return { savedClosed: savedSidebarClosed(), narrowOpen: narrowSidebarOpen() };
@@ -57,14 +57,15 @@ function isSidebarClosed(): boolean {
 
 async function loadSidebar(): Promise<void> {
   const closed = await readSidebarClosed();
-  if (!sidebarTouched) savedSidebarClosed.set(closed);
+  const loaded = sidebarLoad.loaded(closed);
+  if (loaded !== undefined) savedSidebarClosed.set(loaded);
 }
 
 function onToggleSidebar(): void {
-  sidebarTouched = true;
   const next = toggleSidebar(currentSidebarState(), isNarrow());
   savedSidebarClosed.set(next.state.savedClosed);
   narrowSidebarOpen.set(next.state.narrowOpen);
+  sidebarLoad.toggle(next);
   if (next.persist !== undefined) {
     void writeSidebarClosed(next.persist);
   }

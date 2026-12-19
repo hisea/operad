@@ -14,7 +14,9 @@
       "call",
       "post",
       "event",
-      "go"
+      "go",
+      "left",
+      "refusal"
     ],
     "windows": {
       "kinds": [
