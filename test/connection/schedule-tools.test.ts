@@ -64,7 +64,7 @@ describe("the tools of a scheduled task", () => {
     const id = await openDaily(f, token);
     const run = f.alpha.tasks.tick(Date.now() + 2 * DAY).opened[0];
     if (run === undefined) throw new Error("no run");
-    f.alpha.tasks.close(run.id);
+    f.alpha.tasks.finishWork(run.id, { result: "all clear" });
     const listed = (await ok(f, "list_scheduled", {}, token)).scheduled as Record<string, unknown>[];
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({
@@ -78,7 +78,7 @@ describe("the tools of a scheduled task", () => {
       runs_total: 1,
     });
     expect(typeof listed[0]?.next).toBe("string");
-    expect(listed[0]?.runs).toMatchObject([{ task: run.id, state: "closed" }]);
+    expect(listed[0]?.runs).toMatchObject([{ task: run.id, result: "all clear" }]);
     await f.stop();
   });
 

@@ -330,6 +330,37 @@ describe("a scheduled task opens a run at each time of its rule", () => {
     }
   });
 
+  test("a new time earlier than now does not open a run for a time that had passed", async () => {
+    const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
+    try {
+      openScheduled(tasks, DAILY);
+      // 15:00Z is after 09:00 EST (14:00Z) today: the new time already passed.
+      now.value = iso("2026-03-02T15:00:00Z");
+      const changed = tasks.reschedule("report", { kind: "calendar", days: EVERY_DAY, time: "08:00", zone: NY });
+      expect(changed.reason).toBe(`next at ${iso("2026-03-03T13:00:00Z")}`);
+      expect(tasks.tick().opened).toEqual([]);
+      now.value = iso("2026-03-03T13:00:00Z");
+      expect(tasks.tick().opened).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("the latest runs carry the result they ended with", async () => {
+    const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
+    try {
+      openScheduled(tasks, DAILY);
+      now.value = iso("2026-03-02T14:00:00Z");
+      const run = tasks.tick().opened[0];
+      if (run === undefined) throw new Error("no run");
+      tasks.finishWork(run.id, { result: "all clear" });
+      const view = listScheduled(tasks.list())[0];
+      expect(view?.runs[0]).toMatchObject({ id: run.id, result: "all clear" });
+    } finally {
+      store.close();
+    }
+  });
+
   test("a task that is not scheduled cannot be paused or given a time", async () => {
     const { tasks, store } = await setup("2026-03-02T12:00:00Z");
     try {

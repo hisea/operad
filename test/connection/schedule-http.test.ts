@@ -19,6 +19,17 @@ describe("the scheduled tasks over HTTP", () => {
     await f.stop();
   });
 
+  test("the latest runs carry their result", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    const run = f.alpha.tasks.tick(Date.now() + 2 * 86_400_000).opened[0];
+    if (run === undefined) throw new Error("no run");
+    f.alpha.tasks.finishWork(run.id, { result: "all clear" });
+    const listed = (await f.api.listScheduled()).scheduled;
+    expect(listed[0]).toMatchObject({ id, runCount: 1, runs: [{ id: run.id, result: "all clear" }] });
+    await f.stop();
+  });
+
   test("pause, go on, change the time and close it", async () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;

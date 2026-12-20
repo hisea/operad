@@ -1010,8 +1010,9 @@ class TaskService implements Tasks {
       throw new TaskRuleError("a scheduled task needs a repeating start rule");
     }
     this.updateRules(id, { start });
-    const task = this.requireTask(id);
     const now = this.clock();
+    // The new rule counts from now: a time of day that has already passed today is not made up.
+    const task = changeTask(this.requireTask(id), now, { repeatAfter: now });
     return saveTask(
       this.store,
       changeTask(task, now, { reason: repeatTemplateReason(task, taskMap(this.store)) }),
