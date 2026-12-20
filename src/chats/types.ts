@@ -159,6 +159,8 @@ export interface PendingQuestion {
   readonly freeText?: boolean | undefined;
   /** Internal: keep this question in the inbox and out of outside channels. */
   readonly localOnly?: true | undefined;
+  /** The id of the message stored before the question, "" when none was; absent on a question stored before this was kept. */
+  readonly after?: string | undefined;
   readonly askedAt: number;
   readonly seq: number;
 }
@@ -169,6 +171,11 @@ export interface AnsweredQuestion extends PendingQuestion {
   /** The opener session that relayed the answer, when one did. */
   readonly relayedBy?: string | undefined;
   readonly answeredAt: number;
+}
+
+/** A question that ended without an answer: the agent closed it, or a restart did. */
+export interface ClosedQuestion extends PendingQuestion {
+  readonly closedAt: number;
 }
 
 /** A chat with its agent, folder, messages and questions. */
@@ -187,6 +194,8 @@ export interface Chat {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  /** The questions that ended without an answer, oldest first. */
+  readonly closed: readonly ClosedQuestion[];
   /** Messages sent while a reply ran, which wait to be sent, in their order. */
   readonly waiting: readonly ChatMessage[];
   readonly createdAt: number;

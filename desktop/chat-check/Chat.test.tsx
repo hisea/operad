@@ -250,6 +250,71 @@ test("a question is answered in place and stays, read only, with its answer", as
   expect(app.count("text:Answered: 9000")).toBe(1);
 });
 
+/** The ids of the rows in the order they stand on the page, top to bottom. */
+const orderOf = (app: { layout(selector: string): { readonly y: number } | null }, ids: readonly string[]): string[] =>
+  ids
+    .map((id) => ({ id, y: app.layout(`id:${id}`)?.y }))
+    .filter((row): row is { id: string; y: number } => row.y !== undefined)
+    .sort((a, b) => a.y - b.y)
+    .map((row) => row.id);
+
+const SIX = ["message:m1", "ended:q1", "message:m2", "message:m3", "message:m4", "message:m5"];
+
+test("an open question's card stays in the dock while the chat goes on above it; answered, it stays where it was asked, live and read again", async () => {
+  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 2, after: "m1", choices: [{ label: "8766" }, { label: "9000" }] }] }));
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app, push } = await openChat(w);
+  await app.waitFor("id:question-card:q1");
+  // A message that comes while it is open is drawn in the chat above the dock, which keeps the card and no message field.
+  await push(1, { type: "message", message: message("m2", "Fixed it.", { from: "person" }) }, "6");
+  await app.waitFor("id:message:m2");
+  expect(app.shows("id:question-card:q1")).toBe(true);
+  expect(app.shows("id:message-field")).toBe(false);
+  expect(app.shows("id:ended:q1")).toBe(false);
+  await app.press("text:9000");
+  await app.waitFor("id:ended:q1");
+  await push(1, { type: "question-end", question: "q1", reason: "answered" }, "7");
+  await push(1, { type: "message", message: message("m3", "Next?") }, "8");
+  await push(1, { type: "message", message: message("m4", "More", { from: "person" }) }, "9");
+  await push(1, { type: "message", message: message("m5", "Done.") }, "10");
+  await app.waitFor("id:message:m5");
+  expect(orderOf(app, SIX)).toEqual(SIX);
+  expect(app.count("id:ended:q1")).toBe(1);
+});
+
+test("a chat read again puts an answered question after the message before it", async () => {
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Fixed it.", { from: "person" }),
+        message("m3", "Next?"),
+        message("m4", "More", { from: "person" }),
+        message("m5", "Done."),
+      ],
+      answered: [{ id: "q1", text: "Which port?", answer: { choices: ["9000"] }, after: "m1", answeredAt: 2 }],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m5");
+  expect(app.shows("text:Answered: 9000")).toBe(true);
+  expect(orderOf(app, SIX)).toEqual(SIX);
+});
+
+test("a chat read again puts a question the agent closed after the message before it, with its line", async () => {
+  const w = world(
+    chat({
+      messages: [message("m1", "Fix the login page", { from: "person" }), message("m2", "Fixed it."), message("m3", "Next?", { from: "person" })],
+      closed: [{ id: "q1", text: "Keep it?", after: "m2", closedAt: 2 }],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m3");
+  expect(app.shows("id:ended:q1 >> text:No longer open")).toBe(true);
+  const order = ["message:m2", "ended:q1", "message:m3"];
+  expect(orderOf(app, ["message:m1", ...order])).toEqual(["message:m1", ...order]);
+});
+
 test("a reply is sent once and shown once; a reply that opened a new task opens its chat", async () => {
   const w = world();
   w.answers["sendMessage"] = (args) => {

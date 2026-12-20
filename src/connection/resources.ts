@@ -529,6 +529,7 @@ export function questionJson(question: PendingQuestion): Json {
         }),
     ...optional("multiple", question.multiple),
     ...optional("freeText", question.freeText),
+    ...optional("after", question.after),
     askedAt: question.askedAt,
   };
 }
@@ -567,8 +568,15 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
         ...optional("text", question.answer.text),
         ...optional("skipped", question.answer.skipped),
       },
+      ...optional("after", question.after),
       ...optional("relayedBy", question.relayedBy),
       answeredAt: question.answeredAt,
+    })),
+    closed: (chat?.closed ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+      ...optional("after", question.after),
+      closedAt: question.closedAt,
     })),
     ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task) } : {}),
     lastEventId: String(lastEventId),
