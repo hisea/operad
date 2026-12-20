@@ -4,8 +4,9 @@
 // read a page at a time as the person scrolls. Every request is the generated
 // client's.
 import { batch, computed, effect, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { FILL, openClose, revealed } from "./motion";
 import { Button as BaseButton } from "nsh/base";
-import type { JSX } from "nsh/types";
+import type { JSX, ViewRef } from "nsh/types";
 import type { OperadClient, Scheduled, ScheduledList as ScheduledListAnswer, ScheduledRun } from "../src/api/operad-api";
 import { keepSame, touchesTasks } from "../src/logic/changes";
 import { messageOf } from "../src/logic/host";
@@ -139,6 +140,7 @@ function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; re
       testID={`run:${run.id}`}
       accessibilityLabel={runTime(run.startedAt)}
       onPress={() => props.open(run)}
+      style={FILL}
       class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : `min-h-[calc(var(--u)*36)] ${props.first === true ? "" : "border-t border-ink/9"}`} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
     >
       <Text testID={`run-time:${run.id}`} class={`${props.wide ? "w-[170px] text-sm" : "w-[150px] text-(length:--fs-ui-13)"} shrink-0 tabular-nums ${failed ? "text-ink" : "text-mid"}`}>{runTime(run.startedAt)}</Text>
@@ -168,7 +170,11 @@ function ScheduledRow(props: {
 }) {
   const { task } = props;
   const expanded = (): boolean => openRows().get(task.id) === true;
-  const fold = (): void => openRows.update((now) => new Map(now).set(task.id, !expanded()));
+  let box: ViewRef | undefined;
+  const fold = (): void => {
+    openClose(box, `scheduled:${task.id}`, !expanded());
+    openRows.update((now) => new Map(now).set(task.id, !expanded()));
+  };
   const open = (): void => props.go({ page: "scheduled", task: task.id, ...(props.scope.project === undefined ? {} : { project: props.scope.project }), ...(props.scope.bot === undefined ? {} : { bot: props.scope.bot }) });
   const end = useEnd(props.client, task.id, props.changed);
   const run = useRunNow(props.client, task.id, props.changed);
@@ -177,7 +183,7 @@ function ScheduledRow(props: {
   const recent = recentLine(task.runs, props.now(), {}, task.failedCount);
   const runs = task.runs;
   return (
-    <View testID={`scheduled:${task.id}`} style={expanded() ? { boxShadow: shadow("card") } : undefined} class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${expanded() ? "bg-lift" : "hover:bg-ink/3"}`}>
+    <View testID={`scheduled:${task.id}`} ref={(el: ViewRef) => (box = el)} style={[FILL, expanded() ? { boxShadow: shadow("card") } : undefined]} class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${expanded() ? "bg-lift" : "hover:bg-ink/3"}`}>
       <View class="min-h-[58px] flex-row items-center gap-[calc(var(--u)*16)]">
         <BaseButton
           testID={`open:${task.id}`}
@@ -217,7 +223,7 @@ function ScheduledRow(props: {
             accessibilityLabel={WORDS.earlierRuns}
             expanded={expanded()}
             onPress={fold}
-            class="size-(--size-control-sm) shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+            style={FILL} class="size-(--size-control-sm) shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
           >
             {() => <Icon name={expanded() ? "down" : "right"} color={token("weak")} />}
           </BaseButton>
@@ -226,8 +232,9 @@ function ScheduledRow(props: {
       </View>
       {() => {
         if (!expanded() || runs.length === 0) return null;
+        const fade = revealed(`scheduled:${task.id}`)?.style;
         return (
-          <View class="ml-4 mr-[calc(var(--u)*6)]">
+          <View style={fade} class="ml-4 mr-[calc(var(--u)*6)]">
           <View testID={`runs:${task.id}`} role="list" accessibilityLabel={WORDS.earlierRuns} class="ml-[calc(var(--u)*12)] border-t border-ink/9">
             {runs.map((run, index) => (
               <RunLine run={run} wide={false} first={index === 0} slot={`scheduled:${task.id}:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />

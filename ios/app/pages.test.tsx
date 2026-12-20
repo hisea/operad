@@ -554,6 +554,51 @@ test("Settings of a phone whose server gives no answer at all opens at once with
   expect(keychain.has(SERVER)).toBe(false);
 });
 
+test("Settings of a phone whose server gives no answer: the tailnet node's switch works while the app waits, and Unpair still leaves", async () => {
+  const w = makeStandIn();
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  let backend = "Stopped";
+  let starts = 0;
+  const app = await open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+    network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ body: {}, delay: 3_600_000 })])),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
+        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
+        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
+      },
+      "nsh-tailnet": {
+        "Tailnet.isLinked": () => true,
+        "Tailnet.start": () => {
+          starts += 1;
+          backend = "NeedsLogin";
+          return { proxyUrl: "http://127.0.0.1:49999", secret: "s" };
+        },
+        "Tailnet.status": () => ({ backendState: backend, authUrl: "https://login.tailscale.com/a/x", tailnet: null, error: null }),
+        "Tailnet.stop": () => void (backend = "Stopped"),
+        "Tailnet.logOut": () => void (backend = "Stopped"),
+        "Tailnet.dropSession": () => undefined,
+      },
+    },
+  });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:dot:away");
+  expect(app.texts()).toContain("Stopped");
+  // The request of the first check still hangs: the switch of the node answers all the same.
+  await app.press("id:tailnet-switch");
+  await app.waitFor("text:Needs login");
+  expect(starts).toBe(1);
+  expect(app.accessibility("id:tailnet-switch")?.checked).toBe("true");
+  expect(app.texts()).not.toContain("Stopped");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  expect(keychain.has(SERVER)).toBe(false);
+});
+
 test("Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… once the first attempt takes long, and are not blank", async () => {
   const w = makeStandIn();
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);

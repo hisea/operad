@@ -138,7 +138,7 @@ from canvas version 1797778296-1e90; approved by the owner.
   the whole name heads the step's content.
 
 Built (261220-2hgf): the tabs are `StepTabs` in `ios/app/steps.tsx`; what is chosen and shown is `desktop/src/logic/phonesteps.ts`.
-The result of a review with findings is the number of them (the desktop's own word; "N findings" is not in ADR 0002 D2). A
+The result of a review with findings says how many: "1 finding", "2 findings" (1 个问题, 2 个问题), the desktop's own words. A
 tab's text is 15; the fade is the native one of `fadingEdgeLength` (28), shown only at an edge that hides tabs.
 
 ## The kinds of raised things and their shadows, 2026-12-20

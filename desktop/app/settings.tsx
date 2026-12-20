@@ -4,6 +4,8 @@
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
 import { cleanup, effect, openUrl, Scroll, signal, Text, token, View, type Signal } from "nsh";
+import { popupMotion } from "./motion";
+import { FILL } from "./motion";
 import { Button as BaseButton, Select, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
 import {
@@ -284,7 +286,9 @@ function Picker(props: {
         if (value !== null) props.onChoose(value);
       }}
       popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
-      popupStyle={{ boxShadow: shadow("pop") }}
+      popupStyle={popupMotion().popupStyle}
+      popupStartingStyle={popupMotion().popupStartingStyle}
+      popupEndingStyle={popupMotion().popupEndingStyle}
       itemClass={CHOICE_ITEM_CLASS}
       trigger={<PickerPill testID={props.testID} value={shown()} width={props.width} />}
     />
@@ -304,7 +308,7 @@ function StepButton(props: { readonly part: FontPart; readonly direction: -1 | 1
         const size = next();
         if (size !== undefined) chooseFontSize(part, size);
       }}
-      class={`size-[26px] items-center justify-center rounded-full hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-now ${next() === undefined ? "opacity-45" : ""}`}
+      style={FILL} class={`size-[26px] items-center justify-center rounded-full hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-now ${next() === undefined ? "opacity-45" : ""}`}
     >
       <Text class="text-base leading-none text-mid">{direction === -1 ? "−" : "+"}</Text>
     </BaseButton>
@@ -617,7 +621,7 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
             testID={`section:${section}:item`}
             selected={on}
             onPress={() => props.onChoose(section)}
-            style={on ? { boxShadow: shadow("lift") } : undefined}
+            style={[FILL, on ? { boxShadow: shadow("lift") } : undefined]}
             class={`h-[34px] justify-center rounded-(--radius-10) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
           >
             <Text class={`text-sm ${on ? "font-medium text-ink" : "text-mid"}`}>{SECTION_WORDS[section]}</Text>

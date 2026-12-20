@@ -631,6 +631,21 @@ test("a project's own step keeps its name, also when it is spelled like a built-
   expect(app.accessibility("id:step-later:look")?.label).toBe("look");
 });
 
+test("in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling", async () => {
+  const w = makeStandIn();
+  const kinds = ["code", "Review", "merge", "Merge", "look"];
+  const chain = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
+  const progress = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  chained(w, "first", { chain, progress, links: [{ number: 1, kind: "code", state: "open", startedAt: 1_000 }] });
+  const app = await openTask(w, { languages: ["zh-Hans-CN"] });
+  await app.waitFor("id:step-tabs");
+  expect(app.accessibility("id:step:code")?.label).toBe("代码");
+  expect(app.accessibility("id:step-later:Review")?.label).toBe("Review");
+  expect(app.accessibility("id:step-later:merge")?.label).toBe("合并");
+  expect(app.accessibility("id:step-later:Merge")?.label).toBe("Merge");
+  expect(app.accessibility("id:step-later:look")?.label).toBe("look");
+});
+
 for (const [languages, one, two, none] of [[undefined, "1 finding", "2 findings", "no findings"], [["zh-Hans-CN"], "1 个问题", "2 个问题", "没有发现问题"]] as const) {
   test(`a review's result is its count of findings ${languages === undefined ? "in English" : "in Chinese"}: one, two and none, in the shown run and the earlier ones`, async () => {
     const w = makeStandIn();

@@ -2,6 +2,7 @@
 // refusal stands), in a light and a dark theme, in Chinese and at 640px. The server is stubbed route by route; the app's
 // clock is manual: a wait moves it, no test waits in real time.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -343,6 +344,8 @@ test("a different agent: a model, an effort or a level it does not know goes bac
   expect(app.accessibility("id:access:plan")?.checked).toBe("true");
   await app.press("id:agent");
   await app.press("text:codex");
+  // The list that closes goes with its fade (the rules of motion): it stays that long, taking no press.
+  await app.clock?.runFor(MOTION_MS.popupOut);
   // opus is not codex's: Default; high is: it stays; plan is not carried: the level goes to the one codex has.
   expect(app.accessibility("id:model")?.value).toBe("Default");
   expect(app.accessibility("id:effort")?.value).toBe("high");

@@ -4,8 +4,9 @@
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
 import { cleanup, computed, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { FILL, openClose, revealed } from "./motion";
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
-import type { ScrollRef, ViewRef } from "nsh/types";
+import type { ScrollRef, StyleProp, ViewRef, ViewStyle } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { chainRowLinks, imageSource, kindName, imageType, linkRecord, type LinkPill, RUNS_SHOWN, stripFade } from "../src/logic/chain";
 import { formatMessageTime } from "../src/logic/chatpage";
@@ -19,18 +20,18 @@ import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { TaskId } from "./taskid";
 import type { ChipEnv } from "./taskchip";
-import { Icon, LoadFailed, StateMark } from "./ui";
+import { Icon, LoadFailed, pillClass, pillStyle, StateMark } from "./ui";
 
 /** How often the output of running commands is read again. */
 const OUTPUT_READ_MS = 1_000;
 
 /** The links under an opened row: each 30px, its icon on one line with the others', its kind, and what happened to it. */
-export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?: () => number }) {
+export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?: () => number; readonly fade?: StyleProp<ViewStyle> }) {
   const readNow = props.now ?? (() => Date.now());
   const links = chainRowLinks(props.task, untracked(() => readNow()));
   // The icons stand under the row's title: past the row's own icon (16px) and the gap after it, which the scale grows.
   return (
-    <View testID={`links:${props.task.id}`} class="pb-[calc(var(--u)*6)] pl-4">
+    <View testID={`links:${props.task.id}`} style={props.fade} class="pb-[calc(var(--u)*6)] pl-4">
       <View class="pl-[calc(var(--u)*12)]">
         {links.map((link, index) => (
           <View testID={`link-row:${props.task.id}:${index + 1}`} class="min-h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*12)]">
@@ -81,6 +82,7 @@ export function LinkPills(props: {
   // The shown pill stays in view: where it stands in the well, how wide the view is, how far it is scrolled.
   let scrollRef: ScrollRef | undefined;
   let offsetX = 0;
+  // Where the shown pill stands in the well (to keep it in view). The raised pill under it is nsh's indicator of the tab list, which follows the shown pill natively.
   const shownAt = signal<{ readonly x: number; readonly width: number } | undefined>(undefined);
   const viewWidth = signal(0);
   effect(() => {
@@ -97,6 +99,8 @@ export function LinkPills(props: {
     <Tabs
       testID={strip ? "links:strip" : "links"}
       orientation="horizontal"
+      indicatorClass={pillClass("rounded-(--radius-16)", "top-[calc(var(--u)*3)] h-[calc(var(--u)*28)]")}
+      indicatorStyle={pillStyle()}
       onLayout={({ bounds }) => {
         wellWidth.set(bounds.size.width);
         props.onSize?.({ width: bounds.size.width, height: bounds.size.height });
@@ -128,7 +132,12 @@ export function LinkPills(props: {
               selected={on}
               ref={(el: ViewRef) => {
                 // The shown pill is measured each time it is made, also when it was laid out before: layout speaks only of a change.
-                if (on) void el.measure().then((found) => (found === null ? undefined : shownAt.set({ x: found.bounds.origin.x, width: found.bounds.size.width })));
+                if (on) {
+                  void el.measure().then((found) => {
+                    if (found === null) return;
+                    shownAt.set({ x: found.bounds.origin.x, width: found.bounds.size.width });
+                  });
+                }
                 if (wantFocus && on) {
                   wantFocus = false;
                   el.focus();
@@ -138,8 +147,8 @@ export function LinkPills(props: {
                 wantFocus = true;
                 props.onChoose(number);
               }}
-              style={on ? { boxShadow: shadow("lift") } : undefined}
-              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
+              style={FILL}
+              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
             >
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{kindName(pill.kind)}</Text>
               {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}
@@ -201,14 +210,23 @@ export function StepRuns(props: {
   readonly open: () => boolean;
   readonly onToggle: () => void;
   readonly agent?: string | undefined;
+  /** Where the page the runs are in is scrolled to: a scrolled page keeps its place by scrolling when rows come, so their height does not move. */
+  readonly scrollOffset?: () => number;
 }) {
+  let box: ViewRef | undefined;
+  const toggle = (): void => {
+    openClose(box, "runs", !props.open(), props.scrollOffset?.() ?? 0);
+    props.onToggle();
+  };
   return (
-    <View testID="runs" class="flex-col">
+    <View testID="runs" ref={(el: ViewRef) => (box = el)} class="flex-col">
       {() => {
         const lines = props.lines();
         const open = props.open();
         const current = lines.find((line) => line.current) ?? lines[0];
         const shown = open ? lines.slice(0, RUNS_SHOWN) : current === undefined ? [] : [current];
+        // The rows that come with the opening fade in; the row that was there stays.
+        const fade = open ? revealed("runs")?.style : undefined;
         return (
           <>
             {shown.map((line) => {
@@ -218,8 +236,8 @@ export function StepRuns(props: {
                   testID={`run:${line.key}`}
                   accessibilityLabel={line.id ?? line.key}
                   {...(toggles ? { accessibilityState: { expanded: open } } : {})}
-                  onPress={toggles ? props.onToggle : line.press}
-                  class="h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3"
+                  onPress={toggles ? toggle : line.press}
+                  style={line === current ? FILL : [FILL, fade]} class="h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3"
                 >
                   <View class="size-4 shrink-0 items-center justify-center">
                     {toggles ? <Image testID="runs-chevron" src={iconSource(open ? "down" : "right", token("weak"))} class="size-[calc(var(--u)*14)]" /> : null}
@@ -237,7 +255,7 @@ export function StepRuns(props: {
               );
             })}
             {open && lines.length > RUNS_SHOWN ? (
-              <View testID="runs-all" class="h-[calc(var(--u)*30)] justify-center pl-[calc(var(--u)*26)]">
+              <View testID="runs-all" style={fade} class="h-[calc(var(--u)*30)] justify-center pl-[calc(var(--u)*26)]">
                 <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.allRuns(lines.length)}</Text>
               </View>
             ) : null}

@@ -1,6 +1,7 @@
 // `nsh test`: the menu on the model's name (./botmenu.tsx) in both languages. Model turns the menu itself into the list
 // of models with a search; nothing opens on hover; the keys, the groups, the marks, a long list and the place of the menu.
 import { expect, open, test } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 
 const MODELS = [
   "anthropic/sonnet",
@@ -115,6 +116,8 @@ test("Esc in the list returns to the three rows, and Esc on the three rows close
   expect(escaped.shows("id:model-search")).toBe(false);
   expect(escaped.texts()).toContain("menu");
   await escaped.keyboard.press("Escape");
+  // The menu goes with its fade (100 ms).
+  await escaped.clock?.runFor(MOTION_MS.popupOut);
   expect(escaped.shows("id:menu:model")).toBe(false);
   expect(escaped.texts()).toContain("closed");
 

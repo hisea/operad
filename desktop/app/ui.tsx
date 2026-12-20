@@ -3,7 +3,8 @@
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
 import { Image, signal, Text, token, untracked, View } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { FILL } from "./motion";
+import { Button as BaseButton, Input, Tab, Tabs as BaseTabs } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
@@ -77,7 +78,7 @@ export function Button(props: {
       ref={(el: ViewRef) => props.onRef?.(el)}
       onPress={props.onPress}
       disabled={props.disabled === true}
-      style={shadowOf(kind)}
+      style={[FILL, shadowOf(kind)]}
       class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
       <Text class={`${props.sm === true ? "text-xs" : "text-(length:--fs-ui-13)"} font-medium ${kind.text}`}>{props.label}</Text>
@@ -109,7 +110,7 @@ export function IconButton(props: {
       accessibilityLabel={props.label}
       onPress={props.onPress}
       disabled={props.disabled === true}
-      style={look === undefined ? undefined : shadowOf(look)}
+      style={[FILL, look === undefined ? undefined : shadowOf(look)]}
       class={`${size} shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
       <Icon name={props.icon} color={color} />
@@ -189,7 +190,7 @@ export function Row(props: {
       testID={props.testID}
       selected={props.on}
       onPress={props.onPress}
-      style={props.on ? { boxShadow: shadow("lift") } : undefined}
+      style={[FILL, props.on ? { boxShadow: shadow("lift") } : undefined]}
       class={`h-[calc(var(--u)*88)] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
       <View testID="row-title-line" class="h-[calc(var(--u)*20)] w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
@@ -249,7 +250,7 @@ export function SidebarItem(props: {
                     onFocusOut: () => focused.set(false),
                   }
                 : {})}
-              class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-ink/9" : "hover:bg-hov"}`}
+              style={FILL} class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-ink/9" : "hover:bg-hov"}`}
             >
               {props.lit === true ? (
                 <View>
@@ -280,7 +281,7 @@ export function SidebarItem(props: {
             accessibilityLabel={props.label}
             selected={props.on}
             onPress={props.onPress}
-            class={`h-(--size-control) flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+            style={FILL} class={`h-(--size-control) flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
             <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${props.on ? "font-medium text-ink" : "text-weak"}`}>
@@ -294,7 +295,16 @@ export function SidebarItem(props: {
   );
 }
 
-/** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type). */
+/**
+ * The raised pill under the chosen one of a row of pills: nsh's own indicator of `Tabs` (`indicatorClass` and `indicatorStyle`), a view
+ * behind the tabs that the core places on the selected tab and moves to the next one natively, on a spring (a response of 280 ms and a
+ * damping ratio of 0.85 that the app cannot set), at once with reduced motion. No JS runs for it, so only one lift is drawn.
+ */
+export const pillClass = (radius: string, across: string): string => `bg-lift ${radius} ${across}`;
+/** The indicator's shadow: the theme's `lift`, read where the prop is, so a change of theme draws it again. */
+export const pillStyle = (): { readonly boxShadow: string } => ({ boxShadow: shadow("lift") });
+
+/** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type) that slides to the one pressed. */
 export function Tabs<T extends string>(props: {
   readonly options: readonly T[];
   readonly chosen: () => T;
@@ -304,20 +314,24 @@ export function Tabs<T extends string>(props: {
   readonly trackTestID?: string;
 }) {
   return (
-    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]">
+    <BaseTabs
+      testID={props.trackTestID}
+      orientation="horizontal"
+      indicatorClass={pillClass("rounded-[15px]", "top-[calc(var(--u)*3)] h-[30px]")}
+      indicatorStyle={pillStyle()}
+      class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]"
+    >
       {props.options.map((option) => (
-        <BaseButton
-          role="tab"
+        <Tab
           testID={props.testID(option)}
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
-          style={props.chosen() === option ? { boxShadow: shadow("lift") } : undefined}
-          class={`h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
+          class="h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
         >
           <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
-        </BaseButton>
+        </Tab>
       ))}
-    </View>
+    </BaseTabs>
   );
 }
 

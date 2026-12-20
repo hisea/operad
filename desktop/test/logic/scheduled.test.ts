@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ScheduledRun, TaskSummary } from "../../src/api/operad-api";
 import {
   belongsTo,
@@ -229,6 +231,18 @@ describe("the colour of a run's mark", () => {
     expect(runMark({ state: "working" })).toBe("step");
     expect(runMark({ state: "pending" })).toBe("step");
     expect(runMark({ state: "queued" })).toBe("step");
+  });
+});
+
+// The headless harness cannot read the colour an icon is drawn in (no screenshot, and an image's source is not shown), so the view's part is held here:
+// the row draws the mark with the colour `runMark` names, and the mark paints exactly that theme token.
+describe("the run's mark is drawn in the colour runMark names", () => {
+  const read = (file: string): string => readFileSync(join(import.meta.dir, "..", "..", "app", file), "utf8");
+  test("the run line hands runMark(run) to the mark", () => {
+    expect(read("scheduled.tsx")).toContain("<StateMark icon={{ name: runIcon(run), color: runMark(run) }} />");
+  });
+  test("the mark paints the token it is given", () => {
+    expect(read("ui.tsx")).toContain("<Icon name={props.icon.name} color={token(props.icon.color)} mark={token(\"sheet\")} />");
   });
 });
 

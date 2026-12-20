@@ -6,6 +6,8 @@
 // closed. The server serves terminals only to its own computer; another
 // server's refusal is shown as it is.
 import { cleanup, computed, effect, signal, Text, token, View, type JSX, type ViewRef } from "nsh";
+import { popupMotion } from "./motion";
+import { FILL } from "./motion";
 import { Button as BaseButton, Input, Popover, Terminal } from "nsh/base";
 import type { OperadClient, Project } from "../src/api/operad-api";
 import { terminalSizer, type TerminalSizeInput } from "../src/logic/termcells";
@@ -184,7 +186,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                       testID={`close:${terminal.id}`}
                       accessibilityLabel={WORDS.closeTerminalNamed(name)}
                       onPress={() => void props.terminals().close(terminal.id)}
-                      class="mr-[calc(var(--u)*2)] size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
+                      style={FILL} class="mr-[calc(var(--u)*2)] size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
                     >
                       <Icon name="x" color={token("weak")} />
                     </View>
@@ -204,7 +206,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
           onOpen={() => firstStop?.focus()}
           onClose={() => trigger?.focus()}
           popupClass="w-72 rounded-(--radius-16) bg-menu p-[calc(var(--u)*10)]"
-          popupStyle={{ boxShadow: shadow("pop") }}
+          popupStyle={popupMotion("bottom", "end").popupStyle}
+          popupStartingStyle={popupMotion("bottom", "end").popupStartingStyle}
+          popupEndingStyle={popupMotion("bottom", "end").popupEndingStyle}
           trigger={
             <BaseButton
               testID="new-terminal"

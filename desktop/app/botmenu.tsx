@@ -2,6 +2,7 @@
 import { computed, effect, keymap, linkedSignal, Scroll, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem, Submenu } from "nsh/base";
 import type { ViewRef } from "nsh/types";
+import { FILL, popupMotion, popupPresence } from "./motion";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
 import { contextColumns, contextRing } from "../src/logic/context";
@@ -100,6 +101,7 @@ export function ModelMenu(props: {
         }}
         closeOnSelect={false}
         onSelect={() => open.set("model")}
+        style={FILL}
         class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
       >
         <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{WORDS.model}</Text>
@@ -121,7 +123,7 @@ export function ModelMenu(props: {
             <MenuItem
               testID={`menu:${list}`}
               closeOnSelect={false}
-              class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
+              style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
             >
               <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{listName(list)}</Text>
               <Text testID={`menu-value:${list}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
@@ -139,7 +141,7 @@ export function ModelMenu(props: {
               disabled={choice.dimmed}
               accessibilityDescription={reasonFor(settings, props.agent, choice) ?? null}
               onSelect={() => props.onChoose(list, choice.value)}
-              class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
+              style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
             >
               <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">{choice.label}</Text>
               {choice.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
@@ -170,6 +172,7 @@ export function ModelMenu(props: {
         testID="model-back"
         accessibilityLabel={WORDS.back}
         onPress={() => open.set("menu")}
+        style={FILL}
         class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name="left" color={token("weak")} size={14} />
@@ -243,11 +246,14 @@ export function ModelMenu(props: {
         if (open() !== next) open.set(next);
       }}
       popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-      popupStyle={{ boxShadow: shadow("pop") }}
+      popupStyle={popupMotion("top", "start").popupStyle}
+      popupStartingStyle={popupMotion("top", "start").popupStartingStyle}
+      popupEndingStyle={popupMotion("top", "start").popupEndingStyle}
       trigger={
         <BaseButton
           testID="model-menu"
           accessibilityLabel={WORDS.joined([WORDS.model, name()])}
+          style={FILL}
           class={`h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now ${open() === undefined ? "" : "bg-fill"}`}
         >
           <Text testID="model-name" class="text-(length:--fs-ui-13) font-medium text-mid">
@@ -264,17 +270,22 @@ export function ModelMenu(props: {
 
 /** The commands "/" at the start of the line lists, the chosen one marked; arrows, Return and Esc are the field's. */
 export function CommandList(props: { readonly commands: () => readonly Command[]; readonly selected: () => number; readonly onChoose: (index: number) => void }) {
+  // The list comes in and goes out as a menu does (a view of its own, not an nsh popup): it keeps the commands it showed while it goes.
+  const presence = popupPresence(() => props.commands().length > 0);
+  let last: readonly Command[] = [];
   return (
     <>
       {() => {
-        const commands = props.commands();
-        if (commands.length === 0) return null;
+        const now = props.commands();
+        if (now.length > 0) last = now;
+        const commands = now.length > 0 ? now : last;
+        if (!presence.present() || commands.length === 0) return null;
         return (
           <View
             testID="commands"
             role="listbox"
             accessibilityLabel={WORDS.commands}
-            style={{ boxShadow: shadow("pop") }}
+            style={[{ boxShadow: shadow("pop") }, presence.style()]}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
             {commands.map((command, index) => (
