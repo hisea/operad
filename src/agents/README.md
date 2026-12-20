@@ -60,3 +60,7 @@ stale, and the tightest window. A source that cannot answer keeps its row with t
 numbers marked stale and one line saying why. Commands and HTTP fetch are
 injected in tests; no runtime dependency is added. The apps read the rows
 beside the agents' settings, at `GET /v1/settings/agents/usage`.
+
+## The models of each agent
+
+The models a form offers are what each agent's own program says it has (`src/agents/models.ts`, one `models.ts` in each agent folder), asked in the background with no turn and no token: claude by the initialize answer of its stream-json protocol, codex by its app-server's `model/list`, pi by `pi --list-models` (named `provider/model`), agy by `agy models` and grok by `grok models`. radian has no way to say. The answer is kept in memory, asked again after an hour and when the agent's program is another file; until it is there, and when it never comes, the list is the settings' model and the bot's own, and an agent with no list of its own takes a typed model.

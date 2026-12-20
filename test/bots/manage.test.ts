@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { entryOf } from "../../src/bots/manage.ts";
 import {
   botOptions,
   botsSettingsPath,
@@ -184,8 +185,8 @@ describe("making a bot", () => {
         [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "plan" },
       },
     });
-    expect(made).toMatchObject({ folder: join(w.home, "bot", made.id), access: "plan", effort: "high" });
-    expect(existsSync(join(w.home, "bot", made.id, "memory"))).toBe(true);
+    expect(made).toMatchObject({ folder: join(w.home, "bots", made.id), access: "plan", effort: "high" });
+    expect(existsSync(join(w.home, "bots", made.id, "memory"))).toBe(true);
     expect(readdirSync(w.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     // What the watch reads is what the lists hold: the watch changes nothing.
     const read = await readHomeBots(w.home);
@@ -409,9 +410,28 @@ describe("changing a bot", () => {
     expect(moved).toMatchObject({ agent: "pi", folder: join(w.root, "moved") });
     expect(existsSync(join(w.root, "moved", "memory"))).toBe(true);
     // The folder the bot had stays on the disk.
-    expect(existsSync(join(w.home, "bot", "writer", "memory"))).toBe(true);
+    expect(existsSync(join(w.home, "bots", "writer", "memory"))).toBe(true);
     expect(w.applied.map((item) => item.before?.agent)).toEqual([undefined, "claude", "claude", "claude"]);
     expect(await refusal(changeBotInHome(w.ctx, "nobody", { name: "x" }))).toMatchObject({ message: 'there is no bot "nobody"' });
+    w.close();
+  });
+
+  test("a bot whose entry names the old folder keeps naming it when another field changes, (it is not turned into an entry with no folder)", async () => {
+    const w = await world(JSON.stringify({ bots: { mine: { agent: "claude", folder: "bot/mine" } } }));
+    mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
+    await changeBotInHome(w.ctx, "mine", { model: "m" });
+    expect((w.file() as { bots: Record<string, { folder?: string }> }).bots["mine"]?.folder).toBe(join(w.home, "bot", "mine"));
+    w.close();
+  });
+
+  test("an entry leaves the folder out only when reading it back gives the same place", async () => {
+    const w = await world();
+    const bot: Bot = { id: "mine", name: "mine", agent: "claude", folder: join(w.home, "bots", "mine"), skillPaths: [], createdAt: 0, updatedAt: 0 };
+    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
+    mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
+    expect(entryOf(bot, w.home)["folder"]).toBe(join(w.home, "bots", "mine"));
+    mkdirSync(join(w.home, "bots", "mine"), { recursive: true });
+    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
     w.close();
   });
 
@@ -493,7 +513,7 @@ describe("what a form needs", () => {
       settings: { agents: { claude: { sessions: 1, wallTimeSecs: 1, stallSecs: 1, model: "opus" } } },
       userHome: w.userHome,
     });
-    expect(options.folder).toBe(join(w.home, "bot"));
+    expect(options.folder).toBe(join(w.home, "bots"));
     const byName = Object.fromEntries(options.agents.map((agent) => [agent.name, agent]));
     expect(byName["claude"]).toEqual({
       name: "claude",
@@ -501,6 +521,7 @@ describe("what a form needs", () => {
       efforts: ["low", "medium", "high", "xhigh", "max"],
       skills: true,
       models: ["opus"],
+      typed: false,
     });
     expect(byName["codex"]).toEqual({
       name: "codex",
@@ -508,9 +529,10 @@ describe("what a form needs", () => {
       efforts: ["minimal", "low", "medium", "high", "xhigh"],
       skills: false,
       models: [],
+      typed: true,
     });
     expect(byName["grok"]).toMatchObject({ access: ["full"], efforts: ["low", "medium", "high", "xhigh"] });
-    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [] });
+    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], typed: true });
     expect(options.agents.map((agent) => agent.name)).toEqual(AGENTS);
     w.close();
   });

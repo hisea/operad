@@ -281,5 +281,50 @@ boards of the same names and what is said of them above where it differs:
   word and the date in `ink`, the word in weight 500). The faint check is under
   3:1 on purpose: the word beside it says the state.
 
-These four already have the shadows the owner chose on 2026-12-20 ("a border,
-almost no shadow"); the other boards get them when that change is in the app.
+These four had the shadows the owner chose on 2026-12-20 ("a border, almost no
+shadow") first; every board has them now, see the next section.
+
+## A border, almost no shadow, 2026-12-20
+
+Every board here is copied again from desktop canvas version 1797787854-252c,
+and every phone board from phone canvas version 1797787385-8a77, with the
+shadows the owner chose on `DarkShadows` (the fourth way; the board stays as
+the record, its other columns headed "Before"). It replaces what "Raised look"
+says of shadows above.
+
+- A card is the ground `lift` with a ring and a slight dark edge below. In the
+  dark themes `lift` is a small step above `sheet` (dark #212126, paper-dark
+  #28231D).
+- A control (a button, the chosen pill of a filter, the selected row) has the
+  same ground and a ring a little stronger than a card's, so it shows on a card
+  of its own colour. In the dark themes it has no shadow at all.
+- The message field and the question card have a ring and the slight edge.
+- Only a menu, a popover and a dialog have a spread shadow, on a ground of
+  their own (`menu`: dark #27272D, paper-dark #2F2922; in light and paper the
+  same as `lift`).
+
+The values are in the themes; the boards carry them as `--cardsh`, `--liftsh`,
+`--softsh`, `--pop` and `--menu`.
+
+## Motion, 2026-12-20
+
+`Motion`, copied from canvas version 1797787854-252c; the owner approved it on
+2026-12-20. The values are where to start: they are tuned in the app.
+
+| What moves | How | With reduced motion |
+|---|---|---|
+| Hover and press fill | 120 ms ease-out, colour only | the same |
+| The chosen pill to its new place (filter, step pills, the phone's tab underline) | 260 ms spring, damping ratio about 0.85 | jumps |
+| Open and close (task row, runs, steps) | height 220 ms cubic-bezier(.2,.8,.2,1), content fades in 120 ms | at once |
+| Menu and popover | in 140 ms, out 100 ms, scale 0.97 to 1 from its anchor with a fade, ease-out | fade only |
+| Dialog | 180 ms, as a menu; the scrim only fades | fade only |
+| The steps strip under the toolbar | fades in 120 ms, no travel, the text stays still | at once |
+| The check after a copy | in 120 ms, stays 1 s | the same |
+| A running step, the working dot | 1.6 s a round, opacity 1 to 0.4, ease-in-out | still |
+| Change of page (desktop) | none | none |
+| Numbers | tabular, changed in place | the same |
+
+Only what is running moves all the time: nothing follows the pointer, nothing
+loops when idle. Only position, size and opacity move (and the fill's colour).
+Nothing but the running pulse is longer than 260 ms, and one action starts one
+movement. The phone's push and sheet are the system's.

@@ -33,7 +33,7 @@
           "folder": {
             "type": "string",
             "minLength": 1,
-            "description": "The bot's folder; absolute, relative to the home, or starting with ~. Without it: <home>/bot/<name>."
+            "description": "The bot's folder; absolute, relative to the home, or starting with ~. Without it: <home>/bots/<name>."
           },
           "path": {
             "type": "string",

@@ -65,7 +65,8 @@ export function choicesOf(settings: ChatSettings, list: MenuList): readonly Choi
     return [own, ...ACCESS_LEVELS.map((level) => ({ value: level, label: accessWord(level), chosen: !now.isDefault && now.value === level, dimmed: !settings.options.access.includes(level) }))];
   }
   const values = list === "model" ? settings.options.models : settings.options.efforts;
-  return [own, ...values.map((value) => ({ value, label: list === "model" ? shortModel(value) : value, chosen: !now.isDefault && now.value === value, dimmed: false }))];
+  const rows = values.map((value) => ({ value, label: list === "model" ? shortModel(value) : value, chosen: !now.isDefault && now.value === value, dimmed: false }));
+  return [own, ...rows];
 }
 
 /** What a list's row at the top of the menu shows as its value: the value in force (the bot's own too), or Default when the agent's own is used. */

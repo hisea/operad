@@ -131,6 +131,9 @@ function Pill(props: { readonly testID: string; readonly value: string }) {
   );
 }
 
+/** The greatest height of a list of choices: a longer one (pi can have hundreds of models) scrolls inside it, the keys bringing the row they move to into view. */
+const LIST_MAX = "max-h-[calc(var(--u)*320)]";
+
 /** A list of choices in a pill; the arrow keys move in the list, Return chooses. It is made once and follows its props. */
 function Choice(props: {
   readonly testID: string;
@@ -153,6 +156,7 @@ function Choice(props: {
       }}
       popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
       popupStyle={{ boxShadow: shadow("lift") }}
+      listClass={LIST_MAX}
       itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
       trigger={<Pill testID={props.testID} value={shown()} />}
     />

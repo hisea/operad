@@ -66,7 +66,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome">> = {},
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models">> = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
 ) {

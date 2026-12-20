@@ -11,6 +11,7 @@ import {
   defaultAccess,
   providersOfAgent,
   type AgentsSettings,
+  type ModelCatalog,
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import {
@@ -103,6 +104,8 @@ export interface ResourcesOptions {
   /** The home's agent settings and the agents it uses. */
   readonly agents: AgentsSettings;
   readonly agentNames: readonly string[];
+  /** What the agents say of their models; without it they have no list of their own. */
+  readonly models?: ModelCatalog | undefined;
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
   readonly readUsage: () => Promise<readonly SubscriptionUsage[]>;
   readonly log: (message: string) => void;
@@ -431,6 +434,7 @@ function botOptionsOf(options: ResourcesOptions): Json {
       home: options.home,
       agentNames: options.agentNames,
       settings: options.agents,
+      models: options.models,
       ...(options.userHome === undefined ? {} : { userHome: options.userHome }),
     }),
   };
@@ -708,7 +712,7 @@ async function ownChat(input: HandlerInput, options: ResourcesOptions, why: stri
 
 /** What a chat of a bot runs with: each value in force and whether it is the bot's own. */
 function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoice): Json {
-  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const choices = agentChoices(bot.agent, options.agents, bot.model, options.models);
   const model = bot.model ?? agentSettingsFor(options.agents, bot.agent).model;
   const value = (chose: string | undefined, own: string | undefined): Json => ({
     ...optional("value", chose ?? own),
@@ -718,15 +722,15 @@ function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoic
     model: value(chosen.model, model),
     effort: value(chosen.effort, bot.effort),
     access: value(chosen.access, botAccess(bot)),
-    options: { models: [...choices.models], efforts: [...choices.efforts], access: [...choices.access] },
+    options: { models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
   };
 }
 
 /** Refuses a value the bot's agent cannot carry, with the reason; nothing is changed by it. */
 function checkChoice(options: ResourcesOptions, bot: Bot, given: Json): void {
-  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const choices = agentChoices(bot.agent, options.agents, bot.model, options.models);
   const model = given.model;
-  if (typeof model === "string" && !choices.models.includes(model)) {
+  if (typeof model === "string" && !choices.typed && !choices.models.includes(model)) {
     throw new HttpRefusal(
       409,
       choices.models.length === 0

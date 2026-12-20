@@ -9,7 +9,7 @@ const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({
   model: { value: "anthropic/opus", isDefault: true },
   effort: { isDefault: true },
   access: { value: "plan", isDefault: true },
-  options: { models: ["anthropic/opus", "anthropic/sonnet"], efforts: ["low", "high"], access: ["plan", "edits"] },
+  options: { models: ["anthropic/opus", "anthropic/sonnet"], typed: false, efforts: ["low", "high"], access: ["plan", "edits"] },
   ...over,
 });
 
@@ -30,7 +30,7 @@ describe("the commands", () => {
 
   test("a server without the menu offers none; an agent with no models or efforts is not offered them", () => {
     expect(commandsFor("/", undefined)).toEqual([]);
-    const bare = settings({ options: { models: [], efforts: [], access: ["full"] } });
+    const bare = settings({ options: { models: [], typed: false, efforts: [], access: ["full"] } });
     expect(commandsFor("/", bare).map((command) => command.name)).toEqual(["/new"]);
   });
 
@@ -55,6 +55,15 @@ describe("the menu's lists", () => {
     expect(choicesOf(settings(), "model").map((choice) => choice.label)).toEqual(["Default", "opus", "sonnet"]);
   });
 
+  test("a long list of models keeps the agent's order whichever is chosen; the chosen row is marked in its own place", () => {
+    const models = Array.from({ length: 30 }, (_, at) => `p/model-${String(at).padStart(2, "0")}`);
+    const long = settings({ model: { value: "p/model-20", isDefault: false }, options: { models, typed: false, efforts: [], access: ["plan"] } });
+    const choices = choicesOf(long, "model");
+    expect(choices.map((choice) => choice.value)).toEqual([null, ...models]);
+    expect(choices.filter((choice) => choice.chosen).map((choice) => choice.value)).toEqual(["p/model-20"]);
+    expect(choices.findIndex((choice) => choice.chosen)).toBe(21);
+  });
+
   test("access has the three levels in the words of the bot's settings, and what the agent cannot carry is dimmed", () => {
     const choices = choicesOf(settings(), "access");
     expect(choices.map((choice) => [choice.value, choice.label, choice.dimmed])).toEqual([
@@ -74,7 +83,7 @@ describe("the menu's lists", () => {
   });
 
   test("an agent that carries only full access says so for each level it cannot carry", () => {
-    const only = settings({ options: { models: [], efforts: [], access: ["full"] } });
+    const only = settings({ options: { models: [], typed: false, efforts: [], access: ["full"] } });
     const plan = choicesOf(only, "access").find((choice) => choice.value === "plan");
     expect(plan !== undefined && reasonFor(only, "codex", plan)).toBe("codex works only with full access.");
     const open = choicesOf(settings(), "access").find((choice) => choice.value === "plan");
