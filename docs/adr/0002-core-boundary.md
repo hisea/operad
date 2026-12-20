@@ -39,6 +39,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The words of an agent's steps in a task's chat: "1 step" and "31 steps", "1 failed", "1 refused", "failed" at the end of a call, "refused" over a refused call, and "Thinking"; owner, 2026-12-17.
 - The iPhone design's words: "Theme", "Connected", and the Tasks rows' second lines "asks a question", "waiting for acceptance", "checks failed" and "reading the change"; owner, 2026-12-18.
 - "Connected" and "Unpair" in Chinese, 已连接 and 取消配对, on the iPhone's Settings page; owner, 2026-12-20 (approved in advance for the phone line).
+- The phone's own tailnet node and its camera: the node's caption on Settings ("Runs the node in this app. It stops when the app goes to the background and starts again when you return."), the two lines of a request that cannot go through the node ("the tailnet node is off, so … cannot be reached", "the tailnet node is not running"), "Scan the code `operad pair` shows." on Pair, and the six reasons a scanned code is not a pairing link ("this is not a link", "this is not an operad:// link", "this link does not point at pairing", "the address is missing", "the address must be http or https with a host", "the token is missing"), all with their Chinese; owner, 2026-12-20 (approved in advance for the phone line).
 - More words of the desktop task view: "Brief" on the folded line that holds a task's brief, "Review" as the label of the review's result, and "2 tasks wait for this" as the plural of "1 task waits for this"; owner, 2026-12-18.
 - "in review", the step of a task whose automatic review is open ("Working, in review"); owner, 2026-12-18.
 - "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18. The page has three filters, Active, Done and Closed, in this order, and no filter of its own for pending, working or queued tasks; owner, 2026-12-19.
@@ -223,6 +224,16 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | needs login | 需要登录 |
 | running | 运行中 |
 | stopped | 已停止 |
+| Runs the node in this app. It stops when the app goes to the background and starts again when you return. | 在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。 |
+| the tailnet node is off, so mac.example.ts.net cannot be reached (a host) | tailnet 节点已关闭，无法连接 mac.example.ts.net |
+| the tailnet node is not running | tailnet 节点未运行 |
+| Scan the code `operad pair` shows. | 扫描 `operad pair` 显示的二维码。 |
+| this is not a link | 这不是链接 |
+| this is not an operad:// link | 这不是 operad:// 链接 |
+| this link does not point at pairing | 这个链接不是用于配对的 |
+| the address is missing | 缺少地址 |
+| the address must be http or https with a host | 地址必须是带主机名的 http 或 https 地址 |
+| the token is missing | 缺少 token |
 | New bot | 新建 Bot |
 | Effort | 思考强度 |
 | Default | 默认 |

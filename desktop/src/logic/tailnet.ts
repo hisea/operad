@@ -8,7 +8,7 @@
  */
 import { messageOf } from "./host";
 import type { Fetch } from "./request";
-import { TAILNET_WORDS } from "./words";
+import { WORDS } from "./words";
 
 /** The HTTP headers that carry the per-node proxy secret and upstream origin to the loopback forwarder. */
 export const TAILNET_SECRET_HEADER = "x-nsh-tailnet-secret";
@@ -58,11 +58,11 @@ export function tailnetStateEquals(a: TailnetNodeState, b: TailnetNodeState): bo
 export function tailnetStateText(state: TailnetNodeState): string {
   switch (state.state) {
     case "stopped":
-      return TAILNET_WORDS.stopped;
+      return WORDS.tailnetStopped;
     case "needsLogin":
-      return TAILNET_WORDS.needsLogin;
+      return WORDS.tailnetNeedsLogin;
     case "running":
-      return TAILNET_WORDS.running;
+      return WORDS.tailnetRunning;
   }
 }
 
@@ -114,11 +114,11 @@ export class TailnetNodeError extends Error {
   }
 
   static nodeOff(host: string): TailnetNodeError {
-    return new TailnetNodeError("nodeOff", TAILNET_WORDS.nodeOff(host), host);
+    return new TailnetNodeError("nodeOff", WORDS.tailnetNodeOff(host), host);
   }
 
   static notRunning(): TailnetNodeError {
-    return new TailnetNodeError("notRunning", TAILNET_WORDS.notRunning);
+    return new TailnetNodeError("notRunning", WORDS.tailnetNotRunning);
   }
 }
 
