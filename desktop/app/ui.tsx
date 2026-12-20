@@ -11,8 +11,10 @@ import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
 import { barPulses, stepBars, type Bar } from "../src/logic/steps";
+import { scaled, TOOLBAR_SIDE } from "../src/logic/toolbaredge";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
+import { interfaceScale } from "./scale";
 import { shadow } from "./raised";
 import { IdLine } from "./taskid";
 import { codeStyle, readStyle } from "./typeface";
@@ -464,12 +466,14 @@ export function Sheet(props: { readonly children?: JSX.Element; readonly testID?
   );
 }
 
-/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. */
-export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string }) {
+/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. `edge`: the chat-style pages' 32 on both sides. */
+export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string; readonly edge?: boolean }) {
+  const side = props.edge === true ? scaled(TOOLBAR_SIDE, interfaceScale()) : undefined;
   return (
     <View
       testID={props.testID}
-      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)] ${props.line === true ? "border-b border-edge" : ""}`}
+      style={side === undefined ? undefined : { paddingLeft: side, paddingRight: side }}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] ${side === undefined ? "pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)]" : ""} ${props.line === true ? "border-b border-edge" : ""}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
       {props.actions === undefined ? null : <View class="shrink-0">{props.actions}</View>}

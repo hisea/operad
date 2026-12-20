@@ -5160,7 +5160,7 @@ test("the scrolled top bar: back, the title, the id pill, the steps, the state, 
 });
 
 test("the scrolled top bar: only the title is cut, with an ellipsis; the id keeps its width", async () => {
-  const { app, at } = await openScrolled(700);
+  const { app, at } = await openScrolled(740);
   const title = at("toolbar-title");
   const id = at("id:261217-xpwm");
   const steps = at("steps:261217-xpwm");
@@ -9219,3 +9219,113 @@ for (const reducedMotion of [false, true]) {
     }
   });
 }
+
+// 261220-npfg: the toolbar of the chat-style pages stands on the text's 32 edge, by what is seen at each end.
+// The board's numbers, written out here and not read from the code that draws them.
+const TOOLBAR_SIDE = 32;
+const ICON_END_SHIFT = -10;
+const toolbarLeft = (): number => 32;
+type TestApp = Awaited<ReturnType<typeof openApp>>;
+
+/** A task with a short chat, open from the Tasks page. */
+function chatOfTask(state: string): World {
+  const w = running();
+  const opened = task("t1", state, { title: "Short title", reason: "waiting for acceptance" });
+  w.tasks = [opened];
+  w.chats.set("chat-t1", {
+    id: "chat-t1",
+    kind: "task",
+    owner: "t1",
+    agent: "claude",
+    task: opened,
+    messages: [{ id: "m1", from: "person", text: "Start.", attachments: [], time: 1_000_000 }],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t1", { ...opened, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  return w;
+}
+
+/** A box's left x from the left edge of the pane, and its right end from the pane's right edge (negative inside). */
+function inPane(app: TestApp, pane: string, id: string): { readonly x: number; readonly right: number } {
+  const box = app.layout(id);
+  const area = app.layout(pane);
+  if (box === null || area === null) throw new Error(`no layout for ${id} in ${pane}`);
+  const border = pane === "id:sheet" ? 1 : 0;
+  return { x: box.x - area.x - border, right: box.x + box.width - (area.x + area.width - border) };
+}
+
+async function openTaskPage(state: string, width: number): Promise<TestApp> {
+  const app = await openApp(chatOfTask(state), { width });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  await app.press("id:open:t1");
+  await app.waitFor("id:toolbar");
+  return app;
+}
+
+test("Inbox right pane: the breadcrumb starts at 32 and the Done pill ends at 32, narrower and wider than 824", async () => {
+  for (const [width, under] of [[1100, true], [1500, false]] as const) {
+    const app = await openApp(inboxDetail(), { width });
+    await app.waitFor("id:done:t1");
+    expect((app.layout("id:detail")?.width ?? 0) < 824).toBe(under);
+    expect(inPane(app, "id:detail", "id:crumb").x).toBe(toolbarLeft());
+    expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
+  }
+});
+
+test("Inbox right pane in the narrow layout: the back chevron's box starts at 32 and the Done pill ends at 32", async () => {
+  const app = await openApp(inboxDetail(), { width: 640 });
+  await app.waitFor("id:row:question:chat-t1:q1");
+  await app.press("id:row:question:chat-t1:q1");
+  await app.waitFor("id:back");
+  expect(inPane(app, "id:detail", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+  expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
+});
+
+test("an opened task and Chat: the back chevron's box starts at 32, the three dots and the Done pill end at 32, narrower and wider than 824", async () => {
+  for (const [width, under] of [[1000, true], [1500, false]] as const) {
+    const working = await openTaskPage("working", width);
+    await working.waitFor("id:more:t1");
+    expect((((working.layout("id:sheet")?.width ?? 0) - 2) < 824)).toBe(under);
+    expect(inPane(working, "id:sheet", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+    expect(inPane(working, "id:sheet", "id:more:t1").right).toBe(-TOOLBAR_SIDE - ICON_END_SHIFT);
+    // The 16 point icon stands 7 inside the 30 wide circle: its box ends 29 from the edge, the dots in it a little short of 32.
+    expect(inPane(working, "id:sheet", "id:more:t1 >> id:icon:more").right).toBe(-TOOLBAR_SIDE - ICON_END_SHIFT - 7);
+    const pending = await openTaskPage("pending", width);
+    await pending.waitFor("id:done:t1");
+    expect(inPane(pending, "id:sheet", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
+  }
+});
+
+test("an opened task in the narrow layout: the back chevron's box starts at 32", async () => {
+  const app = await openTaskPage("pending", 640);
+  await app.waitFor("id:back");
+  expect(inPane(app, "id:sheet", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+});
+
+test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill ends at 32, narrower and wider than 824", async () => {
+  for (const [nav, owner] of [["id:nav:project:p1", "p1"], ["id:nav:bot:b1", "b1"]] as const) {
+    for (const width of [1000, 1500]) {
+      const app = await openApp(running(), { width });
+      await app.waitFor(nav);
+      await app.press(nav);
+      await app.waitFor(`id:chat:${owner}`);
+      expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
+      expect(inPane(app, "id:detail", `id:chat:${owner}`).right).toBe(-TOOLBAR_SIDE);
+    }
+  }
+});
+
+test("a project's chat in the narrow layout: the back chevron's box starts at 32", async () => {
+  const app = await openApp(running(), { width: 640 });
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:open-owner:p1");
+  await app.press("id:open-owner:p1");
+  await app.waitFor("id:back");
+  expect(inPane(app, "id:detail", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-TOOLBAR_SIDE);
+});
