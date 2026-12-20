@@ -453,6 +453,8 @@ test("the message field has the text and the send button, sends the person's wor
   expect(app.shows("id:model-name")).toBe(false);
   expect(app.shows("id:context-ring")).toBe(false);
   expect(app.layout("id:message-field")?.height).toBe(52);
+  // The tab bar is gone, not hidden: it leaves no space under the field.
+  expect(app.shows("id:tabs")).toBe(false);
   expect(app.layout("id:send")?.width).toBe(44);
   // No button adds a file: files come with a later server step, for both clients.
   expect(app.shows("id:add-file")).toBe(false);
@@ -498,7 +500,7 @@ test("a long chat opens at its end and draws only what is near the screen", asyn
   expect(shown).not.toContain(0);
   // Further up there are rows nobody has drawn yet.
   await app.scroll("id:messages", -3_000);
-  await app.waitUntil(() => numbersShown(app).every((number) => number < 395));
+  await app.waitUntil(() => numbersShown(app).some((number) => number < 380));
   expect(numbersShown(app).length).toBeLessThan(40);
 });
 

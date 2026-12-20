@@ -138,7 +138,7 @@ function TaskBody(props: {
   const foldIndex = signal(0);
   effect(() => {
     if (foldTick() === 0) return;
-    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 1, animated: false });
+    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 0, animated: false });
   });
   const returnToRun = (listIndex: number): void => {
     foldIndex.set(listIndex);
@@ -169,6 +169,8 @@ function TaskBody(props: {
     if (now === undefined) return [];
     return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detail()) }));
   });
+  // The list reads from the top: the oldest row first, the newest at the end, where it opens.
+  const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
     () => {
@@ -325,16 +327,17 @@ function TaskBody(props: {
             <List
               ref={(el) => {
                 listRef = el;
+                el?.scrollToEnd({ animated: false });
               }}
               testID="messages"
               class="min-h-0 flex-1"
               contentClass="gap-4 px-5 pt-[6px] pb-3"
-              inverted
+              maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
-              each={rows()}
+              each={ordered()}
               keyExtractor={(item) => item.key}
-              footer={header()}
+              header={header()}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.

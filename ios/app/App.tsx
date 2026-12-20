@@ -64,7 +64,7 @@ function Shell() {
           );
         }}
       </View>
-      <Tabs tab={tab} opened={opened} />
+      {() => (opened() === undefined ? <Tabs tab={tab} opened={opened} /> : null)}
     </View>
   );
 }
