@@ -212,3 +212,13 @@ for (const [scheme, now] of [["light", "#35569eff"], ["dark", "#8faef0ff"]] as c
     expect(ring.every((layer) => layer.color === now)).toBe(true);
   });
 }
+
+test("the copied state keeps 3px between the mark and the word, and the word is in normal weight", async () => {
+  const app = await open("./taskid-check.tsx", options);
+  await app.press(BAR);
+  const mark = app.layout(`id:copied:${ID}`);
+  const word = app.layout(`id:copied-word:${ID}`);
+  expect(mark === null || word === null).toBe(false);
+  expect((word?.x ?? 0) - ((mark?.x ?? 0) + (mark?.width ?? 0))).toBe(3);
+  expect(app.spanStyle(`${BAR} >> text:Copied`).fontWeight).toBe(400);
+});
