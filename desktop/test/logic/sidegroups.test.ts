@@ -1,12 +1,14 @@
 // The sidebar's groups: the order, what opens and closes, what desktop.json keeps, when a closed heading
 // stands for the page, and the branch line's path.
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { groupsOpenOf, withGroupOpen } from "../../src/logic/settings";
 import {
   ALL_OPEN,
   BRANCH,
   GROUP_ORDER,
   INITIAL_GROUPS,
+  branchColor,
   branchHeight,
   branchPaths,
   branchSvg,
@@ -103,3 +105,17 @@ test("the 1px between the heading and the first item is drawn as the line's own 
   expect(svg).toContain('stroke-width="1.5"');
   expect(svg).toContain('d="M18 0V1"');
 });
+
+for (const id of ["light", "dark", "paper", "paper-dark"]) {
+  test(`${id}: the branch line is the see-through tint of ink (16 %), not the opaque faint`, () => {
+    const file = JSON.parse(readFileSync(new URL(`../../themes/${id}.tokens.json`, import.meta.url), "utf8")) as {
+      readonly color: Readonly<Record<string, { readonly $value: string }>>;
+    };
+    const ink = `${file.color["ink"]?.$value.toLowerCase()}ff`;
+    const faint = `${file.color["faint"]?.$value.toLowerCase()}ff`;
+    const line = branchColor(ink);
+    expect(line).toBe(`${ink.slice(0, 7)}29`);
+    expect(line).not.toBe(faint);
+    expect(line.slice(0, 7)).not.toBe(faint.slice(0, 7));
+  });
+}

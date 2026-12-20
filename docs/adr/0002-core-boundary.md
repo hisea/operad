@@ -37,6 +37,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The desktop design's words, as `NEW_WORDS` in `desktop/src/logic/words.ts` listed them in task 261217-6uz7: the theme names Light, Dark, Paper and Paper dark, the first-open question and its sentence, the pairing hint and its link placeholder, Cancel, Back, and the lines that refuse a theme file, which name the theme's tokens; owner, 2026-12-17.
 - The desktop task view's words: "A closed task cannot be opened again."; the severities critical, major, minor and nit; "1 task waits for this"; "After it"; "no findings"; "Message claude…" (with the agent's name); "Or write an answer"; "Sent to claude. The task goes on."; "Sent to … The task is working again."; "Merging. When it is merged, … starts."; the labels "Hide sidebar", "Show sidebar" and "Copy"; and a reply's time and tokens in the form "3m 48s · 86k tokens"; owner, 2026-12-17.
 - "Copied" (已复制), shown with the check mark in place of a task's id for a second after it is copied; owner, 2026-12-20. It replaces the mark before the id on the task id pill.
+- The names of a task's built-in steps, in the strip of a chain, in its rows and on the phone: Code (代码), Checks (测试), Review (审查) and Merge (合并), for the kinds `code`, `check`, `review` and `merge`; every other kind is shown as the project named it. The result of a review with findings: "1 finding" and "2 findings" (1 个问题, 2 个问题); owner, 2026-12-20.
 - The words of an agent's steps in a task's chat: "1 step" and "31 steps", "1 failed", "1 refused", "failed" at the end of a call, "refused" over a refused call, and "Thinking"; owner, 2026-12-17.
 - The iPhone design's words: "Theme", "Connected", and the Tasks rows' second lines "asks a question", "waiting for acceptance", "checks failed" and "reading the change"; owner, 2026-12-18.
 - "Connected" and "Unpair" in Chinese, 已连接 and 取消配对, on the iPhone's Settings page; owner, 2026-12-20 (approved in advance for the phone line).
@@ -169,6 +170,9 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | After it | 之后 |
 | Review | 审查 |
 | no findings | 没有发现问题 |
+| 1 finding (1) | 1 个问题 |
+| 2 findings (2) | 2 个问题 |
+| Merge | 合并 |
 | Or write an answer | 或者写一个回答 |
 | Hide sidebar | 隐藏侧边栏 |
 | Show sidebar | 显示侧边栏 |

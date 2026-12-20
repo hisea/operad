@@ -227,7 +227,7 @@ this sidebar and these icons.
   tab bar (owner, 2026-12-20).
 - Projects and Bots open and close. The heading has an icon, the name and a
   12px arrow, down when open and right when closed; a click on it toggles.
-- Open, a 1.5px line in `faint` runs down from the heading's icon and turns
+- Open, a 1.5px line in `ink` at 16% (see-through, as the hairlines are, so it is always a little darker than the glass behind it in the light themes and lighter in the dark ones) runs down from the heading's icon and turns
   into each item with a curve of radius 8, ending 2px before it. Items have no
   icon and stand 32px in. The current page's item has the `hov` fill.
 - The Bots heading keeps its plus, also when closed and with no bot.
@@ -282,29 +282,7 @@ boards of the same names and what is said of them above where it differs:
   3:1 on purpose: the word beside it says the state.
 
 These four had the shadows the owner chose on 2026-12-20 ("a border, almost no
-shadow") first; every board has them now, see the next section.
-
-## A border, almost no shadow, 2026-12-20
-
-Every board here is copied again from desktop canvas version 1797787854-252c,
-and every phone board from phone canvas version 1797787385-8a77, with the
-shadows the owner chose on `DarkShadows` (the fourth way; the board stays as
-the record, its other columns headed "Before"). It replaces what "Raised look"
-says of shadows above.
-
-- A card is the ground `lift` with a ring and a slight dark edge below. In the
-  dark themes `lift` is a small step above `sheet` (dark #212126, paper-dark
-  #28231D).
-- A control (a button, the chosen pill of a filter, the selected row) has the
-  same ground and a ring a little stronger than a card's, so it shows on a card
-  of its own colour. In the dark themes it has no shadow at all.
-- The message field and the question card have a ring and the slight edge.
-- Only a menu, a popover and a dialog have a spread shadow, on a ground of
-  their own (`menu`: dark #27272D, paper-dark #2F2922; in light and paper the
-  same as `lift`).
-
-The values are in the themes; the boards carry them as `--cardsh`, `--liftsh`,
-`--softsh`, `--pop` and `--menu`.
+shadow") first; every board has them now, see the section "The kinds of raised things and their shadows".
 
 ## Motion, 2026-12-20
 
@@ -331,8 +309,17 @@ movement. The phone's push and sheet are the system's.
 
 ## The kinds of raised things and their shadows, 2026-12-20
 
-The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`) for all four themes (owner,
-2026-12-20). The boards still show the old shadows and grounds until they are redrawn; these values replace them.
+The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`, which stays as the record, its
+other columns headed "Before") for all four themes (owner, 2026-12-20). It replaces what "Raised look" says of shadows
+above. Every board here is copied again from desktop canvas version 1797787854-252c, and every phone board from phone
+canvas version 1797787385-8a77, so the boards show these shadows and grounds; the boards carry the values as `--cardsh`,
+`--liftsh`, `--softsh`, `--pop` and `--menu`.
+
+In words: a card is the ground `lift` with a ring and a slight dark edge below. A control (a button, the chosen pill of a
+filter, the selected row) has the same ground and a ring a little stronger than a card's, so it shows on a card of its own
+colour; in the dark themes it has no shadow at all. The message field and the question card have a ring and the slight
+edge. Only a menu, a popover and a dialog have a spread shadow, on a ground of their own (`menu`). In the dark themes
+`lift` is a small step above `sheet`. The token names and the values are these:
 
 `w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,20,30 in light and 60,40,20 in paper.
 

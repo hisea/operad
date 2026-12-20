@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://operad.io/schemas/desktop/theme.schema.json",
   "title": "operad desktop theme",
-  "description": "A theme of the operad desktop app in the W3C Design Tokens format (DTCG): `<id>.tokens` in the `themes` folder of the app's settings folder, or one of the four built-in themes in desktop/themes/. Only the tokens below exist; a theme that names a built-in theme in $extensions.io.operad.desktop.extends (or has a built-in theme's id) gives only the tokens it changes, any other gives them all. Each color is #rgb, #rgba, #rrggbb, #rrggbbaa, oklch() or an alias such as {color.now}.",
+  "description": "A theme of the operad desktop app in the W3C Design Tokens format (DTCG): `<id>.tokens` in the `themes` folder of the app's settings folder, or one of the four built-in themes in desktop/themes/. Only the tokens below exist; a theme that names a built-in theme in $extensions.io.operad.desktop.extends (or has a built-in theme's id) gives only the tokens it changes, any other gives them all, except menu (the surface and the color) and card (the shadow), which it may leave out: they are then its lift surface, its lift color and its lift shadow. Each color is #rgb, #rgba, #rrggbb, #rrggbbaa, oklch() or an alias such as {color.now}.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -777,7 +777,7 @@
           "description": "macOS window control (zoom) in window mocks only; not an app color."
         }
       },
-      "description": "The 31 semantic colors."
+      "description": "The 33 semantic colors. A standalone theme may leave out menu (its color is then its lift color)."
     },
     "font": {
       "type": "object",
@@ -1712,7 +1712,7 @@
               "type": "object"
             }
           },
-          "description": "The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text."
+          "description": "The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text. A standalone theme may leave it out: it is then the lift surface."
         }
       },
       "description": "The raised look's surfaces."
@@ -1838,7 +1838,7 @@
               "type": "object"
             }
           },
-          "description": "The shadow of a card and of a raised block that holds other things."
+          "description": "The shadow of a card and of a raised block that holds other things. A standalone theme may leave it out: it is then the lift shadow."
         }
       },
       "description": "The raised look's shadows."

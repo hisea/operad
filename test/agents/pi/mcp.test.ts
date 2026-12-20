@@ -148,6 +148,37 @@ describe("operad's own tools in a pi session", () => {
     });
   }
 
+  test("a codemode script is not reachable, even when the person's settings list it, so no MCP call goes round the judge", async () => {
+    const script = "return await tools.mcp__other__ping({});";
+    const h = setup(
+      [{ text: "", toolCall: { name: "codemode", arguments: { code: script } } }, { text: "done" }],
+      (agentDir) => writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultTools: ["+codemode"] })),
+      { useOwnSettings: true },
+    );
+    const previous = process.env["PI_CODING_AGENT_DIR"];
+    process.env["PI_CODING_AGENT_DIR"] = h.agentDir;
+    try {
+      const access = withAccessLevel({ defaultAsks: false, denyPaths: [join(h.dir, "nothing")] }, "edits");
+      const { end, events } = await finish(
+        await h.adapter.start({
+          cwd: h.work,
+          prompt: "go",
+          access,
+          operad: stub(h.dir),
+          mcpServers: [{ name: "other", ...stub(join(h.dir, "other")) }],
+        }),
+      );
+      expect(end.reason).toBe("done");
+      expect(events.filter((event) => event.type === "tool-end").map((event) => event.type === "tool-end" && event.error !== undefined)).toEqual([true]);
+      expect(JSON.stringify(h.provider.contexts.at(-1)?.messages)).toContain("Tool codemode not found");
+      expect(JSON.stringify(h.provider.contexts[0])).not.toContain('"name":"codemode"');
+      expect(existsSync(join(h.dir, "other", "calls.log"))).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+      else process.env["PI_CODING_AGENT_DIR"] = previous;
+    }
+  });
+
   test("are the only servers pi connects: its own mcp.json is not read", async () => {
     const h = setup([{ text: "", toolCall: { name: "mcp__own__ping", arguments: {} } }, { text: "done" }], (agentDir) => {
       writeFileSync(

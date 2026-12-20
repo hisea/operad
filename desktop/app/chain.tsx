@@ -7,7 +7,7 @@ import { cleanup, computed, effect, Image, type JSX, Scroll, signal, Text, token
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
 import type { ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill, RUNS_SHOWN, stripFade } from "../src/logic/chain";
+import { chainRowLinks, imageSource, kindName, imageType, linkRecord, type LinkPill, RUNS_SHOWN, stripFade } from "../src/logic/chain";
 import { formatMessageTime } from "../src/logic/chatpage";
 import type { StateIcon } from "../src/logic/stateicon";
 import { WORDS } from "../src/logic/words";
@@ -43,7 +43,7 @@ export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?
               testID={`link-kind:${props.task.id}:${index + 1}`}
               class={`min-w-[calc(var(--u)*56)] shrink-0 text-(length:--fs-ui-13) leading-[18px] font-medium ${link.later ? "text-weak" : "text-ink"}`}
             >
-              {link.kind}
+              {kindName(link.kind)}
             </Text>
             <Text
               testID={`link-text:${props.task.id}:${index + 1}`}
@@ -111,12 +111,12 @@ export function LinkPills(props: {
             return (
               <Tab
                 testID={`link-later:${pill.kind}`}
-                accessibilityLabel={pill.kind}
+                accessibilityLabel={kindName(pill.kind)}
                 selected={false}
                 disabled
                 class="m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 items-center justify-center rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
               >
-                <Text class="text-(length:--fs-ui-13) font-medium text-weak">{pill.kind}</Text>
+                <Text class="text-(length:--fs-ui-13) font-medium text-weak">{kindName(pill.kind)}</Text>
               </Tab>
             );
           }
@@ -124,7 +124,7 @@ export function LinkPills(props: {
           return (
             <Tab
               testID={`link:${number}`}
-              accessibilityLabel={[pill.kind, ...(pill.count === undefined ? [] : [String(pill.count)]), ...(pill.dot === "failed" ? [WORDS.failed] : [])].join(" ")}
+              accessibilityLabel={[kindName(pill.kind), ...(pill.count === undefined ? [] : [String(pill.count)]), ...(pill.dot === "failed" ? [WORDS.failed] : [])].join(" ")}
               selected={on}
               ref={(el: ViewRef) => {
                 // The shown pill is measured each time it is made, also when it was laid out before: layout speaks only of a change.
@@ -141,7 +141,7 @@ export function LinkPills(props: {
               style={on ? { boxShadow: shadow("lift") } : undefined}
               class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
             >
-              <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>
+              <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{kindName(pill.kind)}</Text>
               {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}
               {pill.dot === "now" ? <View testID={`link-dot:${number}:now`} class={`size-1.5 rounded-full ${DOT.now}`} /> : null}
               {pill.dot === "failed" ? <Image testID={`link-dot:${number}:failed`} accessibilityLabel={WORDS.failed} src={iconSource("x", token("err"))} class="size-[calc(var(--u)*10)]" /> : null}
