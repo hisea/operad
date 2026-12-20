@@ -7,8 +7,8 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
-import { isAccessLevel, type AccessLevel } from "../agents/access/index.ts";
-import { BOT_NAME_PATTERN, botFolder } from "./bots.ts";
+import type { AccessLevel } from "../agents/access/index.ts";
+import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolder, isBotAccess } from "./bots.ts";
 import { expandMemoryPath } from "./memory.ts";
 
 /** The file name of the bots settings under the operad home. */
@@ -139,8 +139,8 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const nameProblem = displayNameProblem(displayName);
     if (nameProblem !== undefined) fail(`bots.${name}.name`, nameProblem);
     const written = entry["access"];
-    if (Object.hasOwn(entry, "access") && !isAccessLevel(written)) {
-      fail(`bots.${name}.access`, "must be one of plan, ask, edits, full");
+    if (Object.hasOwn(entry, "access") && !isBotAccess(written)) {
+      fail(`bots.${name}.access`, `must be one of ${BOT_ACCESS_LEVELS.join(", ")}`);
     }
     const model = optionalString(entry, "model", `bots.${name}.model`);
     const effort = optionalString(entry, "effort", `bots.${name}.effort`);
@@ -160,7 +160,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       agent,
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
-      ...(isAccessLevel(written) ? { access: written } : {}),
+      ...(isBotAccess(written) ? { access: written } : {}),
       skillPaths,
     });
   }

@@ -7,7 +7,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isAccessLevel, type AccessLevel } from "../agents/access/index.ts";
+import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
@@ -48,6 +48,14 @@ export interface Bot {
   readonly skillPaths: readonly string[];
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+/** The access levels a bot has: the chat levels without `ask`, which is not a bot's (owner, 2026-12-20). */
+export const BOT_ACCESS_LEVELS: readonly AccessLevel[] = ACCESS_LEVELS.filter((level) => level !== "ask");
+
+/** Whether a value names one of a bot's access levels. */
+export function isBotAccess(value: unknown): value is AccessLevel {
+  return typeof value === "string" && (BOT_ACCESS_LEVELS as readonly string[]).includes(value);
 }
 
 /** The access level of a bot that names none. */
@@ -120,7 +128,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
   const updatedAt = typeof data["updatedAt"] === "number" ? data["updatedAt"] : createdAt;
   const model = typeof data["model"] === "string" ? data["model"] : undefined;
   const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
-  const access = isAccessLevel(data["access"]) ? data["access"] : undefined;
+  const access = isBotAccess(data["access"]) ? data["access"] : undefined;
   return {
     id,
     name,

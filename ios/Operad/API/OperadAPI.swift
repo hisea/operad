@@ -42,11 +42,10 @@ public struct Bot: Codable, Sendable, Equatable {
     }
 }
 
-/// How far a bot may act without asking: plan reads only, ask asks before every write and
-/// command, edits writes in its own folder, full asks for nothing.
+/// How far a bot may act without asking: plan asks before every write and command, edits
+/// writes in its own folder, full asks for nothing.
 public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
     case plan
-    case ask
     case edits
     case full
 }

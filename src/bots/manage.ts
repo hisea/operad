@@ -12,10 +12,10 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { ACCESS_LEVELS, agentCapabilities, isAccessLevel, type AccessLevel, type AgentsSettings } from "../agents/index.ts";
+import { agentCapabilities, type AccessLevel, type AgentsSettings } from "../agents/index.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
-import { botFolder, DEFAULT_BOT_ACCESS, type Bot, type Bots } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, botFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
 import { expandMemoryPath } from "./memory.ts";
 import { botsSettingsPath, displayNameProblem, validateBotsSettings, type HomeBot } from "./settings.ts";
@@ -202,8 +202,8 @@ function checkEffort(agent: string, effort: string): string {
 }
 
 function checkAccess(agent: string, access: unknown): AccessLevel {
-  if (!isAccessLevel(access)) return refuse("access", `access is one of ${ACCESS_LEVELS.join(", ")}`);
-  const carried = agentCapabilities(agent).access;
+  if (!isBotAccess(access)) return refuse("access", `access is one of ${BOT_ACCESS_LEVELS.join(", ")}`);
+  const carried = agentCapabilities(agent).access.filter(isBotAccess);
   if (!carried.includes(access)) {
     return refuse("access", `${agent} cannot carry the access level "${access}"; it carries ${carried.join(", ")}`);
   }
@@ -550,7 +550,7 @@ export function botOptions(input: {
       const model = input.settings.agents[name]?.model;
       return {
         name,
-        access: [...carries.access],
+        access: carries.access.filter(isBotAccess),
         efforts: [...carries.efforts],
         models: model === undefined ? [] : [model],
       };

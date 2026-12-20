@@ -72,20 +72,20 @@ describe("making, changing and removing a bot over HTTP", () => {
   test("POST makes a bot, answers it, and bots.json and the lists have it", async () => {
     const a = await admin();
     const { f } = a;
-    const made = await f.api.makeBot({ name: "写作助手", agent: "fake", model: "small", access: "ask" });
+    const made = await f.api.makeBot({ name: "写作助手", agent: "fake", model: "small", access: "plan" });
     expect(made).toEqual({
       id: expect.stringMatching(/^bot-[0-9a-f]{6}$/) as unknown as string,
       name: "写作助手",
       agent: "fake",
       model: "small",
       folder: expect.stringContaining(join(a.home, "bot", "bot-")) as unknown as string,
-      access: "ask",
+      access: "plan",
       skillPaths: [],
       chat: expect.stringMatching(/^bot-bot-[0-9a-f]{6}$/) as unknown as string,
     });
     expect(await f.api.readBot(made.id)).toEqual(made);
     expect((await f.api.listBots()).bots.map((bot) => bot.id)).toContain(made.id);
-    expect(fileOf(a)).toEqual({ bots: { [made.id]: { name: "写作助手", agent: "fake", model: "small", access: "ask" } } });
+    expect(fileOf(a)).toEqual({ bots: { [made.id]: { name: "写作助手", agent: "fake", model: "small", access: "plan" } } });
     await f.stop();
   });
 
@@ -104,6 +104,8 @@ describe("making, changing and removing a bot over HTTP", () => {
     // The bot made by hand in the fixture has none of effort and shows the defaults.
     expect(await f.api.readBot("helper")).toMatchObject({ access: "edits", skillPaths: [] });
     expect((await f.api.readBot("helper")).effort).toBeUndefined();
+    f.bots.update("helper", { effort: "high" });
+    expect((await f.api.readBot("helper")).effort).toBe("high");
     await f.stop();
   });
 
@@ -240,8 +242,8 @@ describe("what a form needs", () => {
     const options = await f.api.readBotOptions();
     expect(options).toEqual({
       agents: [
-        { name: "fake", access: ["plan", "ask", "edits", "full"], efforts: [], models: ["small"] },
-        { name: "pi", access: ["plan", "ask", "edits", "full"], efforts: [], models: [] },
+        { name: "fake", access: ["plan", "edits", "full"], efforts: [], models: ["small"] },
+        { name: "pi", access: ["plan", "edits", "full"], efforts: [], models: [] },
       ],
       folder: join(a.home, "bot"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],

@@ -26,10 +26,10 @@ export interface Bot {
 }
 
 /**
- * How far a bot may act without asking: plan reads only, ask asks before every write and
- * command, edits writes in its own folder, full asks for nothing.
+ * How far a bot may act without asking: plan asks before every write and command, edits
+ * writes in its own folder, full asks for nothing.
  */
-export type BotAccess = "plan" | "ask" | "edits" | "full";
+export type BotAccess = "plan" | "edits" | "full";
 
 /** What a new bot is made from. Without access the bot gets edits. */
 export interface NewBot {

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   botOptions,
@@ -126,6 +126,8 @@ describe("the file, as before and with the new fields", () => {
     expect(await bad({ name: "x".repeat(61) })).toContain("bots.b.name");
     expect(await bad({ name: "字".repeat(60) })).toBe("read");
     expect(await bad({ access: "root" })).toContain("bots.b.access");
+    // `ask` is a chat's level, not a bot's: the file does not read, and the line names the levels that are.
+    expect(await bad({ access: "ask" })).toContain("must be one of plan, edits, full");
     w.close();
   });
 });
@@ -172,17 +174,17 @@ describe("making a bot", () => {
       agent: "claude",
       model: "opus",
       effort: "high",
-      access: "ask",
+      access: "plan",
     });
     const file = w.file();
     expect(file).toEqual({
       ...before,
       bots: {
         ...before.bots,
-        [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "ask" },
+        [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "plan" },
       },
     });
-    expect(made).toMatchObject({ folder: join(w.home, "bot", made.id), access: "ask", effort: "high" });
+    expect(made).toMatchObject({ folder: join(w.home, "bot", made.id), access: "plan", effort: "high" });
     expect(existsSync(join(w.home, "bot", made.id, "memory"))).toBe(true);
     expect(readdirSync(w.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     // What the watch reads is what the lists hold: the watch changes nothing.
@@ -200,6 +202,16 @@ describe("making a bot", () => {
     expect((made.access ?? "edits")).toBe("edits");
     expect(existsSync(join(folder, "memory"))).toBe(true);
     expect(w.file()).toEqual({ bots: { mine: { name: "Mine", agent: "claude", access: "edits", folder } } });
+    w.close();
+  });
+
+  test("the file is replaced by a rename, so a second name of the old file keeps the old text", async () => {
+    const w = await world(JSON.stringify({ bots: { a: { agent: "claude" } } }));
+    const old = readFileSync(botsSettingsPath(w.home), "utf8");
+    linkSync(botsSettingsPath(w.home), join(w.home, "second-name.json"));
+    await createBotInHome(w.ctx, { name: "B", agent: "claude" });
+    expect(readFileSync(join(w.home, "second-name.json"), "utf8")).toBe(old);
+    expect(Object.keys((w.file() as { bots: object }).bots)).toEqual(["a", "b"]);
     w.close();
   });
 
@@ -280,12 +292,24 @@ describe("refusals, each with the field it is about", () => {
     expect(await refusal(createBotInHome(w.ctx, { name: "G", agent: "grok", access: "plan" }))).toMatchObject({ field: "access" });
     expect((await createBotInHome(w.ctx, { name: "C", agent: "codex", access: "full" })).access).toBe("full");
     expect((await createBotInHome(w.ctx, { name: "G", agent: "grok", access: "full" })).access).toBe("full");
-    for (const access of ["plan", "ask", "edits", "full"] as const) {
+    for (const access of ["plan", "edits", "full"] as const) {
       expect((await createBotInHome(w.ctx, { name: `Cl ${access}`, agent: "claude", access })).access).toBe(access);
     }
     // Changing the agent under a bot asks again what it already has.
-    expect(await refusal(changeBotInHome(w.ctx, "cl-ask", { agent: "codex" }))).toMatchObject({ field: "access" });
-    expect((await changeBotInHome(w.ctx, "cl-ask", { agent: "codex", access: "full" })).agent).toBe("codex");
+    expect(await refusal(changeBotInHome(w.ctx, "cl-plan", { agent: "codex" }))).toMatchObject({ field: "access" });
+    expect((await changeBotInHome(w.ctx, "cl-plan", { agent: "codex", access: "full" })).agent).toBe("codex");
+    w.close();
+  });
+
+  test("ask is not a bot's access level: refused with the levels that are allowed", async () => {
+    const w = await world();
+    expect(await refusal(createBotInHome(w.ctx, { name: "A", agent: "claude", access: "ask" }))).toEqual({
+      field: "access",
+      message: "access is one of plan, edits, full",
+    });
+    await createBotInHome(w.ctx, { name: "B", agent: "claude" });
+    expect(await refusal(changeBotInHome(w.ctx, "b", { access: "ask" }))).toMatchObject({ field: "access" });
+    expect(botOptions({ home: w.home, agentNames: ["claude"], settings: { agents: {} }, userHome: w.userHome }).agents[0]?.access).toEqual(["plan", "edits", "full"]);
     w.close();
   });
 
@@ -456,7 +480,7 @@ describe("what a form needs", () => {
     const byName = Object.fromEntries(options.agents.map((agent) => [agent.name, agent]));
     expect(byName["claude"]).toEqual({
       name: "claude",
-      access: ["plan", "ask", "edits", "full"],
+      access: ["plan", "edits", "full"],
       efforts: ["low", "medium", "high", "xhigh", "max"],
       models: ["opus"],
     });
@@ -467,7 +491,7 @@ describe("what a form needs", () => {
       models: [],
     });
     expect(byName["grok"]).toMatchObject({ access: ["full"], efforts: ["low", "medium", "high", "xhigh"] });
-    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "ask", "edits", "full"], efforts: [], models: [] });
+    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: [], models: [] });
     expect(options.agents.map((agent) => agent.name)).toEqual(AGENTS);
     w.close();
   });

@@ -14,6 +14,7 @@ import {
 } from "../agents/index.ts";
 import {
   botAccess,
+  isBotAccess,
   botOptions,
   changeBotInHome,
   createBotInHome,
@@ -309,7 +310,7 @@ function botSettingsOf(given: Json): BotChange {
     model: nullable("model"),
     effort: nullable("effort"),
     folder: text("folder"),
-    ...(access === "plan" || access === "ask" || access === "edits" || access === "full" ? { access } : {}),
+    ...(isBotAccess(access) ? { access } : {}),
     skillPaths: paths,
   };
 }
