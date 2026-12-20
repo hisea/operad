@@ -522,6 +522,11 @@ export interface Chat {
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
+  /**
+   * The messages that wait for the reply to end, in the order they are sent. Absent from older
+   * servers; a chat of a task has none.
+   */
+  readonly waiting?: readonly Message[];
   readonly task?: TaskSummary;
   /**
    * Send as Last-Event-ID when opening the chat's events, to get only what came after this
@@ -535,8 +540,8 @@ export interface NewMessage {
   readonly text?: string;
   /**
    * The ids of files uploaded to this chat, at most 10; the message takes them. Only for a
-   * chat of a bot or a project. A message with files is not handed to a running reply: it
-   * waits for the next one.
+   * chat of a bot or a project. A message sent while a reply runs waits for it to end, with or
+   * without files.
    */
   readonly uploads?: readonly string[];
 }
@@ -561,10 +566,29 @@ export interface StopReceipt {
 export interface MessageReceipt {
   /** The chat the reply went to; for a reply to a done task, the new task's chat. */
   readonly chat: string;
-  /** True when the agent got the reply now; false when it gets it in its next round. */
+  /**
+   * True when the agent got the reply now (a reply to a task); false when it gets it in its
+   * next round.
+   */
   readonly delivered: boolean;
   readonly message?: Message;
+  readonly waiting?: Message;
   readonly task?: TaskSummary;
+}
+
+export interface WaitingChange {
+  /** The new text of the message. */
+  readonly text: string;
+}
+
+export interface WaitingReceipt {
+  readonly chat: string;
+  /**
+   * True when the message was sent; it is then a message of the chat. False when the agent
+   * could not take it now: it stays waiting.
+   */
+  readonly sent: boolean;
+  readonly message: Message;
 }
 
 /**
@@ -618,6 +642,36 @@ export interface MessageEvent {
   readonly message: Message;
 }
 
+export type WaitingEndReason = "withdrawn" | "sent";
+
+/**
+ * A message of the person was stored to wait for the reply to end. Only with
+ * include=waiting.
+ */
+export interface WaitingEvent {
+  readonly type: "waiting";
+  readonly message: Message;
+}
+
+/** A waiting message got a new text. Only with include=waiting. */
+export interface WaitingEditEvent {
+  readonly type: "waiting-edit";
+  /** The id of the message. */
+  readonly message: string;
+  readonly text: string;
+}
+
+/**
+ * A message no longer waits: it was withdrawn, or it was sent, in which case a message event
+ * with the same id comes too. Only with include=waiting.
+ */
+export interface WaitingEndEvent {
+  readonly type: "waiting-end";
+  /** The id of the message. */
+  readonly message: string;
+  readonly reason: WaitingEndReason;
+}
+
 /** The agent asks the person a question. */
 export interface QuestionEvent {
   readonly type: "question";
@@ -664,11 +718,11 @@ export interface ItemEvent {
 }
 
 /**
- * One event of a chat's stream, by type: message, question, question-end, task, item (a step
- * of the agent's running reply; see ItemEvent), and output (the agent's reply while it is
- * written; see OutputEvent).
+ * One event of a chat's stream, by type: message, question, question-end, waiting,
+ * waiting-edit, waiting-end, task, item (a step of the agent's running reply; see
+ * ItemEvent), and output (the agent's reply while it is written; see OutputEvent).
  */
-export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | TaskEvent | ItemEvent | OutputEvent;
+export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | WaitingEvent | WaitingEditEvent | WaitingEndEvent | TaskEvent | ItemEvent | OutputEvent;
 
 /**
  * A task's list row changed (opened, state, step, reason, title or queue): read the lists
@@ -913,13 +967,22 @@ export interface OperadClient {
    */
   changeEvents(lastEventId?: string, signal?: AbortSignal): Promise<Response>;
   /**
+   * Change the text of a message that waits for the reply to end. Refused with 404 when the
+   * chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
+   * this moment: a message is never both withdrawn and sent. A message of files only may not
+   * be left without text.
+   */
+  changeWaiting(chat: string, message: string, body: WaitingChange, signal?: AbortSignal): Promise<Message>;
+  /**
    * The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
    * stored event has an id; output and item events have none. Send the last id as
    * Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
    * first event. Output and item events carry the agent's reply as it comes and are sent again
-   * from the start of the reply on each connect.
+   * from the start of the reply on each connect. Events of waiting messages (waiting,
+   * waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does
+   * not ask sees a waiting message once, as a message, when it is sent.
    */
-  chatEvents(chat: string, lastEventId?: string, signal?: AbortSignal): Promise<Response>;
+  chatEvents(chat: string, lastEventId?: string, query?: { readonly include?: "waiting" }, signal?: AbortSignal): Promise<Response>;
   /** Close: stop the task without finishing it. */
   closeTask(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
@@ -1045,9 +1108,19 @@ export interface OperadClient {
   runChecksAgain(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
-   * new task that follows it.
+   * new task that follows it. In a chat of a bot or a project, a message sent while a reply
+   * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
+   * reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next
+   * message the person sends, or by sendWaiting.
    */
   sendMessage(chat: string, body: NewMessage, signal?: AbortSignal): Promise<MessageReceipt>;
+  /**
+   * Send a waiting message now: the running reply takes it as a message sent during a reply is
+   * taken. Where the agent cannot take it, the message stays waiting and the answer says sent
+   * false. With no reply running it is sent as a turn of its own. The refusals are those of
+   * changeWaiting.
+   */
+  sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
   /**
    * Start a command, or the person's login shell when the command is empty or absent, on a new
    * terminal in a project's folder, or in the person's home without a project. At most 8
@@ -1058,9 +1131,10 @@ export interface OperadClient {
    */
   startTerminal(body: StartTerminal, signal?: AbortSignal): Promise<Terminal>;
   /**
-   * End the reply that runs in a chat of a bot or a project. What it wrote so far stays.
-   * Nothing running is no error: the answer says stopped false. The next message starts a
-   * reply as usual. A task's chat refuses it with 409: a task is ended by closing it.
+   * End the reply that runs in a chat of a bot or a project. What it wrote so far stays, and
+   * so do the messages waiting for it to end. Nothing running is no error: the answer says
+   * stopped false. The next message starts a reply as usual. A task's chat refuses it with
+   * 409: a task is ended by closing it.
    */
   stopChat(chat: string, signal?: AbortSignal): Promise<StopReceipt>;
   /**
@@ -1087,6 +1161,11 @@ export interface OperadClient {
    * body is read.
    */
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
+  /**
+   * Withdraw a message that waits for the reply to end, and delete its files as an upload no
+   * message takes is deleted. The refusals are those of changeWaiting.
+   */
+  withdrawWaiting(chat: string, message: string, signal?: AbortSignal): Promise<Message>;
   /**
    * Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.
    * A change that came through the tailnet is refused.
@@ -1145,8 +1224,10 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Bot>(send("PATCH", `/v1/bots/${segment(bot)}`, body, {}, signal)),
     changeEvents: (lastEventId, signal) =>
       send("GET", "/v1/events", undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
-    chatEvents: (chat, lastEventId, signal) =>
-      send("GET", `/v1/chats/${segment(chat)}/events`, undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
+    changeWaiting: (chat, message, body, signal) =>
+      json<Message>(send("PATCH", `/v1/chats/${segment(chat)}/waiting/${segment(message)}`, body, {}, signal)),
+    chatEvents: (chat, lastEventId, query, signal) =>
+      send("GET", `/v1/chats/${segment(chat)}/events` + search(query), undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     closeTask: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/close`, undefined, {}, signal)),
     closeTerminal: (terminal, signal) =>
@@ -1215,6 +1296,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
+    sendWaiting: (chat, message, signal) =>
+      json<WaitingReceipt>(send("POST", `/v1/chats/${segment(chat)}/waiting/${segment(message)}/send`, undefined, {}, signal)),
     startTerminal: (body, signal) =>
       json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
     stopChat: (chat, signal) =>
@@ -1225,6 +1308,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
     uploadFile: (chat, bytes, query, signal) =>
       json<Upload>(send("POST", `/v1/chats/${segment(chat)}/uploads` + search(query), undefined, {}, signal, bytes)),
+    withdrawWaiting: (chat, message, signal) =>
+      json<Message>(send("DELETE", `/v1/chats/${segment(chat)}/waiting/${segment(message)}`, undefined, {}, signal)),
     writeTailnetSettings: (body, signal) =>
       json<TailnetStatus>(send("PUT", "/v1/settings/tailnet", body, {}, signal)),
   };

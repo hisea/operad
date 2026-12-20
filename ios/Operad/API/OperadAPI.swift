@@ -877,12 +877,15 @@ public struct Chat: Codable, Sendable, Equatable {
     public var messages: [Message]
     public var questions: [Question]
     public var answered: [AnsweredQuestion]
+    /// The messages that wait for the reply to end, in the order they are sent. Absent from older
+    /// servers; a chat of a task has none.
+    public var waiting: [Message]?
     public var task: TaskSummary?
     /// Send as Last-Event-ID when opening the chat's events, to get only what came after this
     /// read.
     public var lastEventId: String
 
-    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], task: TaskSummary? = nil, lastEventId: String) {
+    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
         self.id = id
         self.kind = kind
         self.owner = owner
@@ -892,6 +895,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.messages = messages
         self.questions = questions
         self.answered = answered
+        self.waiting = waiting
         self.task = task
         self.lastEventId = lastEventId
     }
@@ -901,8 +905,8 @@ public struct NewMessage: Codable, Sendable, Equatable {
     /// Required except in a message of a bot or a project that carries files.
     public var text: String?
     /// The ids of files uploaded to this chat, at most 10; the message takes them. Only for a
-    /// chat of a bot or a project. A message with files is not handed to a running reply: it
-    /// waits for the next one.
+    /// chat of a bot or a project. A message sent while a reply runs waits for it to end, with or
+    /// without files.
     public var uploads: [String]?
 
     public init(text: String? = nil, uploads: [String]? = nil) {
@@ -944,16 +948,42 @@ public struct StopReceipt: Codable, Sendable, Equatable {
 public struct MessageReceipt: Codable, Sendable, Equatable {
     /// The chat the reply went to; for a reply to a done task, the new task's chat.
     public var chat: String
-    /// True when the agent got the reply now; false when it gets it in its next round.
+    /// True when the agent got the reply now (a reply to a task); false when it gets it in its
+    /// next round.
     public var delivered: Bool
     public var message: Message?
+    public var waiting: Message?
     public var task: TaskSummary?
 
-    public init(chat: String, delivered: Bool, message: Message? = nil, task: TaskSummary? = nil) {
+    public init(chat: String, delivered: Bool, message: Message? = nil, waiting: Message? = nil, task: TaskSummary? = nil) {
         self.chat = chat
         self.delivered = delivered
         self.message = message
+        self.waiting = waiting
         self.task = task
+    }
+}
+
+public struct WaitingChange: Codable, Sendable, Equatable {
+    /// The new text of the message.
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
+public struct WaitingReceipt: Codable, Sendable, Equatable {
+    public var chat: String
+    /// True when the message was sent; it is then a message of the chat. False when the agent
+    /// could not take it now: it stays waiting.
+    public var sent: Bool
+    public var message: Message
+
+    public init(chat: String, sent: Bool, message: Message) {
+        self.chat = chat
+        self.sent = sent
+        self.message = message
     }
 }
 
@@ -1076,6 +1106,52 @@ public struct MessageEvent: Codable, Sendable, Equatable {
     }
 }
 
+public enum WaitingEndReason: String, Codable, Sendable, Equatable, CaseIterable {
+    case withdrawn
+    case sent
+}
+
+/// A message of the person was stored to wait for the reply to end. Only with
+/// include=waiting.
+public struct WaitingEvent: Codable, Sendable, Equatable {
+    public var type: String
+    public var message: Message
+
+    public init(type: String = "waiting", message: Message) {
+        self.type = type
+        self.message = message
+    }
+}
+
+/// A waiting message got a new text. Only with include=waiting.
+public struct WaitingEditEvent: Codable, Sendable, Equatable {
+    public var type: String
+    /// The id of the message.
+    public var message: String
+    public var text: String
+
+    public init(type: String = "waiting-edit", message: String, text: String) {
+        self.type = type
+        self.message = message
+        self.text = text
+    }
+}
+
+/// A message no longer waits: it was withdrawn, or it was sent, in which case a message event
+/// with the same id comes too. Only with include=waiting.
+public struct WaitingEndEvent: Codable, Sendable, Equatable {
+    public var type: String
+    /// The id of the message.
+    public var message: String
+    public var reason: WaitingEndReason
+
+    public init(type: String = "waiting-end", message: String, reason: WaitingEndReason) {
+        self.type = type
+        self.message = message
+        self.reason = reason
+    }
+}
+
 /// The agent asks the person a question.
 public struct QuestionEvent: Codable, Sendable, Equatable {
     public var type: String
@@ -1146,13 +1222,16 @@ public struct ItemEvent: Codable, Sendable, Equatable {
     }
 }
 
-/// One event of a chat's stream, by type: message, question, question-end, task, item (a step
-/// of the agent's running reply; see ItemEvent), and output (the agent's reply while it is
-/// written; see OutputEvent).
+/// One event of a chat's stream, by type: message, question, question-end, waiting,
+/// waiting-edit, waiting-end, task, item (a step of the agent's running reply; see
+/// ItemEvent), and output (the agent's reply while it is written; see OutputEvent).
 public enum ChatEvent: Codable, Sendable, Equatable {
     case message(MessageEvent)
     case question(QuestionEvent)
     case questionEnd(QuestionEndEvent)
+    case waiting(WaitingEvent)
+    case waitingEdit(WaitingEditEvent)
+    case waitingEnd(WaitingEndEvent)
     case task(TaskEvent)
     case item(ItemEvent)
     case output(OutputEvent)
@@ -1168,6 +1247,9 @@ public enum ChatEvent: Codable, Sendable, Equatable {
         case "message": self = .message(try MessageEvent(from: decoder))
         case "question": self = .question(try QuestionEvent(from: decoder))
         case "question-end": self = .questionEnd(try QuestionEndEvent(from: decoder))
+        case "waiting": self = .waiting(try WaitingEvent(from: decoder))
+        case "waiting-edit": self = .waitingEdit(try WaitingEditEvent(from: decoder))
+        case "waiting-end": self = .waitingEnd(try WaitingEndEvent(from: decoder))
         case "task": self = .task(try TaskEvent(from: decoder))
         case "item": self = .item(try ItemEvent(from: decoder))
         case "output": self = .output(try OutputEvent(from: decoder))
@@ -1181,6 +1263,9 @@ public enum ChatEvent: Codable, Sendable, Equatable {
         case .message(let value): try value.encode(to: encoder)
         case .question(let value): try value.encode(to: encoder)
         case .questionEnd(let value): try value.encode(to: encoder)
+        case .waiting(let value): try value.encode(to: encoder)
+        case .waitingEdit(let value): try value.encode(to: encoder)
+        case .waitingEnd(let value): try value.encode(to: encoder)
         case .task(let value): try value.encode(to: encoder)
         case .item(let value): try value.encode(to: encoder)
         case .output(let value): try value.encode(to: encoder)
@@ -1600,13 +1685,23 @@ public struct OperadAPI: Sendable {
         return request
     }
 
+    /// Change the text of a message that waits for the reply to end. Refused with 404 when the
+    /// chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
+    /// this moment: a message is never both withdrawn and sent. A message of files only may not
+    /// be left without text.
+    public func changeWaiting(chat: String, message: String, body: WaitingChange) async throws -> Message {
+        try await send("PATCH", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))", query: [], body: body)
+    }
+
     /// The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
     /// stored event has an id; output and item events have none. Send the last id as
     /// Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
     /// first event. Output and item events carry the agent's reply as it comes and are sent again
-    /// from the start of the reply on each connect.
-    public func chatEventsRequest(chat: String, lastEventId: String? = nil) -> URLRequest {
-        var request = makeRequest("GET", path: "/v1/chats/\(Self.segment(chat))/events", query: [])
+    /// from the start of the reply on each connect. Events of waiting messages (waiting,
+    /// waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does
+    /// not ask sees a waiting message once, as a message, when it is sent.
+    public func chatEventsRequest(chat: String, lastEventId: String? = nil, include: String? = nil) -> URLRequest {
+        var request = makeRequest("GET", path: "/v1/chats/\(Self.segment(chat))/events", query: Self.query([("include", include)]))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = .infinity
         if let lastEventId { request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID") }
@@ -1803,9 +1898,20 @@ public struct OperadAPI: Sendable {
     }
 
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
-    /// new task that follows it.
+    /// new task that follows it. In a chat of a bot or a project, a message sent while a reply
+    /// runs waits: the answer carries it as `waiting`, and it is sent with the others when the
+    /// reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next
+    /// message the person sends, or by sendWaiting.
     public func sendMessage(chat: String, body: NewMessage) async throws -> MessageReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/messages", query: [], body: body)
+    }
+
+    /// Send a waiting message now: the running reply takes it as a message sent during a reply is
+    /// taken. Where the agent cannot take it, the message stays waiting and the answer says sent
+    /// false. With no reply running it is sent as a turn of its own. The refusals are those of
+    /// changeWaiting.
+    public func sendWaiting(chat: String, message: String) async throws -> WaitingReceipt {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
     }
 
     /// Start a command, or the person's login shell when the command is empty or absent, on a new
@@ -1818,9 +1924,10 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/terminals", query: [], body: body)
     }
 
-    /// End the reply that runs in a chat of a bot or a project. What it wrote so far stays.
-    /// Nothing running is no error: the answer says stopped false. The next message starts a
-    /// reply as usual. A task's chat refuses it with 409: a task is ended by closing it.
+    /// End the reply that runs in a chat of a bot or a project. What it wrote so far stays, and
+    /// so do the messages waiting for it to end. Nothing running is no error: the answer says
+    /// stopped false. The next message starts a reply as usual. A task's chat refuses it with
+    /// 409: a task is ended by closing it.
     public func stopChat(chat: String) async throws -> StopReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/stop", query: [], body: Optional<NoBody>.none)
     }
@@ -1855,6 +1962,12 @@ public struct OperadAPI: Sendable {
         var request = makeRequest("POST", path: "/v1/chats/\(Self.segment(chat))/uploads", query: Self.query([("name", name)]))
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         return request
+    }
+
+    /// Withdraw a message that waits for the reply to end, and delete its files as an upload no
+    /// message takes is deleted. The refusals are those of changeWaiting.
+    public func withdrawWaiting(chat: String, message: String) async throws -> Message {
+        try await send("DELETE", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))", query: [], body: Optional<NoBody>.none)
     }
 
     /// Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.
