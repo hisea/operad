@@ -29,6 +29,7 @@
         }
       ]
     },
+    "picker": true,
     "statusBar": true,
     "clipboard": true,
     "openUrl": {

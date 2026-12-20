@@ -3,7 +3,7 @@ import { Text, token, View, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem, Submenu } from "nsh/base";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, reasonFor, valueText, type Command, type MenuList } from "../src/logic/botmenu";
-import { contextRing } from "../src/logic/context";
+import { contextColumns, contextRing } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
@@ -44,7 +44,7 @@ export function ModelMenu(props: {
         <BaseButton
           testID="model-menu"
           accessibilityLabel={WORDS.joined([WORDS.model, name()])}
-          class="h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+          class={`h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now ${open() === undefined ? "" : "bg-fill"}`}
         >
           <Text testID="model-name" class="text-(length:--fs-ui-13) font-medium text-mid">
             {name()}
@@ -91,13 +91,21 @@ export function ModelMenu(props: {
           ))}
         </Submenu>
       ))}
-      {contextRing(props.context) === undefined ? null : (
-        <View class="mt-[calc(var(--u)*4)] border-t border-edge px-[calc(var(--u)*10)] pt-[calc(var(--u)*9)] pb-[calc(var(--u)*5)]">
-          <Text testID="menu-context" class="text-xs text-weak tabular-nums">
-            {contextRing(props.context)?.label ?? ""}
-          </Text>
-        </View>
-      )}
+      {(() => {
+        const ring = contextRing(props.context);
+        if (ring === undefined) return null;
+        const columns = contextColumns(ring);
+        return (
+          <View testID="menu-context" accessibilityLabel={ring.label} class="mt-[calc(var(--u)*4)] flex-row items-center gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-[calc(var(--u)*9)] pb-[calc(var(--u)*5)]">
+            <Text testID="menu-context-name" class="min-w-0 flex-1 text-xs text-weak">
+              {columns.name}
+            </Text>
+            <Text testID="menu-context-value" class="text-xs text-weak tabular-nums">
+              {columns.value}
+            </Text>
+          </View>
+        );
+      })()}
     </Menu>
   );
 }

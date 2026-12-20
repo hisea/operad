@@ -34,6 +34,10 @@ describe("a scanned pairing link", () => {
     expect(refusal("operad://pair?url=a.example&token=t")).toBe("badAddress");
     expect(refusal("operad://pair?url=http%3A%2F%2F&token=t")).toBe("badAddress");
     expect(refusal("operad://pair?url=http%3A%2F%2Fuser%3Apw%40host&token=t")).toBe("badAddress");
+    expect(refusal("operad://pair?url=http%3A%2F%2F%25&token=t")).toBe("badAddress");
+    expect(refusal("operad://pair?url=http%3A%2F%2Fhost%3Abadport&token=t")).toBe("badAddress");
+    expect(refusal("operad://pair?url=http%3A%2F%2Fhost%3A99999&token=t")).toBe("badAddress");
+    expect(refusal("operad://pair?url=http%3A%2F%2Fa&token=t")).toBe("ok");
     expect(refusal("operad://pair?url=http%3A%2F%2Fa")).toBe("noToken");
     expect(refusal("operad://pair?url=http%3A%2F%2Fa&token=")).toBe("noToken");
     expect(refusal("operad://pair?url=http%3A%2F%2Fa&token=%20")).toBe("noToken");

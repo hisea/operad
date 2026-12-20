@@ -146,6 +146,8 @@ describe("a new session on the next message", () => {
     const chat = await f.api.readChat("bot-helper");
     expect(chat.newSession).toBeUndefined();
     expect(chat.messages.filter((message) => message.from === "person").map((message) => message.text)).toEqual(["one", "two"]);
+    // The message that started the session says so, as stored, and no other does: a client draws the line from it.
+    expect(chat.messages.filter((message) => message.newSession === true).map((message) => message.text)).toEqual(["two"]);
     // The turn after it resumes the new session as usual.
     await turn(f, "three", 3);
     expect(f.adapter.resumes).toHaveLength(1);

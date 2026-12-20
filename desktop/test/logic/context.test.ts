@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyEvent, chatView } from "../../src/logic/chatstate";
-import { contextRing, contextRingSource, contextRingSvg, NEARLY_USED_UP_PERCENT, ringTokens } from "../../src/logic/context";
-import { WORDS } from "../../src/logic/words";
+import { contextColumns, contextRing, contextRingSource, contextRingSvg, NEARLY_USED_UP_PERCENT, ringTokens } from "../../src/logic/context";
+import { setWordsLanguage, WORDS } from "../../src/logic/words";
 import { chat, message } from "../fake";
 
 describe("the context ring", () => {
@@ -70,5 +70,18 @@ describe("the context of an open chat", () => {
     view = applyEvent(view, { id: "8", data: { type: "message", message: message({ id: "m4" }) } });
     expect(view.context).toBeUndefined();
     expect(chatView(chat()).context).toBeUndefined();
+  });
+});
+
+describe("the menu's context line as two columns", () => {
+  test("the label's word gives both, in English and in Chinese", () => {
+    const ring = contextRing({ used: 38_000, window: 100_000 });
+    if (ring === undefined) throw new Error("no ring");
+    expect(contextColumns(ring)).toEqual({ name: "Context used", value: "38%" });
+    setWordsLanguage("zh-Hans");
+    const zh = contextRing({ used: 38_000, window: 100_000 });
+    if (zh === undefined) throw new Error("no ring");
+    expect(contextColumns(zh)).toEqual({ name: "已用上下文", value: "38%" });
+    setWordsLanguage("en");
   });
 });

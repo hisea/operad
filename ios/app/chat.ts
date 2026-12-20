@@ -2,14 +2,16 @@
 // from its stream (desktop/src/logic/chatstate.ts, as it is), the task's
 // detail, and what the person sends and answers. Every read that ends after
 // the page was left is dropped.
-import { signal } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
+import { outgoing, replyRuns, type Chip } from "../../desktop/src/logic/botfield";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
-import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
+import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
 import { perFrame, type PerFrame, type Schedule } from "../../desktop/src/logic/frames";
 import { messageOf } from "../../desktop/src/logic/host";
 import { answerFor, waitingForTask } from "../../desktop/src/logic/tasks";
 import { WORDS } from "../../desktop/src/logic/words";
+import { sentFiles } from "./files";
 
 export type DetailLoad =
   | { readonly state: "loading" }
@@ -56,6 +58,16 @@ export class ChatSession {
   /** A line after a send or a call that changed what the task does. */
   readonly status = signal<string | undefined>(undefined);
 
+  /** The Stop of the reply is asked for and not yet answered. */
+  readonly stopping = signal(false);
+  /** The message a stop ended the reply to: its reply is over, and Stop is a send button again. */
+  readonly stoppedAt = signal<string | undefined>(undefined);
+  /** Whether a reply runs now in a bot's chat. */
+  readonly running = computed((): boolean => {
+    const now = this.view();
+    return now !== undefined && now.kind === "bot" && replyRuns(now, this.stoppedAt());
+  });
+
   private readonly stop = new AbortController();
   private readonly events: PerFrame<StreamEvent<ChatEvent>>;
 
@@ -97,6 +109,8 @@ export class ChatSession {
           client: this.client,
           chat: this.chat,
           from: read.lastEventId,
+          // A server that tells of waiting messages sends their events to a client that asks.
+          ...(read.waiting === undefined ? {} : { include: "waiting" as const }),
           signal: stop,
           onEvent: (event) => {
             this.events.push(event);
@@ -165,6 +179,90 @@ export class ChatSession {
       return { kind: "refused" };
     } finally {
       this.sending.set(false);
+    }
+  }
+
+  /** Sends a bot's message: its text and the files kept. What was sent leaves the field; a refusal leaves the text and the files in it. */
+  async sendBot(text: string, composing: boolean, chips: readonly Chip[]): Promise<Sent> {
+    const out = outgoing(text, composing, chips);
+    if (out === undefined || this.sending()) return { kind: "dropped" };
+    this.sending.set(true);
+    this.refusal.set(undefined);
+    try {
+      const receipt = await this.client.sendMessage(this.chat, {
+        ...(out.text === undefined ? {} : { text: out.text }),
+        ...(out.uploads.length === 0 ? {} : { uploads: out.uploads }),
+      });
+      // What was sent leaves the field whether the page is still open or not.
+      sentFiles(this.chat, out.uploads);
+      if (this.aborted) return { kind: "dropped" };
+      if (receipt.chat !== this.chat) return { kind: "moved", receipt };
+      const sent = receipt.message;
+      if (sent !== undefined) this.change((now) => withSent(now, sent));
+      // A message sent while a reply runs waits: it is shown above the field.
+      const waits = receipt.waiting;
+      if (waits !== undefined) this.change((now) => withWaiting(now, waits));
+      return { kind: "sent" };
+    } catch (error) {
+      if (this.aborted) return { kind: "dropped" };
+      this.refusal.set(messageOf(error));
+      return { kind: "refused" };
+    } finally {
+      this.sending.set(false);
+    }
+  }
+
+  /** Stops the reply that runs: one ask at a time, and once it is answered the reply is over. */
+  async stopReply(): Promise<void> {
+    if (this.stopping()) return;
+    this.stopping.set(true);
+    this.refusal.set(undefined);
+    try {
+      await this.client.stopChat(this.chat, this.stop.signal);
+      const last = untracked(this.view)?.messages.at(-1);
+      if (last !== undefined) this.stoppedAt.set(last.id);
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
+    } finally {
+      this.stopping.set(false);
+    }
+  }
+
+  /** What a waiting message's buttons ask; each says whether it was done, and a refusal is the server's line under the field. */
+  async editWaiting(id: string, text: string): Promise<boolean> {
+    this.refusal.set(undefined);
+    try {
+      const changed = await this.client.changeWaiting(this.chat, id, { text }, this.stop.signal);
+      if (!this.aborted) this.change((now) => (now.waiting === undefined ? now : { ...now, waiting: now.waiting.map((one) => (one.id === id ? changed : one)) }));
+      return true;
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
+      return false;
+    }
+  }
+
+  async withdrawWaiting(id: string): Promise<boolean> {
+    this.refusal.set(undefined);
+    try {
+      await this.client.withdrawWaiting(this.chat, id, this.stop.signal);
+      if (!this.aborted) this.change((now) => withoutWaiting(now, id));
+      return true;
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
+      return false;
+    }
+  }
+
+  async sendWaiting(id: string): Promise<boolean> {
+    this.refusal.set(undefined);
+    try {
+      const receipt = await this.client.sendWaiting(this.chat, id, this.stop.signal);
+      // Sent, it is one of the chat's messages; if the agent could not take it now, it stays waiting.
+      if (receipt.sent && !this.aborted) this.change((now) => withSent(now, receipt.message));
+      return receipt.sent;
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
+      return false;
     }
   }
 

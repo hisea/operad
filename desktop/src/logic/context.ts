@@ -44,6 +44,13 @@ export function contextRing(context: Context | undefined): ContextRing | undefin
   };
 }
 
+/** The ring's label as two columns, as the menu on the model's name draws it (board Composer, state 5): `Context used` and `38%`. Both come from the word of the label. */
+export function contextColumns(ring: Pick<ContextRing, "percent" | "label">): { readonly name: string; readonly value: string } {
+  const value = `${ring.percent}%`;
+  const name = ring.label.endsWith(value) ? ring.label.slice(0, -value.length).replace(/\s*[:：]\s*$/, "") : ring.label;
+  return { name, value };
+}
+
 /** The theme tokens the ring is drawn in: the track `faint`, the used share `weak`, or `warn` when nearly used up. */
 export function ringTokens(ring: Pick<ContextRing, "nearlyUsedUp">): { readonly track: "faint"; readonly arc: "weak" | "warn" } {
   return { track: "faint", arc: ring.nearlyUsedUp ? "warn" : "weak" };

@@ -63,6 +63,11 @@ function answerText(answered: AnsweredQuestion): string | undefined {
   return parts.length === 0 ? undefined : WORDS.joined(parts);
 }
 
+/** Where the stored messages say a new session began: after the message before each that started one ("" for the first). */
+export function beginsOf(messages: readonly Message[]): readonly string[] {
+  return messages.flatMap((message, index) => (message.newSession === true ? [messages[index - 1]?.id ?? ""] : []));
+}
+
 export function chatView(chat: Chat): ChatView {
   return {
     id: chat.id,
@@ -75,7 +80,7 @@ export function chatView(chat: Chat): ChatView {
     ...(chat.waiting === undefined ? {} : { waiting: chat.waiting }),
     ...(chat.settings === undefined ? {} : { settings: chat.settings }),
     ...(chat.newSession === true ? { fresh: true } : {}),
-    begins: [],
+    begins: beginsOf(chat.messages),
     questions: chat.questions,
     ended: chat.answered.map((answered) => {
       const answer = answerText(answered);
@@ -138,7 +143,9 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
 /** A message that waits, once, at the end of those that wait. An older server tells nothing of waiting messages: then none is kept. */
 export function withWaiting(view: ChatView, message: Message): ChatView {
   if (view.waiting === undefined || view.waiting.some((one) => one.id === message.id)) return view;
-  return { ...view, waiting: [...view.waiting, message] };
+  // A message that took the request for a new session ends the wait for one: the line comes when it is sent, and not at all when it is withdrawn.
+  const { fresh: _taken, ...rest } = view;
+  return { ...(message.newSession === true ? rest : view), waiting: [...view.waiting, message] };
 }
 
 /** A message no longer waits: it was withdrawn or sent. */
@@ -153,7 +160,8 @@ export function withoutWaiting(view: ChatView, id: string): ChatView {
  */
 export function withMessage(view: ChatView, message: Message): ChatView {
   if (view.messages.some((one) => one.id === message.id)) return view;
-  const began = view.fresh === true && message.from === "person";
+  // The message says it began a session when the server stored that; from an older server, the first person's message after the request does.
+  const began = message.newSession === true || (view.fresh === true && message.from === "person");
   const { fresh: _taken, ...rest } = view;
   return {
     ...withoutWaiting(began ? rest : view, message.id),
