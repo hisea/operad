@@ -71,7 +71,7 @@ describe("a bot on the store", () => {
     expect(bot).toMatchObject({
       id: "reader",
       name: "reader",
-      folder: join(home, "bot", "reader"),
+      folder: join(home, "bots", "reader"),
       agent: "pi",
       model: "m1",
       createdAt: 1000,

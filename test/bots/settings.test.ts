@@ -59,7 +59,7 @@ describe("reading the home's bots settings", () => {
       {
         id: "helper",
         name: "helper",
-        folder: join(home, "bot", "helper"),
+        folder: join(home, "bots", "helper"),
         agent: "fake",
         model: "small",
         effort: "high",

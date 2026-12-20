@@ -9,6 +9,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
+import { botsFolder, oldBotsFolder } from "../bots.ts";
 
 /** The directory a bot's memory lives in, under its working directory. */
 export function botMemoryDirectory(cwd: string): string {
@@ -33,30 +34,52 @@ function insideFolder(folder: string, path: string): boolean {
 }
 
 /**
- * Every existing bot memory directory: the old `home/bot/<name>/memory`
- * layout and each bot folder given by the caller.
+ * The folders that hold bots: `home/bots` and the `home/bot` of the earlier
+ * operad, which stays on disks and is still read.
+ */
+function botRoots(home: string): readonly string[] {
+  return [botsFolder(home), oldBotsFolder(home)];
+}
+
+/** One key for a folder, so two names for one folder count once. */
+function folderKey(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * Every existing bot memory directory: `home/bots/<name>/memory`, the old
+ * `home/bot/<name>/memory` layout and each bot folder given by the caller.
  */
 export function botMemoryDirectories(
   home: string,
   botFolders: readonly string[] = [],
 ): readonly string[] {
-  const found = new Set<string>();
-  const root = join(home, "bot");
-  if (directoryExists(root)) {
+  const found = new Map<string, string>();
+  const add = (path: string): void => {
+    const key = folderKey(path);
+    if (!found.has(key)) found.set(key, resolve(path));
+  };
+  for (const root of botRoots(home)) {
+    if (!directoryExists(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const memory = join(root, entry.name, "memory");
-      if (directoryExists(memory) && insideFolder(join(root, entry.name), memory)) found.add(resolve(memory));
+      if (directoryExists(memory) && insideFolder(join(root, entry.name), memory)) add(memory);
     }
+    // Only in the old root is `<root>/memory` a memory folder; under `bots` it is the bot named "memory".
+    const oldDefault = join(root, "memory");
+    if (root === oldBotsFolder(home) && directoryExists(oldDefault)) add(oldDefault);
   }
-  const oldDefault = join(root, "memory");
-  if (directoryExists(oldDefault)) found.add(resolve(oldDefault));
   for (const folder of botFolders) {
     const memory = botMemoryDirectory(folder);
     // A memory folder that is a link leading out of the bot folder is not the bot's own.
-    if (directoryExists(memory) && insideFolder(folder, memory)) found.add(resolve(memory));
+    if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
   }
-  return [...found].sort();
+  return [...found.values()].sort();
 }
 
 /** The working directories of the bots a caller knows. */
@@ -64,16 +87,20 @@ export function botWorkingDirectories(
   home: string,
   botFolders: readonly string[] = [],
 ): readonly string[] {
-  const root = join(home, "bot");
-  const found = new Set<string>();
-  if (directoryExists(root)) {
+  const found = new Map<string, string>();
+  const add = (path: string): void => {
+    const key = folderKey(path);
+    if (!found.has(key)) found.set(key, resolve(path));
+  };
+  for (const root of botRoots(home)) {
+    if (!directoryExists(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      found.add(resolve(join(root, entry.name)));
+      add(join(root, entry.name));
     }
   }
-  for (const folder of botFolders) found.add(resolve(folder));
-  return [...found].sort();
+  for (const folder of botFolders) add(folder);
+  return [...found.values()].sort();
 }
 
 /** Every Markdown file under a directory, hidden directories left out. */

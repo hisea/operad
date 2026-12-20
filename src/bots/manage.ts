@@ -15,7 +15,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
-import { BOT_ACCESS_LEVELS, botFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, botFolder, botsFolder, listedBotFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
 import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
@@ -139,8 +139,12 @@ async function writeFileState(home: string, state: FileState, entries: Record<st
 }
 
 /** The entry a bot has in the file, in the file's canonical names. */
-function entryOf(bot: Bot, home: string): Record<string, unknown> {
-  const folder = resolve(bot.folder) === resolve(botFolder(home, bot.id)) ? undefined : bot.folder;
+export function entryOf(bot: Bot, home: string): Record<string, unknown> {
+  // Left out only when reading it back gives the same place: an old folder that exists would win over an absent new default.
+  const unnamed =
+    resolve(bot.folder) === resolve(botFolder(home, bot.id)) &&
+    resolve(listedBotFolder(home, bot.id)) === resolve(bot.folder);
+  const folder = unnamed ? undefined : bot.folder;
   return {
     name: bot.name,
     agent: bot.agent,
@@ -667,7 +671,7 @@ export function botOptions(input: {
       const choices = agentChoices(name, input.settings, undefined, input.models);
       return { name, ...choices, skills: agentCapabilities(name).skills };
     }),
-    folder: join(input.home, "bot"),
+    folder: botsFolder(input.home),
     skills: listSkills(join(input.userHome ?? homedir(), SKILLS_FOLDER)),
   };
 }
