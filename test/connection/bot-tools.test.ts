@@ -19,14 +19,18 @@ import { fixture, listen, ok, post, refused, type Fixture } from "./support.ts";
 afterAll(cleanupTempRoots);
 
 const BOT_TOOLS = [
+  "change_schedule",
   "close_task",
   "list_inbox",
   "list_projects",
+  "list_scheduled",
   "list_tasks",
   "open_task",
+  "pause_scheduled",
   "read_task",
   "rename_task",
   "reply_to_task",
+  "resume_scheduled",
 ];
 
 /** Waits, on the store's own facts, until a chat has this many messages. */
@@ -59,7 +63,7 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
 }
 
 describe("the tools of a bot's session", () => {
-  test("are exactly the eight that read and open tasks, talk to them and close them", async () => {
+  test("are exactly the twelve that read and open tasks, talk to them, close them and keep their schedules", async () => {
     const f = await fixture();
     expect(await toolNames(f, botToken(f))).toEqual(BOT_TOOLS);
     await f.stop();

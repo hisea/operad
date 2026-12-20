@@ -2,6 +2,7 @@
 
 import { isRecord } from "../platform/support.ts";
 import type { ChainLink } from "./chain.ts";
+import { assertCalendarRule, nextCalendarTime } from "./schedule.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
 import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
 
@@ -112,7 +113,11 @@ export function assertStart(value: unknown): asserts value is TaskStart {
     }
     return;
   }
-  throw new TaskRuleError('start.kind must be "at" or "repeat"');
+  if (value.kind === "calendar") {
+    assertCalendarRule(value);
+    return;
+  }
+  throw new TaskRuleError('start.kind must be "at", "repeat" or "calendar"');
 }
 
 export function assertStartOrNull(value: unknown): asserts value is TaskStart | null {
@@ -175,6 +180,7 @@ export function startDueAt(task: Pick<Task, "rules" | "createdAt">): number | un
   const start = task.rules.start;
   if (start === undefined) return undefined;
   if (start.kind === "at") return start.at;
+  if (start.kind === "calendar") return nextCalendarTime(start, task.createdAt);
   return start.from ?? task.createdAt;
 }
 
@@ -190,7 +196,8 @@ export function nextRepeatTime(
   after: number,
 ): number | undefined {
   const start = task.rules.start;
-  if (start === undefined || start.kind !== "repeat") return undefined;
+  if (start === undefined || start.kind === "at") return undefined;
+  if (start.kind === "calendar") return nextCalendarTime(start, after);
   const base = start.from ?? task.createdAt;
   if (after < base) return base;
   const steps = Math.floor((after - base) / start.everyMs) + 1;
@@ -262,4 +269,9 @@ export function personLinkApprovesMerge(
 ): boolean {
   const link = chain[position];
   return link !== undefined && link.doer === "person" && position === chain.length - 1;
+}
+
+/** Whether a start rule opens a new task each time (every interval, or by the calendar). */
+export function isRepeatingStart(start: TaskStart | undefined): boolean {
+  return start !== undefined && start.kind !== "at";
 }

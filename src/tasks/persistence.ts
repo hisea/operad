@@ -75,6 +75,17 @@ function decodeStart(value: unknown): TaskStart | undefined {
       ...(from === undefined ? {} : { from }),
     };
   }
+  if (value.kind === "calendar") {
+    if (!Array.isArray(value.days) || typeof value.time !== "string") {
+      throw new TaskRuleError("start in the stored task has no days or time");
+    }
+    return {
+      kind: "calendar",
+      days: value.days.filter((day): day is number => typeof day === "number"),
+      time: value.time,
+      ...(typeof value.zone === "string" ? { zone: value.zone } : {}),
+    };
+  }
   throw new TaskRuleError("start in the stored task has an unknown kind");
 }
 
@@ -279,6 +290,7 @@ function decodeTask(stored: StoredObject): Task {
   const model = optionalText(data.model);
   const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
+  const paused = data.paused === true ? true : undefined;
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
   const proposed = data.proposed === true ? true : undefined;
   const localOnly = data.localOnly === true ? true : undefined;
@@ -347,6 +359,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
     ...(confirmed === undefined ? {} : { confirmed }),
+    ...(paused === undefined ? {} : { paused }),
     ...(proposed === undefined ? {} : { proposed }),
     ...(localOnly === undefined ? {} : { localOnly }),
     ...(repeatAfter === undefined ? {} : { repeatAfter }),
@@ -367,6 +380,14 @@ function decodeTask(stored: StoredObject): Task {
 function encodeStart(start: TaskStart | undefined): JsonValue {
   if (start === undefined) return null;
   if (start.kind === "at") return { kind: "at", at: start.at };
+  if (start.kind === "calendar") {
+    return {
+      kind: "calendar",
+      days: [...start.days],
+      time: start.time,
+      ...(start.zone === undefined ? {} : { zone: start.zone }),
+    };
+  }
   return {
     kind: "repeat",
     everyMs: start.everyMs,
@@ -524,6 +545,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;
   if (task.confirmed !== undefined) data.confirmed = task.confirmed;
+  if (task.paused === true) data.paused = true;
   if (task.proposed === true) data.proposed = true;
   if (task.localOnly === true) data.localOnly = true;
   if (task.repeatAfter !== undefined) data.repeatAfter = task.repeatAfter;

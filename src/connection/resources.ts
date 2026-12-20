@@ -44,8 +44,10 @@ import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
+import { readStart } from "../tasks/schedule.ts";
+import { listScheduled, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
-import type { Task, Tasks } from "../tasks/types.ts";
+import type { Task, TaskStart, Tasks } from "../tasks/types.ts";
 import {
   tailnetLoginItem,
   TailnetSettingsError,
@@ -519,6 +521,35 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
 
 // --- handlers ------------------------------------------------------------
 
+function scheduledJson(view: ScheduledView): Json {
+  const { start, ...rest } = view;
+  return {
+    ...(rest as unknown as Record<string, Json>),
+    start: startJson(start),
+  };
+}
+
+/** A start rule as the interface names it; an interval rule has no name there and is shown by its words. */
+function startJson(start: TaskStart): Json {
+  if (start.kind === "at") return { at: start.at };
+  if (start.kind === "calendar") {
+    return { days: [...start.days], time: start.time, ...optional("zone", start.zone) };
+  }
+  return {};
+}
+
+/** Runs a change on a scheduled task and answers with it as it stands. */
+function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: Tasks, id: string) => unknown): Json {
+  const found = taskNamed(options, id);
+  change(found.tasks, found.task.id);
+  if (found.project !== undefined) startWaiting(options, found.project);
+  const all = found.tasks.list({ owner: found.task.owner });
+  const task = found.tasks.get(found.task.id);
+  const view = task === undefined ? undefined : scheduledView(task, all);
+  if (view === undefined) throw new HttpRefusal(409, `task "${id}" is not a scheduled task`);
+  return scheduledJson(view);
+}
+
 function afterAction(options: ResourcesOptions, found: FoundTask): Json {
   if (found.project !== undefined) startWaiting(options, found.project);
   const task = found.tasks.get(found.task.id) ?? found.task;
@@ -960,25 +991,31 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
   const model = text(given.model);
   const kind = text(given.kind);
   const then = list(given.then);
+  const start = given.start === undefined ? undefined : readStart(given.start);
   // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
   const chat = projectChatId(project.id);
   await ensureOwnChat(options, chat, { kind: "project", project });
-  const task = project.projects.openTask({
-    owner: { type: "project", id: project.id },
-    // A person opens a task from the project's page, so the project's chat is its opener.
-    opener: { type: "chat", id: chat },
-    title: String(given.title),
-    message: String(given.text),
-    ...optional("model", model),
-    ...optional("kind", kind),
-    ...optional("then", then),
-    rules: {
-      ...optional("after", after),
-      ...optional("queue", queue),
-      ...optional("checks", checks),
-      ...optional("doneBy", done),
+  const task = project.projects.openTask(
+    {
+      owner: { type: "project", id: project.id },
+      // A person opens a task from the project's page, so the project's chat is its opener.
+      opener: { type: "chat", id: chat },
+      title: String(given.title),
+      message: String(given.text),
+      ...optional("model", model),
+      ...optional("kind", kind),
+      ...optional("then", then),
+      rules: {
+        ...optional("after", after),
+        ...optional("queue", queue),
+        ...optional("checks", checks),
+        ...optional("doneBy", done),
+        ...optional("start", start),
+      },
     },
-  });
+    // The person asked for it, so a repeating task needs no confirming.
+    start === undefined ? {} : { confirmed: true },
+  );
   return afterAction(options, { task, tasks: project.projects.tasks, project });
 }
 
@@ -1124,6 +1161,15 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const found = taskNamed(options, param(input, "task"));
     found.tasks.close(found.task.id);
     return afterAction(options, found);
+  },
+  listScheduled: (_input, options) => ({
+    scheduled: listScheduled(allTasks(options).map(({ task }) => task)).map(scheduledJson),
+  }),
+  pauseTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.pause(id)),
+  resumeTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.resume(id)),
+  changeSchedule: (input, options) => {
+    const start = readStart(body(input).start);
+    return scheduleAction(options, param(input, "task"), (tasks, id) => tasks.reschedule(id, start));
   },
   moveTaskToFront: (input, options) => {
     const found = taskNamed(options, param(input, "task"));

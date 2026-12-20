@@ -8,6 +8,7 @@
  * each call, so a tool left off it is refused by name, not only left unlisted.
  */
 
+import { SCHEDULE_TOOL_NAMES, SCHEDULE_TOOLS } from "./schedule-tools.ts";
 import { offersSettingsTools, SETTINGS_TOOLS } from "./settings-tools.ts";
 import type { SessionGrant } from "./tokens.ts";
 import { TOOLS, type ToolDefinition } from "./tools.ts";
@@ -22,12 +23,15 @@ export const BOT_TOOL_NAMES: readonly string[] = [
   "rename_task",
   "close_task",
   "list_inbox",
+  ...SCHEDULE_TOOL_NAMES,
 ];
 
-const BOT_TOOLS: readonly ToolDefinition[] = TOOLS.filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
+const ALL_TOOLS: readonly ToolDefinition[] = [...TOOLS, ...SCHEDULE_TOOLS];
+
+const BOT_TOOLS: readonly ToolDefinition[] = ALL_TOOLS.filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
 
 /** The tools a session with this grant sees and may call. */
 export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
   if (grant.bot !== undefined) return BOT_TOOLS;
-  return offersSettingsTools(grant) ? [...TOOLS, ...SETTINGS_TOOLS] : TOOLS;
+  return offersSettingsTools(grant) ? [...ALL_TOOLS, ...SETTINGS_TOOLS] : ALL_TOOLS;
 }

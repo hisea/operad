@@ -98,6 +98,10 @@ describe("the protocol", () => {
       "move_task_to_front",
       "run_checks_again",
       "list_inbox",
+      "list_scheduled",
+      "pause_scheduled",
+      "resume_scheduled",
+      "change_schedule",
     ]);
     const notified = await post(f.server.url, f.token, {
       jsonrpc: "2.0",

@@ -25,6 +25,7 @@ import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { onlyPersonEnds } from "../tasks/person-link.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
+import { readStart } from "../tasks/schedule.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
@@ -34,6 +35,14 @@ import { grantSees, type SessionGrant } from "./tokens.ts";
 export interface ServedProject {
   readonly id: string;
   readonly projects: Projects;
+}
+
+/** What a project's own chat's session id starts with (`PROJECT_CHAT_PREFIX` in resources.ts). */
+const PROJECT_CHAT_SESSION = "project-";
+
+/** True for a session of a bot's chat or a project's own chat, where the person is the one asking. */
+export function inPersonsChat(grant: SessionGrant): boolean {
+  return grant.bot !== undefined || grant.session.startsWith(PROJECT_CHAT_SESSION);
 }
 
 export interface ToolContext {
@@ -118,7 +127,7 @@ export function projectNamed(context: ToolContext, id: string): ServedProject {
 }
 
 /** A task of one of the token's projects; any other task does not exist for it. */
-function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
+export function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
   for (const project of visible(context)) {
     const task = project.projects.tasks.get(id);
     if (task === undefined) break;
@@ -223,7 +232,7 @@ export function reviewView(tasks: Projects["tasks"], task: Task): Record<string,
   return undefined;
 }
 
-function receipt(project: ServedProject, id: string): Record<string, string> {
+export function receipt(project: ServedProject, id: string): Record<string, string> {
   const task = project.projects.tasks.get(id);
   if (task === undefined) throw new ToolRefused(`there is no task "${id}"`);
   return { task: task.id, ...whereIs(task) };
@@ -356,22 +365,29 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
   const model = optionalText(args.model);
   const kind = optionalText(args.kind);
   const then = list(args.then);
-  const task = project.projects.openTask({
-    owner: { type: "project", id: project.id },
-    opener: { type: "session", id: context.grant.session },
-    title: text(args.title),
-    message: text(args.text),
-    sender: sessionSender(context),
-    ...(model === undefined ? {} : { model }),
-    ...(kind === undefined ? {} : { kind }),
-    ...(then === undefined ? {} : { then }),
-    rules: {
-      ...(after === undefined ? {} : { after }),
-      ...(queue === undefined ? {} : { queue }),
-      ...(checks === undefined ? {} : { checks }),
-      ...(done === undefined ? {} : { doneBy: done }),
+  const start = args.start === undefined ? undefined : readStart(args.start);
+  const task = project.projects.openTask(
+    {
+      owner: { type: "project", id: project.id },
+      opener: { type: "session", id: context.grant.session },
+      title: text(args.title),
+      message: text(args.text),
+      sender: sessionSender(context),
+      ...(model === undefined ? {} : { model }),
+      ...(kind === undefined ? {} : { kind }),
+      ...(then === undefined ? {} : { then }),
+      rules: {
+        ...(after === undefined ? {} : { after }),
+        ...(queue === undefined ? {} : { queue }),
+        ...(checks === undefined ? {} : { checks }),
+        ...(done === undefined ? {} : { doneBy: done }),
+        ...(start === undefined ? {} : { start }),
+      },
     },
-  });
+    // Asked for in a bot's or a project's own chat, a repeating task is the person's own word:
+    // it runs at once. Any other session's waits for the person to confirm it.
+    start !== undefined && inPersonsChat(context.grant) ? { confirmed: true } : {},
+  );
   startWaiting(context, project);
   return receipt(project, task.id);
 }
@@ -766,6 +782,11 @@ export const TOOLS: readonly ToolDefinition[] = [
           'How the task becomes done: "accept" waits to be accepted; "checks" is done once the checks pass, when the project allows that.',
           ["accept", "checks"],
         ),
+        start: {
+          type: "object",
+          description:
+            'When the task starts. Once: {"at": "2026-03-02T09:00:00Z"}. By the calendar, a new task each time: {"days": ["mon","tue","wed","thu","fri"], "time": "09:00", "zone": "Europe/Paris"} (days are mon to sun or 1 to 7; zone is an IANA name, by default the computer\'s). A time the clock skips on a daylight saving day runs once, shifted by the jump; a time it repeats runs once, the first time. Times missed while the computer slept are made up with one run. A run that has not ended makes the next time be skipped. A repeating task asked for outside a person\'s chat waits for the person to confirm it. Omit to start when it can.',
+        },
       },
       ["project", "title", "text"],
     ),

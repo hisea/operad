@@ -588,6 +588,90 @@ public struct TaskList: Codable, Sendable, Equatable {
     }
 }
 
+/// When a task starts: once at a time (at), or by the calendar (days, time, zone), a new task
+/// each time. Times missed while the computer slept are made up with one run.
+public struct StartRule: Codable, Sendable, Equatable {
+    /// Once, at this time in milliseconds.
+    public var at: Int?
+    /// Days of the week, 1 (Monday) to 7 (Sunday).
+    public var days: [Int]?
+    /// The time of day, HH:MM, 24 hours.
+    public var time: String?
+    /// An IANA time zone name; the computer's when absent.
+    public var zone: String?
+
+    public init(at: Int? = nil, days: [Int]? = nil, time: String? = nil, zone: String? = nil) {
+        self.at = at
+        self.days = days
+        self.time = time
+        self.zone = zone
+    }
+}
+
+public struct ScheduleChange: Codable, Sendable, Equatable {
+    public var start: StartRule
+
+    public init(start: StartRule) {
+        self.start = start
+    }
+}
+
+public struct ScheduledRun: Codable, Sendable, Equatable {
+    public var id: String
+    public var state: TaskState
+    public var startedAt: Int
+    /// The result line of a run that ended without a merge.
+    public var result: String?
+
+    public init(id: String, state: TaskState, startedAt: Int, result: String? = nil) {
+        self.id = id
+        self.state = state
+        self.startedAt = startedAt
+        self.result = result
+    }
+}
+
+public struct Scheduled: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String?
+    public var owner: Owner
+    public var start: StartRule
+    /// The rule in words, such as Every day at 09:00.
+    public var rule: String
+    public var paused: Bool
+    /// False while the task waits for a person to confirm it; it opens nothing until then.
+    public var confirmed: Bool
+    /// The next time a run opens; absent while paused or not confirmed.
+    public var next: Int?
+    /// The latest time skipped because the previous run had not ended, in one line.
+    public var lastSkip: String?
+    public var runCount: Int
+    /// The latest five runs, newest first.
+    public var runs: [ScheduledRun]
+
+    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, runs: [ScheduledRun]) {
+        self.id = id
+        self.title = title
+        self.owner = owner
+        self.start = start
+        self.rule = rule
+        self.paused = paused
+        self.confirmed = confirmed
+        self.next = next
+        self.lastSkip = lastSkip
+        self.runCount = runCount
+        self.runs = runs
+    }
+}
+
+public struct ScheduledList: Codable, Sendable, Equatable {
+    public var scheduled: [Scheduled]
+
+    public init(scheduled: [Scheduled]) {
+        self.scheduled = scheduled
+    }
+}
+
 public struct OpenTask: Codable, Sendable, Equatable {
     public var title: String
     /// What to do: the task's first message.
@@ -602,8 +686,9 @@ public struct OpenTask: Codable, Sendable, Equatable {
     public var after: [String]?
     public var checks: [String]?
     public var done: DoneRule?
+    public var start: StartRule?
 
-    public init(title: String, text: String, queue: String? = nil, model: String? = nil, kind: String? = nil, then: [String]? = nil, after: [String]? = nil, checks: [String]? = nil, done: DoneRule? = nil) {
+    public init(title: String, text: String, queue: String? = nil, model: String? = nil, kind: String? = nil, then: [String]? = nil, after: [String]? = nil, checks: [String]? = nil, done: DoneRule? = nil, start: StartRule? = nil) {
         self.title = title
         self.text = text
         self.queue = queue
@@ -613,6 +698,7 @@ public struct OpenTask: Codable, Sendable, Equatable {
         self.after = after
         self.checks = checks
         self.done = done
+        self.start = start
     }
 }
 
@@ -1766,6 +1852,11 @@ public struct OperadAPI: Sendable {
         return request
     }
 
+    /// Give a scheduled task a new rule. Ending one is Close.
+    public func changeSchedule(task: String, body: ScheduleChange) async throws -> Scheduled {
+        try await send("POST", path: "/v1/tasks/\(Self.segment(task))/schedule", query: [], body: body)
+    }
+
     /// Change the text of a message that waits for the reply to end. Refused with 404 when the
     /// chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
     /// this moment: a message is never both withdrawn and sent. A message without files may not
@@ -1829,6 +1920,12 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/projects", query: [], body: Optional<NoBody>.none)
     }
 
+    /// The scheduled tasks that go on, oldest first: each one's rule, next time and latest runs
+    /// with how they ended.
+    public func listScheduled() async throws -> ScheduledList {
+        try await send("GET", path: "/v1/scheduled", query: [], body: Optional<NoBody>.none)
+    }
+
     /// The agent sessions' tokens, with their name, projects, creation time and last use; never
     /// their secret.
     public func listSessionTokens() async throws -> SessionTokenList {
@@ -1866,6 +1963,12 @@ public struct OperadAPI: Sendable {
     /// Open a task in a project. The project's chat is recorded as its opener.
     public func openTask(project: String, body: OpenTask) async throws -> TaskSummary {
         try await send("POST", path: "/v1/projects/\(Self.segment(project))/tasks", query: [], body: body)
+    }
+
+    /// Pause a scheduled task: it opens no run until it goes on. A run that is going is not
+    /// stopped.
+    public func pauseTask(task: String) async throws -> Scheduled {
+        try await send("POST", path: "/v1/tasks/\(Self.segment(task))/pause", query: [], body: Optional<NoBody>.none)
     }
 
     /// The agents' settings: how many of each run at once, their time limits and model.
@@ -1961,6 +2064,12 @@ public struct OperadAPI: Sendable {
     /// the request comes straight from the computer the server runs on.
     public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/resize", query: [], body: body)
+    }
+
+    /// Let a paused scheduled task go on. The times that came while it was paused are not made
+    /// up.
+    public func resumeTask(task: String) async throws -> Scheduled {
+        try await send("POST", path: "/v1/tasks/\(Self.segment(task))/resume", query: [], body: Optional<NoBody>.none)
     }
 
     /// Revoke an app's token; it stops working at once, open streams included.

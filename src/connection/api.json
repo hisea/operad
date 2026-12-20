@@ -207,6 +207,50 @@
         }
       }
     },
+    "/v1/scheduled": {
+      "get": {
+        "operationId": "listScheduled",
+        "summary": "The scheduled tasks that go on, oldest first: each one's rule, next time and latest runs with how they ended.",
+        "responses": {
+          "200": { "description": "The scheduled tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/tasks/{task}/pause": {
+      "post": {
+        "operationId": "pauseTask",
+        "summary": "Pause a scheduled task: it opens no run until it goes on. A run that is going is not stopped.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }],
+        "responses": {
+          "200": { "description": "The scheduled task after the action.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Scheduled" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/tasks/{task}/resume": {
+      "post": {
+        "operationId": "resumeTask",
+        "summary": "Let a paused scheduled task go on. The times that came while it was paused are not made up.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }],
+        "responses": {
+          "200": { "description": "The scheduled task after the action.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Scheduled" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/tasks/{task}/schedule": {
+      "post": {
+        "operationId": "changeSchedule",
+        "summary": "Give a scheduled task a new rule. Ending one is Close.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleChange" } } } },
+        "responses": {
+          "200": { "description": "The scheduled task after the action.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Scheduled" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/chats/{chat}": {
       "get": {
         "operationId": "readChat",
@@ -959,6 +1003,58 @@
         "required": ["tasks"],
         "additionalProperties": false
       },
+      "StartRule": {
+        "type": "object",
+        "description": "When a task starts: once at a time (at), or by the calendar (days, time, zone), a new task each time. Times missed while the computer slept are made up with one run.",
+        "properties": {
+          "at": { "type": "integer", "description": "Once, at this time in milliseconds." },
+          "days": { "type": "array", "items": { "type": "integer" }, "description": "Days of the week, 1 (Monday) to 7 (Sunday)." },
+          "time": { "type": "string", "description": "The time of day, HH:MM, 24 hours." },
+          "zone": { "type": "string", "description": "An IANA time zone name; the computer's when absent." }
+        },
+        "additionalProperties": false
+      },
+      "ScheduleChange": {
+        "type": "object",
+        "properties": { "start": { "$ref": "#/components/schemas/StartRule" } },
+        "required": ["start"],
+        "additionalProperties": false
+      },
+      "ScheduledRun": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/TaskState" },
+          "startedAt": { "type": "integer" },
+          "result": { "type": "string", "description": "The result line of a run that ended without a merge." }
+        },
+        "required": ["id", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "Scheduled": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "owner": { "$ref": "#/components/schemas/Owner" },
+          "start": { "$ref": "#/components/schemas/StartRule" },
+          "rule": { "type": "string", "description": "The rule in words, such as Every day at 09:00." },
+          "paused": { "type": "boolean" },
+          "confirmed": { "type": "boolean", "description": "False while the task waits for a person to confirm it; it opens nothing until then." },
+          "next": { "type": "integer", "description": "The next time a run opens; absent while paused or not confirmed." },
+          "lastSkip": { "type": "string", "description": "The latest time skipped because the previous run had not ended, in one line." },
+          "runCount": { "type": "integer" },
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" }, "description": "The latest five runs, newest first." }
+        },
+        "required": ["id", "owner", "start", "rule", "paused", "confirmed", "runCount", "runs"],
+        "additionalProperties": false
+      },
+      "ScheduledList": {
+        "type": "object",
+        "properties": { "scheduled": { "type": "array", "items": { "$ref": "#/components/schemas/Scheduled" } } },
+        "required": ["scheduled"],
+        "additionalProperties": false
+      },
       "OpenTask": {
         "type": "object",
         "properties": {
@@ -970,7 +1066,8 @@
           "then": { "type": "array", "items": { "type": "string" }, "description": "The kinds that follow the first one, in order, for this task only. Omit to follow the project's settings." },
           "after": { "type": "array", "items": { "type": "string" } },
           "checks": { "type": "array", "items": { "type": "string" } },
-          "done": { "$ref": "#/components/schemas/DoneRule" }
+          "done": { "$ref": "#/components/schemas/DoneRule" },
+          "start": { "$ref": "#/components/schemas/StartRule" }
         },
         "required": ["title", "text"],
         "additionalProperties": false
