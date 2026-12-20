@@ -8,7 +8,7 @@ import { linkChainOf, taskLinks, type TaskLink } from "../tasks/links.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import type { Task } from "../tasks/types.ts";
 import { filesCommitted } from "./approval.ts";
-import { baseRef, blobBytes, commitOf, git } from "./git.ts";
+import { baseRef, blobBytes, commitOf, git, isAncestor } from "./git.ts";
 import { taskCommit } from "./review.ts";
 import { resolveRemote } from "./worktree.ts";
 
@@ -19,6 +19,21 @@ export const MAX_TASK_FILE_BYTES = 10 * 1024 * 1024;
 export interface LinkFiles {
   readonly commit?: string | undefined;
   readonly files: readonly string[];
+}
+
+/**
+ * Main as a link's files are compared with it: main itself, and once main holds
+ * the commit, main just before the merge that brought it in, so that a finished
+ * chain shows what it showed before. A merge of a task is a commit on main's own
+ * line, whose first parent is main before it.
+ */
+function mainWithout(projectPath: string, main: string, commit: string): string {
+  if (!isAncestor(projectPath, commit, main)) return main;
+  const listed = (...args: readonly string[]): readonly string[] =>
+    git(projectPath, ["rev-list", ...args, `${commit}..${main}`]).out.split("\n");
+  const holding = new Set(listed("--ancestry-path"));
+  const merge = listed("--first-parent").findLast((item) => item !== "" && holding.has(item));
+  return merge === undefined ? main : `${merge}^1`;
 }
 
 /** The files an agent link changed, without what a merge of main brought in. */
@@ -37,7 +52,7 @@ export function linkFiles(
   const before =
     link.startCommit ??
     taskLinks(task).findLast((item) => item.number < link.number && item.commit !== undefined)?.commit;
-  const base = baseRef(resolveRemote(projectPath, settings));
+  const base = mainWithout(projectPath, baseRef(resolveRemote(projectPath, settings)), commit);
   return { commit, files: [...new Set(filesCommitted(projectPath, base, commit, before))].sort() };
 }
 
