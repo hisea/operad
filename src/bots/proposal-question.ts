@@ -47,13 +47,12 @@ function limited(lines: readonly string[], sign: "-" | "+"): readonly string[] {
 }
 
 /** The text of the question: the change, the reason, and each file with its changed lines. */
-export function proposalQuestionText(proposal: BotProposal, reason: string | undefined): string {
-  const parts = [`Change ${proposalSubject(proposal)} of ${proposal.bot}?`];
+export function proposalQuestionText(proposal: BotProposal, reason: string | undefined, name: string): string {
+  const parts = [`Change ${proposalSubject(proposal)} of ${name}?`];
   if (reason !== undefined && reason.trim().length > 0) parts.push(reason.trim());
   for (const change of proposal.changes) {
     const { removed, added } = proposedLines(change.before, change.after);
-    const state = change.before === null ? " (new file)" : change.after === null ? " (removed)" : "";
-    parts.push([`${change.path}${state}`, ...limited(removed, "-"), ...limited(added, "+")].join("\n"));
+    parts.push([change.path, ...limited(removed, "-"), ...limited(added, "+")].join("\n"));
   }
   return parts.join("\n\n");
 }

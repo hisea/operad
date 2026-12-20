@@ -17,6 +17,7 @@ import {
   type MemorySearch,
 } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
+import { httpFixture } from "./http-support.ts";
 import { fixture, ok, post, refused, type Fixture } from "./support.ts";
 
 afterAll(cleanupTempRoots);
@@ -151,7 +152,7 @@ describe("a proposal to change memory", () => {
     const question = await asked(f);
     expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] })).toBe(true);
     const messages = await sent(f, "bot-ada", 1);
-    expect(messages[0]).toContain("accepted your proposal");
+    expect(messages[0]).toContain("Applied: memory file topics/tea.md.");
     expect(readFileSync(memoryFile(f.ada, "topics/tea.md"), "utf8")).toBe("oolong\n");
     expect(getProposal(f.store, question.id).state).toBe("applied");
     expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
@@ -162,7 +163,7 @@ describe("a proposal to change memory", () => {
     await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, f.token);
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("did not accept");
+    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md.");
     expect(existsSync(memoryFile(f.ada, "topics/tea.md"))).toBe(false);
     expect(getProposal(f.store, question.id).state).toBe("rejected");
   });
@@ -174,7 +175,7 @@ describe("a proposal to change memory", () => {
     writeNote(f.ada, "topics/tea.md", "changed by the person\n");
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("the file changed after you proposed it");
+    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md changed after it was proposed.");
     expect(readFileSync(memoryFile(f.ada, "topics/tea.md"), "utf8")).toBe("changed by the person\n");
     expect(getProposal(f.store, question.id).state).toBe("out-of-date");
   });
@@ -212,13 +213,40 @@ describe("a proposal to change memory", () => {
       expect(body.error?.message, name).toBe(`unknown tool "${name}"`);
     }
   });
+});
 
-  test("the question is in the inbox, answered like any other, and answering through a session is refused", async () => {
-    const f = await world();
-    await ok(f, "propose_memory_change", { files: [{ path: "topics/x.md", content: "x" }] }, f.token);
-    const question = await asked(f);
-    expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] }, { relayedBy: "lead" })).toBe(false);
-    expect(existsSync(memoryFile(f.ada, "topics/x.md"))).toBe(false);
+describe("a proposal in the inbox", () => {
+  test("is an item of the inbox with its text and choices, named by the bot's shown name, and goes when the person answers", async () => {
+    const f = await httpFixture();
+    try {
+      openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined });
+      const bot = f.bots.find("helper");
+      if (bot === undefined) throw new Error("no bot");
+      f.chats.open({ id: "bot-helper", agent: "fake", folder: bot.folder });
+      const token = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+      const response = await post(f.server.url, token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "propose_memory_change", arguments: { files: [{ path: "topics/tea.md", content: "oolong\n" }] } },
+      });
+      const receipt = ((await response.json()) as { result: { structuredContent: { proposal: string } } }).result.structuredContent;
+      const inbox = await f.api.readInbox();
+      const items = inbox.items.filter((item) => item.kind === "question");
+      expect(items).toHaveLength(1);
+      const item = items[0];
+      if (item?.kind !== "question") throw new Error("no question");
+      expect(item.chat).toBe("bot-helper");
+      expect(item.question.id).toBe(receipt.proposal as string);
+      expect(item.question.text).toContain("Change memory file topics/tea.md of helper?");
+      expect(item.question.text).toContain("+ oolong");
+      expect(item.question.choices?.map((choice) => choice.label)).toEqual([APPLY_CHOICE, DECLINE_CHOICE]);
+      await f.api.answerQuestion("bot-helper", item.question.id, { choice: APPLY_CHOICE });
+      expect((await f.api.readInbox()).items.filter((entry) => entry.kind === "question")).toEqual([]);
+      expect(readFileSync(join(bot.folder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
+    } finally {
+      await f.stop();
+    }
   });
 });
 

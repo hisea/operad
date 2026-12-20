@@ -11,6 +11,7 @@ import type { AgentAnswer } from "../agents/index.ts";
 import {
   answerProposalWith,
   BotError,
+  expireProposals,
   finishProposal,
   getBot,
   getProposal,
@@ -141,11 +142,11 @@ function filesOf(args: Record<string, unknown>): FileArguments["files"] {
 }
 
 /** Asks the person in the bot's chat; a question that cannot be asked leaves no proposal waiting. */
-async function askPerson(context: ToolContext, proposal: BotProposal, chat: string, reason: string | undefined): Promise<unknown> {
+async function askPerson(context: ToolContext, proposal: BotProposal, chat: string, reason: string | undefined, name: string): Promise<unknown> {
   try {
     await context.chats.ask(chat, {
       id: proposal.id,
-      prompt: proposalQuestionText(proposal, reason),
+      prompt: proposalQuestionText(proposal, reason, name),
       choices: [{ label: APPLY_CHOICE }, { label: DECLINE_CHOICE }],
       multiple: false,
       freeText: false,
@@ -180,7 +181,7 @@ async function proposeMemory(args: Record<string, unknown>, context: ToolContext
       ...(context.clock === undefined ? {} : { clock: context.clock }),
     }),
   );
-  return askPerson(context, proposal, chat, optionalText(args.reason));
+  return askPerson(context, proposal, chat, optionalText(args.reason), bot.name);
 }
 
 async function proposeSkill(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
@@ -194,7 +195,7 @@ async function proposeSkill(args: Record<string, unknown>, context: ToolContext)
       ...(context.clock === undefined ? {} : { clock: context.clock }),
     }),
   );
-  return askPerson(context, proposal, chat, optionalText(args.reason));
+  return askPerson(context, proposal, chat, optionalText(args.reason), bot.name);
 }
 
 const FILES: PropertySchema = {
@@ -279,19 +280,24 @@ export interface ProposalQuestionsOptions {
   readonly chats: Chats;
   readonly log: (message: string) => void;
   readonly clock?: (() => number) | undefined;
+  /** Told when a proposal was applied, so the files are as accepted now. */
+  readonly applied?: ((bot: string) => void) | undefined;
 }
 
 /** What starting the answering of proposal questions gives back. */
 export interface ProposalQuestions {
-  /** Writes what the person approved before a restart. */
+  /** Writes what the person approved before a restart and ends the proposals nobody answered. */
   recover(): Promise<void>;
 }
 
-function toldOf(proposal: BotProposal, outcome: "declined" | FinishedProposal["outcome"]): string {
+type Told = "declined" | "expired" | FinishedProposal["outcome"];
+
+function toldOf(proposal: BotProposal, outcome: Told): string {
   const subject = proposalSubject(proposal);
-  if (outcome === "applied") return `The person accepted your proposal: ${subject} is changed.`;
-  if (outcome === "declined") return `The person did not accept your proposal: ${subject} is not changed.`;
-  return `Nothing was written for your proposal of ${subject}: the file changed after you proposed it. Read it again and propose again if you still want the change.`;
+  if (outcome === "applied") return `Applied: ${subject}.`;
+  if (outcome === "declined") return `Not applied: ${subject}.`;
+  if (outcome === "expired") return "Not applied: the server started again before an answer.";
+  return `Not applied: ${subject} changed after it was proposed.`;
 }
 
 /**
@@ -302,7 +308,7 @@ function toldOf(proposal: BotProposal, outcome: "declined" | FinishedProposal["o
 export function openProposalQuestions(options: ProposalQuestionsOptions): ProposalQuestions {
   const { store, chats, log } = options;
   const clock = options.clock === undefined ? {} : { clock: options.clock };
-  const tell = (proposal: BotProposal, outcome: "declined" | FinishedProposal["outcome"]): Promise<void> =>
+  const tell = (proposal: BotProposal, outcome: Told): Promise<void> =>
     tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProposalOf(store, chat, question) !== undefined,
@@ -317,6 +323,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
       if (proposal.state === "rejected") await tell(proposal, "declined");
       else if (proposal.state === "approved") {
         const finished = finishProposal(store, question, clock);
+        if (finished.outcome === "applied") options.applied?.(proposal.bot);
         await tell(finished.proposal, finished.outcome);
       }
     },
@@ -325,7 +332,13 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
   return {
     async recover() {
       try {
-        for (const finished of recoverProposals(store, clock)) await tell(finished.proposal, finished.outcome);
+        for (const finished of recoverProposals(store, clock)) {
+          if (finished.outcome === "applied") options.applied?.(finished.proposal.bot);
+          await tell(finished.proposal, finished.outcome);
+        }
+        for (const proposal of expireProposals(store, clock)) {
+          await tell(proposal, "expired");
+        }
       } catch (error) {
         log(`finishing the proposals failed: ${messageOf(error)}`);
       }

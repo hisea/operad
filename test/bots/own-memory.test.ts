@@ -237,11 +237,11 @@ describe("the question about a proposal", () => {
       ],
       { chat: "bot-ada" },
     );
-    const text = proposalQuestionText(proposal, "to remember");
-    expect(text).toContain("Change 2 memory files of ada?");
+    const text = proposalQuestionText(proposal, "to remember", "Ada Lovelace");
+    expect(text).toContain("Change 2 memory files of Ada Lovelace?");
     expect(text).toContain("to remember");
     expect(text).toContain("topics/tea.md\n- old line\n+ new line");
-    expect(text).toContain("topics/long.md (new file)");
+    expect(text).toContain("topics/long.md");
     expect(text).toContain("+ (10 more lines)");
     expect(text).not.toContain("keep too");
   });

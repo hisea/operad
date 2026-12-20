@@ -48,12 +48,10 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
  * denied to any write, so a bot with the level `edits` cannot write them past a
  * proposal. A read goes through `readPaths`; a deny holds for every other
  * call, so neither a write tool nor a command in the profile's reach can change
- * them. The access matcher judges the calls of claude, pi and radian, which
- * carry `edits`; codex and grok carry only `full` and judge the same denies
- * there, and agy carries `plan` and `full` (each refuses to start at any other
- * level). What no agent's profile can see is a program the agent runs that
- * writes by itself, or a link made inside the folder: those are not stopped
- * here (see `docs/bots-protected-files.md`).
+ * them. Which agents enforce it at which level, and where it is not enforced
+ * (codex writes inside its own workspace with no question), is in
+ * `docs/bots-protected-files.md`; `bot-files.ts` checks the files after a
+ * round for every agent.
  */
 export function botAccessProfile(bot: Bot, background: boolean): AccessProfile {
   const folders = botProtectedFolders(bot);

@@ -196,3 +196,8 @@ export async function runningChat(f: Fixture, task: string) {
   if (session === undefined) throw new Error("no session");
   return { session, round };
 }
+
+/** A token of a bot's own session. */
+export function createToken(f: Fixture, bot: string): string {
+  return createSessionToken(f.store, { session: `bot:${bot}`, projects: [], bot }).token;
+}

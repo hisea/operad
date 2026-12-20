@@ -1,0 +1,125 @@
+/**
+ * A second guard for a bot's memory and skills (ADR 0001 D6). The access
+ * profile stops an agent's write where its agent can be made to (see
+ * `docs/bots-protected-files.md`); this watches the files themselves. When a
+ * round of a bot ends and a file of its memory or skills differs from what was
+ * accepted, one line in the chat says which. Nothing is changed back.
+ * "Accepted" is the state when the server first saw the bot's chat speak, and
+ * after each proposal the person accepted.
+ */
+
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { botProtectedFolders, getBot, type Bot } from "../bots/index.ts";
+import { MESSAGE_FACT, type Chats } from "../chats/index.ts";
+import { isRecord, messageOf } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
+import { BOT_CHAT_PREFIX } from "./resources.ts";
+
+/** Most files one fingerprint reads: a folder with more is not followed further. */
+const MOST_FILES = 5000;
+
+/** The file the line names, most. */
+const MOST_NAMED = 8;
+
+/** Every file under the bot's protected folders, by path, with the hash of its text. Links are not followed. */
+export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  const visit = (directory: string): void => {
+    let names: string[];
+    try {
+      names = readdirSync(directory);
+    } catch {
+      return;
+    }
+    for (const name of names.sort()) {
+      if (found.size >= MOST_FILES) return;
+      const path = join(directory, name);
+      try {
+        const info = lstatSync(path);
+        if (info.isDirectory()) visit(path);
+        else if (info.isFile()) {
+          found.set(relative(bot.folder, path), createHash("sha256").update(readFileSync(path)).digest("hex"));
+        } else if (info.isSymbolicLink()) found.set(relative(bot.folder, path), "link");
+      } catch {
+        // A file that vanished while it was read is a change the next round says.
+      }
+    }
+  };
+  for (const folder of botProtectedFolders(bot)) visit(folder);
+  return found;
+}
+
+/** The paths that were added, removed or changed. */
+export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): readonly string[] {
+  const paths = new Set([...before.keys(), ...after.keys()]);
+  return [...paths].filter((path) => before.get(path) !== after.get(path)).sort();
+}
+
+/** The line a round that changed files adds to the chat. */
+export function changedLine(paths: readonly string[]): string {
+  const named = paths.slice(0, MOST_NAMED).join(", ");
+  return `Changed without a proposal: ${named}${paths.length > MOST_NAMED ? `, and ${paths.length - MOST_NAMED} more` : ""}.`;
+}
+
+export interface BotFileGuard {
+  /** The files are as the person accepted them now: a proposal was applied. */
+  accept(bot: string): void;
+  close(): void;
+}
+
+export interface BotFileGuardOptions {
+  readonly store: Store;
+  readonly chats: Chats;
+  readonly log: (message: string) => void;
+}
+
+function botOfChat(chat: string): string | undefined {
+  return chat.startsWith(BOT_CHAT_PREFIX) && chat.length > BOT_CHAT_PREFIX.length
+    ? chat.slice(BOT_CHAT_PREFIX.length)
+    : undefined;
+}
+
+/** Watches the bots' chats: the first message of a chat takes the state as accepted, the end of a reply checks it. */
+export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
+  const { store, chats, log } = options;
+  const accepted = new Map<string, ReadonlyMap<string, string>>();
+  const botNamed = (id: string): Bot | undefined => {
+    try {
+      return getBot(store, id);
+    } catch {
+      return undefined;
+    }
+  };
+  const stop = store.watch((fact) => {
+    if (fact.kind !== MESSAGE_FACT || fact.object?.type !== "chat") return;
+    const id = botOfChat(fact.object.id);
+    if (id === undefined) return;
+    const bot = botNamed(id);
+    if (bot === undefined) return;
+    try {
+      const before = accepted.get(id);
+      const now = fingerprintOf(bot);
+      if (before === undefined) {
+        accepted.set(id, now);
+        return;
+      }
+      const role = isRecord(fact.payload) ? fact.payload["role"] : undefined;
+      if (role !== "agent") return;
+      const paths = differing(before, now);
+      if (paths.length === 0) return;
+      accepted.set(id, now);
+      chats.note(fact.object.id, changedLine(paths));
+    } catch (error) {
+      log(`bot ${id}: looking at its memory and skills failed: ${messageOf(error)}`);
+    }
+  });
+  return {
+    accept(bot) {
+      const found = botNamed(bot);
+      if (found !== undefined) accepted.set(bot, fingerprintOf(found));
+    },
+    close: stop,
+  };
+}

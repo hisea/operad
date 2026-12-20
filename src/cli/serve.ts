@@ -12,6 +12,7 @@ import {
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openBotFileGuard,
   openProposalQuestions,
   openSettingsQuestions,
   readListenSettings,
@@ -360,7 +361,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     );
     const search = time("bots' search", () => openBotSearch(store, home));
     undo.push(() => search.close());
-    await time("bots' proposals", () => openProposalQuestions({ store, chats: runner.chats, log }).recover());
+    const fileGuard = openBotFileGuard({ store, chats: runner.chats, log });
+    undo.push(() => fileGuard.close());
+    await time("bots' proposals", () =>
+      openProposalQuestions({ store, chats: runner.chats, log, applied: (bot) => fileGuard.accept(bot) }).recover(),
+    );
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
       "terminals",

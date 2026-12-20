@@ -1,44 +1,55 @@
 # How a bot's memory and skills are kept to proposals
 
 A bot changes its memory and its skills only through a proposal the person
-accepts (ADR 0001 D6, ADR 0002 D12). A bot whose access is `edits` can write
-in its own folder, so the folder's `memory/`, its `skills/` and each skill
-folder it was given are protected by its access profile
-(`botAccessProfile` in `src/bots/chat.ts`):
+accepts (ADR 0001 D6, ADR 0002 D12). Three things hold this, and only the first
+two can stop a write:
 
-- Each is in `denyPaths`, so a write there is refused at every level, `full`
-  included, and listed in `readPaths`, so the agent still reads them.
-- The same profile goes to the bot's chat and to its tasks.
+1. **The access profile.** `botAccessProfile` (`src/bots/chat.ts`) puts the
+   folder's `memory/`, its own `skills/` and each skill folder the bot was given
+   in `denyPaths` (a write there is refused) and in `readPaths` (the agent still
+   reads them), in the chat and in the bot's tasks.
+2. **The proposal's own paths.** A path a bot gives a proposal stays inside the
+   bot's folder, symbolic links included: a link that leads out, a file that is
+   a link, and a `memory/` or skill folder that is a link out of the bot folder
+   are refused when the proposal is made and again when it is written. A
+   proposal writes only when every file is still as it was when the proposal was
+   made; otherwise nothing is written and the bot is told.
+3. **The check after a round** (`src/connection/bot-files.ts`), which stops
+   nothing: when a round of a bot ends and a file of its memory or skills
+   differs from what was accepted, one line in the chat says which files. It
+   changes nothing back. "Accepted" is the state when the server first saw the
+   bot's chat speak, and after each proposal the person accepted.
 
-## Who enforces it
+## What the profile does, for each agent and level
 
-| Agent | Levels a bot can have | How the profile is enforced |
-|---|---|---|
-| claude | plan, edits, full | each tool call is judged by the access matcher before it runs |
-| pi | plan, edits, full | the same matcher, in pi's own tool hook |
-| radian | plan, edits, full | the same matcher, on radian's calls |
-| codex | full only | starts at no other level; at `full` the matcher judges its approval requests |
-| grok | full only | starts at no other level; at `full` each deny becomes a `--deny` rule, and a deny whose text holds a paren, brace, `$`, backtick or `|` is left out of the rules |
-| agy | plan, full | starts at no other level; its deny rules are written as its own permission rules |
+The levels a bot can have are `plan` (read only), `edits` (the default) and
+`full`. Each agent below either carries a level (and then judges calls) or
+refuses to start at it.
 
-So at `edits`, the level this protection is for, the agents that carry it are
-claude, pi and radian, and all three enforce it. codex, grok and agy refuse to
-start at `edits`.
+| Agent | `plan` | `edits` | `full` |
+|---|---|---|---|
+| claude | enforced: each tool call is judged before it runs | enforced, same | enforced, same (a deny holds at `full`) |
+| pi | enforced, in pi's own tool hook | enforced, same | enforced, same |
+| radian | enforced on radian's calls | enforced, same | enforced, same |
+| codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
+| grok | does not start | does not start | enforced for grok's file tools by its own rules; a shell command's write is not judged by path |
+| agy | the whole folder is read only | does not start | enforced for agy's file tools by its own rules; a shell command's write is not judged by path |
 
-## What it cannot stop
-
-The matcher reads the call, not what the program does:
-
-- A program the agent runs that writes a file by itself (a script, an
-  interpreter's one-liner) is not seen at `full`. At `edits` a command not known
-  to only read asks the person first.
-- A symbolic link the agent makes inside its folder that leads to `memory/` or
-  `skills/` is not followed by the matcher.
-- grok's rules cannot name a deny that holds the characters above.
-
-A proposal's own paths do not have these gaps: a path the bot gives a proposal
-stays inside the bot's folder, symbolic links included. A link that leads out,
-a file that is a link and a `memory/` or skill folder that is a link out of
-the bot folder are refused when the proposal is made and again when it is
-written. A proposal writes only when every file is still as it was when the
-proposal was made; otherwise nothing is written and the bot is told.
+- **codex at `full`.** Codex runs in its own `workspace-write` sandbox over the
+  bot's folder and its write approvals are asked only for what leaves that
+  workspace. `memory/` and `skills/` are inside it, so codex writes them with no
+  question and the profile is never asked. A skill folder the bot was *given*
+  outside its own folder is outside the workspace and is protected. This is not
+  fixed: codex 0.177 has permission profiles with a `deny` or `read` mode for a
+  path (`FileSystemSandboxEntry` in its app-server protocol) that might make a
+  folder inside the workspace read only, but they are chosen through codex's
+  configuration, this needs a real codex session to try, and nothing here has
+  run one. Until it is tried, the check after a round is the only guard for
+  codex.
+- **grok and agy at `full`.** Their rules cover their file tools. A deny whose
+  text holds `(`, `{`, `$`, a backtick or `|` is left out of grok's rules.
+- **Every agent.** The profile reads a call, not what a program does: a script
+  or interpreter one-liner that writes a file itself is not seen at `full`. At
+  `edits` a command not known to only read asks the person first. A symbolic
+  link the agent makes inside its folder that leads to `memory/` or `skills/` is
+  not followed by the matcher. The check after a round names what these leave.

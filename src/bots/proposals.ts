@@ -25,11 +25,12 @@ export type ProposalKind = "memory" | "skill";
 /**
  * Where a proposal is in its life: `approved` is the person's answer stored
  * before the files are written; `out-of-date` is an answered proposal whose
- * files changed after it was made, so nothing was written.
+ * files changed after it was made, so nothing was written; `expired` is one
+ * nobody answered before the server started again.
  */
-export type ProposalState = "pending" | "approved" | "applied" | "rejected" | "out-of-date";
+export type ProposalState = "pending" | "approved" | "applied" | "rejected" | "out-of-date" | "expired";
 
-const PROPOSAL_STATES: readonly string[] = ["pending", "approved", "applied", "rejected", "out-of-date"];
+const PROPOSAL_STATES: readonly string[] = ["pending", "approved", "applied", "rejected", "out-of-date", "expired"];
 
 function isProposalState(value: unknown): value is ProposalState {
   return typeof value === "string" && PROPOSAL_STATES.includes(value);
@@ -491,6 +492,21 @@ export function finishProposal(store: Store, id: string, options: ProposeOptions
   }
   moveProposal(store, id, "approved", "applied", clock);
   return { proposal: getProposal(store, id), outcome: "applied" };
+}
+
+/**
+ * Run when the server starts: ends every proposal that waited for an answer in
+ * a chat, as `expired`, so none waits for ever. A proposal made with no chat is
+ * not waiting for a question and stays as it is.
+ */
+export function expireProposals(store: Store, options: ProposeOptions = {}): readonly BotProposal[] {
+  const clock = options.clock ?? Date.now;
+  const expired: BotProposal[] = [];
+  for (const proposal of listProposals(store, { state: "pending" })) {
+    if (proposal.chat === undefined) continue;
+    if (moveProposal(store, proposal.id, "pending", "expired", clock)) expired.push(getProposal(store, proposal.id));
+  }
+  return expired;
 }
 
 /** Run when the server starts: finishes every approved proposal the server was killed before it wrote. */
