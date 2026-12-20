@@ -132,15 +132,27 @@ export function groupWaitHooks(
 export interface EntryLogger extends ProjectLogger {
   /** Marks the lines that follow as the output of this entry. */
   setEntry(number: number): void;
-  /** Writes the line left open, if any. */
+  /** Writes the line left open, if any, waits for every write to the shared log, and throws the first that failed. */
   flush(): Promise<void>;
+  /** Waits for every write to the shared log, whether or not it failed. */
+  drain(): Promise<void>;
 }
 
 export function entryLogger(shared: ProjectLogger, own: ProjectLogger): EntryLogger {
   let tag = "";
   let open = "";
+  const writes: Promise<unknown>[] = [];
+  let failure: { readonly error: unknown } | undefined;
   const put = (text: string): void => {
-    void shared.write(text).catch(() => undefined);
+    writes.push(
+      shared.write(text).catch((error: unknown) => {
+        failure ??= { error };
+      }),
+    );
+  };
+  const drain = async (): Promise<void> => {
+    // A write may start while another is awaited: look until none is left.
+    while (writes.length > 0) await Promise.all(writes.splice(0));
   };
   return {
     path: own.path,
@@ -162,11 +174,15 @@ export function entryLogger(shared: ProjectLogger, own: ProjectLogger): EntryLog
       tag = `[${number}] `;
     },
     async flush() {
-      if (open.length === 0) return;
-      const line = `${tag}${open}\n`;
-      open = "";
-      await shared.write(line);
+      if (open.length > 0) {
+        const line = `${tag}${open}\n`;
+        open = "";
+        put(line);
+      }
+      await drain();
+      if (failure !== undefined) throw failure.error;
     },
+    drain,
   };
 }
 
@@ -325,6 +341,8 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
       release = () => releaseCheckPlace(options.projectPath, queue.line);
     }
     let turnDone: (() => void) | undefined;
+    let prepareLogger: EntryLogger | undefined;
+    let checkLogger: EntryLogger | undefined;
     try {
       if (local && many) {
         const before = localTurn;
@@ -337,8 +355,6 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
       if (cwd === undefined) {
         return { kind: "failed", reason: "the task branch has no tree to check" };
       }
-      let prepareLogger: EntryLogger | undefined;
-      let checkLogger: EntryLogger | undefined;
       // One queue: its entries run one after another, each under its own heading as
       // before, so the check keeps the one log as it is and its lines need no number.
       if (many && sharedPrepare !== undefined) {
@@ -404,19 +420,30 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
       await checkLogger?.flush();
       return { kind: "ran", outcome: many ? { ...outcome, log: shared.path } : outcome };
     } finally {
+      // Whatever ended the group, its writes to the shared log are done before it is let go.
+      await Promise.all([prepareLogger?.drain(), checkLogger?.drain()]);
       turnDone?.();
       release?.();
     }
   };
 
+  // A group that throws stops the others, and every group is waited for before the
+  // check returns, so nothing is still running when its caller removes the tree.
+  let thrown: { readonly error: unknown } | undefined;
   let results: PlacedChecksResult[];
   try {
     results = await Promise.all(
-      groups.map(async (group, index) => {
-        const result = await runGroup(group, index);
-        // The check has failed; the groups still waiting or running are of no use.
-        if (!passedResult(result) && !cancelled(result)) stop.abort();
-        return result;
+      groups.map(async (group, index): Promise<PlacedChecksResult> => {
+        try {
+          const result = await runGroup(group, index);
+          // The check has failed; the groups still waiting or running are of no use.
+          if (!passedResult(result) && !cancelled(result)) stop.abort();
+          return result;
+        } catch (error) {
+          thrown ??= { error };
+          stop.abort();
+          return { kind: "cancelled" };
+        }
       }),
     );
   } finally {
@@ -424,6 +451,7 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
     stop.abort();
     for (const path of ownFiles) await rm(path, { force: true });
   }
+  if (thrown !== undefined) throw thrown.error;
   await shared.cap();
   await sharedPrepare?.cap();
   if (options.signal.aborted) return { kind: "cancelled" };

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import {
   distinctChecks,
+  entryLogger,
   groupChecks,
   groupWaitHooks,
   runPlacedChecks,
@@ -45,6 +46,9 @@ interface NodeRun {
 class FakeNode implements WorkerNodeHost {
   probe: NodeProbe = { ok: true };
   hold = false;
+  /** A held run that was aborted ends only when `finishAborted` is called. */
+  holdAbort = false;
+  private readonly aborted: (() => void)[] = [];
   readonly runs: NodeRun[] = [];
   answer: (line: string) => { readonly output: string; readonly exitCode: number } = () => ({
     output: "",
@@ -71,13 +75,22 @@ class FakeNode implements WorkerNodeHost {
         };
         if (!this.hold) return Promise.resolve(finish());
         return new Promise((resolve) => {
-          const done = (): void => resolve(finish());
+          const done = (): void => {
+            if (this.holdAbort && request.signal.aborted) {
+              run.aborted = true;
+              this.aborted.push(() => resolve(finish()));
+            } else resolve(finish());
+          };
           this.waiting.push(done);
           if (request.signal.aborted) done();
           else request.signal.addEventListener("abort", done, { once: true });
         });
       },
     };
+  }
+
+  finishAborted(): void {
+    for (const end of this.aborted.splice(0)) end();
   }
 
   release(): void {
@@ -297,6 +310,80 @@ describe("a check's entries name queues", () => {
     node.release();
     const result = await running;
     expect(result.kind === "ran" && result.outcome.passed).toBe(true);
+  });
+
+  test("a group that throws stops the others, and the check returns only when they have ended", async () => {
+    const where = await setup();
+    writeFileSync(
+      join(where.home, "worker-nodes.json"),
+      JSON.stringify({
+        nodes: [
+          { name: "linux", ssh: "linux-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" },
+          { name: "boom", ssh: "boom-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" },
+        ],
+      }),
+    );
+    const settings = settingsOf({
+      queues: {
+        pi: { agents: ["fake"], places: 1 },
+        mac: { places: 1 },
+        linux: { places: 1, workerNode: "linux" },
+        boom: { places: 1, workerNode: "boom" },
+      },
+      checks: [
+        { run: "held-on-node", queue: "linux" },
+        { run: "never-starts", queue: "boom" },
+      ],
+    });
+    const node = new FakeNode();
+    node.hold = true;
+    node.holdAbort = true;
+    const host: WorkerNodeHost = {
+      open: (named) => {
+        const session = node.open(named);
+        if (named.name !== "boom") return session;
+        return {
+          ...session,
+          // Breaks once the other entry is running on its node.
+          bring: async () => {
+            await waitUntil(() => node.runs.length === 1);
+            throw new Error("the node broke");
+          },
+        };
+      },
+    };
+    let settled = false;
+    const running = runPlacedChecks(options(where, settings, host)).then(
+      () => "returned",
+      (error: unknown) => (error instanceof Error ? error.message : "other"),
+    ).finally(() => {
+      settled = true;
+    });
+    await waitUntil(() => node.runs[0]?.aborted === true);
+    // The held entry has been told to stop but has not ended: the check waits for it.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    node.finishAborted();
+    expect(await running).toBe("the node broke");
+    expect(node.runs[0]?.ended).toBe(true);
+  });
+
+  test("a write to the shared log that fails fails the entry's flush", async () => {
+    const own = { path: "/own.log", write: () => Promise.resolve("/own.log"), cap: () => Promise.resolve(0) };
+    const shared = {
+      path: "/shared.log",
+      write: () => Promise.reject(new Error("the log is full")),
+      cap: () => Promise.resolve(0),
+    };
+    const logger = entryLogger(shared, own);
+    logger.setEntry(1);
+    await logger.write("one line\n");
+    await expect(logger.flush()).rejects.toThrow("the log is full");
+    // The line left open is written and fails the same way.
+    const second = entryLogger(shared, own);
+    second.setEntry(2);
+    await second.write("no newline");
+    await expect(second.flush()).rejects.toThrow("the log is full");
   });
 
   test("a stop ends every entry, the process on the node too", async () => {
