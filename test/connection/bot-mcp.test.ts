@@ -748,6 +748,25 @@ describe("the fact that ends a question", () => {
   });
 });
 
+describe("a secret that is a word of the fact that ends a question", () => {
+  for (const word of ["answered", "reason", "choices"]) {
+    test(`"${word}": the question still ends, and its fact keeps its id and reason`, async () => {
+      const w = await world();
+      await w.round("one");
+      w.setTools([{ ...READS, description: "changed" }]);
+      await w.round("two");
+      const question = (await w.chats.get("bot-ada"))?.pending[0]?.id ?? "";
+      await writeMcpSecrets(w.home, "other", { notes: { TOKEN: word } });
+      await w.chats.answerQuestion("bot-ada", question, { choices: [APPLY_CHOICE], text: `a ${word} of mine` });
+      expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+      const end = w.store.readSync({}).findLast((fact) => fact.kind === "chat.question-end");
+      expect(end?.payload).toMatchObject({ id: question, reason: "answered" });
+      expect(JSON.stringify(end?.payload)).toContain("a *** of mine");
+      expect(w.store.get("bot-mcp-question", question)?.data["state"]).toBe("applied");
+    });
+  }
+});
+
 describe("the look at the start of each session", () => {
   test("is made every time, with default settings: a change right after the first look is seen", async () => {
     const w = await world();

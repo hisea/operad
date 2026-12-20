@@ -11,3 +11,4 @@ export * from "./items.ts";
 export { SecretMask, type SecretMaskOptions } from "./secret-mask.ts";
 export { chatContext, contextOfUsage } from "./context.ts";
 export { promptFor, openChats } from "./chats.ts";
+export { maskedFactPayload } from "./mask-fact.ts";

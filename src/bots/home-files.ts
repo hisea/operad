@@ -6,7 +6,8 @@
  * `docs/bots-protected-files.md`.
  */
 
-import type { AccessProfile } from "../agents/index.ts";
+import { dirname } from "node:path";
+import { match, type AccessProfile } from "../agents/index.ts";
 import { mcpSecretsPath } from "./mcp-secrets.ts";
 import { botsSettingsPath } from "./settings.ts";
 
@@ -23,6 +24,12 @@ export function protectedHomeFiles(home: string): ProtectedHomeFiles {
   return { deny: [bots, mcpSecretsPath(home)], readable: [bots] };
 }
 
+// Whether the profile already refuses a read of the file: a rule of the project, a folder above it, a pattern.
+function readDenied(profile: AccessProfile, file: string): boolean {
+  const verdict = match(profile, { tool: "read", input: { path: file }, cwd: dirname(file) });
+  return !verdict.allow && verdict.ask !== true;
+}
+
 function joined(first: readonly string[] | undefined, extra: readonly string[]): string[] {
   return [...new Set([...(first ?? []), ...extra])];
 }
@@ -30,7 +37,8 @@ function joined(first: readonly string[] | undefined, extra: readonly string[]):
 /**
  * The profile of a session that is not a bot's with the protected files of the
  * home added: both are denied to a write and the secrets to a read. A session
- * with no home to name has nothing to add. Nothing the profile denies is let go.
+ * with no home to name has nothing to add. Nothing the profile denies is let go: a file the profile
+ * already refuses to read is not put in `readPaths`, which would let a read through its deny.
  */
 export function withHomeFilesProtected<T extends AccessProfile>(profile: T, home: string | undefined): T {
   if (home === undefined) return profile;
@@ -38,6 +46,9 @@ export function withHomeFilesProtected<T extends AccessProfile>(profile: T, home
   return {
     ...profile,
     denyPaths: joined(profile.denyPaths, files.deny),
-    readPaths: joined(profile.readPaths, files.readable),
+    readPaths: joined(
+      profile.readPaths,
+      files.readable.filter((file) => !readDenied(profile, file)),
+    ),
   };
 }

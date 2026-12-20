@@ -32,6 +32,7 @@ import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
 import { MessageItemBuilder } from "./items.ts";
+import { maskedFactPayload } from "./mask-fact.ts";
 import { SecretMask } from "./secret-mask.ts";
 import {
   ChatAttachmentError,
@@ -969,7 +970,7 @@ class ChatService implements Chats {
 
   private maskedFact(fact: NewFact): NewFact {
     if (this.mask.values().length === 0) return fact;
-    return { ...fact, payload: this.mask.walk(fact.payload) };
+    return maskedFactPayload(fact, (text) => this.mask.text(text));
   }
 
   private appendFacts(facts: readonly NewFact[]): ReturnType<Store["append"]> {
