@@ -94,7 +94,21 @@ describe("copying", () => {
     expect(
       await copyId("x", () => Promise.reject(new Error("no")), mark),
     ).toBe(false);
-    expect(calls).toEqual([]);
+    expect(calls).not.toContain("show");
+  });
+
+  test("a copy that fails right after one that worked takes the earlier mark away", async () => {
+    const time = clock();
+    const shown: boolean[] = [];
+    const mark = copyMark(time, (on) => shown.push(on));
+    expect(await copyId("x", async () => "written", mark)).toBe(true);
+    time.advance(300);
+    expect(await copyId("x", async () => "failed", mark)).toBe(false);
+    expect(shown.at(-1)).toBe(false);
+    expect(time.pending()).toBe(0);
+    await copyId("x", async () => "written", mark);
+    expect(await copyId("x", () => Promise.reject(new Error("no")), mark)).toBe(false);
+    expect(shown.at(-1)).toBe(false);
   });
 
   test("the label is the word Copy and the id, no word added", () => {

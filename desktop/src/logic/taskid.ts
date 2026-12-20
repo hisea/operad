@@ -49,15 +49,19 @@ export function copyMark(timers: Timers, onChange: (shown: boolean) => void, ms:
   };
 }
 
-/** Copies the full id and shows the mark; when the copy fails (the clipboard says so or throws) the mark is not shown. */
+/** Copies the full id and shows the mark; when the copy fails (the clipboard says so or throws) the mark is not shown, and one an earlier copy left standing goes at once. */
 export async function copyId(id: string, write: (text: string) => Promise<CopyResult>, mark: CopyMark): Promise<boolean> {
   let result: CopyResult;
   try {
     result = await write(id);
   } catch {
+    mark.hide();
     return false;
   }
-  if (result === "failed") return false;
+  if (result === "failed") {
+    mark.hide();
+    return false;
+  }
   mark.show();
   return true;
 }
