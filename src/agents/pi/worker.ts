@@ -16,6 +16,8 @@ import {
   REFUSED_IN_LOG,
   liveAccess,
   match,
+  MCP_TOOL,
+  readMcpName,
   messageSummary,
   readProfile,
   summarizeCall,
@@ -283,7 +285,6 @@ async function signedInModel(
  * turn; `length` is handled by compacting once and going on, else it fails.
  */
 /** The prefix pi gives the tools of the server named `operad`: the server's own, which no other server may take. */
-const OPERAD_MCP_TOOL_PREFIX = "mcp__operad__";
 const CONTEXT_FULL = "the context is full";
 const CONTINUE_AFTER_COMPACTION =
   "Your last answer was cut off because there was no room left. The session is smaller now. Go on from where you stopped.";
@@ -430,8 +431,16 @@ export async function runWorker(
     (candidate.askPaths ?? []).length > 0 ||
     candidate.readOnly === true ||
     (candidate.level !== undefined && candidate.level !== "full");
+  const ownMcpTools = (): readonly string[] =>
+    (input.mcpServers ?? []).find((server) => server.name === "operad")?.tools ?? [];
   const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
-    if (operadToolNames.has(name) || name.startsWith(OPERAD_MCP_TOOL_PREFIX)) return { allow: true };
+    if (operadToolNames.has(name)) return { allow: true };
+    // The same reading as claude's: the server's own tool by its full name, else another server's by server and tool.
+    const mcp = readMcpName(name, ownMcpTools());
+    if (mcp?.kind === "own") return { allow: true };
+    if (mcp?.kind === "other" && profile.allowMcp !== undefined) {
+      return match(profile, { tool: MCP_TOOL, input: { server: mcp.server, tool: mcp.tool }, cwd: input.cwd });
+    }
     const row = TOOL_FIELDS[name];
     if (row === undefined) {
       // Another server's tool cannot be placed either, with the person's settings or without.

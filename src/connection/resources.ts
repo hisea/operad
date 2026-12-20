@@ -1065,14 +1065,12 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return clientTokenJson(grant);
   },
   listSessionTokens: (_input, options) => ({
-    // A bot's token lives and ends with its session; it is not the person's to keep or revoke.
-    sessions: listSessionTokens(options.store)
-      .filter((grant) => grant.bot === undefined)
-      .map(sessionTokenJson),
+    // A bot's token is listed like a task's and a project chat's: its name is its session, `bot:<id>`.
+    sessions: listSessionTokens(options.store).map(sessionTokenJson),
   }),
   revokeSessionToken: (input, options) => {
     const session = param(input, "session");
-    const grant = listSessionTokens(options.store).find((item) => item.session === session && item.bot === undefined);
+    const grant = listSessionTokens(options.store).find((item) => item.session === session);
     if (grant === undefined) throw new HttpRefusal(404, `there is no token named "${session}"`);
     revokeSessionToken(options.store, session);
     return sessionTokenJson(grant);

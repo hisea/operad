@@ -913,7 +913,7 @@ describe("the MCP servers of a request", () => {
 
   test("the server's own tools reach claude as the server named operad, with the credential in a file the command names", async () => {
     const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
-    const operad = { command: "/bin/operad", args: ["mcp", "--url", "http://127.0.0.1:1/mcp", "--token-file", "/run/credential"] };
+    const operad = { command: "/bin/operad", args: ["mcp", "--url", "http://127.0.0.1:1/mcp", "--token-file", "/run/credential"], tools: ["list_tasks"] };
     await runSession(await h.adapter.start({ ...request(join(h.root, "work")), operad }));
     const spawned = h.lines().find((line) => line["spawn"] !== undefined)?.["spawn"] as { args: string[] };
     expect(JSON.parse(flagValue(spawned.args, "--mcp-config") ?? "null")).toEqual({
@@ -927,6 +927,10 @@ describe("the MCP servers of a request", () => {
       { operad: { command: "/bin/x" } },
       [{ name: "operad_", command: "/bin/x", args: [] }],
       { "operad-": { command: "/bin/x" } },
+      [{ name: "operad--x", command: "/bin/x", args: [] }],
+      { "operad.-x": { command: "/bin/x" } },
+      [{ name: "operad_-x", command: "/bin/x", args: [] }],
+      { "OPERAD x": { command: "/bin/x" } },
     ]) {
       const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
       const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };

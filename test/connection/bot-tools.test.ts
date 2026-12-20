@@ -259,6 +259,8 @@ describe("the credential of a bot's session", () => {
     expect(verifySessionToken(f.store, token)).toMatchObject({ session: "bot:ada", bot: "ada", projects: [] });
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(tools.operad.args).toEqual(["mcp", "--url", f.server.url, "--token-file", path]);
+    // The tools the agent lets pass as the server's own are the ones the server offers this bot.
+    expect([...tools.operad.tools].sort()).toEqual(BOT_TOOLS);
     expect(JSON.stringify(tools.operad)).not.toContain(token);
     await f.stop();
   });
@@ -367,18 +369,18 @@ describe("the credential of a bot's session", () => {
     await f.stop();
   });
 
-  test("shows no word to the person: the list of session tokens leaves a bot's token out and cannot revoke it", async () => {
+  test("is listed and can be revoked from the apps as a task's is: revoking ends its access at once", async () => {
     const f = await httpFixture();
-    createSessionToken(f.store, { session: "bot:ada", projects: [], bot: "ada" });
+    const token = createSessionToken(f.store, { session: "bot:ada", projects: [], bot: "ada" }).token;
+    const tools = async (): Promise<Response> => post(f.server.url, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const listed = (await f.api.listSessionTokens()).sessions;
+    expect(listed.map((item) => item.name).sort()).toEqual(["bot:ada", "lead"]);
+    expect(listed.find((item) => item.name === "bot:ada")?.projects).toEqual([]);
+    expect((await tools()).status).toBe(200);
+    expect((await f.api.revokeSessionToken("bot:ada")).name).toBe("bot:ada");
+    expect((await tools()).status).toBe(401);
+    expect(verifySessionToken(f.store, token)).toBeUndefined();
     expect((await f.api.listSessionTokens()).sessions.map((item) => item.name)).toEqual(["lead"]);
-    let status = 0;
-    try {
-      await f.api.revokeSessionToken("bot:ada");
-    } catch (error) {
-      status = (error as { status?: number }).status ?? 0;
-    }
-    expect(status).toBe(404);
-    expect(listSessionTokens(f.store).some((grant) => grant.bot === "ada")).toBe(true);
     await f.stop();
   });
 });

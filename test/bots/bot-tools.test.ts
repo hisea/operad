@@ -66,7 +66,7 @@ async function openHome(names: readonly string[]): Promise<Home> {
     log: (line) => logged.push(line),
     botTools: (bot): ChatSessionTools => {
       asked.push(bot);
-      return { operad: { command: "operad-bridge", args: ["mcp", bot] }, end: () => ended.push(bot) };
+      return { operad: { command: "operad-bridge", args: ["mcp", bot], tools: ["list_tasks"] }, end: () => ended.push(bot) };
     },
   });
   closers.push(() => runner.stop());
@@ -93,11 +93,11 @@ describe("a bot's chat sessions", () => {
     const h = await openHome(["claude"]);
     const bot = await createBotInHome(h.ctx, { name: "Ada", agent: "claude" });
     await say(h, bot, "one");
-    expect(h.adapters["claude"]?.starts[0]?.operad).toEqual({ command: "operad-bridge", args: ["mcp", bot.id] });
+    expect(h.adapters["claude"]?.starts[0]?.operad).toEqual({ command: "operad-bridge", args: ["mcp", bot.id], tools: ["list_tasks"] });
     expect(h.ended).toEqual([bot.id]);
     await say(h, bot, "two");
     expect(h.adapters["claude"]?.resumes).toHaveLength(1);
-    expect(h.adapters["claude"]?.resumes[0]?.operad).toEqual({ command: "operad-bridge", args: ["mcp", bot.id] });
+    expect(h.adapters["claude"]?.resumes[0]?.operad).toEqual({ command: "operad-bridge", args: ["mcp", bot.id], tools: ["list_tasks"] });
     expect(h.asked).toEqual([bot.id, bot.id]);
     expect(h.ended).toEqual([bot.id, bot.id]);
   });

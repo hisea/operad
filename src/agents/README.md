@@ -12,10 +12,15 @@ older name-to-command map). The adapters feed those servers to Codex's
 `mcp_servers` config, ACP's `session/new` and `session/load`, radian's
 `--mcp-config` and claude's `mcpServers`. pi connects them with its own MCP
 extension, given only these servers: its own `mcp.json` is never read. The
-server name `operad` is reserved and refused in both forms. operad's own tools
-come in the request's `operad` field (a command and its arguments), started under that name, so a tool called `operad` is known to
-be the server's: claude's `mcp__operad__*` and pi's tools of that name are not
-judged by the access profile.
+server name `operad` is reserved: every name that, after an agent's own
+replacement of other characters by `_` and in lower case, starts with `operad`
+is refused in both forms, and so are two names that are equal after it.
+operad's own tools come in the request's `operad` field (a command, its arguments
+and the names of the tools the server offers this session), started under that
+name. A tool is the server's own, and outside the access profile, only when its
+full name is `mcp__operad__` plus one of those names (`src/agents/access/mcp.ts`);
+the prefix alone is no pass. Another server's `mcp__<server>__<tool>` is judged
+by the profile's `allowMcp` in claude and pi alike.
 
 ## What was dropped with the plugin interface
 

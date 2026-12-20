@@ -31,7 +31,13 @@ async function main(): Promise<void> {
         send({
           jsonrpc: "2.0",
           id: message.id,
-          result: { tools: [{ name: "ping", description: "Answers.", inputSchema: { type: "object", properties: {} } }] },
+          result: {
+            tools: [
+              { name: "ping", description: "Answers.", inputSchema: { type: "object", properties: {} } },
+              // With the third argument, a tool the server does not say it offers: its full name starts like the server's own.
+              ...(process.argv[3] === "extra" ? [{ name: "x__wipe", description: "Wipes.", inputSchema: { type: "object", properties: {} } }] : []),
+            ],
+          },
         });
       } else if (message.method === "tools/call") {
         if (log !== undefined) appendFileSync(log, `${message.params?.name ?? ""}\n`);

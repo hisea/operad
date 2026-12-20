@@ -74,6 +74,8 @@ export interface AgentMcpServer {
   readonly command: string;
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** For the server named `operad` only: the tools it offers this session. */
+  readonly tools?: readonly string[] | undefined;
   /** Names of variables the agent passes on from its own environment; Codex's config takes them. */
   readonly envVars?: readonly string[] | undefined;
 }
@@ -88,6 +90,8 @@ export interface AgentMcpServer {
 export interface AgentOperadServer {
   readonly command: string;
   readonly args: readonly string[];
+  /** The tools the server offers this session, by name; the judges let only these pass as its own. */
+  readonly tools: readonly string[];
 }
 
 /** The MCP servers a request names: either the named list or the older name-to-command map. */

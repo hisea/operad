@@ -8,11 +8,8 @@
  * place that maps the two.
  */
 
-import { findGrant, match, MCP_TOOL, type AccessProfile } from "../access/index.ts";
+import { findGrant, match, MCP_TOOL, readMcpName, type AccessProfile } from "../access/index.ts";
 import type { CallAnswer, CallQuestion } from "../worker/io.ts";
-
-/** The prefix operad's own MCP tools use; they are not judged by the profile. */
-const OPERAD_TOOL_PREFIX = "mcp__operad__";
 
 export type { CallAnswer, CallQuestion };
 
@@ -83,16 +80,18 @@ export type Translated =
   | { readonly kind: "unmapped" };
 
 /** Claude's call in the words `access-match` takes. */
-export function translate(name: string, input: Readonly<Record<string, unknown>>, mcpUnderProfile = false): Translated {
-  // Operad's own tools run under the owner's MCP allow lists, not the profile.
-  if (name.startsWith(OPERAD_TOOL_PREFIX)) return { kind: "inert" };
-  // With `allowMcp` in the profile, a tool of another MCP server (`mcp__<server>__<tool>`) is judged by server and tool.
-  if (mcpUnderProfile && name.startsWith("mcp__")) {
-    const rest = name.slice("mcp__".length);
-    const at = rest.indexOf("__");
-    if (at > 0 && at + 2 < rest.length) {
-      return { kind: "mapped", tool: MCP_TOOL, input: { server: rest.slice(0, at), tool: rest.slice(at + 2) } };
-    }
+export function translate(
+  name: string,
+  input: Readonly<Record<string, unknown>>,
+  mcpUnderProfile = false,
+  operadTools: readonly string[] = [],
+): Translated {
+  const mcp = readMcpName(name, operadTools);
+  // Operad's own tools, by their full names, run outside the profile.
+  if (mcp?.kind === "own") return { kind: "inert" };
+  // With `allowMcp` in the profile, a tool of another MCP server is judged by server and tool.
+  if (mcpUnderProfile && mcp?.kind === "other") {
+    return { kind: "mapped", tool: MCP_TOOL, input: { server: mcp.server, tool: mcp.tool } };
   }
   const row = TOOL_TABLE.find((candidate) => candidate.claude === name);
   if (row === undefined) {
@@ -138,8 +137,9 @@ export function checkProfile(
   name: string,
   input: Readonly<Record<string, unknown>>,
   cwd: string,
+  operadTools: readonly string[] = [],
 ): ProfileCheck {
-  const translated = translate(name, input, profile.allowMcp !== undefined);
+  const translated = translate(name, input, profile.allowMcp !== undefined, operadTools);
   if (translated.kind === "inert") return { kind: "allow" };
   if (translated.kind === "unmapped") {
     if (!hasRules(profile)) return { kind: "allow" };
@@ -211,8 +211,9 @@ export async function decideAccess(
   cwd: string,
   useGrant?: (waitId: string) => Promise<boolean>,
   ask?: (question: CallQuestion) => Promise<CallAnswer>,
+  operadTools: readonly string[] = [],
 ): Promise<AccessDecision> {
-  const check = checkProfile(profile, name, input, cwd);
+  const check = checkProfile(profile, name, input, cwd, operadTools);
   if (check.kind === "allow") return { allow: true };
   if (check.kind === "grant") {
     if (useGrant !== undefined) {

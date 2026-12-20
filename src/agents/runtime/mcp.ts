@@ -9,14 +9,16 @@ import type {
   AgentStartRequest,
 } from "../adapter.ts";
 import { isRecord } from "../../platform/support.ts";
+import { agentServerName } from "../access/mcp.ts";
 
 /**
- * Whether a name is the server's own or sanitises to it: a tool of a server
- * called `operad_` or `operad-` would be named `mcp__operad___<tool>`, which the
- * agents' checks take for the server's own.
+ * Whether a name given from outside is the server's own or can take its tools'
+ * names: after the agents' own replacement of other characters by `_`, and in
+ * lower case, it starts with `operad`. Every name of that family is refused,
+ * so no tool of another server can be named `mcp__operad__...`.
  */
-function isOperadName(name: string): boolean {
-  return name.toLowerCase().replace(/[^a-z0-9]+$/, "") === "operad";
+function isOperadFamily(name: string): boolean {
+  return agentServerName(name).startsWith("operad");
 }
 
 function strings(value: unknown): readonly string[] | undefined {
@@ -58,24 +60,33 @@ export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServe
       name: "operad",
       command: own.command,
       args: [...own.args],
+      tools: [...own.tools],
     });
   }
   const raw = request.mcpServers;
+  const replaced = new Set<string>();
+  const unique = (name: string): void => {
+    const key = agentServerName(name);
+    if (replaced.has(key)) throw new Error(`two MCP servers have the name "${key}" in the agents`);
+    replaced.add(key);
+  };
   if (Array.isArray(raw)) {
     for (const entry of raw) {
       if (!isRecord(entry) || typeof entry["name"] !== "string") continue;
       const name = entry["name"];
-      if (isOperadName(name)) {
+      if (isOperadFamily(name)) {
         throw new Error('the MCP server name "operad" is reserved');
       }
+      unique(name);
       const server = serverOf(entry, name);
       if (server !== undefined) servers.push(server);
     }
   } else if (raw !== undefined) {
     for (const [name, entry] of Object.entries(raw)) {
-      if (isOperadName(name)) {
+      if (isOperadFamily(name)) {
         throw new Error('the MCP server name "operad" is reserved');
       }
+      unique(name);
       const server = serverOf(entry, name);
       if (server !== undefined) servers.push(server);
     }
