@@ -185,9 +185,15 @@ export function chooseWeight(choice: FontChoice, part: FontPart, weight: FontWei
   return hasWeight(part) ? withPart(choice, part, { weight }) : choice;
 }
 
-/** The next size one step `direction` away, or undefined at the lowest or highest. */
+/**
+ * The next size one step `direction` away, or undefined where that step leads out of the limits.
+ * From a size already outside them (a theme's own) a step towards them goes to the nearest limit;
+ * the one leading further away gives nothing.
+ */
 export function stepSize(part: FontPart, size: number, direction: -1 | 1): number | undefined {
   const { min, max } = SIZE_LIMITS[part];
+  if (size > max) return direction === -1 ? max : undefined;
+  if (size < min) return direction === 1 ? min : undefined;
   const next = size + direction;
   return next < min || next > max ? undefined : next;
 }

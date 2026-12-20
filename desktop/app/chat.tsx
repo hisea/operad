@@ -697,7 +697,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
               {line.word}
             </Text>
             {line.object === undefined ? null : (
-              <Text testID="working-object" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
+              <Text testID="working-object" style={codeStyle()} class="min-w-0 shrink font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
                 {line.object}
               </Text>
             )}

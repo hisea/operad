@@ -52,6 +52,11 @@ describe("sizes", () => {
     expect(stepSize("interface", 13, -1)).toBe(12);
     expect(stepSize("interface", SIZE_LIMITS.interface.min, -1)).toBeUndefined();
     expect(stepSize("reading", SIZE_LIMITS.reading.max, 1)).toBeUndefined();
+    // From outside the limits a step towards them goes to the nearest one; the other gives nothing.
+    expect(stepSize("reading", 24, -1)).toBe(SIZE_LIMITS.reading.max);
+    expect(stepSize("reading", 24, 1)).toBeUndefined();
+    expect(stepSize("reading", 10, 1)).toBe(SIZE_LIMITS.reading.min);
+    expect(stepSize("reading", 10, -1)).toBeUndefined();
   });
 });
 

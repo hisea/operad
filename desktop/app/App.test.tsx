@@ -4340,12 +4340,17 @@ async function spacing(scale: number) {
 
   const settings = await openFonts(fontsFile({ scale }));
   const row = settings.layout("id:font-row:interface");
+  await settings.press("id:section:theme:item");
+  await settings.waitFor("id:swatch:light:light");
+  const swatchA = settings.layout("id:swatch:light:light");
+  const swatchB = settings.layout("id:swatch:light:dark");
   return {
     listGap: (second?.y ?? 0) - (first?.y ?? 0) - (first?.height ?? 0),
     listPadding: (title?.x ?? 0) - (first?.x ?? 0),
     chatGap: (m3?.y ?? 0) - (m2?.y ?? 0) - (m2?.height ?? 0),
     chatPadding: (m2text?.x ?? 0) - (m2?.x ?? 0),
     pagePadding: (680 - (row?.width ?? 0)) / 2,
+    pageGap: (swatchB?.x ?? 0) - (swatchA?.x ?? 0) - (swatchA?.width ?? 0),
     column,
   };
 }
@@ -4354,10 +4359,10 @@ const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 1;
 
 test("scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale", async () => {
   const plain = await spacing(100);
-  expect(plain).toEqual({ listGap: 10, listPadding: 12, chatGap: 24, chatPadding: 16, pagePadding: 16, column: 760 });
+  expect(plain).toEqual({ listGap: 10, listPadding: 12, chatGap: 24, chatPadding: 16, pagePadding: 16, pageGap: 12, column: 760 });
   for (const scale of [125, 90]) {
     const scaled = await spacing(scale);
-    for (const name of ["listGap", "listPadding", "chatGap", "chatPadding", "pagePadding"] as const) {
+    for (const name of ["listGap", "listPadding", "chatGap", "chatPadding", "pagePadding", "pageGap"] as const) {
       expect(near(scaled[name], (plain[name] * scale) / 100)).toBe(true);
     }
     // The opened task's column is 760 whatever the scale.
@@ -4385,4 +4390,46 @@ test("scale: a text of two lines or more is as tall as its lines at 125 percent,
   expect(plain).toBeGreaterThanOrEqual(2 * 18);
   expect(big).toBeGreaterThanOrEqual(plain * 1.25 - 2);
   expect(big).toBeLessThanOrEqual(plain * 1.25 * 1.5);
+});
+
+// A theme whose reading size is outside the limits of the Reading size (13 to 20).
+async function readingOf(size: number) {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], theme: { light: "odd" } }));
+  w.files.set(`${THEMES}/theme.schema.json`, "{}");
+  w.files.set(
+    `${THEMES}/odd.tokens`,
+    JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, size: { reading: { $value: { value: size, unit: "px" } } } }),
+  );
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  return { app, w };
+}
+
+test("fonts: a theme whose reading size is above the highest steps down to it, and Larger is off", async () => {
+  const { app } = await readingOf(24);
+  expect(app.shows("id:size:reading >> text:24")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(false);
+  await app.press("id:size:reading:smaller");
+  expect(app.shows("id:size:reading >> text:20")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(true);
+  await app.press("id:size:reading:smaller");
+  expect(app.shows("id:size:reading >> text:19")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(false);
+});
+
+test("fonts: a theme whose reading size is below the lowest steps up to it, and Smaller is off", async () => {
+  const { app } = await readingOf(10);
+  expect(app.shows("id:size:reading >> text:10")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(false);
+  await app.press("id:size:reading:larger");
+  expect(app.shows("id:size:reading >> text:13")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(true);
+  await app.press("id:size:reading:larger");
+  expect(app.shows("id:size:reading >> text:14")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(false);
 });

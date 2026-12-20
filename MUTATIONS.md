@@ -2220,3 +2220,7 @@ merge.
 | 261219-mdyb-M34 | desktop/src/logic/fonts.ts | the scale multiplied the chat column's width | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
 | 261219-mdyb-M35 | desktop/app/terminal.tsx | the terminal command field, drawn in the Code font, lost the Code weight (the same for the form field in ui.tsx) | every text input drawn in the Code font takes codeStyle() |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
+| 261219-mdyb-M36 | desktop/src/logic/fonts.ts | a step from a size outside the limits gave nothing, so both buttons were off | fonts: a theme whose reading size is above the highest steps down to it, and Larger is off (and the one below the lowest) |
+| 261219-mdyb-M37 | desktop/app/chat.tsx | the working line's object, drawn in the Code font, lost the Code weight | every text and input drawn in the Code font takes codeStyle() and the Code size |
+| 261219-mdyb-M38 | desktop/app/chat.tsx | the working line's object was drawn in the Interface size, not the Code size | every text and input drawn in the Code font takes codeStyle() and the Code size |
+| 261219-mdyb-M39 | desktop/app/settings.tsx | the gap between the theme swatches was a fixed class, not the scaled pixel | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
