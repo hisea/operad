@@ -4244,12 +4244,12 @@ test("an answer of the Inbox page that comes after the page is gone is shown now
 });
 
 // A read of the inbox that answers late with what was true when it began; the next ones answer at once.
-function lateInbox(w: World, items: () => unknown[], when: { late: boolean }) {
+function lateInbox(w: World, items: () => unknown[], when: { late: boolean }, delay = 5_000) {
   w.inboxResponse = () => {
     const body = { items: items() };
     if (!when.late) return { body };
     when.late = false;
-    return { body: "", parts: [{ delay: 5_000, body: JSON.stringify(body) }] };
+    return { body: "", parts: [{ delay, body: JSON.stringify(body) }] };
   };
 }
 
@@ -4350,4 +4350,63 @@ test("a change between the first reads and the stream going live is read when it
   await app.waitFor("text:after");
   await app.waitFor("id:nav:inbox >> text:2");
   await app.waitUntil(() => w.trays.at(-1) === "2");
+});
+
+test("an open Inbox page takes what a newer read of the menu bar showed while its own read was on its way", async () => {
+  const w = running();
+  const one = { kind: "task", task: task("t1", "pending", { title: "first one" }) };
+  const two = { kind: "task", task: task("t2", "pending", { title: "second one" }) };
+  w.inbox = [one];
+  const when = { late: false };
+  lateInbox(w, () => w.inbox, when, 40_000);
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:active");
+  // The page's own read begins with one item and is slow; the menu bar's read, every 30 seconds while the stream is away,
+  // comes later, answers first and has two.
+  when.late = true;
+  await app.press("id:nav:inbox");
+  w.inbox = [one, two];
+  for (let step = 0; step < 100 && w.trays.at(-1) !== "2"; step += 1) await app.clock?.runFor(500);
+  expect(w.trays.at(-1)).toBe("2");
+  // The page's own read has not answered yet; the page shows what the app holds.
+  expect(app.shows("id:row:task:t2")).toBe(true);
+  await app.clock?.runFor(45_000);
+  expect(app.shows("id:row:task:t2")).toBe(true);
+  expect(app.shows("id:row:task:t1")).toBe(true);
+});
+
+test("a project's list keeps the rows of the tasks that did not change when another task changes", async () => {
+  const w = running();
+  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
+  w.tasks = many;
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t30");
+  w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
+  const before = app.workCounts();
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:item seven, renamed");
+  // One row is made again (some seventy items); the 29 others made again would be some two thousand.
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(150);
+});
+
+test("the Tasks list keeps the rows of the tasks that did not change when another task changes", async () => {
+  const w = running();
+  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
+  w.tasks = many;
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t30");
+  w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
+  const before = app.workCounts();
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:item seven, renamed");
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(250);
 });
