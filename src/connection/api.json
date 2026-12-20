@@ -1610,7 +1610,7 @@
       },
       "LoginChange": {
         "type": "object",
-        "description": "The tailnet login link appeared or went away: read the inbox.",
+        "description": "The tailnet login link appeared or went away, or the node's state, name or address changed: read the inbox and the tailnet section.",
         "properties": { "type": { "type": "string", "enum": ["login"] } },
         "required": ["type"],
         "additionalProperties": false

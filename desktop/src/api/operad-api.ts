@@ -968,7 +968,10 @@ export interface ProjectsChange {
   readonly type: "projects";
 }
 
-/** The tailnet login link appeared or went away: read the inbox. */
+/**
+ * The tailnet login link appeared or went away, or the node's state, name or address
+ * changed: read the inbox and the tailnet section.
+ */
 export interface LoginChange {
   readonly type: "login";
 }

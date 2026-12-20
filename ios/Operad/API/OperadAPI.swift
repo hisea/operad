@@ -1615,7 +1615,8 @@ public struct ProjectsChange: Codable, Sendable, Equatable {
     }
 }
 
-/// The tailnet login link appeared or went away: read the inbox.
+/// The tailnet login link appeared or went away, or the node's state, name or address
+/// changed: read the inbox and the tailnet section.
 public struct LoginChange: Codable, Sendable, Equatable {
     public var type: String
 

@@ -83,7 +83,7 @@ export function computerOf(state: ServerState | undefined): string {
   return state?.state === "running" && state.kind === "remote" ? state.url : WORDS.thisComputer;
 }
 
-/** True when the change may be the tailnet login appearing, going away, or a reconnect after which anything may have changed. */
+/** True when the change may be the tailnet login appearing or going away, the node's state changing, or a reconnect after which anything may have changed. */
 export function touchesLogin(change: Change): boolean {
   return change.reconnected || change.events.some((event: ChangeEvent) => event.type === "login");
 }
