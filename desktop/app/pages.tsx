@@ -86,12 +86,17 @@ function load<T>(
 ) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
   const answers = new Answers();
+  // An answer that comes after the page is gone is shown nowhere.
+  let gone = false;
+  cleanup(() => {
+    gone = true;
+  });
   const run = (quiet: boolean): Promise<void> => {
     if (!quiet && loaded().state === "failed") loaded.set({ state: "loading" });
     const ticket = answers.ticket();
     return read().then(
       (value) => {
-        if (!answers.accept(ticket)) return;
+        if (gone || !answers.accept(ticket)) return;
         const now = loaded();
         // Only a quiet read keeps the rows that did not change; a read a person asked for shows its answer as it comes.
         const next = quiet && now.state === "loaded" && follow?.same !== undefined ? follow.same(now.value, value) : value;
@@ -100,7 +105,7 @@ function load<T>(
         loaded.set({ state: "loaded", value: next });
       },
       (error: unknown) => {
-        if (quiet || !answers.accept(ticket)) return;
+        if (gone || quiet || !answers.accept(ticket)) return;
         loaded.set({ state: "failed", message: messageOf(error) });
       },
     );
@@ -127,6 +132,15 @@ function load<T>(
       loaded.set({ state: "loaded", value });
     },
   };
+}
+
+/** The groups of the Inbox list: their heading and the keys of their rows in order. */
+type InboxLayout = readonly { readonly heading: string | undefined; readonly keys: readonly string[] }[];
+
+function sameInboxLayout(before: Loaded<InboxLayout>, next: Loaded<InboxLayout>): boolean {
+  if (before.state === "loaded" && next.state === "loaded") return JSON.stringify(before.value) === JSON.stringify(next.value);
+  if (before.state === "failed" && next.state === "failed") return before.message === next.message;
+  return before.state === next.state;
 }
 
 /** The groups of the Tasks list: their state and the ids of their rows in order. */
@@ -1200,14 +1214,23 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     }
   });
 
-  const { loaded, reload, set } = load(async () => {
-    const inbox = await props.client.readInbox();
-    const visible = withoutReviews(inbox);
-    props.onRead(visible);
-    const pendingTasks = visible.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : []));
-    checks.ensure(pendingTasks);
-    return visible;
-  }, { relevant: touchesInbox, same: sameInbox });
+  const itemSignals = new Map<string, Signal<InboxItem>>();
+  const { loaded, reload, set } = load(
+    async () => withoutReviews(await props.client.readInbox()),
+    { relevant: touchesInbox, same: sameInbox },
+    // What is shown is what the app and the menu bar hold too, and only an answer that is shown gets there.
+    (visible) => {
+      props.onRead(visible);
+      checks.ensure(visible.items.flatMap((item) => (item.kind === "task" ? [item.task] : item.kind === "question" && item.task !== undefined ? [item.task] : [])));
+      batch(() => {
+        for (const item of visible.items) {
+          const have = itemSignals.get(itemKey(item));
+          if (have === undefined) itemSignals.set(itemKey(item), signal(item));
+          else if (have() !== item) have.set(item);
+        }
+      });
+    },
+  );
   const working = load(() => props.client.listTasks({ state: "working" }), followTasks());
   const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
@@ -1219,12 +1242,25 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     const now = loaded();
     return now.state === "loaded" ? now.value.items : [];
   };
-  const shown = (): InboxItem | undefined => items().find((item) => itemKey(item) === chosen()) ?? items()[0];
+  // The chosen item: the sheet and the marked row change only when it does, not with every read.
+  const shownItem = computed((): InboxItem | undefined => items().find((item) => itemKey(item) === chosen()) ?? items()[0]);
+  const shown = (): InboxItem | undefined => shownItem();
   const without = (key: string): void => {
-    const left = inboxWithout({ items: items() }, key);
-    set(left);
-    props.onRead(left);
+    set(inboxWithout({ items: items() }, key));
   };
+  // What the list is made of: the groups and the keys of their rows in order. A change inside a row leaves it as it is.
+  const layout = computed(
+    (): Loaded<InboxLayout> => {
+      const now = loaded();
+      if (now.state !== "loaded") return now;
+      return { state: "loaded", value: groupInboxItems(now.value.items, nameOf).map((group) => ({ heading: group.heading, keys: group.items.map(itemKey) })) };
+    },
+    { equals: sameInboxLayout },
+  );
+  const empty = computed(() => {
+    const now = loaded();
+    return now.state === "loaded" && now.value.items.length === 0;
+  });
   const replace = (key: string, task: TaskSummary): void => {
     checks.ensure([task]);
     set({ items: items().map((item) => (itemKey(item) === key ? { kind: "task", task } : item)) });
@@ -1238,55 +1274,61 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   const list = (): JSX.Element => (
     <ListColumn heading={WORDS.inbox} count={items().length} sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
       <Rows
-        loaded={loaded}
+        loaded={layout}
         onRetry={() => {
           reload();
           working.reload();
           queued.reload();
         }}
-        rows={(inbox) => inbox.items}
+        rows={(groups) => groups}
       >
-        {({ items: all }) => (
+        {(groups) => (
           <View class="gap-2.5">
-            {groupInboxItems(all, nameOf).map((group) => (
+            {groups.map((group) => (
               <View class="gap-2.5">
                 {group.heading === undefined ? null : (
                   <Text testID={`inbox-group:${group.heading}`} class="px-3 py-0.5 text-xs leading-4 text-weak">
                     {group.heading}
                   </Text>
                 )}
-                {group.items.map((item) => {
-                  const time = inboxItemTime(item);
-                  const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
-                  return (
-                    <Row
-                      testID={`row:${itemKey(item)}`}
-                      title={itemTitle(item)}
-                      {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
-                      {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
-                      {...(task === undefined
-                        ? {}
-                        : {
-                            foot: (
-                              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                {() => {
-                                  const check = checks.checkOf(task);
-                                  const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
-                                  return (
-                                    <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                      <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: all } })} />
-                                      {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
-                                    </View>
-                                  );
-                                }}
-                              </View>
-                            ),
-                          })}
-                      on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === itemKey(item)}
-                      onPress={() => pick(itemKey(item))}
-                    />
-                  );
-                })}
+                {group.keys.map((key) => (
+                  <>
+                    {() => {
+                      const item = itemSignals.get(key)?.();
+                      if (item === undefined) return null;
+                      const time = inboxItemTime(item);
+                      const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
+                      return (
+                        <Row
+                          testID={`row:${key}`}
+                          title={itemTitle(item)}
+                          {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
+                          {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
+                          {...(task === undefined
+                            ? {}
+                            : {
+                                foot: (
+                                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                    {() => {
+                                      const check = checks.checkOf(task);
+                                      const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
+                                      return (
+                                        <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: items() } })} />
+                                          {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
+                                        </View>
+                                      );
+                                    }}
+                                  </View>
+                                ),
+                              })}
+                          on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === key}
+                          onPress={() => pick(key)}
+                        />
+                      );
+                    }}
+                  </>
+                ))}
               </View>
             ))}
           </View>
@@ -1348,8 +1390,8 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   return (
     <View class="flex-1 min-h-0 flex-row">
       {() => {
-        const state = loaded();
-        if (state.state === "loaded" && state.value.items.length === 0) {
+        // Only whether the inbox is empty decides the view: the list and the sheet stay while its items change.
+        if (empty()) {
           const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
           return (
             <Sheet>

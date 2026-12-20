@@ -94,6 +94,16 @@ describe("the change stream", () => {
     await f.stop();
   });
 
+  test("a task moved to the front of its queue is sent", async () => {
+    const f = await httpFixture();
+    const task = await openTask(f, "one");
+    const stream = await followChanges(f);
+    f.alpha.tasks.moveToFront(task);
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    stream.close();
+    await f.stop();
+  });
+
   test("a change nobody sees is not sent", async () => {
     const f = await httpFixture();
     const hidden = await openTask(f, "hidden");

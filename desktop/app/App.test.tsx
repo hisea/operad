@@ -3975,8 +3975,9 @@ test("a read in the background keeps the filter, the scroll position, and an ope
   const app = await openApp(w);
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
-  await app.waitFor("id:filter:pending");
-  await app.press("id:filter:pending");
+  await app.waitFor("id:filter:done");
+  await app.press("id:filter:done");
+  await app.press("id:filter:active");
   await app.waitFor("id:task:p30");
   await app.press("id:done:t1");
   await app.waitFor(`text:${line}`);
@@ -3986,7 +3987,7 @@ test("a read in the background keeps the filter, the scroll position, and an ope
   w.tasks = many.map((entry) => (entry.id === "p30" ? task("p30", "pending", { title: "pending item 30 changed" }) : entry));
   await app.clock?.runFor(10_000);
   await app.waitFor("text:pending item 30 changed");
-  expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+  expect(app.accessibility("id:filter:active")?.selected).toBe(true);
   expect(app.layout("id:task:p30")?.y).toBe(at);
   expect(app.layout("id:task:p30")?.clipped).toBe(false);
   expect(app.shows(`text:${line}`)).toBe(true);
@@ -4046,8 +4047,8 @@ test("an older answer that comes after a newer one is dropped", async () => {
     if (state === "queued" || state === "working") return { body: { tasks: [] } };
     activeReads += 1;
     // The second read of the list (the one a change asked for) answers late with what was true then.
-    if (activeReads === 2) return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ tasks: [task("t1", "pending", { title: "stale" })] }) }] };
-    return { body: { tasks: [task("t1", "pending", { title: state === "pending" ? "newest" : "first" })] } };
+    if (activeReads === 2) return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ tasks: [task("t1", "done", { title: "stale" })] }) }] };
+    return { body: { tasks: [task("t1", state === "done" ? "done" : "pending", { title: state === "done" ? "newest" : "first" })] } };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
   const app = await openApp(w);
@@ -4056,7 +4057,7 @@ test("an older answer that comes after a newer one is dropped", async () => {
   await app.waitFor("text:first");
   await app.clock?.runFor(10_000);
   // A person's own read (a filter) answers while the background read is still on its way.
-  await app.press("id:filter:pending");
+  await app.press("id:filter:done");
   await app.waitFor("text:newest");
   await app.clock?.runFor(6_000);
   expect(app.shows("text:newest")).toBe(true);
@@ -4132,4 +4133,108 @@ test("the Inbox page is read once for a change, not again by the app that holds 
   for (let step = 0; step < 12; step += 1) await app.clock?.runFor(300);
   await app.waitUntil(() => inboxReads(app) > before);
   expect(inboxReads(app) - before).toBeLessThanOrEqual(2);
+});
+
+test("a background read of the Inbox keeps the list's scroll, the chosen item's sheet and its opened confirmation", async () => {
+  const w = running();
+  const first = task("t1", "pending", { title: "chosen", reason: "Waiting for acceptance", createdAt: 1, updatedAt: 1 });
+  const rest = Array.from({ length: 40 }, (_, index) => task(`i${index + 1}`, "pending", { title: `other ${index + 1}`, createdAt: 2 + index, updatedAt: 2 + index }));
+  w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
+  w.taskDetails.set("t1", {
+    ...first,
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true, reason: "a test failed" },
+  });
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("i40") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:i40");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  await app.scroll("id:list-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:row:task:i40")?.clipped === false);
+  const at = app.layout("id:row:task:i40")?.y;
+  w.inbox = [first, ...rest.map((entry) => (entry.id === "i40" ? task("i40", "pending", { title: "other 40 renamed", createdAt: 41, updatedAt: 41 }) : entry))].map((entry) => ({ kind: "task", task: entry }));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:other 40 renamed");
+  expect(app.shows("id:risk-done:t1")).toBe(true);
+  expect(app.layout("id:row:task:i40")?.y).toBe(at);
+  expect(app.layout("id:row:task:i40")?.clipped).toBe(false);
+});
+
+test("an older read of the Inbox does not bring back what a person's own action took out, in the count and the menu bar", async () => {
+  const w = running();
+  const one = task("t1", "pending", { title: "goes", reason: "Waiting for acceptance" });
+  const two = task("t2", "pending", { title: "stays", reason: "Waiting for acceptance" });
+  const both = [{ kind: "task", task: one }, { kind: "task", task: two }];
+  w.inbox = both;
+  let reads = 0;
+  w.inboxResponse = () => {
+    reads += 1;
+    // The read a change asked for answers late with what was true when it began.
+    return reads === 2 ? { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: both }) }] } : { body: { items: both } };
+  };
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.waitUntil(() => w.trays.at(-1) === "2");
+  await app.clock?.runFor(10_000);
+  await app.press("id:more:t1");
+  await app.waitFor("id:close:t1");
+  await app.press("id:close:t1");
+  await app.press("id:confirm-close:t1");
+  await app.waitUntil(() => w.sentClose.length === 1);
+  await app.waitFor("id:row:task:t1", { state: "gone" });
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.clock?.runFor(6_000);
+  expect(app.shows("id:row:task:t1")).toBe(false);
+  expect(w.trays.at(-1)).toBe("1");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(true);
+});
+
+test("a project's list, with its scroll position, stays while a task is added to it", async () => {
+  const w = running();
+  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
+  w.tasks = many;
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t31") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t30");
+  await app.scroll("id:list-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:row:t30")?.clipped === false);
+  const at = app.layout("id:row:t30")?.y;
+  w.tasks = [...many, task("t31", "pending", { title: "item 31" })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:t31");
+  expect(app.layout("id:row:t30")?.y).toBe(at);
+  expect(app.shows("id:list >> text:31")).toBe(true);
+});
+
+test("an answer of the Inbox page that comes after the page is gone is shown nowhere", async () => {
+  const w = running();
+  const one = [{ kind: "task", task: task("t1", "pending") }];
+  const five = Array.from({ length: 5 }, (_, index) => ({ kind: "task", task: task(`t${index + 1}`, "pending") }));
+  w.inbox = one;
+  let reads = 0;
+  w.inboxResponse = () => {
+    reads += 1;
+    return reads === 2 ? { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: five }) }] } : { body: { items: one } };
+  };
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 2_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.clock?.runFor(10_000);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:active");
+  await app.clock?.runFor(2_000);
+  for (let step = 0; step < 12; step += 1) await app.clock?.runFor(500);
+  expect(w.trays.at(-1)).toBe("1");
+  expect(app.shows("id:nav:inbox >> text:5")).toBe(false);
 });

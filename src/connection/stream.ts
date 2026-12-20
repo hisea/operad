@@ -268,9 +268,9 @@ function endsToken(fact: Fact, authorised: () => boolean): boolean {
   return (fact.cause === CLIENT_TOKEN_REVOKED_CAUSE || fact.cause === CLIENT_TOKEN_RENAMED_CAUSE) && !authorised();
 }
 
-/** What a task's list row shows: its summary without the time of the last change. */
+/** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
 function seenOf(tasks: Tasks, task: Task): string {
-  return JSON.stringify({ ...taskSummary(tasks, task), updatedAt: 0 });
+  return JSON.stringify({ ...taskSummary(tasks, task), updatedAt: 0, front: task.queueFront ?? 0 });
 }
 
 export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {

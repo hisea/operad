@@ -93,11 +93,37 @@ describe("events that come together make few reads", () => {
     clock.advance(READ_GAP_MS);
     expect(reads.started()).toBe(2);
     await reads.finish();
+    // Nothing asked for meanwhile: nothing more, once the gap has passed.
+    clock.advance(READ_GAP_MS);
     expect(clock.pending()).toBe(0);
     expect(reads.started()).toBe(2);
   });
 
-  test("a request with nothing under way reads at once, and a failed read does not stop the next", async () => {
+  test("events a few milliseconds apart make a read each gap, not one each; the first after a quiet time reads at once", async () => {
+    const clock = manualClock();
+    let started = 0;
+    const coalesced = new CoalescedRead(() => {
+      started += 1;
+      return Promise.resolve();
+    }, clock);
+    coalesced.request();
+    expect(started).toBe(1);
+    await settle();
+    for (let event = 0; event < 20; event += 1) {
+      clock.advance(5);
+      coalesced.request();
+    }
+    expect(started).toBe(1);
+    clock.advance(READ_GAP_MS);
+    expect(started).toBe(2);
+    await settle();
+    clock.advance(READ_GAP_MS);
+    expect(started).toBe(2);
+    coalesced.request();
+    expect(started).toBe(3);
+  });
+
+  test("a failed read does not stop the next", async () => {
     const clock = manualClock();
     let started = 0;
     const coalesced = new CoalescedRead(() => {
@@ -105,9 +131,9 @@ describe("events that come together make few reads", () => {
       return started === 1 ? Promise.reject(new Error("down")) : Promise.resolve();
     }, clock);
     coalesced.request();
-    await Promise.resolve();
-    await Promise.resolve();
+    await settle();
     coalesced.request();
+    clock.advance(READ_GAP_MS);
     expect(started).toBe(2);
   });
 
@@ -265,6 +291,29 @@ describe("the menu bar and the change stream", () => {
     expect(reads.inbox).toBe(3);
     expect(reads.working).toBe(3);
     menu.dispose();
+  });
+
+  test("a working read that fails keeps the rows shown", async () => {
+    const clock = manualClock();
+    let fail = false;
+    const shown: string[][] = [];
+    const menu = new MenuBar({
+      port: { setTitle: () => undefined, setMenu: (entries) => shown.push(entries.map((entry) => (entry.type === "normal" ? entry.label : "—"))) },
+      readInbox: () => Promise.resolve({ items: [] }),
+      readWorking: () => (fail ? Promise.reject(new Error("down")) : Promise.resolve({ tasks: [task({ id: "w1", title: "Busy one", state: "working", step: "review", reason: undefined })] })),
+      readUsage: () => Promise.resolve({ usage: [] }),
+      open: () => undefined,
+      openLink: () => undefined,
+      quit: () => undefined,
+      clock,
+      log: () => undefined,
+    });
+    await menu.refresh();
+    const before = shown.at(-1);
+    expect(before?.some((label) => label.includes("Busy one"))).toBe(true);
+    fail = true;
+    await menu.refresh();
+    expect(shown.at(-1)).toEqual(before);
   });
 
   test("a change reads the working tasks, however many came, and the app hands the inbox in", async () => {

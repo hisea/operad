@@ -269,8 +269,8 @@ export class MenuBar {
     try {
       this.working = (await reading).tasks;
     } catch (error) {
+      // A read that fails keeps the rows shown.
       this.log(`working: ${messageOf(error)}`);
-      this.working = [];
     }
     this.show();
   }

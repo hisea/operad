@@ -84,7 +84,9 @@ export function touchesInbox(change: Change): boolean {
 /**
  * Reads one list again for the changes asked for: one read under way at most,
  * and one after it however many were asked for meanwhile, started `gapMs` after
- * the first ends. Nothing is read after `dispose`.
+ * the one before ends (so a read that was quick is not followed at once by
+ * another). The first request after a quiet time reads at once. Nothing is read
+ * after `dispose`.
  */
 export class CoalescedRead {
   private reading = false;
@@ -99,8 +101,9 @@ export class CoalescedRead {
   ) {}
 
   request(): void {
-    if (this.disposed || this.timer !== undefined) return;
-    if (this.reading) {
+    if (this.disposed) return;
+    // While a read is under way, and for the gap after every read, a request waits for the one read after it.
+    if (this.reading || this.timer !== undefined) {
       this.again = true;
       return;
     }
@@ -117,11 +120,12 @@ export class CoalescedRead {
     this.reading = true;
     const done = (): void => {
       this.reading = false;
-      if (!this.again || this.disposed) return;
-      this.again = false;
+      if (this.disposed) return;
       this.timer = this.clock.setTimeout(() => {
         this.timer = undefined;
-        if (!this.disposed) this.start();
+        if (!this.again || this.disposed) return;
+        this.again = false;
+        this.start();
       }, this.gapMs);
     };
     this.read().then(done, done);
