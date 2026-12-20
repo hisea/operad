@@ -254,6 +254,34 @@ test("Projects lists each project with what waits on it; a project opens on its 
   await app.waitFor("id:owner:project:p1");
 });
 
+test("the tasks the app holds stay when a project's Tasks tab is opened, and go only when the server changes", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.tasks.push(row("t7", "working", "Review of a task that is done", { step: "review", reviewOf: "d1" }));
+  w.projects = [{ id: "p1", name: "operad-next", chat: "chat-p1" }];
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  // The review of d1 is a row while the app does not hold d1, and stops being one once the Done list has been read.
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t7");
+  await app.press("id:filter:done");
+  await app.waitFor("id:row:d1");
+  await app.press("id:filter:active");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:t7")).toBe(false);
+  // A project's Tasks tab reads, and slowly. What the app holds is not cleared meanwhile, so the review is still no row.
+  w.tasksHook = () => ({ delay: 60_000, body: { tasks: [] } });
+  await goTo(app, "projects");
+  await app.press("id:owner:project:p1");
+  await app.press("id:tab:tasks");
+  await app.waitUntil(() => w.taskQueries.some((query) => query.startsWith("?project=p1")));
+  await app.press("id:back");
+  await goTo(app, "tasks");
+  expect(app.shows("id:row:t1")).toBe(true);
+  expect(app.shows("id:row:t7")).toBe(false);
+});
+
 test("Bots lists each bot with its agent and opens its chat, without tabs", async () => {
   const w = makeStandIn();
   withChats(w);
