@@ -61,7 +61,14 @@ export class Connection {
     private readonly ports: ConnectionPorts,
     private readonly timers: ReadClock = clock,
   ) {
-    this.session = new Session({ ...ports, fetch: unauthorizedFetch(ports.fetch, (url, message) => this.refused(url, message)) });
+    this.session = new Session({ ...ports, fetch: (url, init) => {
+        // A 401 counts only for the connection that issued the request: a late one from before a new pairing is dropped.
+        const issued = this.generation;
+        return unauthorizedFetch(ports.fetch, (refusedUrl, message) => {
+          if (issued === this.generation) this.refused(refusedUrl, message);
+        })(url, init);
+      },
+    });
     this.held = new HeldInbox((inbox) => this.inbox.set(inbox));
     this.inboxRead = new CoalescedRead(() => this.readInbox(), timers);
     this.changes.subscribe((change) => {

@@ -39,21 +39,29 @@ function show(theme: ResolvedTheme): void {
 
 // Until a choice is read, the light theme's.
 show(themeOf("light"));
+setColorScheme(schemeOfTheme("light"));
+
+/**
+ * Chooses a theme. The system's own parts (the tab bar, the keyboard) take its
+ * appearance, not the system's; set here, not in the effect, which would write a signal.
+ */
+export function chooseTheme(id: BuiltInId): void {
+  show(themeOf(id));
+  setColorScheme(schemeOfTheme(id));
+  choice.set(id);
+}
 
 /** Reads the saved choice. */
 export async function loadTheme(): Promise<void> {
   const saved = await Storage.getItem(THEME_KEY);
   if (!isBuiltIn(saved)) return;
-  show(themeOf(saved));
-  choice.set(saved);
+  chooseTheme(saved);
 }
 
 /** Makes the chosen theme nsh's, again whenever the choice changes. */
 export function applyTheme(): void {
   effect(() => {
     const theme = themeOf(choice());
-    // The system's own parts (the tab bar, the keyboard) take the appearance of the chosen theme, not the system's.
-    setColorScheme(schemeOfTheme(choice()));
     setTheme({ cssVars: { theme: { ...nshTokens(theme), ...fontTokens(applyFonts(theme, {})) } } });
   });
 }
