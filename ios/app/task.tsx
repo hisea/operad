@@ -522,7 +522,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} agent={() => view()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
+                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
