@@ -9,6 +9,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
+import { chatOfBotSession } from "./bot-session.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
 import { clipEvent, type ServedProject } from "./tools.ts";
 
@@ -117,6 +118,12 @@ function notification(
   return { content, meta: { id: task.id, project: task.owner.id, state: task.state, reason } };
 }
 
+/** Whether this session opened the task: by its own id, or, for a bot, as the chat that opened it. */
+function openedBy(task: Task, grant: SessionGrant): boolean {
+  if (task.opener.type === "session") return task.opener.id === grant.session;
+  return task.opener.type === "chat" && grant.bot !== undefined && task.opener.id === chatOfBotSession(grant.session);
+}
+
 /** Sends what the session has not heard yet, then each change as it is stored. */
 export function openFeed(options: FeedOptions): Feed {
   const { store } = options;
@@ -139,9 +146,7 @@ export function openFeed(options: FeedOptions): Feed {
         (found.owner.type === "bot" && grant.bot !== undefined && found.owner.id === grant.bot))
         ? found
         : undefined;
-    if (task === undefined || task.opener.type !== "session" || task.opener.id !== grant.session) {
-      return;
-    }
+    if (task === undefined || !openedBy(task, grant)) return;
     const before = readTold(store, grant.session).get(id);
     const key = stateKey(task);
     const reports = task.reports ?? [];
@@ -213,6 +218,10 @@ export function openFeed(options: FeedOptions): Feed {
       opener: { type: "session", id: grant.session },
     });
     for (const task of own) later(task.id);
+    const chat = chatOfBotSession(grant.session);
+    if (chat !== undefined) {
+      for (const task of options.tasks.list({ owner: { type: "bot", id: grant.bot }, opener: { type: "chat", id: chat } })) later(task.id);
+    }
   }
   return {
     close() {

@@ -126,6 +126,23 @@ describe("a bot that has only a topic chat", () => {
     guard.close();
   });
 
+  test("a bot-owned task opened by a chat opener naming the topic reports in that chat", async () => {
+    const { f, ada } = await world();
+    f.chats.open({ id: OTHER, agent: "fake", folder: ada.folder });
+    const feeds = openBotFeeds({ store: f.store, chats: f.chats, served: [], tasks: f.home, log: (line) => f.logged.push(line) });
+    const task = f.home.open({
+      owner: { type: "bot", id: "ada" },
+      opener: { type: "chat", id: TOPIC },
+      message: "look",
+      rules: { checks: [] },
+    });
+    f.home.close(task.id);
+    await messagesReach(f, TOPIC, 1);
+    expect(((await f.chats.get(TOPIC))?.messages ?? []).some((message) => message.text.includes(task.id))).toBe(true);
+    expect((await f.chats.get(OTHER))?.messages ?? []).toHaveLength(0);
+    feeds.close();
+  });
+
   test("a task it opened from the topic reports in the topic, and not in another chat of the bot", async () => {
     const { f, ada, token } = await world();
     f.chats.open({ id: OTHER, agent: "fake", folder: ada.folder });

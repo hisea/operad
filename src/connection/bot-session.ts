@@ -53,6 +53,13 @@ export function chatOfOpener(opener: { readonly type: string; readonly id: strin
   return `bot-${bot}`;
 }
 
+/** The session of a bot that a task's opener names: its own session, or the session of the bot's chat that opened it. */
+export function sessionOfOpener(opener: { readonly type: string; readonly id: string }, bot: string): string | undefined {
+  if (opener.type === "session") return botOfSession(opener.id) === bot ? opener.id : undefined;
+  if (opener.type === "chat" && botOfChat(opener.id) === bot) return botSessionId(bot, opener.id);
+  return undefined;
+}
+
 /** The chat a stored task answers in; the bot's own chat when the task is not found. */
 export function chatOfStoredTask(store: Store, task: string, bot: string): string {
   const data = store.get("task", task)?.data;

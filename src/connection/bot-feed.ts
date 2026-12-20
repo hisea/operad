@@ -10,7 +10,7 @@ import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Tasks } from "../tasks/types.ts";
-import { botOfSession, botSessionId, chatOfOpener } from "./bot-session.ts";
+import { botOfSession, botSessionId, chatOfOpener, sessionOfOpener } from "./bot-session.ts";
 import { openFeed, type ChannelNotification, type Feed } from "./events.ts";
 import type { SessionGrant } from "./tokens.ts";
 import type { ServedProject } from "./tools.ts";
@@ -95,7 +95,7 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
   const sessionOpening = (id: string): string | undefined => {
     const own = options.tasks?.get(id);
     if (own !== undefined && own.owner.type === "bot") {
-      return own.opener.type === "session" && botOfSession(own.opener.id) !== undefined ? own.opener.id : botSessionId(own.owner.id);
+      return sessionOfOpener(own.opener, own.owner.id) ?? botSessionId(own.owner.id);
     }
     for (const project of options.served) {
       const task = project.projects.tasks.get(id);
@@ -111,7 +111,7 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
     }
   }
   for (const task of options.tasks?.list() ?? []) {
-    if (task.owner.type === "bot") open(task.opener.type === "session" ? task.opener.id : botSessionId(task.owner.id));
+    if (task.owner.type === "bot") open(sessionOfOpener(task.opener, task.owner.id) ?? botSessionId(task.owner.id));
   }
   const stop = store.watch((fact) => {
     if (fact.object?.type !== TASK_OBJECT_TYPE) return;
