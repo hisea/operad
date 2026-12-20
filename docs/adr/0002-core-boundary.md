@@ -103,7 +103,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | 5h 60% left · resets in 2h 5m (5h 60% with a reset) | 5h 剩余 60% · 2 小时 5 分钟后重置 |
 | 7d 20% left (7d 20% without one) | 7d 剩余 20% |
 | resets in | 重置时间 |
-| read 5m ago (5 minutes) | 5 分钟前读取 |
+| Not current, read 5m ago (5 minutes) | 数据不是最新，5 分钟前读取 |
 | 5m ago (5 minutes) | 5 分钟前 |
 | 45m (45 minutes) | 45 分钟 |
 | 2h 5m (2 hours 5 minutes) | 2 小时 5 分钟 |
@@ -167,6 +167,12 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Searching | 搜索 |
 | Editing | 编辑 |
 | Running | 运行 |
+| waiting for you | 等你处理 |
+| waiting for a place | 等待空位 |
+| second time | 第二次 |
+| failed 3 times (3) | 失败 3 次 |
+| sent back 3 times (3) | 退回 3 次 |
+| approved by you | 你已批准 |
 | Settings | 设置 |
 | Language | 语言 |
 | Follow the system | 跟随系统 |
@@ -205,6 +211,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
+- The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
 - "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 

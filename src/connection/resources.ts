@@ -16,9 +16,18 @@ import type { Bot, Bots } from "../bots/index.ts";
 import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import { acceptProjectTask, approvalAsked, latestCheck } from "../projects/index.ts";
+import {
+  acceptProjectTask,
+  approvalAsked,
+  latestCheck,
+  linkFiles,
+  MAX_TASK_FILE_BYTES,
+  taskFile,
+} from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
-import { taskLinks } from "../tasks/links.ts";
+import { chainProgress } from "../tasks/chain-progress.ts";
+import { execRuns } from "../tasks/exec-link.ts";
+import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
@@ -230,6 +239,7 @@ export function taskSummary(tasks: Tasks, task: Task): Json {
     queue: task.rules.queue,
     ...optional("model", tasks.modelOf(task)),
     chat: task.id,
+    ...optional("progress", chainProgress(task)),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
@@ -496,8 +506,14 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
     ...optional("chain", taskChainView(task)),
     ...optional(
       "links",
-      taskLinksView(task, undefined, undefined, project === undefined ? undefined : approvalAsked(project.projects, options.store, task)),
+      taskLinksView(
+        task,
+        (id) => tasks.get(id)?.findings,
+        undefined,
+        project === undefined ? undefined : approvalAsked(project.projects, options.store, task),
+      ),
     ),
+    ...(execRuns(task) ? { mayAccept: true } : {}),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
     doneBy: task.rules.doneBy,
@@ -534,11 +550,46 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   };
 }
 
-function readLinkOutput(input: HandlerInput, options: ResourcesOptions): Json {
-  const { task, project } = taskNamed(options, param(input, "task"));
-  const number = param(input, "link");
+function linkNamed(task: Task, number: string): TaskLink {
   const link = taskLinks(task).find((item) => String(item.number) === number);
   if (link === undefined) throw new HttpRefusal(404, `there is no link "${number}" in task "${task.id}"`);
+  return link;
+}
+
+function readLinkFiles(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, project } = taskNamed(options, param(input, "task"));
+  const link = linkNamed(task, param(input, "link"));
+  if (project === undefined) return { files: [] };
+  const { commit, files } = linkFiles(project.projects.projectPath, project.projects.settings(), task, link);
+  return { ...optional("commit", commit), files: [...files] };
+}
+
+/** One file of a chain's own branch; the rules of what is served are `taskFile`'s. */
+function readTaskFile(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, project } = taskNamed(options, param(input, "task"));
+  const commit = input.query.get("commit") ?? "";
+  const path = input.query.get("path") ?? "";
+  if (project === undefined || task.chain === undefined) {
+    throw new HttpRefusal(404, `task "${task.id}" has no chain`);
+  }
+  const file = taskFile(project.projects.projectPath, task, commit, path);
+  switch (file.kind) {
+    case "file":
+      return { path, commit, data: Buffer.from(file.data).toString("base64") };
+    case "path":
+      throw new HttpRefusal(400, "the path must name a file inside the project");
+    case "commit":
+      throw new HttpRefusal(404, `task "${task.id}" has no commit "${commit}"`);
+    case "missing":
+      throw new HttpRefusal(404, `there is no file "${path}" in commit ${commit.slice(0, 12)}`);
+    case "large":
+      throw new HttpRefusal(413, `the file "${path}" is larger than ${MAX_TASK_FILE_BYTES / 1024 / 1024} MiB`);
+  }
+}
+
+function readLinkOutput(input: HandlerInput, options: ResourcesOptions): Json {
+  const { task, project } = taskNamed(options, param(input, "task"));
+  const link = linkNamed(task, param(input, "link"));
   return {
     number: link.number,
     kind: link.kind,
@@ -702,6 +753,8 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   listTasks,
   readTask,
   readLinkOutput,
+  readLinkFiles,
+  readTaskFile,
   doneTask: (input, options) => {
     const found = taskNamed(options, param(input, "task"));
     const pastFailedChecks = body(input).pastFailedChecks === true;

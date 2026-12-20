@@ -80,11 +80,18 @@ function plainDiff(args: readonly string[]): readonly string[] {
     : args;
 }
 
-function runOnce(cwd: string, args: readonly string[], options: GitOptions): GitResult {
+/** What one git run printed, as bytes. */
+interface GitBytes {
+  readonly ok: boolean;
+  readonly out: Uint8Array;
+  readonly err: string;
+}
+
+function spawnGit(cwd: string, args: readonly string[], options: GitOptions): GitBytes {
   const started = Date.now();
   const env = options.env ?? { ...process.env };
   const program = findGit({ ...realGitFinderHost(), env });
-  if (program === undefined) return { ok: false, out: "", err: GIT_NOT_INSTALLED };
+  if (program === undefined) return { ok: false, out: new Uint8Array(), err: GIT_NOT_INSTALLED };
   const result = Bun.spawnSync({
     cmd: [program, "-C", cwd, "-c", "core.fsmonitor=false", ...plainDiff(args)],
     stdin:
@@ -103,13 +110,19 @@ function runOnce(cwd: string, args: readonly string[], options: GitOptions): Git
   if (result.exitedDueToTimeout === true) {
     throw new GitTimeoutError(cwd, args, Date.now() - started);
   }
-  const stdout = result.stdout.toString();
-  const stderr = result.stderr.toString();
-  return {
-    ok: result.exitCode === 0,
-    out: options.raw === true ? stdout : stdout.trim(),
-    err: stderr.trim(),
-  };
+  return { ok: result.exitCode === 0, out: result.stdout, err: result.stderr.toString().trim() };
+}
+
+function runOnce(cwd: string, args: readonly string[], options: GitOptions): GitResult {
+  const { ok, out, err } = spawnGit(cwd, args, options);
+  const text = Buffer.from(out).toString();
+  return { ok, out: options.raw === true ? text : text.trim(), err };
+}
+
+/** The bytes of a blob, or undefined when there is none with that id. */
+export function blobBytes(cwd: string, blob: string): Uint8Array | undefined {
+  const result = spawnGit(cwd, ["cat-file", "blob", blob], {});
+  return result.ok ? result.out : undefined;
 }
 
 /** Runs git in `cwd`. Output is trimmed unless `raw` is set. */

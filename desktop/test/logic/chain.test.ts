@@ -1,0 +1,353 @@
+import { describe, expect, test } from "bun:test";
+import type { InboxItem, LinkProgress, TaskDetail, TaskLink, TaskSummary } from "../../src/api/operad-api";
+import {
+  askedApproval,
+  asksSomething,
+  chainBars,
+  chainFailed,
+  chainIdOf,
+  chainLine,
+  chainRowLinks,
+  chainRows,
+  currentLink,
+  imageSource,
+  imageType,
+  linkCommand,
+  linkPills,
+  linkRecord,
+  linkRunTime,
+  linkView,
+  presentLink,
+  reviewOfLink,
+  shownLink,
+} from "../../src/logic/chain";
+import { checksFailed, stepBars, visibleCheck } from "../../src/logic/steps";
+import { itemChat, taskActions, taskIsAsking, taskNote, taskStateLine, underChain, withoutReviews } from "../../src/logic/tasks";
+import { readInbox } from "../../src/logic/heldinbox";
+import { itemEntry, panelItem } from "../../src/logic/tray";
+import { question, task } from "../fake";
+
+const MINUTE = 60_000;
+const step = (kind: string, state: LinkProgress["state"], more: Partial<LinkProgress> = {}): LinkProgress => ({
+  kind,
+  doer: "agent",
+  state,
+  runs: state === "later" ? 0 : 1,
+  failures: 0,
+  sentBack: 0,
+  ...more,
+});
+const exec = (kind: string, state: LinkProgress["state"], more: Partial<LinkProgress> = {}): LinkProgress => step(kind, state, { doer: "exec", ...more });
+const person = (kind: string, state: LinkProgress["state"]): LinkProgress => step(kind, state, { doer: "person" });
+const working = (progress: readonly LinkProgress[], more: Parameters<typeof task>[0] = {}) =>
+  task({ state: "working", step: "work", reason: undefined, progress, ...more });
+
+describe("which tasks are links of a chain", () => {
+  const chain = task({ id: "t1", progress: [step("code", "running")] });
+
+  test("a task with a chain's id and a number is the chain's link, and no row of its own", () => {
+    const tasks = [chain, task({ id: "t1-2" }), task({ id: "t2" }), task({ id: "261219-cek7-3" })];
+    expect(chainRows(tasks).map((item) => item.id)).toEqual(["t1", "t2"]);
+    expect(chainIdOf("261219-cek7-3")).toBe("261219-cek7");
+  });
+
+  test("a task that only looks like one stays a row", () => {
+    // A generated id may be all digits, and a task with no chain has no links.
+    const tasks = [task({ id: "261219-2345" }), task({ id: "t3" }), task({ id: "t3-1" }), task({ id: "261219-cek7" })];
+    expect(chainRows(tasks)).toEqual(tasks);
+  });
+});
+
+describe("the line of a chain's row", () => {
+  test("names the link that runs and its time, and says when it runs a second time", () => {
+    const now = 100 * MINUTE;
+    const line = (link: LinkProgress) => chainLine(working([link, step("review", "later")]), now);
+    expect(line(step("Code", "running", { startedAt: 88 * MINUTE - 4_000 }))).toBe("Code · 12m");
+    expect(line(step("Code", "running", { startedAt: now - 40_000 }))).toBe("Code · 40s");
+    expect(line(exec("Test", "running", { startedAt: now - 130_000, runs: 2, failures: 1 }))).toBe("Test · 2m 10s, second time");
+    expect(line(step("Code", "running", { startedAt: now - 5_000, runs: 4, sentBack: 3 }))).toBe("Code · 5s, sent back 3 times");
+    expect(line(step("Code", "running"))).toBe("Code");
+  });
+
+  test("says what a waiting chain waits for", () => {
+    const pending = (progress: readonly LinkProgress[], reason?: string) => chainLine(task({ state: "pending", reason, progress }), 0);
+    expect(pending([step("image", "passed"), person("look", "waiting")], "waiting for acceptance")).toBe("waiting for you");
+    expect(pending([step("code", "passed"), exec("test", "passed")], "waiting for acceptance")).toBe("waiting for you");
+    expect(pending([step("code", "passed"), exec("test", "failed", { runs: 3, failures: 3 })], "test failed: exit code 1")).toBe("failed 3 times");
+    expect(pending([step("code", "passed"), exec("test", "failed", { failures: 1 })], "test failed: exit code 1")).toBe("test failed: exit code 1");
+    expect(pending([step("code", "failed", { failures: 1 })], "the context is full")).toBe("the context is full");
+    // At its end a chain may wait for another reason than the person's word.
+    expect(pending([step("code", "passed")], "merge conflict in a.ts")).toBe("merge conflict in a.ts");
+  });
+
+  test("says when it waits for a place, whatever the queue, and keeps the words of preparing and merging", () => {
+    const later = [step("code", "later")];
+    expect(chainLine(task({ state: "queued", reason: 'queue "default" is full', progress: later }), 0)).toBe("waiting for a place");
+    expect(chainLine(task({ state: "queued", reason: "waiting for tasks: t9", progress: later }), 0)).toBe("waiting for tasks: t9");
+    const running = [step("code", "passed"), exec("test", "running", { startedAt: 0 })];
+    expect(chainLine(working(running, { step: "check", reason: 'queue "checks" is full' }), 0)).toBe("waiting for a place");
+    expect(chainLine(working([step("code", "running")], { step: "prepare" }), 0)).toBe("Preparing");
+    expect(chainLine(working([step("code", "passed")], { step: "merge" }), 0)).toBe("Merging");
+    expect(chainLine(task({ state: "done", progress: later }), 0)).toBeUndefined();
+  });
+
+  test("is the note and the state line of a chain, and leaves every other task as it was", () => {
+    const running = working([exec("Test", "running", { startedAt: 0 })], { step: "check" });
+    expect(taskNote(running, 48_000)).toBe("Test · 48s");
+    expect(taskStateLine(running)).toBe("Working, Test");
+    expect(taskStateLine(working([step("code", "running")], { step: "prepare" }))).toBe("Preparing");
+    expect(taskStateLine(task({ reason: "waiting for acceptance", progress: [person("look", "waiting")] }))).toBe("Pending, waiting for you");
+    expect(taskStateLine(task({ state: "done", reason: undefined, progress: [step("code", "passed")] }))).toBe("Done");
+    expect(taskNote(task({ reason: "waiting for acceptance" }))).toBe("waiting for acceptance");
+  });
+});
+
+describe("the bar and the opened row of a chain", () => {
+  test("the bar has one segment for each link, however many there are", () => {
+    const links = [step("a", "passed"), person("b", "waiting"), step("c", "later"), step("d", "later"), step("e", "later")];
+    expect(stepBars(task({ progress: links }))).toEqual(["done", "now", "todo", "todo", "todo"]);
+    expect(stepBars(task({ progress: [exec("test", "failed")] }))).toEqual(["bad"]);
+    expect(stepBars(task({}))).toHaveLength(4);
+  });
+
+  test("each link has its state, its text, and how often it ran", () => {
+    const links = [
+      step("Code", "passed", { runs: 4, sentBack: 3, startedAt: 0, endedAt: 5 * MINUTE }),
+      person("Look", "passed"),
+      exec("Test", "failed", { runs: 3, failures: 3 }),
+      step("Review", "later"),
+    ];
+    const given = task({ reason: "a long report is sent in order", progress: links });
+    expect(chainRowLinks(given, 0).map(({ kind, icon, text, failed, later }) => [kind, icon.name, text, failed, later])).toEqual([
+      ["Code", "state-done", "5m 0s, sent back 3 times", false, false],
+      ["Look", "state-done", "approved by you", false, false],
+      ["Test", "state-failed", "a long report is sent in order", true, false],
+      ["Review", "state-later", "", false, true],
+    ]);
+    const running = working([step("Review", "running", { startedAt: 0 })], { step: "review" });
+    expect(chainRowLinks(running, MINUTE)[0]).toMatchObject({ icon: { name: "state-reviewing" }, text: "1m 0s" });
+    const tests = working([exec("Test", "running", { startedAt: 0, runs: 3, failures: 2 })], { step: "check" });
+    expect(chainRowLinks(tests, 5_000)[0]).toMatchObject({ icon: { name: "state-checking" }, text: "5s, failed 2 times" });
+    expect(chainRowLinks(task({}), 0)).toEqual([]);
+  });
+
+  test("a chain the person ended keeps how its links ended, and stands at none of them", () => {
+    const progress = [step("code", "passed"), exec("test", "failed", { failures: 1 }), exec("build", "stopped"), step("review", "later")];
+    const done = task({ state: "done", reason: undefined, progress });
+    expect(chainBars(progress)).toEqual(["done", "bad", "todo", "todo"]);
+    expect(chainRowLinks(done, 0).map(({ icon, text, failed, later }) => [icon.name, text, failed, later])).toEqual([
+      ["state-done", "", false, false],
+      ["state-failed", "failed", true, false],
+      ["state-later", "ended", false, false],
+      ["state-later", "", false, true],
+    ]);
+    expect(currentLink(done)).toBeUndefined();
+    const merges = working(progress, { step: "merge" });
+    expect(currentLink(merges)).toBeUndefined();
+    expect(taskStateLine(merges)).toBe(chainLine(merges, 0) ?? "");
+    expect(chainLine(merges, 0)).not.toContain("test");
+  });
+
+  test("a chain failed at the link it stopped at, not by an older check", () => {
+    const failed = { passed: false, current: false };
+    const looking = task({ progress: [exec("test", "passed"), person("look", "waiting")] });
+    expect(checksFailed(looking, failed)).toBe(false);
+    expect(chainFailed(looking)).toBe(false);
+    const stopped = task({ progress: [step("code", "passed"), exec("test", "failed")] });
+    expect(checksFailed(stopped)).toBe(true);
+    const review = task({ progress: [step("review", "failed")] });
+    expect([checksFailed(review), chainFailed(review)]).toEqual([false, true]);
+    // A check of earlier work is not a waiting chain's state; a task with no chain shows it as before.
+    expect(visibleCheck(looking, failed)).toBeUndefined();
+    expect(visibleCheck(looking, { passed: true, current: true })).toBeDefined();
+    expect(visibleCheck(task({}), failed)).toBe(failed);
+  });
+
+  test("Done is offered while commands run, and the checks again only once the chain came to them", () => {
+    const before = { progress: [person("look", "waiting"), exec("test", "later")] };
+    expect(taskActions("pending", undefined, before)).toEqual(["done", "close"]);
+    expect(taskActions("pending", undefined, { progress: [exec("test", "failed")] })).toEqual(["done", "runChecksAgain", "close"]);
+    expect(taskActions("working", "check", { progress: [exec("test", "running")], mayAccept: true })).toEqual(["done", "close"]);
+    expect(taskActions("working", "check", { progress: [exec("test", "running")] })).toEqual(["close"]);
+  });
+});
+
+describe("the inbox of chains", () => {
+  const chain = task({ id: "261219-cek7", chat: "261219-cek7", title: "Icon", state: "pending", progress: [step("review", "failed", { failures: 3 })] });
+  const link = task({ id: "261219-cek7-2", chat: "261219-cek7-2", title: "review of Icon", state: "pending" });
+
+  test("has the chain and not the task of its link, and the menu bar says what it waits for", () => {
+    const inbox = { items: [{ kind: "task", task: link }, { kind: "task", task: chain }] as InboxItem[] };
+    expect(withoutReviews(inbox).items).toEqual([{ kind: "task", task: chain }]);
+    expect(itemEntry({ kind: "task", task: chain })).toMatchObject({ label: "Icon · failed 3 times", data: { chat: "261219-cek7" } });
+    expect(panelItem({ kind: "task", task: chain }, 0)).toMatchObject({ title: "Icon", line: "failed 3 times", task: chain, chat: "261219-cek7" });
+  });
+
+  test("shows a question of a link's agent under the chain, and answers it in the link's chat", () => {
+    const running = { ...chain, state: "working" as const };
+    const asked: InboxItem = { kind: "question", chat: link.chat, question: question(), task: { ...link, state: "working" } };
+    const shown = underChain(asked, [running]);
+    expect(shown).toMatchObject({ kind: "question", chat: "261219-cek7-2", task: { id: "261219-cek7", title: "Icon" } });
+    expect(shown.kind === "question" ? itemChat(shown) : "").toBe("261219-cek7");
+    expect(itemEntry(shown)).toMatchObject({ label: "Which database?", data: { chat: "261219-cek7" } });
+    expect(panelItem(shown, 0)).toMatchObject({ title: "Icon", line: "Which database?", task: running, asking: true, chat: "261219-cek7" });
+    expect(taskIsAsking(running, { inbox: { items: [asked] } })).toBe(true);
+    // With no chain at hand it stays as the server gave it.
+    expect(underChain(asked, [])).toBe(asked);
+    expect(itemChat({ kind: "question", chat: "chat-x", question: question(), task: task({}) })).toBe("chat-x");
+  });
+});
+
+describe("the inbox as the app reads it", () => {
+  const running = working([step("plan", "passed"), step("code", "running")], { id: "261219-cek7", title: "Icon", chat: "261219-cek7" });
+  const asks = (id: string): InboxItem => ({ kind: "question", chat: id, question: question(), task: task({ id, chat: id, state: "working" }) });
+  const server = (item: InboxItem, tasks: () => Promise<{ tasks: TaskSummary[] }>) => {
+    let lists = 0;
+    const client = {
+      readInbox: () => Promise.resolve({ items: [item] }),
+      listTasks: () => {
+        lists += 1;
+        return tasks();
+      },
+    };
+    return { client, lists: () => lists };
+  };
+
+  test("has a question of a link's agent under its chain", async () => {
+    const { client } = server(asks("261219-cek7-2"), () => Promise.resolve({ tasks: [running] }));
+    expect((await readInbox(client)).items).toMatchObject([{ kind: "question", chat: "261219-cek7-2", task: { id: "261219-cek7", title: "Icon" } }]);
+  });
+
+  test("asks for no task list when no question can be a link's", async () => {
+    const { client, lists } = server(asks("261219-cek7"), () => Promise.resolve({ tasks: [running] }));
+    expect((await readInbox(client)).items).toEqual([asks("261219-cek7")]);
+    expect(lists()).toBe(0);
+  });
+
+  test("keeps the question when the task list cannot be read", async () => {
+    const { client } = server(asks("261219-cek7-2"), () => Promise.reject(new Error("no answer")));
+    expect((await readInbox(client)).items).toEqual([asks("261219-cek7-2")]);
+  });
+});
+
+describe("an opened chain", () => {
+  const CHAIN: NonNullable<TaskDetail["chain"]> = [
+    { kind: "plan", doer: "agent", changes: false, reviews: false },
+    { kind: "code", doer: "agent", changes: true, reviews: false },
+    { kind: "page", doer: "agent", changes: true, reviews: false },
+    { kind: "test", doer: "exec", changes: false, reviews: false, commands: ["bun install", "bun test"] },
+    { kind: "look", doer: "person", changes: false, reviews: false },
+    { kind: "review", doer: "agent", changes: false, reviews: true },
+  ];
+  const link = (number: number, kind: string, state = "passed", more: Partial<TaskLink> = {}): TaskLink => ({
+    number,
+    kind,
+    state,
+    startedAt: number * 1_000,
+    ...(state === "open" ? {} : { endedAt: number * 1_000 + 500 }),
+    ...more,
+  });
+  const detail = (...links: TaskLink[]) => ({ chain: CHAIN, links });
+
+  test("each link is shown by what runs it", () => {
+    const d = detail();
+    const views = ["plan", "code", "page", "test", "look", "review"].map((kind) => linkView(d, link(1, kind)));
+    expect(views).toEqual(["agent", "own", "agent", "exec", "person", "review"]);
+  });
+
+  test("shows the link that runs, else the one it failed at, else the last one an agent worked in", () => {
+    const code = link(1, "code");
+    expect(presentLink(detail(code, link(2, "test", "open")))?.number).toBe(2);
+    expect(presentLink(detail(code, link(2, "test", "failed")))?.number).toBe(2);
+    expect(presentLink(detail(code, link(2, "test")))?.number).toBe(1);
+    expect(presentLink(detail(code, link(2, "page"), link(3, "review")))?.number).toBe(2);
+    expect(presentLink(detail())).toBeUndefined();
+    expect(shownLink(detail(code, link(2, "test", "open")), 1)?.number).toBe(1);
+    expect(shownLink(detail(code), 7)?.number).toBe(1);
+  });
+
+  test("lists each run of a link with its number, what failed, what runs, and the kinds to come", () => {
+    const progress = [step("code", "passed"), exec("test", "running"), step("review", "later")];
+    const links = detail(link(1, "code"), link(2, "test", "returned", { returnedBy: "failure" }), link(3, "test", "open"));
+    expect(linkPills({ state: "working", progress }, links)).toEqual([
+      { number: 1, kind: "code" },
+      { number: 2, kind: "test", dot: "failed" },
+      { number: 3, kind: "test", dot: "now" },
+      { kind: "review" },
+    ]);
+    // A link the person sent back did not fail; a chain that ended has none to come.
+    const back = detail(link(1, "code"), link(2, "look", "returned", { returnedBy: "person" }));
+    expect(linkPills({ state: "closed", progress }, back)).toEqual([{ number: 1, kind: "code" }, { number: 2, kind: "look" }]);
+    const queued = [step("code", "later"), exec("test", "later")];
+    expect(linkPills({ state: "queued", progress: queued }, detail(link(1, "code"))).map((pill) => pill.kind)).toEqual(["code", "test"]);
+  });
+
+  test("gives a link its commands, the time of its last run, its review and what it asks", () => {
+    const d = detail(link(1, "look", "open", { asks: { files: ["a.png"] } }));
+    expect(linkCommand(d, link(1, "test"))).toBe("bun install && bun test");
+    expect(linkCommand(d, link(1, "code"))).toBeUndefined();
+    expect(linkRunTime(d, link(1, "test", "open"), 131_000)).toBe("2m 10s");
+    expect(linkRunTime(d, link(1, "code", "passed", { reenteredAt: [10_000], endedAt: 70_000 }), 0)).toBe("1m 0s");
+    expect(linkRunTime(d, link(1, "look", "open"), 99_000)).toBeUndefined();
+    expect(reviewOfLink(link(2, "review", "open", { reviewTaskId: "t-2" }))).toEqual({ id: "t-2", state: "working", commit: "" });
+    expect(reviewOfLink(link(2, "review", "passed", { reviewTaskId: "t-2", commit: "c", findings: [] }))).toEqual({ id: "t-2", state: "done", commit: "c", findings: [] });
+    expect(reviewOfLink(link(2, "review"))).toBeUndefined();
+    // One that stopped before it ended found nothing it could say: not "no findings".
+    expect(reviewOfLink(link(2, "review", "failed", { reviewTaskId: "t-2" }))).toBeUndefined();
+    expect(askedApproval(d)?.files).toEqual(["a.png"]);
+    expect(askedApproval(undefined)).toBeUndefined();
+  });
+
+  test("shows a file as a picture only when its name says it is one", () => {
+    expect(["a.png", "b.JPG", "c.jpeg", "d.gif", "e/f.webp"].map(imageType)).toEqual(["image/png", "image/jpeg", "image/jpeg", "image/gif", "image/webp"]);
+    expect(["a.svg", "png", "a.png.txt", "a.constructor"].map(imageType)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(imageSource({ path: "a.png", commit: "c", data: "AAAA" })).toBe("data:image/png;base64,AAAA");
+    expect(imageSource({ path: "a.txt", commit: "c", data: "AAAA" })).toBeUndefined();
+  });
+});
+
+describe("the record of a link with nothing else to show", () => {
+  const chain = [
+    { kind: "code", doer: "agent", changes: true, reviews: false },
+    { kind: "test", doer: "exec", changes: false, reviews: false },
+    { kind: "look", doer: "person", changes: false, reviews: false },
+  ];
+  const at = (number: number, kind: string, state: string, more: Partial<TaskLink> = {}): TaskLink => ({
+    number,
+    kind,
+    state,
+    startedAt: 0,
+    ...(state === "open" ? {} : { endedAt: 5 * MINUTE }),
+    ...more,
+  });
+  const record = (link: TaskLink, before: readonly TaskLink[] = []) => linkRecord({ chain, links: [...before, link] }, link, 10 * MINUTE);
+
+  test("says its state in the words there are, when, and its commit", () => {
+    expect(record(at(3, "look", "passed", { commit: "0123456789abcdef" }))).toEqual({
+      icon: expect.objectContaining({ name: "state-done" }),
+      state: "approved by you",
+      when: "5m ago",
+      commit: "01234567",
+    });
+    expect(record(at(3, "look", "open"))).toMatchObject({ state: "waiting for you", when: "10m ago" });
+    expect(record(at(2, "test", "open"))).toMatchObject({ state: "Working", icon: { name: "state-checking" } });
+    expect(record(at(2, "test", "passed")).state).toBe("passed");
+    expect(record(at(2, "test", "failed"))).toMatchObject({ state: "failed", icon: { name: "state-failed" } });
+    expect(record(at(2, "test", "returned", { returnedBy: "failure" })).state).toBe("failed");
+    expect(record(at(3, "look", "stoppedByPerson")).state).toBe("ended");
+    expect(record(at(2, "test", "stoppedByRestart")).state).toBe("ended");
+  });
+
+  test("counts how many times the person sent the work back up to it", () => {
+    const back = (number: number) => at(number, "look", "returned", { returnedBy: "person" });
+    expect(record(back(3)).state).toBe("sent back 1 time");
+    expect(record(back(5), [back(3), at(4, "look", "stoppedByRestart")]).state).toBe("sent back 2 times");
+  });
+
+  test("an approval with no result and no file has nothing to look at", () => {
+    expect(asksSomething(undefined)).toBe(false);
+    expect(asksSomething({ result: "", files: [] })).toBe(false);
+    expect(asksSomething({ result: "Two drafts.", files: [] })).toBe(true);
+    expect(asksSomething({ files: ["a.png"] })).toBe(true);
+  });
+});

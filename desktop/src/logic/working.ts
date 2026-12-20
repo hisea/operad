@@ -190,6 +190,8 @@ export interface WorkingLineInput {
   /** The words arriving in the running reply; while any arrive the caret stands for the line. */
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
+  /** The commands of the link of a chain that runs: they are named in place of the check's word. */
+  readonly command?: string;
   /** The project's folder when the server sends it; none does today, so project paths stay as they are. */
   readonly projectFolder?: string;
   readonly now: number;
@@ -201,6 +203,9 @@ export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
   if (task.state !== "working" || output !== "") return undefined;
   const time = stepElapsed(detail, now);
   const timed = time === undefined ? {} : { time };
+  if (task.step === "check" && input.command !== undefined) {
+    return { word: WORDS.running, object: input.command, ...timed, announce: WORDS.running };
+  }
   if (task.step === "check" || task.step === "review" || task.step === "prepare" || task.step === "merge") {
     const word = STEP_WORDS[task.step];
     return { word, ...timed, announce: word };

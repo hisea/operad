@@ -2,9 +2,25 @@
 // writer (a read for the other pages, the menu bar's read, the first read after a connect, the Inbox page's
 // own list, a question that was answered) goes through it, so they share one order: an answer is taken only
 // when nothing newer (a later read's answer, or a person's own action) was shown.
-import type { Inbox } from "../api/operad-api";
+import type { Inbox, OperadClient } from "../api/operad-api";
 import { Answers } from "./changes";
-import { inboxWithout, withoutReviews } from "./tasks";
+import { inboxWithout, underChain, withoutReviews } from "./tasks";
+
+/**
+ * Reads the inbox with each question of a chain's link under the chain's own task, so every place shows and opens
+ * the chain. Only such a question asks for the task list too; a list that cannot be read leaves the question as it is.
+ */
+export async function readInbox(client: Pick<OperadClient, "readInbox" | "listTasks">): Promise<Inbox> {
+  const inbox = await client.readInbox();
+  // A link's task is named by the chain's id and a number.
+  if (!inbox.items.some((item) => item.kind === "question" && /-\d+$/.test(item.task?.id ?? ""))) return inbox;
+  try {
+    const { tasks } = await client.listTasks({ state: "working" });
+    return { items: inbox.items.map((item) => underChain(item, tasks)) };
+  } catch {
+    return inbox;
+  }
+}
 
 /** The order of the answers a list takes: a number when a read starts, and whether its answer may be shown. */
 export interface Tickets {
