@@ -13,6 +13,12 @@ import { isMissingFile, isRecord } from "../platform/support.ts";
 /** The file's name under the operad home. */
 export const MCP_SECRETS_FILE = "mcp-secrets.json";
 
+/** The `$id` of the shipped schema, in `mcp-secrets.schema.json` beside this module. */
+export const MCP_SECRETS_SCHEMA = "https://operad.io/schemas/mcp-secrets.schema.json";
+
+/** The schema file name beside the module. */
+export const MCP_SECRETS_SCHEMA_FILE = "mcp-secrets.schema.json";
+
 /** The mode of the file: the person's account only. */
 export const MCP_SECRETS_MODE = 0o600;
 

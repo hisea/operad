@@ -502,6 +502,33 @@ describe("a value taken away while a session runs", () => {
   });
 });
 
+describe("one list of values for everything a session emits", () => {
+  test("the value the bot has now is masked in live output and steps too, split over two pieces, while the old one still is", async () => {
+    const w = await world();
+    const fresh = "brand-new-value-77be";
+    const sending = w.chats.sendMessage("bot-ada", { text: "go" });
+    const session = await w.claude.session();
+    await writeMcpSecrets(w.home, "ada", { files: { API_KEY: fresh } });
+    const half = Math.floor(fresh.length / 2);
+    session.text(`new ${fresh.slice(0, half)}`);
+    session.text(`${fresh.slice(half)} and old ${SECRET} then more text to push it out`);
+    session.emit({ type: "tool-start", id: "t1", name: "mcp__files__read", input: { path: fresh }, summary: `reads ${fresh}` });
+    session.end("done", { sessionId: "s1" });
+    await sending;
+    const live = w.sent
+      .flatMap((line) => {
+        const piece: unknown = JSON.parse(line);
+        return typeof piece === "object" && piece !== null && "from" in piece && "text" in piece ? [piece as { from: number; text: string }] : [];
+      })
+      .sort((a, b) => a.from - b.from)
+      .map((piece) => piece.text)
+      .join("");
+    expect(live).toContain("new ***");
+    const said = await w.everythingSaid();
+    for (const value of [fresh, SECRET, fresh.slice(0, half)]) expect(said, value).not.toContain(value);
+  });
+});
+
 describe("an error that starts no session", () => {
   test("says nothing of a secret, to the sender or in the store", async () => {
     const w = await world();

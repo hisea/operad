@@ -965,14 +965,14 @@ class ChatService implements Chats {
   // The values to hide in a chat: the server's own, those the running session started with (kept until it ends,
   // so a value changed or removed meanwhile stays hidden), and, unless `kept` is asked for alone, those the bot
   // that owns the chat has now. Nothing depends on this chat having started a session before.
-  // The one list of values to hide in a chat, for everything the chat stores or sends and for what a session says through the tools.
+  // The one list of values to hide in a chat, for everything the chat stores or sends (live output, steps, facts, errors)
+  // and for what a session says through the tools.
   valuesToMask(chatId: string): readonly string[] {
     return this.secretsOf(chatId);
   }
 
-  private secretsOf(chatId: string, kept = false): readonly string[] {
-    const now = kept ? [] : (this.secretsFor?.(chatId) ?? []);
-    return [...new Set([...this.secrets, ...(this.chatSecrets.get(chatId) ?? []), ...now])];
+  private secretsOf(chatId: string): readonly string[] {
+    return [...new Set([...this.secrets, ...(this.chatSecrets.get(chatId) ?? []), ...(this.secretsFor?.(chatId) ?? [])])];
   }
 
   // The one place a secret value is taken out of what a session says: everything of a chat that is stored or sent passes here.
@@ -1011,13 +1011,13 @@ class ChatService implements Chats {
 
   // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
   private pushOutput(chatId: string, piece: string): void {
-    const secrets = this.secretsOf(chatId, true);
+    const secrets = this.secretsOf(chatId);
+    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
+    this.liveRaw.set(chatId, raw);
     if (secrets.length === 0) {
       this.addOutput(chatId, piece);
       return;
     }
-    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
-    this.liveRaw.set(chatId, raw);
     const masked = maskStoredText(raw, secrets, {});
     const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
     const upto = masked.length - hold;
@@ -1312,11 +1312,10 @@ class ChatService implements Chats {
       const values = [...new Set([...(this.secretsFor?.(chatId) ?? []), ...(mcp?.secrets ?? [])])];
       if (values.length > 0) this.chatSecrets.set(chatId, values);
       for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
-      const hidden = [...this.secrets, ...(mcp?.secrets ?? [])];
       builder = new MessageItemBuilder({
         profile: access,
         cwd: meta.folder,
-        ...(hidden.length === 0 ? {} : { secrets: hidden }),
+        secrets: () => this.secretsOf(chatId),
         at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });

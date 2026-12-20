@@ -117,6 +117,18 @@ describe("only a program on this computer", () => {
     expect(refusal(() => parseMcpServersText(JSON.stringify({ web: { type: "sse", url: "http://x" } })))).toContain("web address");
   });
 
+  test("spaces round the program do not hide it: the version is checked, and what is stored has none", () => {
+    for (const command of [" npx", "npx ", "\tnpx\n", " /usr/local/bin/uvx "]) {
+      expect(mcpCommandProblem(command, ["some-server@latest"]), command).toContain("version");
+      expect(mcpCommandProblem(command, ["some-server"]), command).toContain("version");
+    }
+    expect(mcpCommandProblem(" mcp-remote ", ["https://example.com/mcp"])).toContain("web address");
+    expect(mcpCommandProblem(" npx ", ["mcp-remote@1.2.3"])).toContain("web address");
+    expect(mcpCommandProblem(" npx ", ["some-server@1.2.3"])).toBeUndefined();
+    expect(checkMcpServers([{ name: "files", command: " npx ", args: ["some-server@1.2.3"] }])[0]?.command).toBe("npx");
+    expect(() => checkMcpServers([{ name: "files", command: " npx ", args: ["some-server@latest"] }])).toThrow(McpSettingsError);
+  });
+
   test("the program is its name alone: its arguments are a list", () => {
     expect(mcpCommandProblem("npx -y some-server@1.2.3", [])).toContain("arguments as a list");
   });

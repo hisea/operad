@@ -173,18 +173,20 @@ function versionProblem(kind: Runner["kind"], spec: string): string | undefined 
 /** Why a command is refused, or undefined when it may run: a program on this computer, and a package runner only at a fixed version. */
 export function mcpCommandProblem(command: unknown, args: readonly string[]): string | undefined {
   if (typeof command !== "string" || command.trim().length === 0) return "a server needs a command";
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(command.trim())) {
+  // The program as it will run: spaces round it do not hide what it is.
+  const program = command.trim();
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(program)) {
     return "a server at a web address is not supported: give a command that runs on this computer";
   }
-  if (/\s/.test(command.trim())) return "the command is the program only: give its arguments as a list";
+  if (/\s/.test(program)) return "the command is the program only: give its arguments as a list";
   const remote = "a server at a web address is not supported: give a command that runs on this computer";
-  if (baseName(command) === "mcp-remote") return remote;
-  const found = runnerOf(command, args);
+  if (baseName(program) === "mcp-remote") return remote;
+  const found = runnerOf(program, args);
   if (found === undefined) return undefined;
-  const scanned = scanRunner(baseName(command), found.runner.kind, found.rest);
+  const scanned = scanRunner(baseName(program), found.runner.kind, found.rest);
   if (scanned.problem !== undefined) return scanned.problem;
   const packages = scanned.packages;
-  if (packages.length === 0) return `${baseName(command)} is given no package: name it with its version`;
+  if (packages.length === 0) return `${baseName(program)} is given no package: name it with its version`;
   for (const spec of packages) {
     if (/^mcp-remote(?:@|$)/.test(spec)) return remote;
     const problem = versionProblem(found.runner.kind, spec);
@@ -272,7 +274,7 @@ export function parseMcpServersText(text: string): McpServerGiven[] {
 
 /** What a stored list says of one server: no secret. */
 export function mcpServerOf(given: McpServerGiven): BotMcpServer {
-  return { name: given.name, command: given.command, args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
+  return { name: given.name, command: given.command.trim(), args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
 }
 
 /** One server as a stored object holds it; anything that is not a server is left out. */
