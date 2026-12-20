@@ -19,17 +19,21 @@ import { fixture, listen, ok, post, refused, type Fixture } from "./support.ts";
 afterAll(cleanupTempRoots);
 
 const BOT_TOOLS = [
+  "change_schedule",
   "close_task",
   "list_inbox",
   "list_projects",
+  "list_scheduled",
   "list_tasks",
   "open_task",
+  "pause_scheduled",
   "propose_memory_change",
   "propose_skill_change",
   "read_memory_result",
   "read_task",
   "rename_task",
   "reply_to_task",
+  "resume_scheduled",
   "search_memory",
 ];
 
@@ -63,7 +67,7 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
 }
 
 describe("the tools of a bot's session", () => {
-  test("are exactly the twelve: the eight that read and open tasks, talk to them and close them, and the four that search its own memory and propose changes to it", async () => {
+  test("are exactly the sixteen: the twelve that read and open tasks, talk to them, close them and keep their schedules, and the four that search its own memory and propose changes to it", async () => {
     const f = await fixture();
     expect(await toolNames(f, botToken(f))).toEqual(BOT_TOOLS);
     await f.stop();

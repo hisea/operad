@@ -2,6 +2,7 @@
 
 import { isRecord } from "../platform/support.ts";
 import type { ChainLink } from "./chain.ts";
+import { assertCalendarRule, nextCalendarTime } from "./schedule.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
 import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
 
@@ -112,7 +113,11 @@ export function assertStart(value: unknown): asserts value is TaskStart {
     }
     return;
   }
-  throw new TaskRuleError('start.kind must be "at" or "repeat"');
+  if (value.kind === "calendar") {
+    assertCalendarRule(value);
+    return;
+  }
+  throw new TaskRuleError('start.kind must be "at", "repeat" or "calendar"');
 }
 
 export function assertStartOrNull(value: unknown): asserts value is TaskStart | null {
@@ -171,15 +176,14 @@ export function assertNoCycle(
 }
 
 /** The time a task's start rule first becomes due, if it has one. */
-export function startDueAt(task: Pick<Task, "rules" | "createdAt">): number | undefined {
-  const start = task.rules.start;
-  if (start === undefined) return undefined;
-  if (start.kind === "at") return start.at;
-  return start.from ?? task.createdAt;
+export function startDueAt(
+  task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
+): number | undefined {
+  return nextStartTime(task);
 }
 
 /** Whether a task's start time has come at `now`. */
-export function isStartDue(task: Pick<Task, "rules" | "createdAt">, now: number): boolean {
+export function isStartDue(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">, now: number): boolean {
   const due = startDueAt(task);
   return due === undefined || now >= due;
 }
@@ -190,11 +194,30 @@ export function nextRepeatTime(
   after: number,
 ): number | undefined {
   const start = task.rules.start;
-  if (start === undefined || start.kind !== "repeat") return undefined;
+  if (start === undefined || start.kind === "at") return undefined;
+  if (start.kind === "calendar") return nextCalendarTime(start, after);
   const base = start.from ?? task.createdAt;
   if (after < base) return base;
   const steps = Math.floor((after - base) / start.everyMs) + 1;
   return base + steps * start.everyMs;
+}
+
+/**
+ * The next time a task's start rule makes it start, from where its last run
+ * left off: the one function the scheduler fires by and the lists show. Once
+ * at a time, it is that time. An interval rule gives its first time before any
+ * run and the next one after `repeatAfter`; a calendar rule gives the first
+ * time after `repeatAfter`, or after the task was made.
+ */
+export function nextStartTime(
+  task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
+): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined) return undefined;
+  if (start.kind === "at") return start.at;
+  if (start.kind === "calendar") return nextCalendarTime(start, task.repeatAfter ?? task.createdAt);
+  if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
+  return nextRepeatTime(task, task.repeatAfter);
 }
 
 /** True for an agent link that is not a review (rule 1). */
@@ -262,4 +285,9 @@ export function personLinkApprovesMerge(
 ): boolean {
   const link = chain[position];
   return link !== undefined && link.doer === "person" && position === chain.length - 1;
+}
+
+/** Whether a start rule opens a new task each time (every interval, or by the calendar). */
+export function isRepeatingStart(start: TaskStart | undefined): boolean {
+  return start !== undefined && start.kind !== "at";
 }

@@ -9,6 +9,7 @@
 import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
+import type { Tasks } from "../tasks/types.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
 import { bearer, resourceServer, type ResourceServer } from "./http.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
@@ -59,6 +60,8 @@ export interface McpServerOptions {
   readonly store: Store;
   readonly chats: Chats;
   readonly projects: readonly ServedProject[];
+  /** The home's tasks, where a bot's own tasks are; defaults to the resources' tasks. */
+  readonly tasks?: Tasks | undefined;
   /** 0, the default, takes a free port. */
   readonly port?: number | undefined;
   readonly hostname?: string | undefined;
@@ -196,6 +199,9 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       log,
       ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
       ...(options.now === undefined ? {} : { clock: options.now }),
+      ...((options.tasks ?? options.resources?.tasks) === undefined
+        ? {}
+        : { tasks: options.tasks ?? options.resources?.tasks }),
     });
     return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
   };

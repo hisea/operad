@@ -360,6 +360,68 @@ export interface TaskList {
   readonly tasks: readonly TaskSummary[];
 }
 
+/**
+ * When a task starts: once at a time (at), or by the calendar (days, time, zone), a new task
+ * each time. Times missed while the computer slept are made up with one run.
+ */
+export interface StartRule {
+  /**
+   * Said by the server: at, calendar or repeat (an old rule that repeats every everyMs
+   * milliseconds, from the time from). Ignored in a request.
+   */
+  readonly kind?: string;
+  /** Once, at this time in milliseconds. */
+  readonly at?: number;
+  /** An old rule's interval in milliseconds. Said by the server; a request cannot set it. */
+  readonly everyMs?: number;
+  /** An old rule's first time in milliseconds. Said by the server. */
+  readonly from?: number;
+  /** Days of the week, 1 (Monday) to 7 (Sunday). */
+  readonly days?: readonly number[];
+  /** The time of day, HH:MM, 24 hours. */
+  readonly time?: string;
+  /** An IANA time zone name; the computer's when absent. */
+  readonly zone?: string;
+}
+
+export interface ScheduleChange {
+  readonly start: StartRule;
+}
+
+export interface ScheduledRun {
+  readonly id: string;
+  readonly state: TaskState;
+  readonly startedAt: number;
+  /** The result line of a run that ended without a merge. */
+  readonly result?: string;
+}
+
+export interface Scheduled {
+  readonly id: string;
+  readonly title?: string;
+  readonly owner: Owner;
+  readonly start: StartRule;
+  /**
+   * A calendar rule in words, such as Every day at 09:00. Absent for the other rules: an app
+   * words them from start.
+   */
+  readonly rule?: string;
+  readonly paused: boolean;
+  /** False while the task waits for a person to confirm it; it opens nothing until then. */
+  readonly confirmed: boolean;
+  /** The next time a run opens; absent while paused or not confirmed. */
+  readonly next?: number;
+  /** The latest time skipped because the previous run had not ended, in one line. */
+  readonly lastSkip?: string;
+  readonly runCount: number;
+  /** The latest five runs, newest first. */
+  readonly runs: readonly ScheduledRun[];
+}
+
+export interface ScheduledList {
+  readonly scheduled: readonly Scheduled[];
+}
+
 export interface OpenTask {
   readonly title: string;
   /** What to do: the task's first message. */
@@ -376,6 +438,7 @@ export interface OpenTask {
   readonly after?: readonly string[];
   readonly checks?: readonly string[];
   readonly done?: DoneRule;
+  readonly start?: StartRule;
 }
 
 export interface Done {
@@ -1015,6 +1078,8 @@ export interface OperadClient {
    * reconnect; without it the stream starts at the present.
    */
   changeEvents(lastEventId?: string, signal?: AbortSignal): Promise<Response>;
+  /** Give a scheduled task a new rule. Ending one is Close. */
+  changeSchedule(task: string, body: ScheduleChange, signal?: AbortSignal): Promise<Scheduled>;
   /**
    * Change the text of a message that waits for the reply to end. Refused with 404 when the
    * chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
@@ -1058,6 +1123,11 @@ export interface OperadClient {
   /** The projects. */
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
   /**
+   * The scheduled tasks that go on, oldest first: each one's rule, next time and latest runs
+   * with how they ended.
+   */
+  listScheduled(signal?: AbortSignal): Promise<ScheduledList>;
+  /**
    * The agent sessions' tokens, with their name, projects, creation time and last use; never
    * their secret.
    */
@@ -1083,6 +1153,11 @@ export interface OperadClient {
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a task in a project. The project's chat is recorded as its opener. */
   openTask(project: string, body: OpenTask, signal?: AbortSignal): Promise<TaskSummary>;
+  /**
+   * Pause a scheduled task: it opens no run until it goes on. A run that is going is not
+   * stopped.
+   */
+  pauseTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
   /** The agents' settings: how many of each run at once, their time limits and model. */
   readAgentSettings(signal?: AbortSignal): Promise<AgentSettingsList>;
   /**
@@ -1149,6 +1224,11 @@ export interface OperadClient {
    * the request comes straight from the computer the server runs on.
    */
   resizeTerminal(terminal: string, body: TerminalSize, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Let a paused scheduled task go on. The times that came while it was paused are not made
+   * up.
+   */
+  resumeTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
   /** Revoke an app's token; it stops working at once, open streams included. */
   revokeClientToken(client: string, signal?: AbortSignal): Promise<ClientToken>;
   /** Revoke an agent session's token; it stops working at once, open streams included. */
@@ -1281,6 +1361,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<ChatSettings>(send("PATCH", `/v1/chats/${segment(chat)}/settings`, body, {}, signal)),
     changeEvents: (lastEventId, signal) =>
       send("GET", "/v1/events", undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
+    changeSchedule: (task, body, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/schedule`, body, {}, signal)),
     changeWaiting: (chat, message, body, signal) =>
       json<Message>(send("PATCH", `/v1/chats/${segment(chat)}/waiting/${segment(message)}`, body, {}, signal)),
     chatEvents: (chat, lastEventId, query, signal) =>
@@ -1299,6 +1381,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<ClientTokenList>(send("GET", "/v1/clients", undefined, {}, signal)),
     listProjects: (signal) =>
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
+    listScheduled: (signal) =>
+      json<ScheduledList>(send("GET", "/v1/scheduled", undefined, {}, signal)),
     listSessionTokens: (signal) =>
       json<SessionTokenList>(send("GET", "/v1/sessions", undefined, {}, signal)),
     listTasks: (query, signal) =>
@@ -1313,6 +1397,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/move-to-front`, undefined, {}, signal)),
     openTask: (project, body, signal) =>
       json<TaskSummary>(send("POST", `/v1/projects/${segment(project)}/tasks`, body, {}, signal)),
+    pauseTask: (task, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/pause`, undefined, {}, signal)),
     readAgentSettings: (signal) =>
       json<AgentSettingsList>(send("GET", "/v1/settings/agents", undefined, {}, signal)),
     readAgentUsage: (signal) =>
@@ -1345,6 +1431,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/resize`, body, {}, signal)),
+    resumeTask: (task, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/resume`, undefined, {}, signal)),
     revokeClientToken: (client, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/revoke`, undefined, {}, signal)),
     revokeSessionToken: (session, signal) =>

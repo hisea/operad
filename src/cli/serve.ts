@@ -417,7 +417,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     );
     undo.push(() => mcp.stop());
     mcpUrl = mcp.url;
-    const botFeeds = openBotFeeds({ store, chats: runner.chats, served: runner.served, log });
+    const botFeeds = openBotFeeds({ store, chats: runner.chats, served: runner.served, tasks: runner.tasks, log });
     undo.push(() => botFeeds.close());
     const telegram = await time("Telegram", () =>
       startTelegram({
