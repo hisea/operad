@@ -28,12 +28,12 @@ refuses to start at it.
 
 | Agent | `plan` | `edits` | `full` |
 |---|---|---|---|
-| claude | enforced: each tool call is judged before it runs | enforced, same | enforced, same (a deny holds at `full`) |
-| pi | enforced, in pi's own tool hook | enforced, same | enforced, same |
-| radian | enforced on radian's calls | enforced, same | enforced, same |
+| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool in neither the judged nor the inert list (an MCP tool, a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
+| pi | enforced, in pi's own `tool_call` hook; a tool it cannot check is refused while the profile has rules | enforced, same | enforced, same |
+| radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
 | codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
-| grok | does not start | does not start | enforced: grok's permission requests, shell commands included, are judged by the profile, and its own `Edit` and `Read` rules say the same |
-| agy | the whole folder is read only | does not start | shell commands (`run_command`) are judged by the profile; agy's own file tools are **not judged by operad** and are held only by agy's own rules (see below) |
+| grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
+| agy | the whole folder is read only | does not start | `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile (an artifact `write_file` may not ask, and agy's own write deny stops it); `read_file` does not ask and is held by agy's own deny rules only; `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged |
 
 - **codex at `full`.** Codex runs in its own `workspace-write` sandbox over the
   bot's folder and its write approvals are asked only for what leaves that
@@ -46,8 +46,14 @@ refuses to start at it.
   configuration, this needs a real codex session to try, and nothing here has
   run one. Until it is tried, the check after a round is the only guard for
   codex.
-- **grok at `full`.** Every call it asks about, a shell command too, is mapped to the profile's own `bash` and path tools and judged like claude's. A deny whose text holds `(`, `{`, `$`, a backtick or `|` is left out of grok's own rules, so for such a path only the judging of the call holds.
-- **agy at `full`.** Antigravity's file tools (`write_file`, `edit_file`, `read_file`) do not ask operad: nothing of operad's judges them. What protects the folders from them is agy's own deny rules, which operad writes into a temporary settings folder for the run, one rule for each protected folder. Whether a rule on a folder covers a file made below it later has not been tried here. Its shell commands are asked about and judged by the profile. Three kinds of call are let through unjudged because they name no path: a subagent (its own calls are judged), agy's web tools, and operad's own tools. So for agy's file tools the rules of agy and the check after a round are the only guards.
+- **grok at `full`.** Every call grok asks about, a shell command too, is mapped to the profile's own `bash` and path tools and judged like claude's. Its read-only tools do not ask; the profile's denies reach them as grok's own `--deny` rules (`Read`, `Edit`, `Grep`). A deny path that holds `(` or `)` is left out of grok's own rules, so for such a path only the judging of the asked calls holds.
+- **agy at `full`.** Read from `src/agents/agy/agy-tools.json` and `refusal.ts`, call by call:
+  - `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile. A `write_file` that makes an artifact does not ask; agy's own write deny, which operad writes into the run's temporary settings, stops it.
+  - `read_file` does not ask operad. Only agy's own read deny rules hold it, and memory and skills are readable anyway.
+  - `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged: agy runs them without asking, and no deny rule, plan mode or sandbox stops them. Only the check after a round shows what they changed.
+  - `search_web`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
+  - Whether a deny rule on a folder covers a file made below it later has not been tried here.
+  So for the five unasked tools the check after a round is the only guard.
 - **Every agent.** The profile reads a call, not what a program does: a script
   or interpreter one-liner that writes a file itself is not seen at `full`. At
   `edits` a command not known to only read asks the person first. A symbolic
