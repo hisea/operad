@@ -31,7 +31,3 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261219-fucu (nsh-tailnet as a package)
 
 - before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.
-
-## 261219-cek7 (chains in the desktop, 2026-12-19)
-
-- `desktop/app/menubar.ts` `Tray.set`: while the machine is busy `nsh test` can log "unhandled rejection: Error: host.call("nsh/desktop#Tray.set"): the embedding app did not answer", with every test passing; nothing catches the call's failure.

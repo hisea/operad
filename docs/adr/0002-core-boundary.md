@@ -35,6 +35,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The apps' own words, as listed on 2026-12-17 in `desktop/src/logic/words.ts`, `ios/Operad/App/Words.swift` and `ios/Operad/Tailscale/TailnetWords.swift` (pairing, the chat and inbox controls, the menu bar's usage rows, the Terminal page, the tailnet node and the step names prepare, work, check and merge); owner, 2026-12-17. A word added to those lists later still needs the owner's agreement.
 - The desktop design's words, as `NEW_WORDS` in `desktop/src/logic/words.ts` listed them in task 261217-6uz7: the theme names Light, Dark, Paper and Paper dark, the first-open question and its sentence, the pairing hint and its link placeholder, Cancel, Back, and the lines that refuse a theme file, which name the theme's tokens; owner, 2026-12-17.
 - The desktop task view's words: "A closed task cannot be opened again."; the severities critical, major, minor and nit; "1 task waits for this"; "After it"; "no findings"; "Message claude…" (with the agent's name); "Or write an answer"; "Sent to claude. The task goes on."; "Sent to … The task is working again."; "Merging. When it is merged, … starts."; the labels "Hide sidebar", "Show sidebar" and "Copy"; and a reply's time and tokens in the form "3m 48s · 86k tokens"; owner, 2026-12-17.
+- "Copied" (已复制), shown with the check mark in place of a task's id for a second after it is copied; owner, 2026-12-20. It replaces the mark before the id on the task id pill.
 - The words of an agent's steps in a task's chat: "1 step" and "31 steps", "1 failed", "1 refused", "failed" at the end of a call, "refused" over a refused call, and "Thinking"; owner, 2026-12-17.
 - The iPhone design's words: "Theme", "Connected", and the Tasks rows' second lines "asks a question", "waiting for acceptance", "checks failed" and "reading the change"; owner, 2026-12-18.
 - More words of the desktop task view: "Brief" on the folded line that holds a task's brief, "Review" as the label of the review's result, and "2 tasks wait for this" as the plural of "1 task waits for this"; owner, 2026-12-18.
@@ -152,6 +153,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Hide sidebar | 隐藏侧边栏 |
 | Show sidebar | 显示侧边栏 |
 | Copy | 复制 |
+| Copied | 已复制 |
 | Try again | 重试 |
 | Message Claude… (Claude) | 给 Claude 发消息… |
 | Sent to Claude. The task goes on. (Claude) | 已发给 Claude。任务继续。 |

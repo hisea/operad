@@ -92,8 +92,8 @@ export function lineParts(line: string): readonly LinePart[] {
 
 export type IdFit = "pending" | "fits" | "none";
 
-// Which ids of a line are drawn. `natural` is the width of each id's pill with its check mark's room, as
-// it was measured once (0 until it was); `width` is the line's. An id is drawn when it and the ids before
+// Which ids of a line are drawn. `natural` is the width of each id's pill, as it was
+// measured once (0 until it was); `width` is the line's. An id is drawn when it and the ids before
 // it fit together (the words around them take what is left, down to nothing). Whether one fits depends
 // only on these widths, never on whether it is drawn now, so a line never flickers. `pending` is before
 // the line or a pill was measured.

@@ -97,13 +97,45 @@ describe("convertVsCodeTheme", () => {
     };
     expect(reason(null)).toBe("it is not a JSON object");
     expect(reason([1])).toBe("it is not a JSON object");
-    expect(reason({ type: "dark" })).toBe("colors is not an object");
+    // No `colors` is an empty set of them: with no mapped token there is still nothing to use.
+    expect(reason({ type: "dark" })).toBe("color.sheet is missing");
     expect(reason({ type: "dark", colors: [] })).toBe("colors is not an object");
     expect(reason({ type: "dark", colors: { "some.unknown.key": "#FFFFFF" } })).toBe("color.sheet is missing");
     // A colour that is not a hex colour is not a colour here.
     expect(reason({ type: "dark", colors: { "editor.background": "red", "editor.foreground": 3 } })).toBe("color.sheet is missing");
     // A theme that only includes another file has nothing of its own: nothing is read from the path.
     expect(reason({ type: "dark", include: "./other.json", colors: {} })).toBe("color.sheet is missing");
+  });
+
+  test("a VS Code theme with no colors but with type and tokenColors is read, with colors taken as empty", () => {
+    const result = loaded({
+      name: "Tokens Only",
+      type: "dark",
+      tokenColors: [
+        { scope: ["keyword"], settings: { foreground: "#C792EA" } },
+        { scope: ["string"], settings: { foreground: "#C3E88D" } },
+        { scope: ["comment"], settings: { foreground: "#9AA5B1" } },
+      ],
+    });
+    expect(result.converted).toMatchObject({ ok: true, value: { base: "dark" } });
+    expect(result.theme).toBeDefined();
+    expect(result.theme?.color.sheet).toBe(bases.get("dark")?.color.sheet.toLowerCase());
+    expect(result.theme?.color["syn-k"]).toBe("#c792ea");
+    expect(result.theme?.color["syn-s"]).toBe("#c3e88d");
+    expect(result.theme?.color["syn-c"]).toBe("#9aa5b1");
+  });
+
+  test("without a type and editor background, the scheme looks at window.background and then sideBar.background", () => {
+    const base = (colors: Record<string, string>): unknown => {
+      const converted = convertVsCodeTheme({ colors }, "x", bases);
+      return converted.ok ? converted.value.base : converted.reason;
+    };
+    expect(base({ "window.background": "#101010", "editor.foreground": "#D8DEE9" })).toMatch(/dark/);
+    expect(base({ "window.background": "#F4F4F4", "editor.foreground": "#2B2B33" })).toMatch(/light|paper/);
+    expect(base({ "sideBar.background": "#101010", "editor.foreground": "#D8DEE9" })).toMatch(/dark/);
+    expect(base({ "sideBar.background": "#F4F4F4", "editor.foreground": "#2B2B33" })).toMatch(/light|paper/);
+    // The type wins over the fallback, and window.background comes before sideBar.background.
+    expect(base({ "window.background": "#101010", "sideBar.background": "#F4F4F4", "editor.foreground": "#D8DEE9" })).toMatch(/dark/);
   });
 
   test("the colors the file has are the tokens they stand for, and what it lacks is the base theme's", () => {

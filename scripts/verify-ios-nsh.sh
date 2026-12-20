@@ -6,8 +6,9 @@
 #
 # Runs:
 #   1. Rust unit tests for ios/native/nsh-tailnet (`cargo test --locked`).
-#   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`)
-#      and for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`).
+#   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`),
+#      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`),
+#      and for ios/native/nsh-tailnet/check (`nsh check`, `nsh test App.test.tsx`).
 #   3. Simulator tests, one at a time under the simulator lock: ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
 #      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when

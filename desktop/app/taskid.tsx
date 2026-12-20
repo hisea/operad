@@ -1,8 +1,9 @@
 // A task's id outside a chat: a small pill (boards TaskId, TaskIdDark; owner,
-// 2026-12-19). A click copies the full id and a check mark stands before it for
-// a second. The pill is the same everywhere an id stands outside a chat's text;
-// the id chip of a chat keeps its steps and is not this.
-import { cleanup, Clipboard, Image, signal, Text, token, View, type Signal } from "nsh";
+// 2026-12-19). A click copies the full id and, for a second, the check mark and
+// Copied stand in place of the id at the same width. The pill is the same
+// everywhere an id stands outside a chat's text; the id chip of a chat keeps
+// its steps and is not this.
+import { announce, cleanup, Clipboard, Image, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { checkMarkSource, copyId, type CopyMark, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
@@ -30,9 +31,9 @@ function markState(key: string | undefined): { readonly copied: Signal<boolean>;
  * The pill. `line` is the one inside a line of text (18px high, the board's
  * Project), else 20px. `inRow` is a pill inside a row that is itself a button:
  * the pill takes the click and the row does not hear it, and the pill is not a
- * Tab stop, so moving through a list stays one step per row. With `room` (a row, the
- * table) the check mark's room is kept beside the pill, so what stands next to
- * it never moves; in a bar the pill grows as the board draws it.
+ * Tab stop, so moving through a list stays one step per row. For a second after
+ * a copy the check mark and the word stand in place of the invisible id, at the
+ * pill's own width and height.
  */
 export function TaskId(props: {
   readonly id: string;
@@ -41,17 +42,21 @@ export function TaskId(props: {
   readonly testID?: string;
   readonly line?: boolean;
   readonly inRow?: boolean;
-  readonly room?: boolean;
   /** Where the pill stands (a row's key): a list that is read again rebuilds its rows, and the mark of this id in this place goes on to stand the rest of its second in the new pill, and in no other. */
   readonly slot?: string;
 }) {
   const key = props.slot === undefined ? undefined : `${props.slot}|${props.id}`;
   const { copied, mark } = markState(key);
   if (key === undefined) cleanup(() => mark.hide());
+  const idWidth = signal(0);
+  const fullWidth = signal<{ readonly key: string; readonly width: number } | undefined>(undefined);
   const copy = (): void => {
     // A mark dropped when an earlier second ended is stood again for this copy, so a list read again keeps it.
     if (key !== undefined) standing.set(key, { copied, mark });
-    void copyId(props.id, (text) => Clipboard.writeText(text), mark);
+    const word = WORDS.copied;
+    void copyId(props.id, (text) => Clipboard.writeText(text), mark).then((done) => {
+      if (done) announce(word);
+    });
   };
   const high = props.line === true ? "h-[calc(var(--u)*18)]" : "h-[calc(var(--u)*20)]";
   return (
@@ -61,16 +66,51 @@ export function TaskId(props: {
         accessibilityLabel={copyLabel(WORDS.copy, props.id)}
         focusable={props.inRow === true ? false : true}
         onPress={copy}
-        class={`group ${high} flex-row items-center gap-[calc(var(--u)*4)] rounded-[calc(var(--u)*5)] bg-ink/6 px-[calc(var(--u)*6)] hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
+        class={`group relative ${high} flex-row items-center rounded-[calc(var(--u)*5)] bg-ink/6 px-[calc(var(--u)*6)] hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
       >
-        {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : null)}
         {() => (
-          <Text style={codeStyle()} class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${copied() ? "text-ink" : "text-mid group-hover:text-ink"}`}>
+          <Text
+            style={codeStyle()}
+            onLayout={({ bounds }) => {
+              if (bounds.size.width > 0 && idWidth() !== bounds.size.width) idWidth.set(bounds.size.width);
+            }}
+            class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${copied() ? "invisible" : "text-mid group-hover:text-ink"}`}
+          >
             {props.shown ?? props.id}
           </Text>
         )}
+        <View class="absolute top-0 right-0 bottom-0 left-0 flex-row items-center justify-center">
+          {() => {
+            if (!copied()) return null;
+            const word = WORDS.copied;
+            const key = `${props.id}|${word}`;
+            const stored = fullWidth();
+            const measured = stored?.key === key;
+            const width = measured && stored !== undefined ? stored.width : 0;
+            const fits = measured && width <= idWidth();
+            return (
+              <View
+                class="flex-row items-center gap-[calc(var(--u)*3)]"
+                onLayout={({ bounds }) => {
+                  const current = fullWidth();
+                  if ((!measured || fits) && (current?.key !== key || current.width !== bounds.size.width)) {
+                    fullWidth.set({ key, width: bounds.size.width });
+                  }
+                }}
+              >
+                <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)] shrink-0" />
+                {fits ? (
+                  <Text testID={`copied-word:${props.id}`} class="font-sans text-xs leading-none text-ink">
+                    {word}
+                  </Text>
+                ) : measured ? null : (
+                  <Text class="font-sans text-xs leading-none text-ink opacity-0">{word}</Text>
+                )}
+              </View>
+            );
+          }}
+        </View>
       </BaseButton>
-      {props.room === true ? <View>{() => <View class={copied() ? "w-0" : "w-[calc(var(--u)*16)]"} />}</View> : null}
     </View>
   );
 }
@@ -78,11 +118,13 @@ export function TaskId(props: {
 /**
  * A line of text with the ids in it as pills. The words before and after are
  * cut with an ellipsis first; a pill is never cut: it keeps its width, and one
- * that would not fit with the check mark's room takes no width (`hidden`), so the words use it and end in an
- * ellipsis. Whether one fits is worked out from widths measured once (`idFits`), never from what is drawn now.
+ * that would not fit takes no width (`hidden`), so the words use it and end in an
+ * ellipsis. Whether one fits is worked out from widths measured once (`idFits`),
+ * never from what is drawn now. The line clips only its words, so the pill's focus
+ * ring shows above and below it.
  */
 export function IdLine(props: {
-  readonly line: string;
+  readonly line: string | (() => string | undefined);
   readonly class?: string;
   readonly inRow?: boolean;
   readonly testID?: string;
@@ -91,16 +133,20 @@ export function IdLine(props: {
   /** A 20px line, its pills 20px high (else 18px). */
   readonly tall?: boolean;
 }): JSX.Element {
-  const parts = lineParts(props.line);
+  const readLine = (): string => {
+    const line = props.line;
+    return typeof line === "function" ? (line() ?? "") : line;
+  };
+  const parts = lineParts(untracked(readLine));
   if (!parts.some((part) => "id" in part)) {
     return (
       <Text {...(props.testID === undefined ? {} : { testID: props.testID })} class={props.class ?? ""}>
-        {props.line}
+        {() => readLine()}
       </Text>
     );
   }
   const width = signal(0);
-  // The width of each pill with its check mark's room, kept once measured: whether an id fits never depends on whether it is drawn.
+  // The width of each pill, kept once measured: whether an id fits never depends on whether it is drawn.
   const natural = parts.map(() => signal(0));
   const idParts = parts.flatMap((part, at) => ("id" in part ? [at] : []));
   const fits = () =>
@@ -111,7 +157,7 @@ export function IdLine(props: {
   return (
     <View
       {...(props.testID === undefined ? {} : { testID: props.testID })}
-      class={`${props.tall === true ? "h-[calc(var(--u)*20)]" : "h-[calc(var(--u)*18)]"} w-full flex-row items-center overflow-hidden`}
+      class={`${props.tall === true ? "h-[calc(var(--u)*20)]" : "h-[calc(var(--u)*18)]"} w-full flex-row items-center`}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
       {parts.map((part, at) =>
@@ -121,13 +167,13 @@ export function IdLine(props: {
               const fit = fits()[idParts.indexOf(at)];
               return (
                 <View class={fit === "none" ? "hidden" : fit === "pending" ? "invisible" : ""}>
-                  <TaskId id={part.id} line={props.tall !== true} room inRow={props.inRow === true} {...(props.slot === undefined ? {} : { slot: `${props.slot}#${at}` })} />
+                  <TaskId id={part.id} line={props.tall !== true} inRow={props.inRow === true} {...(props.slot === undefined ? {} : { slot: `${props.slot}#${at}` })} />
                 </View>
               );
             }}
           </View>
         ) : (
-          <Text class={`min-w-0 shrink ${props.class ?? ""} line-clamp-1`}>{part.text}</Text>
+          <Text class={`min-w-0 shrink overflow-hidden ${props.class ?? ""} line-clamp-1`}>{part.text}</Text>
         ),
       )}
     </View>

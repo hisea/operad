@@ -34,23 +34,49 @@ test("inside a line of text the pill is 18px high", async () => {
   expect(app.layout(ROW_ID)?.width).toBe(app.layout(BAR)?.width);
 });
 
-test("a click copies the full id, a check mark stands a second and the id stays ink; a second click starts the second again", async () => {
+test("a click copies the full id; the check mark and Copied stand a second in place of the invisible id, and a second click starts the second again", async () => {
   const app = await open("./taskid-check.tsx", options);
+  const rest = app.layout(BAR);
   expect(app.count(`id:copied:${ID}`)).toBe(0);
+  expect(app.count(`id:copied-word:${ID}`)).toBe(0);
   await app.press(BAR);
   expect(app.clipboard()).toBe(ID);
   expect(app.count(`id:copied:${ID}`)).toBe(1);
-  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#1a1a1eff");
+  expect(app.count(`id:copied-word:${ID}`)).toBe(1);
+  expect(app.shows(`id:copied-word:${ID}`)).toBe(true);
+  expect(app.texts()).toContain("Copied");
+  // The word is in the interface font, in ink.
+  expect(app.spanStyle(`${BAR} >> text:Copied`)).toMatchObject({ color: "#1a1a1eff" });
+  expect(app.spanStyle(`${BAR} >> text:Copied`).fontFamily?.startsWith("Geist")).toBe(true);
+  // The pill keeps exactly its rest frame while the id is laid out and invisible under the mark.
+  expect(app.layout(BAR)).toEqual(rest);
   await app.wait(600);
   await app.press(BAR);
   await app.wait(600);
   expect(app.count(`id:copied:${ID}`)).toBe(1);
+  expect(app.count(`id:copied-word:${ID}`)).toBe(1);
   await app.wait(400);
   expect(app.count(`id:copied:${ID}`)).toBe(0);
+  expect(app.count(`id:copied-word:${ID}`)).toBe(0);
   expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#4d4d56ff");
+  expect(app.layout(BAR)).toEqual(rest);
 });
 
-test("in a row or the table the check mark moves nothing beside the pill; in a bar the pill grows, as the board draws it", async () => {
+test("when the id is too short for the mark and the word together only the mark is shown; the word is never cut", async () => {
+  const app = await open("./taskid-check.tsx", options);
+  const rest = app.layout("id:short-id");
+  const after = app.layout("id:short-after");
+  await app.press("id:short-id");
+  expect(app.clipboard()).toBe("t1-2");
+  expect(app.count("id:copied:t1-2")).toBe(1);
+  expect(app.count("id:copied-word:t1-2")).toBe(0);
+  expect(app.layout("id:short-id")).toEqual(rest);
+  expect(app.layout("id:short-after")).toEqual(after);
+  await app.wait(1000);
+  expect(app.count("id:copied:t1-2")).toBe(0);
+});
+
+test("in a row, the table and a bar the mark and word move nothing beside the pill and keep its width and height", async () => {
   const app = await open("./taskid-check.tsx", options);
   const after = app.layout("id:cell-after");
   const cell = app.layout("id:cell-id");
@@ -62,20 +88,17 @@ test("in a row or the table the check mark moves nothing beside the pill; in a b
   expect(app.count("id:copied:261217-xpwm")).toBe(1);
   expect(app.layout("id:cell-after")).toEqual(after);
   expect(app.layout("id:cell-id")?.x).toBe(cell?.x);
-  expect(app.layout("id:cell-id")?.width).toBe((cell?.width ?? 0) + 16);
+  expect(app.layout("id:cell-id")?.width).toBe(cell?.width);
   expect(app.layout(ROW_ID)?.x).toBe(line?.x);
+  expect(app.layout(ROW_ID)?.width).toBe(line?.width);
   expect(app.layout("id:row >> id:line")).toEqual(lineAfter);
-  expect(app.layout("id:copied:261218-fsd1")?.width).toBe(12);
-  const beside = app.layout("id:room-after");
-  await app.press("id:room-id");
-  expect(app.count("id:copied:261218-aaaa")).toBe(1);
-  expect(app.layout("id:room-after")).toEqual(beside);
   const bar = app.layout(BAR);
   const next = app.layout("id:after");
   await app.press(BAR);
   expect(app.layout(BAR)?.x).toBe(bar?.x);
-  expect(app.layout(BAR)?.width).toBe((bar?.width ?? 0) + 16);
-  expect(app.layout("id:after")?.x).toBe((next?.x ?? 0) + 16);
+  expect(app.layout(BAR)?.width).toBe(bar?.width);
+  expect(app.layout(BAR)?.height).toBe(bar?.height);
+  expect(app.layout("id:after")?.x).toBe(next?.x);
 });
 
 test("when the copy fails there is no check mark", async () => {
@@ -89,6 +112,20 @@ test("the label is the word Copy and the id", async () => {
   const app = await open("./taskid-check.tsx", options);
   expect(app.accessibility(BAR)?.label).toBe(`Copy ${ID}`);
   expect(app.accessibility(ROW_ID)?.label).toBe("Copy 261217-xpwm");
+});
+
+test("a successful copy announces the word, and a failed one does not", async () => {
+  const announced: string[] = [];
+  const app = await open("./taskid-check.tsx", { ...options, modules: { nsh: { announce: (message: string) => void announced.push(message) } } });
+  await app.press(BAR);
+  expect(announced).toEqual(["Copied"]);
+  const failedAnnounced: string[] = [];
+  const failed = await open("./taskid-check.tsx", {
+    ...options,
+    modules: { nsh: { "Clipboard.writeText": () => "failed", announce: (message: string) => void failedAnnounced.push(message) } },
+  });
+  await failed.press(BAR);
+  expect(failedAnnounced).toEqual([]);
 });
 
 test("a pill in a row takes the click: the row does not open; a click elsewhere in the row opens it", async () => {
@@ -135,7 +172,7 @@ test("an id that does not fit is not drawn at all, not cut", async () => {
   expect(app.shows("id:narrow-row >> id:id:261217-r7hb")).toBe(false);
 });
 
-test("a pill whose check mark's room does not fit is not drawn, so the copied pill never passes the line", async () => {
+test("a pill whose id does not fit is not drawn, so a copied pill never passes the line", async () => {
   const app = await open("./taskid-check.tsx", options);
   expect(app.shows("id:fit-row >> id:id:261217-xpwm")).toBe(false);
   const line = app.layout("id:long-line");
@@ -150,7 +187,7 @@ test("the text of a line whose id does not fit uses the room and ends in an elli
   const line = app.layout("id:text-fit-line");
   const words = app.layout("id:text-fit-line >> text:waiting for ");
   expect(words?.width).toBe(line?.width);
-  expect(app.layout("id:fit-row >> id:fit-line")?.width).toBe(91);
+  expect(app.layout("id:fit-row >> id:fit-line")?.width).toBe(84);
 });
 
 test("it does not flicker: the same widths give the same drawing, before and after a click and a new layout", async () => {
