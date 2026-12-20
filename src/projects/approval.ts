@@ -22,6 +22,8 @@ export interface ApprovalAsked {
   readonly commit?: string | undefined;
   /** Names only; an image is named as any other file. */
   readonly files: readonly string[];
+  /** Which of `files` differ from the commit in the work tree: what it holds of them is not what is asked about. */
+  readonly notCommitted: readonly string[];
 }
 
 /** The names of the files that differ in a range, as they are on disk: git quotes none of them. */
@@ -75,5 +77,6 @@ export function approvalAsked(
     ...(result === undefined ? {} : { result }),
     ...(commit === undefined ? {} : { commit }),
     files: [...new Set([...committed, ...left])].sort(),
+    notCommitted: [...new Set(left)].sort(),
   };
 }

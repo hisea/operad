@@ -160,6 +160,11 @@ export interface ApprovalAsked {
   readonly result?: string;
   readonly commit?: string;
   readonly files: readonly string[];
+  /**
+   * Which of the files are not committed as they are in the work tree: the commit holds an
+   * older content of them, or none. Absent from an older server.
+   */
+  readonly notCommitted?: readonly string[];
 }
 
 /**
@@ -187,11 +192,12 @@ export interface TaskFile {
   readonly data: string;
 }
 
-export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "later";
+export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "stopped" | "later";
 
 /**
  * How one link of a chain stands. later is a link that has not begun or that waits for a
- * place, and waiting one that waits for the person.
+ * place, waiting one that waits for the person, and stopped one that ran and ended without
+ * passing or failing.
  */
 export interface LinkProgress {
   readonly kind: string;

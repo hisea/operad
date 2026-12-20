@@ -15,7 +15,7 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
-import { inboxWithout, questionItemKey, withoutReviews } from "../src/logic/tasks";
+import { inboxWithout, questionItemKey, taskIsAsking, withoutReviews } from "../src/logic/tasks";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -421,6 +421,8 @@ function Page(props: { readonly client: OperadClient }) {
                 ownerName={ownerName}
                 onConnectionChange={(state) => streamReconnecting.set(state === "reconnecting")}
                 onQuestionClosed={questionClosed}
+                isAsking={(task) => taskIsAsking(task, { inbox: inboxView() })}
+                reset={pageReset}
                 {...(origin === undefined ? {} : { origin, backLabel: originLabel(origin) })}
                 {...(onBack === undefined ? {} : { onBack })}
                 {...(now.risk === undefined ? {} : { initialRisk: now.risk })}

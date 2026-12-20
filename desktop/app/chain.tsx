@@ -3,10 +3,10 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, Clipboard, effect, Image, signal, Text, token, View } from "nsh";
+import { cleanup, Clipboard, effect, Image, type JSX, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import type { ApprovalAsked, OperadClient, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { chainRowLinks, imageSource, imageType, type LinkPill } from "../src/logic/chain";
+import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
+import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill } from "../src/logic/chain";
 import { messageOf } from "../src/logic/host";
 import { WORDS } from "../src/logic/words";
 import { Markdown } from "./chat";
@@ -104,8 +104,26 @@ export function LinkLine(props: { readonly id: string; readonly command?: string
   );
 }
 
-/** The end of what a link's commands wrote: read while they run, and once more when they ended. */
-export function LinkOutput(props: { readonly client: OperadClient; readonly task: string; readonly link: () => TaskLink | undefined }) {
+/** A link that has nothing else to show: its state, its commit and when that was. */
+export function LinkRecordRow(props: { readonly detail: Pick<TaskDetail, "chain" | "links">; readonly link: TaskLink }) {
+  const record = linkRecord(props.detail, props.link, Date.now());
+  return (
+    <View testID="link-record" class="min-h-[30px] flex-row items-center gap-3">
+      <StateMark icon={record.icon} />
+      <Text testID="record-state" class="text-[13px] leading-[18px] font-medium text-ink">{record.state}</Text>
+      <Text testID="record-commit" class="min-w-0 flex-1 font-mono text-xs text-weak line-clamp-1">{record.commit ?? ""}</Text>
+      <Text testID="record-when" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">{record.when}</Text>
+    </View>
+  );
+}
+
+/** The end of what a link's commands wrote: read while they run, and once more when they ended; `record` when ended commands wrote nothing. */
+export function LinkOutput(props: {
+  readonly client: OperadClient;
+  readonly task: string;
+  readonly link: () => TaskLink | undefined;
+  readonly record: (link: TaskLink) => JSX.Element;
+}) {
   const output = signal<string | undefined>(undefined);
   const failure = signal<string | undefined>(undefined);
   const stop = new AbortController();
@@ -168,6 +186,8 @@ export function LinkOutput(props: { readonly client: OperadClient; readonly task
             />
           );
         }
+        const link = props.link();
+        if (output() === "" && link !== undefined && link.state !== "open") return props.record(link);
         return (
           <View testID="link-output" class="rounded-(--radius-16) border border-edge px-4 py-3">
             <LogTail testID="link-log" text={() => output() ?? ""} class="max-h-[420px]" textClass="text-xs" />
@@ -216,9 +236,15 @@ function TaskPicture(props: { readonly client: OperadClient; readonly task: stri
   );
 }
 
-/** Files by name, each image under its own. */
-function Files(props: { readonly client: OperadClient; readonly task: string; readonly commit: string | undefined; readonly files: readonly string[] }) {
-  const { commit } = props;
+/** Files by name, each image under its own; one in `notCommitted` by its name only, since the commit holds another content of it or none. */
+function Files(props: {
+  readonly client: OperadClient;
+  readonly task: string;
+  readonly commit: string | undefined;
+  readonly files: readonly string[];
+  readonly notCommitted?: readonly string[];
+}) {
+  const { commit, notCommitted = [] } = props;
   return (
     <View testID="link-files" class="gap-2.5">
       {props.files.map((path) => (
@@ -227,7 +253,7 @@ function Files(props: { readonly client: OperadClient; readonly task: string; re
             <Icon name="file" color={token("weak")} size={14} />
             <Text testID={`file:${path}`} class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-mid">{path}</Text>
           </View>
-          {commit === undefined || imageType(path) === undefined ? null : (
+          {commit === undefined || imageType(path) === undefined || notCommitted.includes(path) ? null : (
             <TaskPicture client={props.client} task={props.task} commit={commit} path={path} />
           )}
         </View>
@@ -242,7 +268,7 @@ export function Approval(props: { readonly client: OperadClient; readonly task: 
   return (
     <View testID="approval" class="gap-5">
       {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} />}
-      {asks.files.length === 0 ? null : <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} />}
+      {asks.files.length === 0 ? null : <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} {...(asks.notCommitted === undefined ? {} : { notCommitted: asks.notCommitted })} />}
     </View>
   );
 }

@@ -9,9 +9,10 @@
 import type { LinkProgress, Review, TaskDetail, TaskFile, TaskLink, TaskSummary } from "../api/operad-api";
 import { ago, formatDuration, type Bar } from "./steps";
 import { namedStateIcon, type StateIcon } from "./stateicon";
-import { STEP_WORDS, WORDS } from "./words";
+import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 type ChainState = Pick<TaskSummary, "progress">;
+type StandingChain = Pick<TaskSummary, "state" | "step" | "progress">;
 
 /** An id the server gives to the task that runs a link: the chain's own id with the link's number. */
 const LINK_TASK_ID = /^(\d{6}-[2-9a-z]{4})-\d+$/;
@@ -29,8 +30,10 @@ export function chainRows(tasks: readonly TaskSummary[]): readonly TaskSummary[]
   return tasks.filter((task) => chainIdOf(task.id, tasks) === undefined);
 }
 
-/** The link a chain stands at, or undefined when it waits for a place, is at its end or has no chain. */
-export function currentLink(task: ChainState): LinkProgress | undefined {
+/** The link a chain stands at, or undefined when it waits for a place, is at its end, merges, ended or has no chain. */
+export function currentLink(task: StandingChain): LinkProgress | undefined {
+  // A link the person ended the chain at keeps its failure; the chain does not stand at it any more.
+  if (task.state === "done" || task.state === "closed" || task.step === "merge") return undefined;
   return task.progress?.find((link) => link.state === "running" || link.state === "waiting" || link.state === "failed");
 }
 
@@ -44,6 +47,7 @@ const LINK_BAR: Readonly<Record<LinkProgress["state"], Bar>> = {
   running: "now",
   waiting: "now",
   failed: "bad",
+  stopped: "todo",
   later: "todo",
 };
 
@@ -134,6 +138,7 @@ function linkIcon(task: TaskSummary, link: LinkProgress): StateIcon {
       return namedStateIcon("state-failed");
     case "waiting":
       return namedStateIcon("state-pending");
+    case "stopped":
     case "later":
       return namedStateIcon("state-later");
     case "running":
@@ -149,7 +154,9 @@ function rowLinkText(task: TaskSummary, link: LinkProgress, now: number): string
     case "waiting":
       return link.doer === "person" ? WORDS.waitingForYou : (task.reason ?? "");
     case "failed":
-      return task.reason ?? WORDS.failed;
+      return task.state === "pending" ? (task.reason ?? WORDS.failed) : WORDS.failed;
+    case "stopped":
+      return WORDS.endedLine(undefined);
     case "passed":
       return link.doer === "person" ? WORDS.approvedByYou : said([linkTime(link, now), againText(link)]);
     case "running":
@@ -273,6 +280,49 @@ export function reviewOfLink(link: TaskLink): Review | undefined {
     commit: link.commit ?? "",
     ...(link.findings === undefined ? {} : { findings: link.findings }),
   };
+}
+
+/** What is known of a link that has nothing else to show: how it stands, since when, and its commit. */
+export interface LinkRecord {
+  readonly icon: StateIcon;
+  readonly state: string;
+  readonly when: string;
+  readonly commit?: string;
+}
+
+/** How a link's record says it stands; a link sent back by the person says how many times that was. */
+function recordState(detail: ChainDetail, link: TaskLink): Pick<LinkRecord, "icon" | "state"> {
+  const doer = detail.chain?.find((item) => item.kind === link.kind)?.doer ?? "agent";
+  if (link.state === "open") {
+    if (doer === "person") return { icon: namedStateIcon("state-pending"), state: WORDS.waitingForYou };
+    return { icon: namedStateIcon(doer === "exec" ? "state-checking" : "state-working"), state: STATE_WORDS.working };
+  }
+  if (link.state === "passed") {
+    return { icon: namedStateIcon("state-done"), state: doer === "person" ? WORDS.approvedByYou : WORDS.passed };
+  }
+  if (link.state === "failed" || (link.state === "returned" && link.returnedBy === "failure")) {
+    return { icon: namedStateIcon("state-failed"), state: WORDS.failed };
+  }
+  const icon = namedStateIcon("state-later");
+  if (link.state !== "returned") return { icon, state: WORDS.endedLine(undefined) };
+  const times = (detail.links ?? []).filter(
+    (item) => item.kind === link.kind && item.number <= link.number && item.state === "returned" && item.returnedBy !== "failure",
+  ).length;
+  return { icon, state: WORDS.sentBack(times) };
+}
+
+/** The record of a link, shown where it has no chat, output, approval or findings. */
+export function linkRecord(detail: ChainDetail, link: TaskLink, now: number): LinkRecord {
+  return {
+    ...recordState(detail, link),
+    when: WORDS.agoLine(ago(now, link.endedAt ?? link.reenteredAt?.at(-1) ?? link.startedAt)),
+    ...(link.commit === undefined ? {} : { commit: link.commit.slice(0, 8) }),
+  };
+}
+
+/** Whether an approval names anything to look at. */
+export function asksSomething(asks: TaskLink["asks"]): asks is NonNullable<TaskLink["asks"]> {
+  return asks !== undefined && ((asks.result ?? "") !== "" || asks.files.length > 0);
 }
 
 /** The open person link of a task and what it asks approval of. */

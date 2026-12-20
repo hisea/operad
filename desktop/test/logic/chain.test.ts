@@ -2,15 +2,19 @@ import { describe, expect, test } from "bun:test";
 import type { InboxItem, LinkProgress, TaskDetail, TaskLink } from "../../src/api/operad-api";
 import {
   askedApproval,
+  asksSomething,
+  chainBars,
   chainFailed,
   chainIdOf,
   chainLine,
   chainRowLinks,
   chainRows,
+  currentLink,
   imageSource,
   imageType,
   linkCommand,
   linkPills,
+  linkRecord,
   linkRunTime,
   linkView,
   presentLink,
@@ -124,6 +128,23 @@ describe("the bar and the opened row of a chain", () => {
     const tests = working([exec("Test", "running", { startedAt: 0, runs: 3, failures: 2 })], { step: "check" });
     expect(chainRowLinks(tests, 5_000)[0]).toMatchObject({ icon: { name: "state-checking" }, text: "5s, failed 2 times" });
     expect(chainRowLinks(task({}), 0)).toEqual([]);
+  });
+
+  test("a chain the person ended keeps how its links ended, and stands at none of them", () => {
+    const progress = [step("code", "passed"), exec("test", "failed", { failures: 1 }), exec("build", "stopped"), step("review", "later")];
+    const done = task({ state: "done", reason: undefined, progress });
+    expect(chainBars(progress)).toEqual(["done", "bad", "todo", "todo"]);
+    expect(chainRowLinks(done, 0).map(({ icon, text, failed, later }) => [icon.name, text, failed, later])).toEqual([
+      ["state-done", "", false, false],
+      ["state-failed", "failed", true, false],
+      ["state-later", "ended", false, false],
+      ["state-later", "", false, true],
+    ]);
+    expect(currentLink(done)).toBeUndefined();
+    const merges = working(progress, { step: "merge" });
+    expect(currentLink(merges)).toBeUndefined();
+    expect(taskStateLine(merges)).toBe(chainLine(merges, 0) ?? "");
+    expect(chainLine(merges, 0)).not.toContain("test");
   });
 
   test("a chain failed at the link it stopped at, not by an older check", () => {
@@ -247,5 +268,51 @@ describe("an opened chain", () => {
     expect(["a.svg", "png", "a.png.txt", "a.constructor"].map(imageType)).toEqual([undefined, undefined, undefined, undefined]);
     expect(imageSource({ path: "a.png", commit: "c", data: "AAAA" })).toBe("data:image/png;base64,AAAA");
     expect(imageSource({ path: "a.txt", commit: "c", data: "AAAA" })).toBeUndefined();
+  });
+});
+
+describe("the record of a link with nothing else to show", () => {
+  const chain = [
+    { kind: "code", doer: "agent", changes: true, reviews: false },
+    { kind: "test", doer: "exec", changes: false, reviews: false },
+    { kind: "look", doer: "person", changes: false, reviews: false },
+  ];
+  const at = (number: number, kind: string, state: string, more: Partial<TaskLink> = {}): TaskLink => ({
+    number,
+    kind,
+    state,
+    startedAt: 0,
+    ...(state === "open" ? {} : { endedAt: 5 * MINUTE }),
+    ...more,
+  });
+  const record = (link: TaskLink, before: readonly TaskLink[] = []) => linkRecord({ chain, links: [...before, link] }, link, 10 * MINUTE);
+
+  test("says its state in the words there are, when, and its commit", () => {
+    expect(record(at(3, "look", "passed", { commit: "0123456789abcdef" }))).toEqual({
+      icon: expect.objectContaining({ name: "state-done" }),
+      state: "approved by you",
+      when: "5m ago",
+      commit: "01234567",
+    });
+    expect(record(at(3, "look", "open"))).toMatchObject({ state: "waiting for you", when: "10m ago" });
+    expect(record(at(2, "test", "open"))).toMatchObject({ state: "Working", icon: { name: "state-checking" } });
+    expect(record(at(2, "test", "passed")).state).toBe("passed");
+    expect(record(at(2, "test", "failed"))).toMatchObject({ state: "failed", icon: { name: "state-failed" } });
+    expect(record(at(2, "test", "returned", { returnedBy: "failure" })).state).toBe("failed");
+    expect(record(at(3, "look", "stoppedByPerson")).state).toBe("ended");
+    expect(record(at(2, "test", "stoppedByRestart")).state).toBe("ended");
+  });
+
+  test("counts how many times the person sent the work back up to it", () => {
+    const back = (number: number) => at(number, "look", "returned", { returnedBy: "person" });
+    expect(record(back(3)).state).toBe("sent back 1 time");
+    expect(record(back(5), [back(3), at(4, "look", "stoppedByRestart")]).state).toBe("sent back 2 times");
+  });
+
+  test("an approval with no result and no file has nothing to look at", () => {
+    expect(asksSomething(undefined)).toBe(false);
+    expect(asksSomething({ result: "", files: [] })).toBe(false);
+    expect(asksSomething({ result: "Two drafts.", files: [] })).toBe(true);
+    expect(asksSomething({ files: ["a.png"] })).toBe(true);
   });
 });

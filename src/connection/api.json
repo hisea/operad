@@ -600,7 +600,8 @@
         "properties": {
           "result": { "type": "string" },
           "commit": { "type": "string" },
-          "files": { "type": "array", "items": { "type": "string" } }
+          "files": { "type": "array", "items": { "type": "string" } },
+          "notCommitted": { "type": "array", "items": { "type": "string" }, "description": "Which of the files are not committed as they are in the work tree: the commit holds an older content of them, or none. Absent from an older server." }
         },
         "required": ["files"],
         "additionalProperties": false
@@ -638,10 +639,10 @@
         "required": ["path", "commit", "data"],
         "additionalProperties": false
       },
-      "LinkProgressState": { "type": "string", "enum": ["passed", "running", "waiting", "failed", "later"] },
+      "LinkProgressState": { "type": "string", "enum": ["passed", "running", "waiting", "failed", "stopped", "later"] },
       "LinkProgress": {
         "type": "object",
-        "description": "How one link of a chain stands. later is a link that has not begun or that waits for a place, and waiting one that waits for the person.",
+        "description": "How one link of a chain stands. later is a link that has not begun or that waits for a place, waiting one that waits for the person, and stopped one that ran and ended without passing or failing.",
         "properties": {
           "kind": { "type": "string" },
           "doer": { "type": "string", "description": "agent, exec or person." },

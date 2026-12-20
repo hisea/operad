@@ -275,11 +275,15 @@ public struct ApprovalAsked: Codable, Sendable, Equatable {
     public var result: String?
     public var commit: String?
     public var files: [String]
+    /// Which of the files are not committed as they are in the work tree: the commit holds an
+    /// older content of them, or none. Absent from an older server.
+    public var notCommitted: [String]?
 
-    public init(result: String? = nil, commit: String? = nil, files: [String]) {
+    public init(result: String? = nil, commit: String? = nil, files: [String], notCommitted: [String]? = nil) {
         self.result = result
         self.commit = commit
         self.files = files
+        self.notCommitted = notCommitted
     }
 }
 
@@ -329,11 +333,13 @@ public enum LinkProgressState: String, Codable, Sendable, Equatable, CaseIterabl
     case running
     case waiting
     case failed
+    case stopped
     case later
 }
 
 /// How one link of a chain stands. later is a link that has not begun or that waits for a
-/// place, and waiting one that waits for the person.
+/// place, waiting one that waits for the person, and stopped one that ran and ended without
+/// passing or failing.
 public struct LinkProgress: Codable, Sendable, Equatable {
     public var kind: String
     /// agent, exec or person.

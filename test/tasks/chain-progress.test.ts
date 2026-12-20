@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { ChainLink, Task, TaskLink } from "../../src/index.ts";
-import { chainProgress } from "../../src/tasks/chain-progress.ts";
+import { chainProgress, type LinkProgressState } from "../../src/tasks/chain-progress.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q" };
 const check: ChainLink = { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["true"] };
@@ -84,10 +84,21 @@ describe("the progress of a chain", () => {
     expect(states(task({ state: "queued" }, [link(1, "code", "passed")], 0))).toEqual(["later", "later", "later"]);
     expect(states(task({ step: "merge" }, passed, 3))).toEqual(["passed", "passed", "passed"]);
     expect(states(task({ state: "done" }, passed, 3))).toEqual(["passed", "passed", "passed"]);
-    // Done ended it at its check: the links left out never ran.
-    const early = [link(1, "code", "passed"), link(2, "check", "stoppedByPerson")];
-    expect(states(task({ step: "merge" }, early, 1))).toEqual(["passed", "later", "later"]);
-    expect(states(task({ state: "closed" }, early, 1))).toEqual(["passed", "later", "later"]);
+  });
+
+  test("keeps how each link ended when the person ends the chain early, and what never ran is later", () => {
+    const ended: readonly Partial<Task>[] = [{ step: "merge" }, { state: "done" }, { state: "closed" }];
+    const after = (...records: readonly TaskLink[]) => ended.map((more) => states(task(more, records, 1)));
+    const all = (...given: LinkProgressState[]) => ended.map(() => given);
+    const passed = link(1, "code", "passed");
+    expect(after(passed, link(2, "check", "failed"))).toEqual(all("passed", "failed", "later"));
+    expect(after(passed, link(2, "check", "returned", failed))).toEqual(all("passed", "failed", "later"));
+    expect(after(passed, link(2, "check", "stoppedByPerson"))).toEqual(all("passed", "stopped", "later"));
+    expect(after(passed, link(2, "check", "stoppedByRestart"))).toEqual(all("passed", "stopped", "later"));
+    // Only the last run of a link counts.
+    expect(after(passed, link(2, "check", "failed"), link(3, "check", "passed"))).toEqual(all("passed", "passed", "later"));
+    const back = link(3, "look", "returned", { returnedTo: 1, returnedBy: "person" });
+    expect(after(passed, link(2, "check", "passed"), back)).toEqual(all("passed", "passed", "stopped"));
   });
 
   test("is read from the records of a task that keeps the fixed steps", () => {

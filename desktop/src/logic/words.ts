@@ -193,7 +193,7 @@ const en = {
   waitingForPlace: "waiting for a place",
   secondTime: "second time",
   failedTimes: (count: number): string => `failed ${count} times`,
-  sentBack: (count: number): string => `sent back ${count} times`,
+  sentBack: (count: number): string => `sent back ${count} ${count === 1 ? "time" : "times"}`,
   approvedByYou: "approved by you",
 
   // ADR 0002 D2: the settings page (owner, 2026-12-19).

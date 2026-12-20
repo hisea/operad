@@ -7,8 +7,12 @@ import { hasTaskLinks, linkChainOf, nextLinkToRun, taskLinks, type TaskLink } fr
 import { openPersonLink } from "./person-link.ts";
 import type { Task } from "./types.ts";
 
-/** Where a link of a chain stands: `later` is one that has not begun, or that waits for a place. */
-export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "later";
+/**
+ * Where a link of a chain stands: `later` is one that has not begun, or that
+ * waits for a place, and `stopped` one that ran and ended without passing or
+ * failing: the person or a restart ended it, or the person sent it back.
+ */
+export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "stopped" | "later";
 
 /** One link of a chain with how it stands and how often it ran. */
 export interface LinkProgress {
@@ -41,12 +45,18 @@ function positionOf(task: Task): number {
   return chain.length;
 }
 
+/** How the last run of a link ended, for a link the chain has behind it or left. */
+function outcomeOf(last: TaskLink | undefined): LinkProgressState {
+  if (last === undefined) return "later";
+  if (last.state === "passed" || last.state === "failed") return last.state;
+  return last.state === "returned" && last.returnedBy === "failure" ? "failed" : "stopped";
+}
+
 function stateAt(task: Task, index: number, position: number, last: TaskLink | undefined): LinkProgressState {
-  if (task.state === "done") return last === undefined ? "later" : "passed";
-  if (task.state === "closed") return last?.state === "passed" ? "passed" : "later";
-  if (index < position) return "passed";
-  // Done may end a chain before its last link: the links left out never run.
-  if (index > position || task.state === "queued" || task.step === "merge") return "later";
+  // Done may end a chain before its last link, or at one that failed: each link keeps how it ended.
+  if (task.state === "done" || task.state === "closed" || task.step === "merge") return outcomeOf(last);
+  if (index < position) return outcomeOf(last);
+  if (index > position || task.state === "queued") return "later";
   if (task.state === "working") return "running";
   if (openPersonLink(task) !== undefined) return "waiting";
   return last?.state === "failed" ? "failed" : "waiting";

@@ -4093,6 +4093,130 @@ test("a question of a link's agent is in the Inbox under its chain, and opens th
   await app.waitFor("text:Write the page");
 });
 
+/** A chain in review whose reviewer asks; the chain's other links have ended. */
+function askingReview() {
+  const progress = [link("Page", "agent", "passed"), link("Test", "exec", "passed"), link("Review", "agent", "running", { startedAt: 0 })];
+  const links = [
+    { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 1 },
+    { number: 2, kind: "Test", state: "passed", startedAt: 1, endedAt: 2 },
+    { number: 3, kind: "Review", state: "open", startedAt: 2, reviewTaskId: "t1-3", commit: "c1" },
+  ];
+  const { w, t1, chat } = chainWorld("working", progress, links, { step: "review" }, { chain: CHAIN.slice(2) });
+  const review = task("t1-3", "working", { title: "Review of Four icons", step: "work", chat: "t1-3" });
+  const question = { id: "q1", text: "Which lists count?", askedAt: 1 };
+  chat("t1-3", "t1-3", "Review the change", review, [question]);
+  w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "passed", output: "ok" } }));
+  w.tasks = [t1, review];
+  w.inbox = [{ kind: "question", chat: "t1-3", question, task: review }];
+  return w;
+}
+
+test("a question of a chain's reviewer, opened from the Inbox, is asked under the review's link and answered there", async () => {
+  const w = askingReview();
+  const app = await openApp(w, { time: 100_000 });
+  await app.waitUntil(() => says(app, "title", "Four icons"));
+  await app.press("id:title");
+  await app.waitFor("id:link-panel:review");
+  await app.waitFor("id:question-dock >> id:question-card:q1");
+  expect(app.viewStyle("id:link:3")?.boxShadow?.length).toBeGreaterThan(0);
+  expect(app.count("id:chat-header")).toBe(1);
+  expect(app.count("id:message-field")).toBe(0);
+  // The review itself stays in place of its chat.
+  expect(app.count("id:meta-review")).toBe(1);
+  expect(app.count("text:Review the change")).toBe(0);
+  // Another link may be read meanwhile, and the question is there again with its own.
+  await app.press("id:link:2");
+  await app.waitFor("id:link-panel:exec");
+  expect(app.count("id:question-dock")).toBe(0);
+  await app.press("id:link:3");
+  await app.waitFor("id:question-dock >> id:question-card:q1");
+  w.inbox = [];
+  await app.press("id:question-dock >> id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitFor("id:message-field");
+  expect(app.count("id:question-dock")).toBe(0);
+  expect(app.count("id:link-panel:review")).toBe(1);
+});
+
+test("a question of a chain's reviewer, opened from the menu bar, is shown, also when the chain is open at another link", async () => {
+  const w = askingReview();
+  const asked = w.inbox;
+  w.inbox = [];
+  const app = await openApp(w, { time: 100_000 });
+  const choose = () => app.host.send("tray-choose", { action: "open-chat", data: { chat: "chat-t1" } });
+  await app.press("id:nav:tasks");
+  await choose();
+  await app.waitFor("id:question-dock >> id:question-card:q1");
+  await app.press("id:link:2");
+  await app.waitFor("id:link-panel:exec");
+  // The app hears of the question: the chain shows the link that asks.
+  w.inbox = asked;
+  await app.clock?.runFor(120_000);
+  await app.waitFor("id:question-dock >> id:question-card:q1");
+  expect(w.menus.at(-1)?.find((item) => item.label === "Which lists count?")).toBeDefined();
+  // The person reads another link, and chooses the question in the menu again.
+  await app.press("id:link:2");
+  await app.waitFor("id:link-panel:exec");
+  await choose();
+  await app.waitFor("id:question-dock >> id:question-card:q1");
+});
+
+test("an opened link is never an empty panel: an approval, a return, a stopped review and silent commands say their state, when, and the commit", async () => {
+  const at = { startedAt: 0, endedAt: 5 * MINUTE };
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "passed"), link("Test", "exec", "passed"), link("Review", "agent", "failed")];
+  const links = [
+    { number: 1, kind: "Image", state: "passed", ...at },
+    { number: 2, kind: "Look", state: "returned", returnedBy: "person", ...at },
+    { number: 3, kind: "Look", state: "passed", commit: "0123456789abcdef", ...at },
+    { number: 4, kind: "Test", state: "passed", ...at },
+    { number: 5, kind: "Review", state: "failed", reviewTaskId: "t1-5", ...at },
+  ];
+  const { w } = chainWorld("pending", progress, links, { reason: "review failed: no answer" });
+  w.chainReads.set("t1/links/4/output", () => ({ body: { number: 4, kind: "Test", state: "passed", output: "" } }));
+  const app = await openApp(w, { time: 10 * MINUTE });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-panel:review");
+  const record = async (state: string, commit?: string) => {
+    await app.waitUntil(() => app.count("id:link-record") === 1 && says(app, "record-state", state));
+    expect(says(app, "record-when", "5m ago")).toBe(true);
+    if (commit !== undefined) expect(says(app, "record-commit", commit)).toBe(true);
+  };
+  await record("failed");
+  await app.press("id:link:2");
+  await record("sent back 1 time");
+  await app.press("id:link:3");
+  await record("approved by you", "01234567");
+  await app.press("id:link:4");
+  await record("passed");
+  expect(app.count("id:link-output")).toBe(0);
+});
+
+test("an image that is not committed as it is now is shown by its name only, in the opened link and in the Inbox", async () => {
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting")];
+  const asks = { commit: "c1", files: ["changed.png", "kept.png", "new.png"], notCommitted: ["changed.png", "new.png"] };
+  const { w, t1 } = chainWorld("pending", progress, [{ number: 2, kind: "Look", state: "open", startedAt: 0, asks }], { reason: "waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  // The commit still holds the old content of the changed one.
+  for (const name of ["changed.png", "kept.png"]) {
+    w.chainReads.set(`t1/file?commit=c1&path=${name}`, () => ({ body: { path: name, commit: "c1", data: PNG } }));
+  }
+  const app = await openApp(w, { time: 100_000 });
+  const shown = async () => {
+    await app.waitFor("id:picture:kept.png");
+    for (const name of ["changed.png", "new.png"]) {
+      expect(app.count(`id:file:${name}`)).toBe(1);
+      expect(app.count(`id:picture:${name}`)).toBe(0);
+    }
+  };
+  await shown();
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-panel:person");
+  await shown();
+  expect(w.chainAsked.filter((path) => path.includes("changed.png") || path.includes("new.png"))).toEqual([]);
+});
+
 for (const theme of [FOUR[0], FOUR[1]]) {
   if (theme === undefined) continue;
   test(`${theme.id}: the chain's row and its list of links have the boards' measures`, async () => {
