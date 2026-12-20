@@ -148,6 +148,13 @@ interface QuestionChange {
   readonly also: readonly NewFact[];
 }
 
+// A fact that ends a question, with the text and the choices of the answer masked; its id and reason are the module's own.
+function maskedFact(fact: NewFact, mask: SecretMask): NewFact {
+  const payload = fact.payload;
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload) || payload["answer"] === undefined) return fact;
+  return { ...fact, payload: { ...payload, answer: mask.walk(payload["answer"]) } };
+}
+
 // The only code that stores a question of this module: a whole question, or one change of a stored one.
 // Both go through `questionData`, so the mask is applied to the texts from outside in every write.
 function saveQuestion(store: Store, question: Question, cause: string, mask: SecretMask): void;
@@ -166,7 +173,7 @@ function saveQuestion(store: Store, what: Question | QuestionChange, cause: stri
       return next === undefined ? undefined : questionData(next, mask);
     },
     `bot.mcp.${cause}:${what.bot}`,
-    what.also,
+    what.also.map((fact) => maskedFact(fact, mask)),
   );
 }
 

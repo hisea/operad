@@ -730,6 +730,24 @@ describe("what is stored of a pin and a question when a value becomes a secret",
   }
 });
 
+describe("the fact that ends a question", () => {
+  test("holds the answer with every secret in its text and choices masked", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const question = (await w.chats.get("bot-ada"))?.pending[0]?.id ?? "";
+    const given = "answer-secret-91ab";
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN: given } });
+    await w.chats.answerQuestion("bot-ada", question, { choices: [APPLY_CHOICE, given], text: `because ${given}` });
+    const ends = w.store.readSync({}).filter((fact) => fact.kind === "chat.question.end" || JSON.stringify(fact.payload).includes(question));
+    expect(ends.length).toBeGreaterThan(0);
+    expect(JSON.stringify(w.store.readSync({}))).not.toContain(given);
+    // The answer still counted: the question was approved and applied.
+    expect(w.store.get("bot-mcp-question", question)?.data["state"]).toBe("applied");
+  });
+});
+
 describe("the look at the start of each session", () => {
   test("is made every time, with default settings: a change right after the first look is seen", async () => {
     const w = await world();

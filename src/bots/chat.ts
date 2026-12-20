@@ -7,10 +7,9 @@
 import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
-import { mcpSecretsPath } from "./mcp-secrets.ts";
+import { protectedHomeFiles } from "./home-files.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, skillsDirectory } from "./memory.ts";
-import { botsSettingsPath } from "./settings.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
@@ -58,7 +57,8 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
 export function botAccessProfile(bot: Bot, background: boolean, home?: string | undefined): AccessProfile {
   const folders = botProtectedFolders(bot);
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
-  const apart = home === undefined ? [] : [botsSettingsPath(home), mcpSecretsPath(home)];
+  // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
+  const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
   const denied = [...folders, ...apart];
   // A list of allowed tools that is empty puts every tool of another maker under the level: below full it asks first.
   const servers = (bot.mcpServers ?? []).length > 0 ? { allowMcp: [] as string[] } : {};

@@ -8,6 +8,7 @@
 
 import {
   agentSettingsFor,
+  defaultAccess,
   providersOfAgent,
   type AgentsSettings,
   type SubscriptionUsage,
@@ -25,6 +26,7 @@ import {
   parseMcpServersText,
   removeBotFromHome,
   syncBotChat,
+  withHomeFilesProtected,
   type Bot,
   type BotChange,
   type BotEffects,
@@ -646,9 +648,23 @@ async function ensureOwnChat(options: ResourcesOptions, id: string, target: Chat
     await syncBotChat(options.chats, target.bot, id, options.home);
     return;
   }
-  if ((await options.chats.get(id)) !== undefined) return;
+  const chat = await options.chats.get(id);
+  if (chat !== undefined) {
+    if (target.kind !== "project") return;
+    // A chat opened before the home's files were protected takes the rule at its next message, as it is.
+    const access = withHomeFilesProtected(chat.access, options.home);
+    if (JSON.stringify(access) !== JSON.stringify(chat.access)) {
+      options.chats.configure(id, { agent: chat.agent, folder: chat.folder, access, ...(chat.model === undefined ? {} : { model: chat.model }) });
+    }
+    return;
+  }
   if (target.kind === "project") {
-    options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(options, target.project) });
+    options.chats.open({
+      id,
+      folder: target.project.projects.projectPath,
+      access: withHomeFilesProtected(defaultAccess(), options.home),
+      ...projectChatAgent(options, target.project),
+    });
   }
 }
 

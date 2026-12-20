@@ -14,5 +14,6 @@ export * from "./mcp-secrets.ts";
 export * from "./mcp-pins.ts";
 export * from "./manage.ts";
 export * from "./chat.ts";
+export * from "./home-files.ts";
 export * from "./links.ts";
 export * from "./search/index.ts";

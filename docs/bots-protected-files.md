@@ -63,12 +63,24 @@ refuses to start at it.
 ## The tool servers of other makers
 
 A bot's tool servers (owner, 2026-12-20) and the secrets they need are kept in
-`bots.json` and `mcp-secrets.json` in the operad home. No session of a bot, in
-its chat or in a task, writes either: `botAccessProfile` puts both in
-`denyPaths`, so a read or a write of them is refused at every level, for the
-agents that enforce the profile (the table above). For codex, which is not
-enforced at `full`, and for agy's `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule`, nothing but the person's
-own account's file mode (600 for the secrets) stands in the way, as for
-`memory/`. The list changes only through a person's client, which is the
-person's consent; a bot can only propose a server, and the proposal is a
-question in its chat that only the person's answer settles.
+`bots.json` and `mcp-secrets.json` in the operad home. `protectedHomeFiles`
+(`src/bots/home-files.ts`) is the one function that names them, and every session
+operad starts takes its rule from it:
+
+- A bot's session, in its chat or in a task (`botAccessProfile`): both files are
+  in `denyPaths`, so a read or a write of either is refused at every level.
+- A session of a project's task or review (`taskAccess` through
+  `withHomeFilesProtected`, in the runner's `ensureChat`), and a project's own
+  chat (opened with it, and a chat opened before takes it at its next message):
+  both files are in `denyPaths` and `bots.json` is in `readPaths`, so neither is
+  written and the secrets are not read; the list of bots is. Nothing that was
+  denied before is let go: the rule only adds to the profile.
+
+This holds for the agents that enforce the profile (the table above). For
+codex, which is not enforced at `full`, and for agy's `invoke_subagent`,
+`swarm`, `define_subagent`, `manage_task` and `schedule`, nothing but the
+person's own account's file mode (600 for the secrets) stands in the way, as for
+`memory/`; that holds for every kind of session above, not only a bot's. The
+list changes only through a person's client, which is the person's consent; a
+bot can only propose a server, and the proposal is a question in its chat that
+only the person's answer settles.

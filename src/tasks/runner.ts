@@ -22,6 +22,7 @@ import {
 } from "../agents/index.ts";
 import {
   botAccessProfile,
+  withHomeFilesProtected,
   botChatInput,
   botSessionSettings,
   botSkills,
@@ -1684,7 +1685,7 @@ class TaskRunner implements Runner {
       access:
         site.kind === "bot"
           ? botAccessProfile(site.bot, true, this.home)
-          : taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)),
+          : withHomeFilesProtected(taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)), this.home),
       ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
