@@ -14,6 +14,7 @@ type Table = Readonly<Record<string, unknown>>;
 /** The example each line with a number or a name is shown with. */
 function examples(words: Words): Readonly<Record<string, readonly (readonly [string, string])[]>> {
   const reset = words.spanText({ hours: 2, minutes: 5 });
+  const english = words === WORD_TABLES.en;
   return {
     usageLine: [
       ["5h 60% with a reset", words.usageLine("5h", 60, reset)],
@@ -68,6 +69,23 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
     onlyFull: [["codex", words.onlyFull("codex")]],
     notInstalled: [["pi", words.notInstalled("pi")]],
+    allRuns: [["128", words.allRuns(128)]],
+    failedRuns: [["2", words.failedRuns(2)]],
+    everyDayAt: [["09:00", words.everyDayAt("09:00")]],
+    weekdaysAt: [["18:30", words.weekdaysAt("18:30")]],
+    everyDaysAt: [
+      ["one day", words.everyDaysAt(english ? ["Monday"] : ["周一"], "08:00")],
+      ["two days", words.everyDaysAt(english ? ["Monday", "Wednesday"] : ["周一", "周三"], "18:30")],
+    ],
+    everyUnit: [
+      ["1 day", words.everyUnit(1, "day")],
+      ["2 hours", words.everyUnit(2, "hour")],
+      ["30 minutes", words.everyUnit(30, "minute")],
+      ["45 seconds", words.everyUnit(45, "second")],
+    ],
+    onceAt: [["22 Dec, 09:00", words.onceAt("22 Dec, 09:00")]],
+    nextLine: [["a time", words.nextLine("09:00")]],
+    dayAt: [["tomorrow", words.dayAt(words.tomorrow, "09:00")]],
   };
 }
 
