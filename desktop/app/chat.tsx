@@ -1779,6 +1779,7 @@ export function ChatPage(props: ChatPageProps) {
         const check = task === undefined || loadedDetail.state !== "loaded" ? undefined : visibleCheck(task, loadedDetail.value.check);
         return (
           <Toolbar
+            edge
             testID="toolbar"
             line={isScrolled && !striped}
             actions={task === undefined ? undefined : <View>
@@ -1788,7 +1789,7 @@ export function ChatPage(props: ChatPageProps) {
                 }}
               </View>}
           >
-            {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
+            {props.onBack === undefined ? null : <BackButton edge label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
               <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                 <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
