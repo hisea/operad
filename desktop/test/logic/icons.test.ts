@@ -20,7 +20,7 @@ test("the icons are the design's files with the raised look's thinner line: 1.9 
 });
 
 test("the six sidebar icons have one marked stroke, colored now on the current page", () => {
-  for (const name of ["inbox", "tasks", "term", "folder", "bot", "gear"] as const) {
+  for (const name of ["inbox", "tasks", "term", "stack", "bot", "gear"] as const) {
     const on = iconSvg(name, "#1a1a1eff", "#35569eff");
     expect(on).not.toContain("var(");
     expect(on).not.toContain("currentColor");
