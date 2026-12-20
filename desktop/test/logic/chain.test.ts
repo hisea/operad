@@ -16,7 +16,7 @@ import {
   linkPills,
   runRows,
   runsOfStep,
-  stepRounds,
+  stepRunCount,
   linkRecord,
   linkRunTime,
   linkView,
@@ -349,10 +349,22 @@ describe("an opened chain", () => {
     expect(runRows(runs, "look", 0).map((row) => row.result)).toEqual([undefined, undefined]);
   });
 
-  test("the rounds of a step that works in one chat are its first run and each return to it", () => {
-    const one = detail(link(1, "code", "passed", { startedAt: 10, reenteredAt: [50, 90] }));
-    expect(stepRounds(one, "code")).toEqual([10, 50, 90]);
-    expect(stepRounds(detail(link(1, "code"), link(2, "code")), "code")).toEqual([]);
+  test("a record the server went back into counts each time as a run: a count on the pill and a row for each, as the server shapes it", () => {
+    const code = link(1, "code", "passed", { startedAt: 10, endedAt: 200, reenteredAt: [50, 90] });
+    expect(linkPills({ state: "pending", progress: [step("code", "passed")] }, detail(code))).toEqual([{ number: 1, kind: "code", count: 3 }]);
+    expect(stepRunCount(detail(code), "code")).toBe(3);
+    const rows = runRows(detail(code), "code", 0);
+    expect(rows.map((row) => [row.key, row.round, row.startedAt, row.result])).toEqual([
+      ["1:3", 2, 90, "passed"],
+      ["1:2", 1, 50, undefined],
+      ["1:1", 0, 10, undefined],
+    ]);
+    // Records and runs together: a check that failed, then ran again and was gone back into.
+    const mixed = detail(link(1, "test", "returned", { returnedBy: "failure" }), link(2, "test", "passed", { reenteredAt: [900] }));
+    expect(linkPills({ state: "pending", progress: [exec("test", "passed")] }, mixed)).toEqual([{ number: 2, kind: "test", count: 3 }]);
+    expect(runRows(mixed, "test", 0).map((row) => row.key)).toEqual(["2:2", "2:1", "1"]);
+    // A step that ran once has one row and no count.
+    expect(runRows(detail(link(1, "code")), "code", 0).map((row) => row.key)).toEqual(["1"]);
   });
 
   test("gives a link its commands, the time of its last run, its review and what it asks", () => {

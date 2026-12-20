@@ -117,10 +117,9 @@ export function LinkPills(props: {
               testID={`link:${number}`}
               accessibilityLabel={pill.count === undefined ? pill.kind : `${pill.kind} ${pill.count}`}
               selected={on}
-              onLayout={({ bounds }) => {
-                if (on) shownAt.set({ x: bounds.origin.x, width: bounds.size.width });
-              }}
               ref={(el: ViewRef) => {
+                // The shown pill is measured each time it is made, also when it was laid out before: layout speaks only of a change.
+                if (on) void el.measure().then((found) => (found === null ? undefined : shownAt.set({ x: found.bounds.origin.x, width: found.bounds.size.width })));
                 if (wantFocus && on) {
                   wantFocus = false;
                   el.focus();
@@ -197,7 +196,7 @@ export function StepRuns(props: {
         return (
           <>
             {shown.map((line) => {
-              const toggles = line === current;
+              const toggles = line === current && lines.length > 1;
               return (
                 <BaseButton
                   testID={`run:${line.key}`}

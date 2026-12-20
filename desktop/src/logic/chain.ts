@@ -295,7 +295,8 @@ export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail:
     const latest = runs.at(-1);
     if (latest === undefined) return { kind };
     const dot = pillDot(latest);
-    return { kind, number: latest.number, ...(runs.length > 1 ? { count: runs.length } : {}), ...(dot === undefined ? {} : { dot }) };
+    const count = stepRunCount(detail, kind);
+    return { kind, number: latest.number, ...(count > 1 ? { count } : {}), ...(dot === undefined ? {} : { dot }) };
   });
   if (task.state === "done" || task.state === "closed") return ran;
   const records = new Set(kinds);
@@ -309,9 +310,16 @@ export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail:
 /** How many runs a step's list shows before the line that says how many there are in all. */
 export const RUNS_SHOWN = 5;
 
-/** One row of the runs of a step. */
+/** One row of the runs of a step: a run is a link record, and each time the server went back into it is another run of it. */
 export interface RunRow {
+  /** The number of the link record this run is in. */
   readonly number: number;
+  /** Which run of the record this is, from 0; the last one of a record carries its result. */
+  readonly round: number;
+  /** How many runs the record holds. */
+  readonly rounds: number;
+  /** A key that is the record's number when it ran once, else the number and the run. */
+  readonly key: string;
   readonly icon: StateIcon;
   /** What the run came to: passed, failed, no findings, or the number of findings; none while it runs or for a run that was sent back. */
   readonly result?: string;
@@ -321,6 +329,16 @@ export interface RunRow {
   /** How long it ran, until `now` while it runs. */
   readonly took?: string;
   readonly startedAt: number;
+}
+
+/** The starts of the runs one link record holds: its first, and each time the server went back into it. */
+export function runStarts(link: TaskLink): readonly number[] {
+  return [link.startedAt, ...(link.reenteredAt ?? [])];
+}
+
+/** How many times a step ran: the runs of each of its records, a record that was gone back into counting each time. */
+export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string): number {
+  return runsOfStep(detail, kind).reduce((total, link) => total + runStarts(link).length, 0);
 }
 
 /** The result of a run as its row says it. */
@@ -336,27 +354,28 @@ export function runResult(detail: ChainDetail, link: TaskLink): { readonly text?
 
 /** The runs of a step as rows, newest first. */
 export function runRows(detail: ChainDetail, kind: string, now: number): readonly RunRow[] {
-  return runsOfStep(detail, kind)
-    .map((link): RunRow => {
-      const result = runResult(detail, link);
-      const until = link.state === "open" ? now : link.endedAt;
-      return {
+  const rows: RunRow[] = [];
+  for (const link of runsOfStep(detail, kind)) {
+    const starts = runStarts(link);
+    const result = runResult(detail, link);
+    starts.forEach((startedAt, round) => {
+      const last = round === starts.length - 1;
+      const until = last ? (link.state === "open" ? now : link.endedAt) : starts[round + 1];
+      rows.push({
         number: link.number,
-        icon: recordState(detail, link).icon,
-        ...(result.text === undefined ? {} : { result: result.text }),
-        failed: result.failed,
-        ...(link.findings === undefined ? {} : { findings: link.findings.length }),
-        ...(until === undefined || until < link.startedAt ? {} : { took: formatDuration(until - link.startedAt) }),
-        startedAt: link.startedAt,
-      };
-    })
-    .reverse();
-}
-
-/** The starts of the rounds of a step that works in one chat: its first run, and each time it was sent back to. Oldest first. */
-export function stepRounds(detail: ChainDetail, kind: string): readonly number[] {
-  const runs = runsOfStep(detail, kind);
-  return runs.length === 1 && runs[0] !== undefined ? [runs[0].startedAt, ...(runs[0].reenteredAt ?? [])] : [];
+        round,
+        rounds: starts.length,
+        key: starts.length === 1 ? String(link.number) : `${link.number}:${round + 1}`,
+        icon: last ? recordState(detail, link).icon : namedStateIcon("state-done"),
+        ...(!last || result.text === undefined ? {} : { result: result.text }),
+        failed: last && result.failed,
+        ...(!last || link.findings === undefined ? {} : { findings: link.findings.length }),
+        ...(until === undefined || until < startedAt ? {} : { took: formatDuration(until - startedAt) }),
+        startedAt,
+      });
+    });
+  }
+  return rows.reverse();
 }
 
 /** The commands of a link, as one line. */

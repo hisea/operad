@@ -13,10 +13,10 @@
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
-import type { InputRef, JSX, ListRef } from "nsh/types";
+import type { InputRef, JSX, ListRef, ScrollRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { asksSomething, chainFailed, currentLink, recordIcon, runRows, runsOfStep, stepRounds, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
+import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   agentMark,
   chatFootKind,
@@ -46,7 +46,6 @@ import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { namedStateIcon } from "../src/logic/stateicon";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
@@ -1441,7 +1440,7 @@ export function ChatPage(props: ChatPageProps) {
           onChoose={chooseLink}
           onSize={({ height }) => pillsHeight.set(height)}
         />
-        {() => (stepRan() ? runsView() : null)}
+        {() => (hasRuns() ? runsView() : null)}
         {() => {
           const now = chain();
           const link = linkNow();
@@ -1475,11 +1474,48 @@ export function ChatPage(props: ChatPageProps) {
   // The steps whose runs are open, kept while the task is open on the page.
   const runsOpen = signal<ReadonlySet<string>>(new Set());
   const shownKind = computed(() => linkNow()?.kind);
-  /** Whether the shown step has runs to list: it ran more than once, or it works in one chat over several rounds. */
-  const stepRan = computed(() => {
+  const hasRuns = computed(() => linkNow() !== undefined);
+  let panelRef: ScrollRef | undefined;
+  /** The runs of the shown step, newest first, as the rows draw them. */
+  const runLines = computed((): readonly StepRunLine[] => {
     const now = chain();
+    const task = taskNow();
     const kind = shownKind();
-    return now !== undefined && kind !== undefined && (runsOfStep(now, kind).length > 1 || stepRounds(now, kind).length > 1);
+    const shown = linkNow();
+    if (now === undefined || task === undefined || kind === undefined || shown === undefined) return [];
+    const clock = shown.state === "open" ? runningNow() : 0;
+    const own = linkView(now, shown) === "own";
+    return runRows(now, kind, clock).map((row): StepRunLine => ({
+      key: row.key,
+      icon: row.icon,
+      id: `${task.id}-${row.number}`,
+      ...(row.result === undefined ? {} : { result: row.result }),
+      // A failed run is said in err; the findings of the run shown are too.
+      failed: row.failed || (row.number === shown.number && row.round === row.rounds - 1 && (row.findings ?? 0) > 0),
+      ...(row.took === undefined ? {} : { took: row.took }),
+      at: row.startedAt,
+      current: row.number === shown.number && row.round === row.rounds - 1,
+      // A run in the chat of the page is read there: the chat goes to where it began.
+      press: () => (own && row.number === shown.number ? goToRound(row.startedAt) : chooseLink(row.number)),
+    }));
+  });
+  const runsAreOpen = (): boolean => {
+    const kind = shownKind();
+    return kind !== undefined && runsOpen().has(kind);
+  };
+  /** How many rows stand under the pills: the shown run alone while closed, the latest five and the line of how many when open. */
+  const runRowsShown = computed(() => {
+    const count = runLines().length;
+    return count <= 1 ? count : runsAreOpen() ? Math.min(count, RUNS_SHOWN) + (count > RUNS_SHOWN ? 1 : 0) : 1;
+  });
+  // A row that comes above what the person reads in the link's page pushes it down: the page goes down with it.
+  let rowsBefore = 0;
+  effect(() => {
+    const count = runRowsShown();
+    const added = count - rowsBefore;
+    rowsBefore = count;
+    if (added <= 0 || untracked(scrollOffset) <= 0 || panelRef === undefined) return;
+    panelRef.scrollTo({ y: untracked(scrollOffset) + (added * 30 * untracked(scale)) / 100, animated: false });
   });
   /** To the first message of a round of the step that works in the chat. */
   const goToRound = (start: number): void => {
@@ -1490,10 +1526,7 @@ export function ChatPage(props: ChatPageProps) {
   const runsView = (): JSX.Element => (
     <StepRuns
       agent={shortModel(untracked(taskNow)?.model)}
-      open={() => {
-        const kind = shownKind();
-        return kind !== undefined && runsOpen().has(kind);
-      }}
+      open={runsAreOpen}
       onToggle={() => {
         const kind = untracked(shownKind);
         if (kind === undefined) return;
@@ -1504,46 +1537,7 @@ export function ChatPage(props: ChatPageProps) {
           return next;
         });
       }}
-      lines={() => {
-        const now = chain();
-        const task = taskNow();
-        const kind = shownKind();
-        const shown = linkNow();
-        if (now === undefined || task === undefined || kind === undefined || shown === undefined) return [];
-        const rounds = stepRounds(now, kind);
-        const clock = shown.state === "open" ? runningNow() : 0;
-        if (rounds.length > 1) {
-          const link = runsOfStep(now, kind)[0];
-          if (link === undefined) return [];
-          return rounds
-            .map((start, index): StepRunLine => {
-              const last = index === rounds.length - 1;
-              const until = rounds[index + 1] ?? (link.state === "open" ? clock : link.endedAt);
-              return {
-                key: `round:${index + 1}`,
-                icon: last ? recordIcon(now, link) : namedStateIcon("state-done"),
-                failed: false,
-                ...(until === undefined || until < start ? {} : { took: formatDuration(until - start) }),
-                at: start,
-                current: last,
-                press: () => goToRound(start),
-              };
-            })
-            .reverse();
-        }
-        return runRows(now, kind, clock).map((row): StepRunLine => ({
-          key: String(row.number),
-          icon: row.icon,
-          id: `${task.id}-${row.number}`,
-          ...(row.result === undefined ? {} : { result: row.result }),
-          // A failed run is said in err; the findings of the run shown are too.
-          failed: row.failed || (row.number === shown.number && (row.findings ?? 0) > 0),
-          ...(row.took === undefined ? {} : { took: row.took }),
-          at: row.startedAt,
-          current: row.number === shown.number,
-          press: () => chooseLink(row.number),
-        }));
-      }}
+      lines={runLines}
     />
   );
   /** A press on a link: its page starts at its top; the chat's own list keeps the place it was left at. */
@@ -1678,7 +1672,12 @@ export function ChatPage(props: ChatPageProps) {
     if (ended === undefined || task === undefined || now === undefined) return null;
     const shows = linkView(now, ended);
     return (
-      <Scroll testID="link-scroll" class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+      <Scroll
+        ref={(el) => {
+          panelRef = el;
+        }}
+        testID="link-scroll"
+        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
           {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
