@@ -16,7 +16,11 @@ const STUB = fileURLToPath(new URL("./mcp-stub.ts", import.meta.url));
 
 const temps: string[] = [];
 
-afterEach(() => {
+const pendingRefreshes = new Set<Promise<unknown>>();
+
+afterEach(async () => {
+  // pi's model refresh writes files into the agent folder; let it finish before the folder goes.
+  while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -52,7 +56,17 @@ function setup(
     agentDir,
     sessionDir: join(dir, "sessions"),
     registerProviders: async (runtime: ModelRuntime) => {
+      const refresh = runtime.refresh.bind(runtime);
+      const tracked = (...args: Parameters<ModelRuntime["refresh"]>): ReturnType<ModelRuntime["refresh"]> => {
+        const running = refresh(...args);
+        const pending = Promise.resolve(running).catch(() => undefined);
+        pendingRefreshes.add(pending);
+        void pending.finally(() => pendingRefreshes.delete(pending));
+        return running;
+      };
+      Reflect.set(runtime, "refresh", tracked);
       provider.register(runtime);
+      while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
     },
     ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
     ...(options.pi === undefined ? {} : { pi: options.pi }),
