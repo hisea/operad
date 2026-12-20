@@ -299,6 +299,16 @@ describe("the upload's limits", () => {
     await f.stop();
   });
 
+  test("uploads made at the same moment share the room: no more than 10 files are kept", async () => {
+    const f = await httpFixture();
+    const tries = await Promise.allSettled(
+      Array.from({ length: 14 }, (_, index) => f.api.uploadFile("bot-helper", bytesOf("x"), { name: `p${index}.txt` })),
+    );
+    expect(tries.filter((item) => item.status === "fulfilled")).toHaveLength(10);
+    expect(uploadsOnDisk(f)).toHaveLength(10);
+    await f.stop();
+  });
+
   test("the files waiting in a chat add up to at most 100 MB, judged while the body is read", async () => {
     const f = await httpFixture();
     const part = zeros(MAX_UPLOAD_BYTES);

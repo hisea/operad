@@ -57,6 +57,8 @@ function publicUpload(item: ChatUpload): ChatUpload {
 export class Uploads {
   private readonly held = new Map<string, Held>();
   private readonly ready: Promise<void>;
+  /** What uploads still being written have claimed, by chat, so parallel uploads see each other. */
+  private readonly reserved = new Map<string, { files: number; bytes: number }>();
 
   constructor(
     private readonly root: string,
@@ -75,9 +77,10 @@ export class Uploads {
   /** How many more files, and bytes, a chat may hold. */
   room(chat: string): { readonly files: number; readonly bytes: number } {
     const waiting = this.waiting(chat);
+    const claimed = this.reserved.get(chat) ?? { files: 0, bytes: 0 };
     return {
-      files: MAX_UPLOADS - waiting.length,
-      bytes: MAX_UPLOADS_TOTAL_BYTES - waiting.reduce((sum, item) => sum + item.size, 0),
+      files: MAX_UPLOADS - waiting.length - claimed.files,
+      bytes: MAX_UPLOADS_TOTAL_BYTES - waiting.reduce((sum, item) => sum + item.size, 0) - claimed.bytes,
     };
   }
 
@@ -90,10 +93,21 @@ export class Uploads {
     if (bytes.byteLength > room.bytes) throw new ChatInputError("the files of a message may add up to at most 100 MB");
     const id = `u-${randomUUID()}`;
     const path = join(this.root, id);
+    // Claimed before the first await below: no other upload to this chat can count the same room.
+    const claim = this.reserved.get(chat) ?? { files: 0, bytes: 0 };
+    claim.files += 1;
+    claim.bytes += bytes.byteLength;
+    this.reserved.set(chat, claim);
+    const release = (): void => {
+      claim.files -= 1;
+      claim.bytes -= bytes.byteLength;
+      if (claim.files === 0) this.reserved.delete(chat);
+    };
     try {
       await mkdir(this.root, { recursive: true });
       await writeFile(path, bytes);
     } catch (error) {
+      release();
       await rm(path, { force: true });
       throw new ChatAttachmentError(`the file could not be stored: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -102,7 +116,9 @@ export class Uploads {
     const timer = this.clock.setTimeout(() => this.drop(id), this.ttlMs);
     unref(timer);
     const held: Held = { id, chat, name: shown, type, size: bytes.byteLength, picture: isPicture(type), path, timer };
+    // Held and released in one step, so the room is never counted twice or not at all.
     this.held.set(id, held);
+    release();
     return publicUpload(held);
   }
 
