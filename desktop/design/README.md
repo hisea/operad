@@ -137,8 +137,8 @@ The owner's decisions after the raised look, each on the boards named.
   Reading, Searching, Editing, Running, and Working when the agent does
   not say.
 - A task's id outside a chat is a small pill (`TaskId`): mono, radius 5,
-  a 6% `ink` tint, no steps. A click copies it and a check mark stands
-  before it for a second. In a chat the id chip keeps its steps
+  a 6% `ink` tint, no steps. A click copies it and a check mark in `ok`
+  stands before it for a second; the id itself is then in `ink`, not `ok`. In a chat the id chip keeps its steps
   (`ChipCopy`): a click on the id opens the task; under the pointer the
   steps turn into a copy mark, and a click there copies the id. The chip
   does not change its width. A row of the menu bar panel is one target that
@@ -210,12 +210,12 @@ and task names on the boards are made up.
 From canvas version 1797748253-0c72 and design system version
 1797748256-120a. Copied: `SidebarTree` (the rule for the sidebar),
 `ProjectIcon` (the candidates; C was chosen), `SidebarNoBots`, `BotSettings`,
-the design system's README, its SidebarItem and six icons. On every other
-board here the sidebar is the older one: `SidebarTree` is right where they
-differ.
+the design system's README, its SidebarItem and six icons. Every board
+here was copied again from canvas version 1797748415-db8b, so each shows
+this sidebar and these icons.
 
-- Bots stand above Projects, in the 72px sidebar too. `SidebarTree` here was
-  copied before that and shows the older order.
+- Bots stand above Projects, in the 72px sidebar too, and in the phone's
+  tab bar (owner, 2026-12-20).
 - Projects and Bots open and close. The heading has an icon, the name and a
   12px arrow, down when open and right when closed; a click on it toggles.
 - Open, a 1.5px line in `faint` runs down from the heading's icon and turns
