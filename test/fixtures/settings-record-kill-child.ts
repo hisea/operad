@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // A child process for the settings change crash test. It stores a change and
-// kills itself the moment anything appends the change's index fact on its own,
-// which is between the change and its index when the two are separate writes.
+// is killed either the moment anything appends the change's index fact on its
+// own (between the change and its index when the two are separate writes) or
+// right after the change is stored.
 import {
   openStore,
   recordSettingsChange,
@@ -30,4 +31,5 @@ const store: Store = new Proxy(opened, {
   },
 });
 recordSettingsChange(store, { id, project: "p", chat: "project-p", beforeHash: "h", after: "after" });
-opened.close();
+// The change is stored: the child is killed right after, with the store still open.
+process.kill(process.pid, "SIGKILL");

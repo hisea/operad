@@ -12,11 +12,8 @@ import {
   openProjects,
   openSettingsQuestions,
   openStore,
-  QUESTION_END_FACT,
   recordSettingsChange,
   textHash,
-  type AppendOptions,
-  type NewFact,
   type Store,
 } from "../../src/index.ts";
 
@@ -34,14 +31,15 @@ if (
 }
 
 const opened = openStore({ path: storePath, follow: false });
-// With `answer-end` the child also kills itself the moment anything appends the
-// question's end on its own: the answer and its end must already be one write.
+// With `answer-end` the child is killed the moment the answer's write returns,
+// before anything else runs: the question's end must already be in that write.
 const store: Store = new Proxy(opened, {
   get(target, key) {
-    if (key === "append" && killAt === "answer-end") {
-      return (facts: readonly NewFact[], options?: AppendOptions) => {
-        if (facts.some((fact) => fact.kind === QUESTION_END_FACT)) process.kill(process.pid, "SIGKILL");
-        return target.append(facts, options);
+    if (key === "update" && killAt === "answer-end") {
+      return (...args: Parameters<Store["update"]>) => {
+        const changed = target.update(...args);
+        if (changed && args[0] === "settings-change") process.kill(process.pid, "SIGKILL");
+        return changed;
       };
     }
     const value: unknown = Reflect.get(target, key);

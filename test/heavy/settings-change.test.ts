@@ -225,7 +225,7 @@ describe("a server killed between the answer and the write", () => {
 
     const store = openStore({ path: storePath });
     try {
-      // The kill came at the end's own append, which the answer's write replaced.
+      // The kill came right after the answer's write, with nothing else run.
       expect(getSettingsChange(store, "change-1")?.state).toBe("approved");
       const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
       const asked = await chats.get("project-p");
@@ -293,7 +293,7 @@ describe("a server killed as a change is stored", () => {
     const storePath = join(root, "store.sqlite");
     const child = Bun.spawn({ cmd: ["bun", RECORD_CHILD, storePath, "change-1"], stdout: "pipe", stderr: "pipe" });
     await child.exited;
-    expect(await new Response(child.stderr).text()).toBe("");
+    expect(child.signalCode, await new Response(child.stderr).text()).toBe("SIGKILL");
     const store = openStore({ path: storePath });
     try {
       expect(getSettingsChange(store, "change-1")?.state).toBe("pending");
