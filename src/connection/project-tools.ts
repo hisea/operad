@@ -139,7 +139,7 @@ async function ask(
       details,
       choices: [{ label: yes }, { label: no }],
       multiple: false,
-      freeText: false,
+      freeText: true,
     });
   } catch (error) {
     dropProjectRequest(context.store, record.id, context.clock);
@@ -173,6 +173,7 @@ async function addProject(args: Record<string, unknown>, context: ToolContext): 
       path: plan.path,
       settings: plan.settings,
       settingsHash: plan.settingsHash,
+      identity: plan.identity,
     },
     context.clock,
   );
@@ -197,7 +198,7 @@ async function removeProject(args: Record<string, unknown>, context: ToolContext
   const plan = refusing(() => planRemove(text(args.project), worldOf(context)));
   const record = recordProjectRequest(
     context.store,
-    { id: randomUUID(), kind: "remove", chat, bot, project: plan.id, path: plan.path, settings: null, settingsHash: "" },
+    { id: randomUUID(), kind: "remove", chat, bot, project: plan.id, path: plan.path, settings: null, settingsHash: "", identity: "" },
     context.clock,
   );
   await ask(context, record, REMOVE_QUESTION, addDetails(plan), REMOVE_CHOICE, KEEP_CHOICE);
@@ -282,8 +283,8 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.beforeWrite === undefined ? {} : { beforeWrite: options.beforeWrite }),
   };
-  const tell = (record: ProjectRequest, result: ProjectRequestOutcome | "declined" | "expired"): Promise<void> =>
-    tellBot(chats, record.bot, told(record, result), log, `its request ${record.id}`);
+  const tell = (record: ProjectRequest, result: ProjectRequestOutcome | "declined" | "expired", also = ""): Promise<void> =>
+    tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProjectRequest(store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {
@@ -293,11 +294,14 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
       const accept = answer.skipped !== true && answer.choices?.[0] === yes;
       return answerProjectRequestWith(deps, record, accept, [end]);
     },
-    settle: async (_chat: string, question: string) => {
+    settle: async (chat: string, question: string) => {
       const record = getProjectRequest(store, question);
       if (record === undefined) return;
-      if (record.state === "declined") await tell(record, "declined");
-      else if (record.state === "approved") await tell(record, finishProjectRequest(deps, record));
+      // What the person wrote goes to the bot as their answer. It adds and removes nothing, whatever it says.
+      const wrote = (await chats.get(chat))?.answered.find((item) => item.id === question)?.answer.text?.trim();
+      const also = wrote === undefined || wrote.length === 0 ? "" : ` The person wrote: ${JSON.stringify(wrote)}`;
+      if (record.state === "declined") await tell(record, "declined", also);
+      else if (record.state === "approved") await tell(record, finishProjectRequest(deps, record), also);
     },
   };
   chats.addServerQuestions(handler);

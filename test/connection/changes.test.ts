@@ -8,6 +8,7 @@ import {
   createClientToken,
   markClientTokenUsed,
   revokeClientToken,
+  servedProjectsFact,
   verifyClientToken,
 } from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
@@ -75,6 +76,17 @@ describe("the change stream", () => {
     await round;
     // The question ends with the reply.
     expect((await stream.next()).data).toEqual({ type: "question", chat: task });
+    stream.close();
+    await f.stop();
+  });
+
+  test("a change of the list of served projects is sent, with no content", async () => {
+    const f = await httpFixture();
+    const stream = await followChanges(f);
+    f.store.append([servedProjectsFact()]);
+    const event = await stream.next();
+    expect(event.data).toEqual({ type: "projects" });
+    expect(event.id).toBeDefined();
     stream.close();
     await f.stop();
   });

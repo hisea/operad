@@ -1,7 +1,7 @@
 /** A bot adds a folder as a project, or takes one out of the list, by asking the person once in its chat. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ADD_CHOICE,
@@ -145,7 +145,7 @@ describe("proposing a project", () => {
     expect(file?.label).toBe(".operad/project.json");
     expect(question.prompt).toContain(`Folder: ${folder}`);
     expect(question.choices?.map((choice) => choice.label)).toEqual([ADD_CHOICE, DONT_ADD_CHOICE]);
-    expect(question.freeText).toBe(false);
+    expect(question.freeText).toBe(true);
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
     expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
   });
@@ -348,6 +348,54 @@ describe("the question cannot be skipped or relayed", () => {
   });
 });
 
+describe("what the person writes in the answer field", () => {
+  test("adds nothing, whatever it says, and goes to the bot as their answer; the bot may ask again with a changed request", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    let count = 0;
+    for (const written of ["yes", "Add", "add this project", "Add\n"]) {
+      await ok(f, "add_project", { folder, ...OWN }, f.token);
+      const question = await asked(f);
+      expect(await f.chats.answerQuestion("bot-ada", question.id, { text: written })).toBe(true);
+      count += 1;
+      const told = (await sent(f, "bot-ada", count))[count - 1] ?? "";
+      expect(told).toBe(`Not added: ${folder}. The person wrote: ${JSON.stringify(written.trim())}`);
+      expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+      expect(existsSync(join(folder, ".operad"))).toBe(false);
+      expect(getProjectRequest(f.store, question.id)?.state).toBe("declined");
+      expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
+    }
+    // The bot asks again with the change the person asked for, and the person's Add writes it.
+    await ok(f, "add_project", { folder, ...OWN, test_command: "make test" }, f.token);
+    const again = await asked(f);
+    expect(again.details?.[1]).toEqual({ label: "Test command", value: "make test" });
+    await f.chats.answerQuestion("bot-ada", again.id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", count + 1))[count]).toContain("Added: project tkrs");
+    expect(JSON.parse(readFileSync(join(folder, ".operad", "project.json"), "utf8"))).toMatchObject({ checks: ["make test"] });
+  });
+
+  test("removes nothing either, also when it says Remove", async () => {
+    const f = await world();
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { alpha: { path: join(f.root, "alpha") } } }));
+    await ok(f, "remove_project", { project: "alpha" }, f.token);
+    const question = await asked(f);
+    expect(question.freeText).toBe(true);
+    await f.chats.answerQuestion("bot-ada", question.id, { text: "Remove" });
+    expect((await sent(f, "bot-ada", 1))[0]).toBe('Not removed: alpha. The person wrote: "Remove"');
+    expect(listed(f)).toHaveProperty("alpha");
+  });
+
+  test("an Add that comes with a note adds, and the note goes to the bot", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE], text: "good" });
+    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    expect(told).toContain("Added: project tkrs");
+    expect(told).toContain('The person wrote: "good"');
+  });
+});
+
 describe("what was shown is what is written", () => {
   test("a settings file that changed after the question writes nothing, and the bot is told to ask again", async () => {
     const f = await world();
@@ -385,6 +433,23 @@ describe("what was shown is what is written", () => {
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
     expect((await sent(f, "bot-ada", 1))[0]).toContain("is a project already");
     expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
+  });
+
+  test("another repository put at the same path writes nothing, and the bot is told to ask again", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    // The first repository is kept where it was, so the new one cannot take its inode.
+    renameSync(folder, `${folder}-old`);
+    repository(f, "tkrs");
+    expect(existsSync(join(folder, ".operad"))).toBe(false);
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
+    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    expect(told).toContain("is not the folder that was shown");
+    expect(told).toContain("Ask again");
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(existsSync(join(folder, ".operad"))).toBe(false);
+    expect(existsSync(join(`${folder}-old`, ".operad"))).toBe(false);
   });
 
   test("a folder that is gone writes nothing", async () => {

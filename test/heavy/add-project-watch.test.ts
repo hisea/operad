@@ -1,7 +1,7 @@
 /** A project a person adds or removes by answering a bot's question is served, or not, without a restart. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   ADD_CHOICE,
@@ -88,6 +88,8 @@ describe("a project added or removed through a bot's chat", () => {
       const grant = { session: "bot:ada", projects: [], createdAt: 0, bot: "ada" };
       const context = { store, chats: runner.chats, served: runner.served, grant, home, agentNames: ["fake"], log: () => undefined };
       expect(runner.served).toEqual([]);
+      const told = (): number => store.readSync({ kinds: ["projects:served-changed"] }).length;
+      expect(told()).toBe(0);
 
       await toolNamed("add_project").run({ folder, agent: "fake", model: "m", test_command: "true" }, context);
       const question = ((await runner.chats.get("bot-ada"))?.pending ?? [])[0];
@@ -97,6 +99,16 @@ describe("a project added or removed through a bot's chat", () => {
       await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.some((item) => item.id === "tkrs"));
       expect(runner.served.find((item) => item.id === "tkrs")?.projects.projectPath).toBe(realpathSync(folder));
       expect(runner.served.find((item) => item.id === "tkrs")?.projects.settings().checks).toEqual(["true"]);
+      // The apps are told once.
+      expect(told()).toBe(1);
+      // A change by hand is told as well.
+      const byHand = join(root, "by-hand");
+      mkdirSync(byHand);
+      const listed = JSON.parse(readFileSync(homeProjectsPath(home), "utf8")) as { projects: Record<string, { path: string }> };
+      writeFileSync(homeProjectsPath(home), JSON.stringify({ projects: { ...listed.projects, hand: { path: byHand } } }));
+      watch.fire(homeProjectsPath(home));
+      await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.some((item) => item.id === "hand"));
+      expect(told()).toBe(2);
 
       await toolNamed("remove_project").run({ project: "tkrs" }, context);
       const asked = ((await runner.chats.get("bot-ada"))?.pending ?? [])[0];
@@ -104,6 +116,7 @@ describe("a project added or removed through a bot's chat", () => {
       await runner.chats.answerQuestion("bot-ada", asked.id, { choices: [REMOVE_CHOICE] });
       watch.fire(homeProjectsPath(home));
       await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.every((item) => item.id !== "tkrs"));
+      expect(told()).toBe(3);
     } finally {
       await runner.stop();
       store.close();

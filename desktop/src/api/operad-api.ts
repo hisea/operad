@@ -876,16 +876,21 @@ export interface BotChange {
   readonly bot: string;
 }
 
+/** The list of projects the server serves changed: read the projects again. */
+export interface ProjectsChange {
+  readonly type: "projects";
+}
+
 /** The tailnet login link appeared or went away: read the inbox. */
 export interface LoginChange {
   readonly type: "login";
 }
 
 /**
- * One event of the change stream, by type: task, question, bot and login. It names what
- * changed and carries no content.
+ * One event of the change stream, by type: task, question, bot, login and projects. It names
+ * what changed and carries no content.
  */
-export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange;
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange;
 
 export interface AgentSetting {
   readonly name: string;

@@ -55,6 +55,8 @@ export interface ProjectRequest {
   readonly settings: string | null;
   /** The hash of the text of `.operad/project.json` as the question showed it ("" when there was none). */
   readonly settingsHash: string;
+  /** Device and inode of the folder and of its `.git` when it was shown; "" for a removal and for a request stored before this was kept. */
+  readonly identity: string;
   readonly state: ProjectRequestState;
   readonly createdAt: number;
   readonly decidedAt?: number | undefined;
@@ -71,7 +73,7 @@ export class ProjectRequestRefused extends Error {
 const STATES: readonly string[] = ["pending", "approved", "applied", "declined", "out-of-date", "expired"];
 
 function decode(id: string, data: Readonly<Record<string, unknown>>): ProjectRequest | undefined {
-  const { kind, chat, bot, project, path, settings, settingsHash, state, createdAt, decidedAt } = data;
+  const { kind, chat, bot, project, path, settings, settingsHash, identity, state, createdAt, decidedAt } = data;
   if (
     (kind !== "add" && kind !== "remove") ||
     typeof chat !== "string" ||
@@ -95,6 +97,7 @@ function decode(id: string, data: Readonly<Record<string, unknown>>): ProjectReq
     path,
     settings,
     settingsHash,
+    identity: typeof identity === "string" ? identity : "",
     state: state as ProjectRequestState,
     createdAt,
     ...(typeof decidedAt === "number" ? { decidedAt } : {}),
@@ -110,6 +113,7 @@ function encode(record: ProjectRequest): JsonObject {
     path: record.path,
     settings: record.settings,
     settingsHash: record.settingsHash,
+    identity: record.identity,
     state: record.state,
     createdAt: record.createdAt,
     ...(record.decidedAt === undefined ? {} : { decidedAt: record.decidedAt }),
@@ -201,6 +205,17 @@ export function defaultProjectId(path: string): string {
   return cleaned;
 }
 
+/** Which folder this is, not only where: device and inode of the folder and of its `.git`. Another repository put at the same path has another one. */
+export function folderIdentity(path: string): string {
+  try {
+    const folder = lstatSync(path);
+    const repository = lstatSync(join(path, ".git"));
+    return `${folder.dev}:${folder.ino}:${repository.dev}:${repository.ino}`;
+  } catch {
+    return "";
+  }
+}
+
 function currentText(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -285,6 +300,7 @@ export interface AddPlan {
   /** The text of `.operad/project.json` as the question shows it. */
   readonly shown: string;
   readonly settingsHash: string;
+  readonly identity: string;
   readonly testCommands: readonly string[];
   /** The agent and model of the project's default queue, as the person reads them. */
   readonly agent: string | undefined;
@@ -381,6 +397,7 @@ export function planAdd(
     settings: kept ? null : text,
     shown: text,
     settingsHash: kept ? textHash(own) : "",
+    identity: folderIdentity(path),
     testCommands: settings.checks.map(commandText),
     agent: agentOf(settings),
   };
@@ -469,6 +486,9 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
     return `${record.path} is gone`;
   }
   if (path !== record.path) return `${record.path} is not the same folder any more`;
+  if (record.identity !== "" && folderIdentity(path) !== record.identity) {
+    return `${record.path} is not the folder that was shown: another repository is there now`;
+  }
   const listed = listedProjects(world.home).entries[record.project];
   const written = isRecord(listed) && typeof listed["path"] === "string" && realOrSame(resolve(world.home, listed["path"])) === path;
   const refused = written ? undefined : (addRefusal(path, record.project, world) ?? repositoryRefusal(path));

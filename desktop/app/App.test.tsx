@@ -2121,6 +2121,7 @@ const ADD_QUESTION = {
   id: "q1",
   text: "Add this project?\n\nFolder: code/tkrs\n\nTest command: bun test",
   askedAt: 1,
+  freeText: true,
   choices: [{ label: "Add" }, { label: "Don't add" }],
   details: [
     { label: "Folder", value: "code/tkrs" },
@@ -2146,12 +2147,23 @@ test("a question with rows shows its title, then the folder, the test command, t
     expect(app.shows(`id:question-row:q1:${at} >> text:${label}`)).toBe(true);
     if (value !== undefined) expect(app.shows(`id:question-row:q1:${at} >> text:${value}`)).toBe(true);
   }
-  expect(app.shows("id:answer-box:q1")).toBe(false);
+  expect(app.shows("id:answer-box:q1")).toBe(true);
   expect(app.shows("id:choice:q1:0 >> text:Add")).toBe(true);
   expect(app.shows("id:choice:q1:1 >> text:Don't add")).toBe(true);
   await app.press("id:choice:q1:0");
   await app.waitUntil(() => w.answers.length === 1);
   expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Add" });
+});
+
+test("what is written in the answer field of a question with rows goes as a written answer, never as a choice", async () => {
+  const w = running();
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: ADD_QUESTION }];
+  const app = await openApp(w);
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "Add");
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ text: "Add" });
 });
 
 test("a question with rows is in Chinese where the words are approved, and the answer is still the English choice", async () => {
