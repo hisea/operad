@@ -72,7 +72,7 @@ describe("a chain's review link", () => {
       // A review has no chain, so nothing reviews it.
       expect(review.chain).toBeUndefined();
       expect(review.links).toBeUndefined();
-      expect(session.request.access.readOnly).toBe(true);
+      expect(session.request.access.readOnly).toBeUndefined();
       expect(session.request.prompt).toContain("Brief of review.");
       expect(session.request.prompt).toContain("do one");
       expect(w.task(task.id)).toMatchObject({ state: "working", step: "review" });
@@ -255,7 +255,7 @@ describe("open_review on a chain", () => {
         expect(opened).toMatchObject({ task: `${task.id}-4`, reviews: task.id });
         const session = await w.adapter.session();
         expect(session.request.prompt).toContain("Look for races.");
-        expect(session.request.access.readOnly).toBe(true);
+        expect(session.request.access.readOnly).toBeUndefined();
         expect(w.task(task.id)).toMatchObject({ state: "working", step: "review" });
         expect(await refused(lead, "open_review", { task: task.id, text: "look" })).toContain(`${task.id}-4`);
 

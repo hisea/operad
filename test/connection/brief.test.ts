@@ -117,6 +117,8 @@ describe("the brief in a task's first message", () => {
       expect((read.instructions as { text: string }[]).map((item) => item.text).join("\n")).not.toContain("REVIEW RULES");
 
       const reader = await w.adapter.session();
+      // A review is told to change nothing; its access does not hold it to that.
+      expect(reader.request.access.readOnly).toBeUndefined();
       reader.end("done");
       await w.reach(reviewTask, (found) => found.state === "done");
     } finally {

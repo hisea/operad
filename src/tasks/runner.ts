@@ -271,15 +271,17 @@ function sessionOf(messages: readonly ChatMessage[]): string | undefined {
 }
 
 /** The access profile of a task's agent: the default denies and the project's rules. */
-export function taskAccess(settings: ResolvedProjectSettings, review: boolean): AccessProfile {
+export function taskAccess(settings: ResolvedProjectSettings, readOnly: boolean): AccessProfile {
   // A task runs on its own, with nobody there to answer a question: it is a
   // background run, edits without asking, and a project adds asks when it
-  // wants them. A review reads the reviewed worktree and may change no file.
+  // wants them. A link that only reads is held to read-only. A review is not:
+  // it is told to change no file, which is an instruction and not a limit
+  // (owner, 2026-12-19).
   return withDefaultAccess({
     ...settings.access,
     defaultAsks: false,
     background: true,
-    ...(review ? { readOnly: true } : {}),
+    ...(readOnly ? { readOnly: true } : {}),
   });
 }
 
@@ -1575,7 +1577,7 @@ class TaskRunner implements Runner {
       access:
         site.kind === "bot"
           ? withDefaultAccess({ defaultAsks: false, background: true })
-          : taskAccess(site.projects.settings(), !this.mayWrite(task)),
+          : taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)),
       ...(model === undefined ? {} : { model }),
     };
     if ((await this.chats.get(task.id)) === undefined) this.chats.open({ id: task.id, ...input });
