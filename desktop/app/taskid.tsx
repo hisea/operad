@@ -6,6 +6,7 @@ import { cleanup, Clipboard, Image, signal, Text, token, View, type Signal } fro
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { checkMarkSource, copyId, type CopyMark, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
+import { codeStyle } from "./typeface";
 import { WORDS } from "../src/logic/words";
 
 const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
@@ -48,7 +49,7 @@ export function TaskId(props: {
   const copy = (): void => {
     void copyId(props.id, (text) => Clipboard.writeText(text), mark);
   };
-  const high = props.line === true ? "h-[18px]" : "h-5";
+  const high = props.line === true ? "h-[calc(var(--u)*18)]" : "h-[calc(var(--u)*20)]";
   return (
     <View class="shrink-0 flex-row items-center">
       <BaseButton
@@ -56,16 +57,16 @@ export function TaskId(props: {
         accessibilityLabel={copyLabel(WORDS.copy, props.id)}
         focusable={props.inRow === true ? false : true}
         onPress={copy}
-        class={`group ${high} flex-row items-center gap-1 rounded-[5px] bg-ink/6 px-1.5 hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
+        class={`group ${high} flex-row items-center gap-[calc(var(--u)*4)] rounded-[5px] bg-ink/6 px-[calc(var(--u)*6)] hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
       >
-        {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-3" /> : null)}
+        {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : null)}
         {() => (
-          <Text class={`font-mono text-xs ${props.line === true ? "leading-[18px]" : "leading-5"} ${copied() ? "text-ink" : "text-mid group-hover:text-ink"}`}>
+          <Text style={codeStyle()} class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${copied() ? "text-ink" : "text-mid group-hover:text-ink"}`}>
             {props.id}
           </Text>
         )}
       </BaseButton>
-      {props.room === true ? <View>{() => <View class={copied() ? "w-0" : "w-4"} />}</View> : null}
+      {props.room === true ? <View>{() => <View class={copied() ? "w-0" : "w-[calc(var(--u)*16)]"} />}</View> : null}
     </View>
   );
 }
@@ -106,7 +107,7 @@ export function IdLine(props: {
   return (
     <View
       {...(props.testID === undefined ? {} : { testID: props.testID })}
-      class={`${props.tall === true ? "h-5" : "h-[18px]"} w-full flex-row items-center overflow-hidden`}
+      class={`${props.tall === true ? "h-[calc(var(--u)*20)]" : "h-[calc(var(--u)*18)]"} w-full flex-row items-center overflow-hidden`}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
       {parts.map((part, at) =>

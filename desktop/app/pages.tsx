@@ -25,6 +25,7 @@ import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { shadow } from "./raised";
 import { IdLine, TaskId } from "./taskid";
+import { codeStyle } from "./typeface";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
@@ -228,10 +229,10 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
       testID="back"
       accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      class="-ml-[13px] h-(--size-control) shrink-0 flex-row items-center gap-1 rounded-(--radius-8) pr-2.5 pl-1.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      class="ml-[calc(var(--u)*-13)] h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
     >
       <Icon name="left" color={token("mid")} />
-      <Text class="text-[13px] font-medium text-mid">{props.label}</Text>
+      <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
     </BaseButton>
   );
 }
@@ -239,9 +240,9 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
 /** Breadcrumb in a task toolbar: `project / id`, the id a pill that copies it and a Tab stop. */
 export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
   return (
-    <View class="min-w-0 flex-row items-center gap-1">
-      <Text class="text-[13px] text-weak line-clamp-1">{props.owner}</Text>
-      <Text class="px-1 text-[13px] text-faint">/</Text>
+    <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*4)]">
+      <Text class="text-(length:--fs-ui-13) text-weak line-clamp-1">{props.owner}</Text>
+      <Text class="px-[calc(var(--u)*4)] text-(length:--fs-ui-13) text-faint">/</Text>
       <TaskId id={props.id} slot={`toolbar:${props.id}`} />
     </View>
   );
@@ -254,18 +255,18 @@ function Rows<T>(props: {
   readonly children: (value: T) => JSX.Element;
 }) {
   return (
-    <View class="gap-2.5">
+    <View class="gap-[calc(var(--u)*10)]">
       {() => {
         const loaded = props.loaded();
-        if (loaded.state === "loading") return <View class="px-3 pt-2"><Weak text="…" /></View>;
+        if (loaded.state === "loading") return <View class="px-[calc(var(--u)*12)] pt-[calc(var(--u)*8)]"><Weak text="…" /></View>;
         if (loaded.state === "failed") {
           return (
-            <View class="px-3 pt-2">
+            <View class="px-[calc(var(--u)*12)] pt-[calc(var(--u)*8)]">
               <LoadFailed testID="load-error" retryTestID="retry-load" text={loaded.message} {...(props.onRetry === undefined ? {} : { onRetry: props.onRetry })} />
             </View>
           );
         }
-        if (props.rows(loaded.value).length === 0) return <View class="px-3 pt-2 pb-0.5"><Weak text={WORDS.empty} /></View>;
+        if (props.rows(loaded.value).length === 0) return <View class="px-[calc(var(--u)*12)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*2)]"><Weak text={WORDS.empty} /></View>;
         return props.children(loaded.value);
       }}
     </View>
@@ -290,17 +291,17 @@ function ListColumn(props: {
       class={`min-h-0 flex-col ${isNarrow() ? "flex-1" : `relative shrink-0 ${FRAME.listDivider}`}`}
       style={isNarrow() ? undefined : { width: width() }}
     >
-      <View class="h-[52px] shrink-0 flex-row items-baseline gap-2 px-5 pt-[19px]">
-        <Text role="header" class="text-[15px] leading-5 font-semibold text-ink">
+      <View class="h-[52px] shrink-0 flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*20)] pt-[calc(var(--u)*19)]">
+        <Text role="header" class="text-(length:--fs-ui-15) leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
         {props.count === undefined || props.count === 0 ? null : (
-          <Text testID="list-count" class="text-[13px] font-normal tabular-nums text-weak">{String(props.count)}</Text>
+          <Text testID="list-count" class="text-(length:--fs-ui-13) font-normal tabular-nums text-weak">{String(props.count)}</Text>
         )}
         <View class="flex-1" />
         {props.action}
       </View>
-      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-2 pt-1 pb-3">
+      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pt-[calc(var(--u)*4)] pb-[calc(var(--u)*12)]">
         {props.children}
       </Scroll>
       {isNarrow() ? null : <ListEdge width={width} max={max} set={chooseListWidth} save={(next) => props.saveListWidth?.(next)} />}
@@ -371,7 +372,7 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-16) bg-sheet p-1.5"
+      popupClass="w-[176px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
       popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton
@@ -387,9 +388,9 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          class="w-full rounded-(--radius-8) px-2.5 py-[7px] hover:bg-fill focus:bg-fill"
+          class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill"
         >
-          <Text class="text-[13px] leading-[18px] text-ink">{item.label}</Text>
+          <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
       ))}
     </Menu>
@@ -409,7 +410,7 @@ export type TaskMemory = Map<
   {
     readonly refusal: Signal<string | undefined>;
     readonly status: Signal<string | undefined>;
-    readonly confirmDone: Signal<{ readonly text: string; readonly body: Done } | undefined>;
+    readonly confirmDone: Signal<{ readonly reason: string | undefined; readonly body: Done } | undefined>;
     readonly confirmClose: Signal<boolean>;
   }
 >;
@@ -429,7 +430,7 @@ export function useTaskControls(options: {
   const kept = options.memory?.get(options.task().id);
   const refusal = kept?.refusal ?? signal<string | undefined>(undefined);
   const status = kept?.status ?? signal<string | undefined>(undefined);
-  const confirmDone = kept?.confirmDone ?? signal<{ readonly text: string; readonly body: Done } | undefined>(undefined);
+  const confirmDone = kept?.confirmDone ?? signal<{ readonly reason: string | undefined; readonly body: Done } | undefined>(undefined);
   const confirmClose = kept?.confirmClose ?? signal(false);
   if (kept === undefined) options.memory?.set(options.task().id, { refusal, status, confirmDone, confirmClose });
 
@@ -438,7 +439,7 @@ export function useTaskControls(options: {
   } else if (options.initialRisk === "failedChecks") {
     const check = options.check?.();
     confirmDone.set({
-      text: check?.reason ?? WORDS.checksFailed,
+      reason: check?.reason,
       body: { pastFailedChecks: true },
     });
   }
@@ -466,7 +467,7 @@ export function useTaskControls(options: {
       if (sent !== undefined && error instanceof OperadApiError) {
         const next = confirmationFor(message, sent);
         if (next !== undefined) {
-          confirmDone.set({ text: message, body: next });
+          confirmDone.set({ reason: message, body: next });
           return;
         }
       }
@@ -485,7 +486,7 @@ export function useTaskControls(options: {
       refusal.set(undefined);
       confirmClose.set(false);
       confirmDone.set({
-        text: check?.reason ?? WORDS.checksFailed,
+        reason: check?.reason,
         body: { pastFailedChecks: true },
       });
       return;
@@ -522,7 +523,7 @@ export function useTaskControls(options: {
     }
     const failed = checksFailed(task, options.check?.());
     return (
-      <View class="flex-row items-center gap-1.5">
+      <View class="flex-row items-center gap-[calc(var(--u)*6)]">
         <MoreMenu taskId={task.id} items={moreItems} />
         {available.includes("runChecksAgain") ? (
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
@@ -550,7 +551,7 @@ export function useTaskControls(options: {
     }
     const failed = checksFailed(task, options.check?.());
     return (
-      <View class="w-[84px] shrink-0 flex-row items-center justify-end gap-1">
+      <View class="w-[84px] shrink-0 flex-row items-center justify-end gap-[calc(var(--u)*4)]">
         {available.includes("done") ? (
           <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed || isReviewStep(task) ? "fill" : "pri"} sm onPress={requestDone} />
         ) : null}
@@ -577,7 +578,7 @@ export function useTaskControls(options: {
         }
         const pendingDone = confirmDone();
         if (pendingDone !== undefined) {
-          const reason = pendingDone.text === WORDS.checksFailed ? (options.check?.()?.reason ?? pendingDone.text) : pendingDone.text;
+          const reason = pendingDone.reason ?? options.check?.()?.reason ?? WORDS.checksFailed;
           return (
             <Notice text={reason} risk testID={`risk-done:${task.id}`}>
               <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
@@ -609,12 +610,12 @@ export function useTaskControls(options: {
 export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
   const model = shortModel(props.task.model);
   return (
-    <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
+    <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-[calc(var(--u)*10)]">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
       <View class="min-w-0 flex-1">
-        <IdLine testID={`state-text:${props.task.id}`} slot={`state:${props.task.id}`} line={taskStateLine(props.task)} class="text-[13px] leading-[18px] text-weak line-clamp-1" />
+        <IdLine testID={`state-text:${props.task.id}`} slot={`state:${props.task.id}`} line={taskStateLine(props.task)} class="text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1" />
       </View>
-      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-[13px] leading-[18px] text-weak">{model}</Text>}
+      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{model}</Text>}
     </View>
   );
 }
@@ -635,10 +636,10 @@ function CheckLog(props: { readonly logTail: string }) {
       }}
       testID="check-log-scroll"
       class="max-h-[240px]"
-      contentClass="pl-[22px]"
+      contentClass="pl-[calc(var(--u)*22)]"
     >
       <View onLayout={scrollToBottom}>
-        <Text testID="check-log" class="font-mono text-[13px] leading-5 text-mid">
+        <Text style={codeStyle()} testID="check-log" class="font-mono text-(length:--fs-code-13) leading-5 text-mid">
           {props.logTail}
         </Text>
         <View testID="check-log-end" class="h-px" />
@@ -648,8 +649,8 @@ function CheckLog(props: { readonly logTail: string }) {
 }
 
 // The raised card's rows: 44px tall, a 64px label, a hairline (9% ink) between rows.
-const CARD_ROW = "min-h-11 flex-row gap-5";
-const CARD_LABEL = "w-16 shrink-0 text-[14.5px] leading-5 text-weak";
+const CARD_ROW = "min-h-11 flex-row gap-[calc(var(--u)*20)]";
+const CARD_LABEL = "w-16 shrink-0 text-(length:--fs-ui-145) leading-5 text-weak";
 const CARD_HAIRLINE = "border-t border-ink/9";
 
 /**
@@ -679,16 +680,16 @@ export function TaskMetadata(props: {
   const hasFailureCard = check !== undefined && check.passed === false && (check.reason !== undefined || check.logTail !== undefined);
   if (!hasChecks && !hasReview && !hasAfter) return null;
   return (
-    <View testID="task-metadata" class="gap-3">
-      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-4 py-0.5">
+    <View testID="task-metadata" class="gap-[calc(var(--u)*12)]">
+      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         {hasChecks ? (
           <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.checks}</Text>
-            <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink line-clamp-1">
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
             {props.checkTook === undefined ? null : (
-              <Text testID="check-took" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">
+              <Text testID="check-took" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">
                 {props.checkTook}
               </Text>
             )}
@@ -701,11 +702,11 @@ export function TaskMetadata(props: {
             onPress={() => props.onOpenReview?.(review)}
             class={`${CARD_ROW} ${hasChecks ? CARD_HAIRLINE : ""} w-full text-left focus-visible:ring-2 focus-visible:ring-now ${reviewIsOpen(review) ? "items-center" : "items-start"}`}
           >
-            <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-3"}`}>{WORDS.review}</Text>
+            <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-[calc(var(--u)*12)]"}`}>{WORDS.review}</Text>
             {reviewIsOpen(review) ? (
-              <Text class="min-w-0 flex-1 text-[14.5px] leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
+              <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
             ) : (
-              <View class="min-w-0 flex-1 pt-2">
+              <View class="min-w-0 flex-1 pt-[calc(var(--u)*8)]">
                 <FindingsList findings={orderFindings(review.findings ?? [])} />
               </View>
             )}
@@ -715,15 +716,15 @@ export function TaskMetadata(props: {
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
             <View class="min-w-0 flex-1">
-              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-[14.5px] leading-5 font-medium text-ink line-clamp-1" tall slot="after" />
+              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1" tall slot="after" />
             </View>
           </View>
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-2 rounded-(--radius-16) bg-fill px-4 py-3.5">
+        <View testID="check-failure" class="gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*14)]">
           {check.reason === undefined ? null : (
-            <View testID="check-reason" class="flex-row items-center gap-2">
+            <View testID="check-reason" class="flex-row items-center gap-[calc(var(--u)*8)]">
               <Icon name="x" color={token("err")} size={14} />
               <Text class="flex-1 text-sm font-medium text-ink">{check.reason}</Text>
             </View>
@@ -806,19 +807,19 @@ export function QuestionCard(props: {
     <View
       testID={`question-card:${question.id}`}
       style={{ boxShadow: shadow("soft") }}
-      class="gap-2 rounded-(--radius-20) bg-lift px-2.5 pt-[18px] pb-2.5"
+      class="gap-[calc(var(--u)*8)] rounded-(--radius-20) bg-lift px-[calc(var(--u)*10)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*10)]"
     >
-      <View class="px-2.5 pb-0.5">
+      <View class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*2)]">
         <QuestionText text={question.text} />
       </View>
       {yesNo ? (
-        <View class="flex-row gap-1.5 px-2.5">
+        <View class="flex-row gap-[calc(var(--u)*6)] px-[calc(var(--u)*10)]">
           <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
           <UiButton label={WORDS.yes} testID={`yes:${question.id}`} kind="pri" onPress={() => void send({ allow: true })} />
         </View>
       ) : null}
       {choices.length === 0 ? null : (
-        <View class="gap-0.5">
+        <View class="gap-[calc(var(--u)*2)]">
           {choices.map((choice, index) => {
             const on = (): boolean => props.picked().includes(choice.label);
             return (
@@ -833,12 +834,12 @@ export function QuestionCard(props: {
                     props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: props.text() });
                 }}
-                class={`w-full flex-row items-center gap-3.5 rounded-(--radius-12) px-3 py-[9px] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+                class={`w-full flex-row items-center gap-[calc(var(--u)*14)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*9)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
-                <Text class={`w-3.5 text-[13px] font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
+                <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
                   <Text class="text-sm leading-5 font-medium text-ink">{choice.label}</Text>
-                  {choice.description === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid">{choice.description}</Text>}
+                  {choice.description === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid">{choice.description}</Text>}
                 </View>
                 {on() ? <Icon name="check" color={token("now")} /> : null}
               </BaseButton>
@@ -850,7 +851,7 @@ export function QuestionCard(props: {
         <View
           testID={`answer-box:${question.id}`}
           onPress={() => inputRef?.focus()}
-          class="mt-2 flex-row items-center rounded-[18px] bg-well py-1 pr-1 pl-3.5 focus-within:ring-2 focus-within:ring-now"
+          class="mt-[calc(var(--u)*8)] flex-row items-center rounded-[18px] bg-well py-[calc(var(--u)*4)] pr-[calc(var(--u)*4)] pl-[calc(var(--u)*14)] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -862,19 +863,19 @@ export function QuestionCard(props: {
             value={props.text()}
             onChange={({ value }) => props.onText(value)}
             onSubmit={() => void send({ choices: props.picked(), text: props.text() })}
-            class="flex-1 text-[15px] leading-5 text-ink placeholder:text-weak"
+            class="flex-1 text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : question.multiple === true ? (
-        <View class="flex-row justify-end px-1">
+        <View class="flex-row justify-end px-[calc(var(--u)*4)]">
           <UiButton label={WORDS.answer} testID={`submit-answer:${question.id}`} kind="pri" onPress={() => void send({ choices: props.picked(), text: props.text() })} />
         </View>
       ) : null}
       {() => {
         const line = refusal();
         return line === undefined ? null : (
-          <View class="px-2.5">
+          <View class="px-[calc(var(--u)*10)]">
             <Problem text={line} />
           </View>
         );
@@ -990,27 +991,27 @@ function TableRow(props: {
     <View
       testID={`task:${task.id}`}
       style={selected ? { boxShadow: shadow("lift") } : undefined}
-      class={`rounded-(--radius-12) pr-2.5 pl-4 ${selected ? "bg-lift" : "hover:bg-ink/3"}`}
+      class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${selected ? "bg-lift" : "hover:bg-ink/3"}`}
     >
-      <View class="min-h-[58px] flex-row items-center gap-4">
+      <View class="min-h-[58px] flex-row items-center gap-[calc(var(--u)*16)]">
         <BaseButton
           testID={`open:${task.id}`}
           accessibilityLabel={task.title ?? task.id}
           selected={selected}
           onPress={() => open()}
-          class="min-w-0 flex-1 flex-row items-center gap-4 rounded-(--radius-8) py-1.5 focus-visible:ring-2 focus-visible:ring-now"
+          class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*16)] rounded-(--radius-8) py-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
         >
-          <View class="min-w-0 flex-1 flex-row items-center gap-3">
+          <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*12)]">
             {/* A task summary does not say whether a question is open, so a task list never draws state-asking: a working task shows its step's icon. */}
             {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) })} />}
             <View class="min-w-0 flex-1">
-              <Text testID={`title:${task.id}`} class="text-[15px] leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
+              <Text testID={`title:${task.id}`} class="text-(length:--fs-ui-15) leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
                 {task.title ?? task.id}
               </Text>
               {(() => {
                 const line = subline();
                 return line === undefined ? null : (
-                  <IdLine line={line} class="text-[13px] leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
+                  <IdLine testID={`subline:${task.id}`} line={line} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
                 );
               })()}
             </View>
@@ -1022,19 +1023,19 @@ function TableRow(props: {
             }}
           </View>
           {props.cols.showId ? (
-            <View class="w-[108px] shrink-0 flex-row">
+            <View class="w-[calc(var(--u)*108)] shrink-0 flex-row">
               <TaskId id={task.id} testID={`col-id:${task.id}`} room inRow slot={`table:${task.id}:id`} />
             </View>
           ) : null}
           {props.cols.showModel ? (
-            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-[13px] text-mid line-clamp-1">
+            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-(length:--fs-ui-13) text-mid line-clamp-1">
               {model}
             </Text>
           ) : null}
         </BaseButton>
         {() => controls.tableActions()}
       </View>
-      <View class="pb-1">
+      <View class="pb-[calc(var(--u)*4)]">
         {controls.notice()}
         {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}
       </View>
@@ -1103,10 +1104,10 @@ function InboxTaskSheet(props: {
         {props.backButton !== null && initialTask !== undefined ? <View class="w-2.5" /> : null}
         {initialTask === undefined ? null : <TaskBreadcrumb owner={props.nameOf(initialTask.owner)} id={initialTask.id} />}
       </Toolbar>
-      <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
+      <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
         <Column>
           <View>
-            <View class="gap-[11px]">
+            <View class="gap-[calc(var(--u)*11)]">
               <BaseButton
                 role="link"
                 onPress={() =>
@@ -1132,12 +1133,12 @@ function InboxTaskSheet(props: {
             </View>
             {() => {
               const note = controls?.noticeContent();
-              return note === undefined || note === null ? null : <View class="mt-[26px]">{note}</View>;
+              return note === undefined || note === null ? null : <View class="mt-[calc(var(--u)*26)]">{note}</View>;
             }}
             {() => {
               const line = props.statusBanner();
               return line === undefined ? null : (
-                <View class="mt-[26px]">
+                <View class="mt-[calc(var(--u)*26)]">
                   <Notice text={line} testID="status-notice" />
                 </View>
               );
@@ -1152,7 +1153,7 @@ function InboxTaskSheet(props: {
                   const deps = props.dependentsOf(task.id);
                   if (!hasTaskMetadata({ ...(check === undefined ? {} : { check }), ...(review === undefined ? {} : { review }), dependents: deps })) return null;
                   return (
-                    <View class="mt-[26px]">
+                    <View class="mt-[calc(var(--u)*26)]">
                     <TaskMetadata
                       {...(check === undefined ? {} : { check })}
                       {...(took === undefined ? {} : { checkTook: took })}
@@ -1184,7 +1185,7 @@ function InboxTaskSheet(props: {
       </Scroll>
       {/* The question waits under the scrolling part, as the board has it. */}
       {first.kind === "question" ? (
-        <View testID="question-dock-pad" class="w-full shrink-0 px-8 pb-5">
+        <View testID="question-dock-pad" class="w-full shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*20)]">
         <View testID="question-dock" class="w-full max-w-(--size-chat-column) self-center">
           <QuestionCard
             chat={first.chat}
@@ -1311,11 +1312,11 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
         rows={(groups) => groups}
       >
         {(groups) => (
-          <View class="gap-2.5">
+          <View class="gap-[calc(var(--u)*10)]">
             {groups.map((group) => (
-              <View class="gap-2.5">
+              <View class="gap-[calc(var(--u)*10)]">
                 {group.heading === undefined ? null : (
-                  <Text testID={`inbox-group:${group.heading}`} class="px-3 py-0.5 text-xs leading-4 text-weak">
+                  <Text testID={`inbox-group:${group.heading}`} class="px-[calc(var(--u)*12)] py-[calc(var(--u)*2)] text-xs leading-4 text-weak">
                     {group.heading}
                   </Text>
                 )}
@@ -1336,12 +1337,12 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                             ? {}
                             : {
                                 foot: (
-                                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                  <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                                     {() => {
                                       const check = checks.checkOf(task);
                                       const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
                                       return (
-                                        <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                        <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                                           <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: items() } })} />
                                           {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                                         </View>
@@ -1392,9 +1393,9 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           return (
             <View class="flex-1 min-h-0">
               <Toolbar>{backButton}</Toolbar>
-              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
+              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
                 <Column>
-                  <View class="gap-4">
+                  <View class="gap-[calc(var(--u)*16)]">
                     {() => <Title text={loginNow().prompt} />}
                     {() =>
                       httpsLink(loginNow().url) === undefined ? null : (
@@ -1442,14 +1443,14 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
           return (
             <Sheet>
-              <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-10 pt-[26px] pb-8">
+              <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
-                  <Text class="mt-2 mb-3 text-[15px] leading-6 text-mid">{WORDS.empty}</Text>
+                  <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.empty}</Text>
                   {() => {
                     const current = statusBanner();
                     return current === undefined ? null : (
-                      <View class="mb-4">
+                      <View class="mb-[calc(var(--u)*16)]">
                         <Notice text={current.text} testID="status-notice" />
                       </View>
                     );
@@ -1576,14 +1577,14 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
         }}
         testID="tasks-scroll"
         class="flex-1 min-h-0"
-        contentClass="w-full px-10 pt-[26px] pb-8"
+        contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]"
         onScroll={({ offset }) => {
           const prev = tasksMemory.get(scopeKey);
           tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: offset.y, ...(prev?.selected === undefined ? {} : { selected: prev.selected }) });
         }}
       >
         <View class="w-full max-w-[1120px] self-center">
-          <View class="flex-row flex-wrap items-center gap-5">
+          <View class="flex-row flex-wrap items-center gap-[calc(var(--u)*20)]">
             <Title text={owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`} />
             <View class="flex-1" />
             <Tabs
@@ -1734,7 +1735,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     >
       <Rows loaded={layout} onRetry={reload} rows={(ids) => ids}>
         {(ids) => (
-          <View class="gap-2.5">
+          <View class="gap-[calc(var(--u)*10)]">
             {ids.map((id) => (
               <View>
                 {() => {
@@ -1749,12 +1750,12 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
                       {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
                       {...(line === undefined ? {} : { line })}
                       foot={
-                        <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                        <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                           {() => {
                             const check = checks.checkOf(task);
                             const footText = rowFoot.get(id)?.();
                             return (
-                              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                              <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                                 <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
                                 {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                               </View>
@@ -1779,7 +1780,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     <View class="flex-1 min-h-0">
       <Toolbar
         actions={
-          <View class="flex-row gap-1.5">
+          <View class="flex-row gap-[calc(var(--u)*6)]">
             <UiButton
               label={WORDS.tasks}
               testID={`tasks:${props.id}`}
@@ -1792,7 +1793,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       >
         {backButton}
         {backButton !== null ? <View class="w-2.5" /> : null}
-        <Text class="text-[13px] text-weak">{props.name}</Text>
+        <Text class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
       </Toolbar>
       <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
     </View>

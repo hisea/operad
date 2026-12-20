@@ -4,7 +4,7 @@ import { hexOf, type ResolvedTheme } from "./theme";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["language", "theme"] as const;
+export const SECTIONS = ["language", "theme", "fonts"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
@@ -13,6 +13,9 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   },
   get theme() {
     return WORDS.theme;
+  },
+  get fonts() {
+    return WORDS.fonts;
   },
 };
 

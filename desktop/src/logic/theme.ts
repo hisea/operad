@@ -9,6 +9,7 @@
  * fails any of these is refused with one line, and the built-in theme stays.
  * `desktop.json` chooses one theme for light and one for dark.
  */
+import { applyFonts, fontTokens } from "./fonts";
 import { THEME_REFUSAL_WORDS } from "./words";
 
 /** The 32 semantic colors: the only color names components use and a theme may set. */
@@ -566,6 +567,10 @@ export function nshTokens(theme: ResolvedTheme): Record<string, string | number>
   for (const name of SURFACE_TOKENS) out[name] = hexOf(theme.surface[name]);
   for (const name of SHADOW_TOKENS) out[`shadow-${name}`] = theme.shadow[name];
   out.radius = `${theme.radius["8"]}px`;
+  // The text sizes the views name (`text-(length:--fs-ui-13)`, `text-sm`), as the theme's own fonts give them.
+  Object.assign(out, fontTokens(applyFonts(theme, {})));
+  // One pixel, which the interface scale multiplies: the views write their gaps and paddings as `calc(var(--u)*N)`.
+  out.u = "1px";
   return out;
 }
 
