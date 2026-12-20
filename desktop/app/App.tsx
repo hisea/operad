@@ -29,8 +29,10 @@ import { loadedListWidth } from "./listedge";
 import { mayAsk, readListWidth, readSidebarClosed, sessionPorts, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { TerminalPage } from "./terminal";
+import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
+import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
 
 const session = new Session(sessionPorts);
@@ -258,15 +260,15 @@ function ServerPage(props: { readonly alone?: boolean }) {
     <View testID="server-page" class="flex-1">
       {/* The one sheet; with no sidebar beside it (not paired yet) it is 8 from the window's left edge too. */}
       <View testID="sheet" class={`${FRAME.sheet} items-center justify-center ${props.alone === true ? "ml-2" : ""}`}>
-        <View testID="pair" class="w-[360px] gap-5">
-          <View class="gap-1.5">
-            <View class="-ml-1">
+        <View testID="pair" class="w-[360px] gap-[calc(var(--u)*20)]">
+          <View class="gap-[calc(var(--u)*6)]">
+            <View class="ml-[calc(var(--u)*-4)]">
               <Mark />
             </View>
             <Title text="operad" />
-            <Text class="text-[15px] leading-6 text-mid">
+            <Text class="text-(length:--fs-ui-15) leading-6 text-mid">
               {() =>
-                WORDS.pairLine.split("`").map((part, at) => (at % 2 === 1 ? <Text class="font-mono text-[13px] text-ink">{part}</Text> : part))
+                WORDS.pairLine.split("`").map((part, at) => (at % 2 === 1 ? <Text style={codeStyle()} class="font-mono text-(length:--fs-code-13) text-ink">{part}</Text> : part))
               }
             </Text>
           </View>
@@ -390,7 +392,7 @@ function Sidebar() {
             {() => {
               const line = themeProblem();
               return line === undefined || rail ? null : (
-                <View testID="theme-problem" class="px-2.5 pb-2">
+                <View testID="theme-problem" class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*8)]">
                   <Text class="text-xs text-err">{line}</Text>
                 </View>
               );
@@ -403,7 +405,7 @@ function Sidebar() {
               class={
                 rail
                   ? "h-[34px] w-10 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
-                  : "h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                  : "h-(--size-control) flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               }
             >
               <View class="w-4 items-center">
@@ -417,7 +419,7 @@ function Sidebar() {
                 />
               </View>
               {rail ? null : (
-                <Text testID="conn-label" class="flex-1 text-[13px] text-weak line-clamp-1">
+                <Text testID="conn-label" class="flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">
                   {(() => {
                     if (!isConnected()) return WORDS.reconnecting;
                     const state = server();
@@ -508,6 +510,7 @@ function Page(props: { readonly client: OperadClient }) {
 function Main() {
   void loadTheme();
   void loadLanguage();
+  void loadFonts();
   applyTheme();
   void loadSidebar();
   void loadListWidth();
@@ -516,7 +519,7 @@ function Main() {
     <View
       testID="root"
       macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}
-      class={`flex-1 flex-row ${FRAME.windowGround(platform.os)} font-sans text-[13px] leading-[18px] text-ink`}
+      class={`flex-1 flex-row ${FRAME.windowGround(platform.os)} font-sans text-(length:--fs-ui-13) leading-[18px] text-ink`}
     >
       {() => {
         const state = server();

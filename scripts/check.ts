@@ -99,6 +99,11 @@ export const ALWAYS_COMMANDS: readonly string[] = [
   "bun run lint",
 ];
 
+/** The lint of the server part (what needs no nsh) and of the apps part (the nsh folders). */
+export const LINT_COMMAND = ALWAYS_COMMANDS[2] ?? "bun run lint";
+export const LINT_SERVER_COMMAND = "bun scripts/lint.ts server";
+export const LINT_APPS_COMMAND = "bun scripts/lint.ts apps";
+
 export const SERVER_COMMAND = "bun test --timeout 30000";
 /** The environment variables that set the light and heavy worker counts. */
 export const LIGHT_PARALLEL_ENV = "OPERAD_TEST_PARALLEL";
@@ -116,6 +121,29 @@ export const TEST_TIMEOUT_MS = 30000;
 export const SERIAL_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
 ];
+/**
+ * The two parts of one check (ADR 0002 D8): `server` is install, type check,
+ * lint and the server suite and may run on a worker node; `apps` is install,
+ * the desktop and phone checks and the tests that need a Mac, and runs on the
+ * Mac. With no part the check does all of them.
+ */
+export type CheckSide = "server" | "apps";
+export const CHECK_SIDES: readonly CheckSide[] = ["server", "apps"];
+
+/**
+ * The server tests that need a Mac: one drives a real LaunchAgent through
+ * launchd, one loads the native tailnet library built for the Mac. They run
+ * in the `apps` part and never in the `server` part; the whole check runs
+ * them with the rest.
+ */
+export const MAC_TEST_FILES: readonly string[] = [
+  "test/heavy/serve-launchd.test.ts",
+  "test/heavy/tailnet-native.test.ts",
+];
+
+/** The flag that makes a missing nsh or cargo a failure instead of a skip. */
+export const REQUIRE_TOOLS_FLAG = "--require-tools";
+
 export const DESKTOP_COMMAND = "bash scripts/verify-desktop.sh";
 export const PHONE_COMMAND = "bash scripts/verify-ios.sh";
 export const PHONE_NSH_COMMAND = "bash scripts/verify-ios-nsh.sh";
@@ -309,9 +337,14 @@ export interface CheckPlan {
   readonly allReason?: string | undefined;
   readonly commands: readonly PlannedCommand[];
   readonly skipped: readonly SkippedCommand[];
+  /** The part this plan is for; absent when the plan is of the whole check. */
+  readonly side?: CheckSide | undefined;
+  /** What the other part runs, so nothing is lost between the two. */
+  readonly left: readonly SkippedCommand[];
 }
 
 export interface PlanOptions {
+  readonly side?: CheckSide | undefined;
   readonly all?: boolean | undefined;
   readonly allReason?: string | undefined;
   readonly base?: string | undefined;
@@ -323,6 +356,9 @@ export function planForClassification(
   options: PlanOptions = {},
 ): CheckPlan {
   const all = options.all === true;
+  const side = options.side;
+  const apps = side === "apps";
+  const server = side === "server";
   const forcedReason = options.allReason ?? "forced";
   const selected = new Set<Part>(classification.parts);
   if (classification.shared) {
@@ -332,19 +368,41 @@ export function planForClassification(
   if (all) {
     for (const part of PARTS) selected.add(part);
   }
-  const commands: PlannedCommand[] = ALWAYS_COMMANDS.map((command) => ({
-    command,
-    reason: "always",
-  }));
+  const commands: PlannedCommand[] = [];
   const skipped: SkippedCommand[] = [];
+  const left: SkippedCommand[] = [];
+  for (const command of ALWAYS_COMMANDS) {
+    if (command === LINT_COMMAND && server) {
+      // The server part lints what needs no nsh, and says what it leaves.
+      commands.push({ command: LINT_SERVER_COMMAND, reason: "always" });
+      left.push({
+        command: LINT_APPS_COMMAND,
+        reason: "left to the apps part: the Native Shell folders need nsh",
+      });
+    } else if (command === LINT_COMMAND && apps) {
+      // The whole check always lints, so the apps part always lints the Native Shell
+      // folders: with the server part's lint, every path of the whole lint is covered.
+      commands.push({ command: LINT_APPS_COMMAND, reason: "always" });
+      left.push({ command: LINT_SERVER_COMMAND, reason: "left to the server part" });
+    } else if (apps && command !== ALWAYS_COMMANDS[0]) {
+      left.push({ command, reason: "left to the server part" });
+    } else commands.push({ command, reason: "always" });
+  }
   const addOrSkip = (
     part: Part,
     command: string,
     reason: string,
     skipReason: string,
   ): void => {
-    if (selected.has(part)) commands.push({ command, reason });
-    else skipped.push({ command, reason: skipReason });
+    const toApps = part === "desktop" || part === "phone";
+    if (server && toApps) {
+      left.push({ command, reason: "left to the apps part" });
+    } else if (selected.has(part)) {
+      commands.push({
+        command: apps && toApps ? `${command} ${REQUIRE_TOOLS_FLAG}` : command,
+        reason,
+      });
+    } else skipped.push({ command, reason: skipReason });
   };
   const sharedNote =
     classification.sharedFiles.length === 0
@@ -356,6 +414,18 @@ export function planForClassification(
     all ? forcedReason : `server files changed${sharedNote}`,
     "no server files changed",
   );
+  if (apps && selected.has("server")) {
+    left.push({
+      command: `${SERVER_COMMAND} (the tests that need no Mac)`,
+      reason: "left to the server part",
+    });
+  }
+  if (server && selected.has("server")) {
+    left.push({
+      command: `${SERVER_COMMAND} (${MAC_TEST_FILES.join(", ")})`,
+      reason: "left to the apps part: these need a Mac",
+    });
+  }
   const desktopReason = all
     ? forcedReason
     : classification.counts.desktop > 0
@@ -369,9 +439,11 @@ export function planForClassification(
       : "shared or generated files changed";
   addOrSkip("phone", PHONE_COMMAND, phoneReason, "no phone files changed");
   const nshExists = options.phoneNshExists ?? false;
-  if (selected.has("phone") && nshExists) {
+  if (server && selected.has("phone") && nshExists) {
+    left.push({ command: PHONE_NSH_COMMAND, reason: "left to the apps part" });
+  } else if (selected.has("phone") && nshExists) {
     commands.push({
-      command: PHONE_NSH_COMMAND,
+      command: apps ? `${PHONE_NSH_COMMAND} ${REQUIRE_TOOLS_FLAG}` : PHONE_NSH_COMMAND,
       reason: all
         ? `${forcedReason}; the nsh phone check script is present`
         : "phone files changed and the nsh phone check script is present",
@@ -399,6 +471,8 @@ export function planForClassification(
     allReason: options.allReason,
     commands,
     skipped,
+    left,
+    ...(side === undefined ? {} : { side }),
   };
 }
 
@@ -409,6 +483,7 @@ export function overrideEnabled(env: Readonly<Record<string, string | undefined>
 
 export interface DecideOptions {
   readonly cwd: string;
+  readonly side?: CheckSide | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly git?: GitRunner | undefined;
   readonly phoneNshExists?: boolean | undefined;
@@ -425,6 +500,7 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: override ? `${CHECK_ALL_ENV} is set` : changed.reason,
       phoneNshExists,
+      side: options.side,
     });
   }
   const classification = classifyChanges(changed.files);
@@ -434,16 +510,19 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: `${CHECK_ALL_ENV} is set`,
       phoneNshExists,
+      side: options.side,
     });
   }
   return planForClassification(classification, {
     base: changed.base,
     phoneNshExists,
+    side: options.side,
   });
 }
 
 export function formatPlan(plan: CheckPlan): string[] {
   const lines: string[] = [];
+  if (plan.side !== undefined) lines.push(`check: part: ${plan.side}`);
   if (plan.all) {
     lines.push(`check: running all checks: ${plan.allReason ?? "forced"}`);
   } else {
@@ -465,6 +544,9 @@ export function formatPlan(plan: CheckPlan): string[] {
   }
   for (const entry of plan.skipped) {
     lines.push(`check: skip: ${entry.command} (${entry.reason})`);
+  }
+  for (const entry of plan.left) {
+    lines.push(`check: left: ${entry.command} (${entry.reason})`);
   }
   return lines;
 }
@@ -719,6 +801,21 @@ function testFilesIn(cwd: string, directory: string): string[] {
   return found;
 }
 
+/**
+ * The test files one part runs. The server part runs every file but the ones
+ * that need a Mac, the apps part runs those, and no part runs all.
+ */
+export function testFilesOfSide(files: readonly string[], side: CheckSide | undefined): string[] {
+  const mac = new Set(MAC_TEST_FILES);
+  if (side === undefined) return [...files];
+  return files.filter((file) => mac.has(file) === (side === "apps"));
+}
+
+/** Every server test file the check runs: the real-agent files are left to `bun run test:real`. */
+export function checkedTestFiles(cwd: string): string[] {
+  return testFilesIn(cwd, "test").filter((file) => !isRealAgentTestFile(file));
+}
+
 function parsePositiveCount(
   env: Readonly<Record<string, string | undefined>>,
   name: string,
@@ -884,6 +981,7 @@ export function leftoverEntries(
 
 export interface RunTestsOptions {
   readonly cwd: string;
+  readonly side?: CheckSide | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly runStep?: TestStepRunner | undefined;
   readonly write?: ((text: string) => void) | undefined;
@@ -936,8 +1034,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     const light: string[] = [];
     const heavy: string[] = [];
     const alone: string[] = [];
-    for (const file of testFilesIn(options.cwd, "test")) {
-      if (isRealAgentTestFile(file)) continue;
+    for (const file of testFilesOfSide(checkedTestFiles(options.cwd), options.side)) {
       if (serial.has(file)) alone.push(file);
       else if (file.startsWith("test/heavy/")) heavy.push(file);
       else light.push(file);
@@ -1018,7 +1115,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
 export async function runServerSuite(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-  output: Pick<RunTestsOptions, "write" | "writeError"> = {},
+  output: Pick<RunTestsOptions, "write" | "writeError" | "side"> = {},
 ): Promise<ServerSuiteOutcome> {
   const outcome = await runTests({ cwd, env, ...output });
   return {
@@ -1032,10 +1129,13 @@ export async function runServerSuite(
 export type ServerSuiteRunner = (
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
+  output?: Pick<RunTestsOptions, "write" | "writeError" | "side">,
 ) => Promise<ServerSuiteOutcome>;
 
 export interface RunOptions {
   readonly cwd: string;
+  /** The part to run; absent runs all of them. */
+  readonly side?: CheckSide | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly git?: GitRunner | undefined;
   readonly run?: CommandRunner | undefined;
@@ -1062,7 +1162,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     console.log(line);
   });
   if (folderGone(options.cwd, (problem) => log(`check: ${problem}`))) {
-    const plan: CheckPlan = { counts: emptyCounts(), parts: [], shared: false, sharedFiles: [], changedFiles: [], all: false, commands: [], skipped: [] };
+    const plan: CheckPlan = { counts: emptyCounts(), parts: [], shared: false, sharedFiles: [], changedFiles: [], all: false, commands: [], skipped: [], left: [] };
     return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
   const runId = randomUUID();
@@ -1094,7 +1194,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     let testsOnly = false;
     try {
       if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
-        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv);
+        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv, { side: options.side });
         serverTests = suite.tests;
         code = suite.exitCode;
         testsOnly = suite.testsOnly === true && suite.folderGone !== true;
@@ -1168,7 +1268,14 @@ async function main(): Promise<void> {
   } catch {
     cwd = "";
   }
-  const result = await runCheck({ cwd, env: process.env });
+  const given = process.argv[2];
+  if (given !== undefined && !(CHECK_SIDES as readonly string[]).includes(given)) {
+    console.error(`check: unknown part "${given}"; the parts are ${CHECK_SIDES.join(" and ")}`);
+    process.exitCode = 2;
+    return;
+  }
+  const side = CHECK_SIDES.find((part) => part === given);
+  const result = await runCheck({ cwd, env: process.env, side });
   process.exitCode = result.exitCode;
 }
 

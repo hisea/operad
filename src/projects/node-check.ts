@@ -35,7 +35,7 @@ export interface NodeCheckTarget {
   readonly repository: string;
   readonly commit: string;
   readonly kind: "task" | "merge";
-  /** The queue an exec link names; absent means the project's checks queue. */
+  /** The queue a check entry or an exec link names; absent means the project's checks queue. */
   readonly queue?: string | undefined;
   readonly signal: AbortSignal;
   readonly wait?: CheckWaitHooks | undefined;

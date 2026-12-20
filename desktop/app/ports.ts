@@ -9,6 +9,7 @@ import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
 import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { Choice } from "../src/logic/host";
+import type { FontChoice, Scale } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
@@ -16,13 +17,17 @@ import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import {
   askedOf,
   choiceOf,
+  fontChoiceOf,
   languageChoiceOf,
+  scaleOf,
   settingsFileIn,
   settingsFolderOf,
   sidebarClosedOf,
   withAsked,
   withChoice,
+  withFontChoice,
   withLanguageChoice,
+  withScale,
   withSidebarClosed,
   withThemeChoice,
 } from "../src/logic/settings";
@@ -167,4 +172,24 @@ export async function readLanguageChoice(): Promise<LanguageChoice> {
 /** Persists the language choice in `desktop.json`, keeping every other key. */
 export async function writeLanguageChoice(choice: LanguageChoice): Promise<void> {
   await updateSettings((current) => withLanguageChoice(current, choice));
+}
+
+/** The fonts chosen in `desktop.json`; a part with none follows the theme. */
+export async function readFontChoice(): Promise<FontChoice> {
+  return fontChoiceOf(await readSettings());
+}
+
+/** Persists the fonts chosen in `desktop.json`, keeping every other key. */
+export async function writeFontChoice(choice: FontChoice): Promise<void> {
+  await updateSettings((current) => withFontChoice(current, choice));
+}
+
+/** The interface scale chosen in `desktop.json`, 100 when it holds none. */
+export async function readScale(): Promise<Scale> {
+  return scaleOf(await readSettings());
+}
+
+/** Persists the interface scale in `desktop.json`, keeping every other key. */
+export async function writeScale(scale: Scale): Promise<void> {
+  await updateSettings((current) => withScale(current, scale));
 }

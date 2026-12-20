@@ -47,10 +47,13 @@ test("a press marks the filter at once and draws the list once; going back shows
   await app.press("id:filter:done");
   expect(app.shows("id:task:d000")).toBe(true);
   expect((await counts()).list).toBe(2);
+  const rows = (await counts()).rows;
   await app.press("id:ctl:release");
   await app.press("id:ctl:count");
-  // The quiet reads that came back with what was shown draw nothing more.
-  expect((await counts()).list).toBe(2);
+  // The quiet reads that came back with what was shown draw nothing more, and make no row again.
+  const after = await counts();
+  expect(after.list).toBe(2);
+  expect(after.rows).toBe(rows);
 });
 
 test("a filter that was never read shows its loading state, not the rows of another filter", async () => {
@@ -118,4 +121,84 @@ test("a read that changes a task inside a row draws neither the list nor the oth
   const now = await counts();
   expect(now.list).toBe(0);
   expect(now.rows).toBeLessThan(3);
+});
+
+const drawn = (app: { texts(): string[] }): number[] => app.texts().filter((line) => /^d\d{3}$/.test(line)).map((line) => Number(line.slice(1)));
+
+test("a press on a filter scrolls the page to its top and draws its first rows; a read of the filter in view does not scroll", async () => {
+  const { app } = await opened();
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:d000");
+  await app.scroll("id:tasks-scroll", 3000);
+  await app.waitUntil(() => !app.shows("id:task:d000"));
+  const at = Math.min(...drawn(app));
+  await app.press("id:ctl:emit");
+  expect(Math.min(...drawn(app))).toBe(at);
+  await app.press("id:filter:closed");
+  await app.waitFor("id:task:c000");
+  expect(app.layout("id:task:c000")?.clipped).toBe(false);
+  expect(app.layout("id:task:c000")?.y).toBeLessThan(300);
+  // The way back to a filter starts at its top too.
+  await app.press("id:filter:done");
+  expect(app.layout("id:task:d000")?.clipped).toBe(false);
+});
+
+test("a group's heading says the whole count, not the rows that are drawn", async () => {
+  const { app } = await opened();
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:d000");
+  expect(drawn(app).length).toBeLessThan(40);
+  expect(app.shows("id:group:done >> text:443")).toBe(true);
+  await app.press("id:filter:closed");
+  await app.waitFor("id:task:c000");
+  expect(app.shows("id:group:closed >> text:89")).toBe(true);
+});
+
+test("the way back to a list whose raised row is far down shows that row raised, where it was", async () => {
+  const { app } = await opened();
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:d000");
+  await app.scroll("id:tasks-scroll", 3000);
+  await app.waitUntil(() => !app.shows("id:task:d000"));
+  const chosen = `d${String(Math.min(...drawn(app)) + 3).padStart(3, "0")}`;
+  const y = app.layout(`id:task:${chosen}`)?.y;
+  await app.press(`id:open:${chosen}`);
+  expect(app.texts().find((line) => line.startsWith("went "))).toBe(`went chat-${chosen}`);
+  await app.press("id:ctl:leave");
+  expect(app.shows("id:group:done")).toBe(false);
+  await app.press("id:ctl:return");
+  await app.waitFor(`id:task:${chosen}`);
+  expect(app.accessibility(`id:open:${chosen}`)?.selected).toBe(true);
+  expect(Math.abs((app.layout(`id:task:${chosen}`)?.y ?? -1000) - (y ?? 0))).toBeLessThan(80);
+  expect(app.accessibility("id:filter:done")?.selected).toBe(true);
+});
+
+test("the focus stays on its row while the rows around it are not drawn, and Tab goes on to rows that are", async () => {
+  const { app } = await opened();
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:d000");
+  // Return on the row in focus opens its chat: the chat the page went to says which row had the focus.
+  const focusedChat = async (): Promise<string> => {
+    const was = app.texts().find((line) => line.startsWith("went ")) ?? "";
+    await app.keyboard.press("enter");
+    const now = app.texts().find((line) => line.startsWith("went ")) ?? "";
+    return now === was ? "" : (now.split(" ").at(-1)?.replace("chat-", "") ?? "");
+  };
+  // The three filters are the first stops of Tab, the first row the fourth.
+  for (let step = 0; step < 4; step += 1) await app.keyboard.press("tab");
+  expect(await focusedChat()).toBe("d000");
+  await app.scroll("id:tasks-scroll", 3000);
+  await app.waitUntil(() => !app.shows("id:task:d010"));
+  // nsh keeps the row in focus (and a few after it) drawn when the page is scrolled away, so d000 is still there;
+  // Tab goes on to the next rows one by one, and each of them is a row that is drawn.
+  expect(app.shows("id:open:d000")).toBe(true);
+  let after = "d000";
+  for (let step = 0; step < 6; step += 1) {
+    await app.keyboard.press("tab");
+    after = await focusedChat();
+    expect(after).toMatch(/^d\d{3}$/);
+    expect(app.shows(`id:open:${after}`)).toBe(true);
+  }
+  expect(after).toBe("d006");
+  expect(app.shows(`id:open:${after}`)).toBe(true);
 });

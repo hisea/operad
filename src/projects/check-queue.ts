@@ -1,8 +1,9 @@
 /**
- * The project's checks queue (ADR 0002 D8): every run of the project's check
- * commands takes one place while its command runs. Runs wait in order of
+ * The project's checks queue (ADR 0002 D8): every run of a check command that
+ * names no queue of its own takes one place while its command runs (an entry
+ * that names a queue takes a place in that queue). Runs wait in order of
  * arrival, with a merge's check before a task's check. Absent a checks queue,
- * check runs take no place and are not bounded.
+ * the runs of commands that name none take no place and are not bounded.
  */
 
 import { fullQueueReason } from "../tasks/rules.ts";
@@ -22,7 +23,7 @@ export interface CheckQueue {
 
 /**
  * The queue a run of commands takes its place in: the project's checks queue,
- * or the one an exec link names. Undefined when the settings have no such queue.
+ * or the one a check entry or an exec link names. Undefined when the settings have no such queue.
  */
 export function checkQueueOf(
   settings: ProjectSettings,
@@ -51,7 +52,7 @@ export function checksWorkerNode(
   return checks?.workerNode === undefined ? undefined : { ...checks, name: checks.workerNode };
 }
 
-/** One key for each line of a project: its checks queue, and every other queue exec links name. */
+/** One key for each line of a project: its checks queue, and every other queue a check entry or an exec link names. */
 function lineKey(projectPath: string, line: string | undefined): string {
   const project = canonicalPath(projectPath);
   return line === undefined ? project : `${project}\u0000${line}`;

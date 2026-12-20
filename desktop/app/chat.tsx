@@ -65,6 +65,7 @@ import {
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -95,12 +96,13 @@ const nextFrame: Schedule = (run) => {
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
   return (
-    <View testID="code-block" class="rounded-(--radius-12) bg-fill px-4 py-3.5">
+    <View testID="code-block" class="rounded-(--radius-12) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*14)]">
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{
-          codeBlock: "font-mono text-[13px] leading-[21px] text-ink",
+          codeBlock: "font-mono text-(length:--fs-code-13) leading-[21px] text-ink",
         }}
+        styles={{ codeBlock: codeStyle() }}
       />
     </View>
   );
@@ -138,7 +140,7 @@ export async function selectedTexts(): Promise<readonly string[]> {
 function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
   const rootClass =
     props.quiet === true
-      ? "text-[13px] leading-[19px] text-mid"
+      ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   return (
     <TextView
@@ -155,8 +157,9 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
         root: rootClass,
         paragraph: rootClass,
         heading: "font-(family-name:--font-read) font-semibold text-ink",
-        code: "font-mono text-[13px]",
+        code: "font-mono text-(length:--fs-code-13)",
       }}
+      styles={props.quiet === true ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), heading: headingStyle(), code: codeStyle() }}
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
@@ -178,20 +181,20 @@ function BriefFold(props: {
 }) {
   const key = `brief:${props.id}`;
   return (
-    <View class="gap-2">
+    <View class="gap-[calc(var(--u)*8)]">
       <BaseButton
         testID={key}
         expanded={props.open(key)}
         onPress={() => props.toggle(key)}
-        class="-mx-2.5 h-(--size-control) flex-row items-center gap-2 rounded-(--radius-8) px-2.5 hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+        class="mx-[calc(var(--u)*-10)] h-(--size-control) flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-8) px-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name={props.open(key) ? "down" : "right"} color={token("weak")} size={14} />
-        <Text class="text-[13px] font-medium text-mid">{WORDS.brief}</Text>
-        {props.file === undefined || props.file === "" ? null : <Text class="font-mono text-xs text-weak">{props.file}</Text>}
+        <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.brief}</Text>
+        {props.file === undefined || props.file === "" ? null : <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{props.file}</Text>}
       </BaseButton>
       {() =>
         props.open(key) ? (
-          <View testID={`brief-body:${props.id}`} class="pl-5">
+          <View testID={`brief-body:${props.id}`} class="pl-[calc(var(--u)*20)]">
             <Markdown text={props.added} quiet />
           </View>
         ) : null
@@ -204,16 +207,16 @@ function BriefFold(props: {
 function AgentWho(props: { readonly id?: string; readonly name: string; readonly time?: number }) {
   const letter = agentMark(props.name);
   return (
-    <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="-mb-[3px] flex-row items-center gap-2">
+    <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-3)] flex-row items-center gap-[calc(var(--u)*8)]">
       <View
         {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })}
         class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
       >
         <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
       </View>
-      <Text class="text-[13px] leading-[18px] font-semibold text-ink">{props.name}</Text>
+      <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{props.name}</Text>
       {props.time === undefined ? null : (
-        <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
+        <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
       )}
     </View>
   );
@@ -226,9 +229,9 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
       {() => {
         const call = props.call();
         return (
-          <View testID={props.testID} class="flex-row items-baseline gap-2.5 py-[3px]">
-            <Text class="w-[92px] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
-            <Text class={`min-w-0 flex-1 font-mono text-xs leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
+          <View testID={props.testID} class="flex-row items-baseline gap-[calc(var(--u)*10)] py-[calc(var(--u)*3)]">
+            <Text class="w-[calc(var(--u)*92)] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
+            <Text style={codeStyle()} class={`min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
             {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
           </View>
         );
@@ -236,7 +239,7 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
       {() => {
         const call = props.call();
         return call.failed && call.error !== "" ? (
-          <Text testID={`${props.testID}:why`} class="-mt-0.5 mb-1 ml-[102px] font-mono text-xs leading-[17px] text-err">
+          <Text style={codeStyle()} testID={`${props.testID}:why`} class="mt-[calc(var(--u)*-2)] mb-[calc(var(--u)*4)] ml-[calc(var(--u)*102)] font-mono text-(length:--fs-code-12) leading-[17px] text-err">
             {call.error}
           </Text>
         ) : null;
@@ -267,10 +270,10 @@ function CallsRow(props: {
         testID={groupKey}
         expanded={isOpen()}
         onPress={() => props.toggle(groupKey)}
-        class="w-full flex-row items-baseline gap-2.5 rounded-(--radius-6) py-[3px] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+        class="w-full flex-row items-baseline gap-[calc(var(--u)*10)] rounded-(--radius-6) py-[calc(var(--u)*3)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
-        {() => <Text class="w-[92px] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
-        {() => <Text class="min-w-0 flex-1 text-left font-mono text-xs leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
+        {() => <Text class="w-[calc(var(--u)*92)] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
+        {() => <Text style={codeStyle()} class="min-w-0 flex-1 text-left font-mono text-(length:--fs-code-12) leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
         {() => <Text class="shrink-0 text-xs leading-[18px] tabular-nums text-weak">{`×${props.line().count}`}</Text>}
       </BaseButton>
       {() =>
@@ -301,11 +304,11 @@ function ThinkingRow(props: {
       testID={thoughtKey}
       expanded={isOpen()}
       onPress={() => props.toggle(thoughtKey)}
-      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[5px] pb-[6px] focus-visible:ring-2 focus-visible:ring-now"
+      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[calc(var(--u)*5)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
-        <Text class={`text-left font-(family-name:--font-read) text-[13px] leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
+        <Text style={readStyle()} class={`text-left font-(family-name:--font-read) text-(length:--fs-read-13) leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
       )}
     </BaseButton>
   );
@@ -349,18 +352,18 @@ function RefusedBlock(props: {
 }) {
   const key = untracked(props.refusal).key;
   return (
-    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-2.5 rounded-(--radius-16) border border-edge px-3.5 py-2.5">
-      <View class="mt-1.5 size-1.5 shrink-0 rounded-full bg-err" />
+    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-[calc(var(--u)*10)] rounded-(--radius-16) border border-edge px-[calc(var(--u)*14)] py-[calc(var(--u)*10)]">
+      <View class="mt-[calc(var(--u)*6)] size-1.5 shrink-0 rounded-full bg-err" />
       {() => {
         const refusal = props.refusal();
         return (
           <View class="min-w-0 flex-1">
-            <View class="flex-row items-baseline gap-2.5">
+            <View class="flex-row items-baseline gap-[calc(var(--u)*10)]">
               <Text class="shrink-0 text-xs leading-[18px] font-semibold text-err">{WORDS.refused}</Text>
               <Text class="shrink-0 text-xs leading-[18px] text-weak">{refusal.name}</Text>
-              <Text class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
+              <Text style={codeStyle()} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] text-ink line-clamp-1">{refusal.summary}</Text>
             </View>
-            <Text class="mt-0.5 text-[13px] leading-[19px] text-ink">{refusal.reason}</Text>
+            <Text class="mt-[calc(var(--u)*2)] text-(length:--fs-ui-13) leading-[19px] text-ink">{refusal.reason}</Text>
           </View>
         );
       }}
@@ -384,7 +387,7 @@ function RunBlock(props: {
   });
   const latest = computed(() => props.run().latest);
   return (
-    <View class="w-full gap-2">
+    <View class="w-full gap-[calc(var(--u)*8)]">
       <BaseButton
         testID={runKey}
         expanded={isOpen()}
@@ -394,22 +397,22 @@ function RunBlock(props: {
           props.toggle(runKey);
           if (wasOpen) props.onFold?.();
         }}
-        class="-ml-2 h-7 flex-row items-center gap-1.5 rounded-(--radius-6) bg-sheet pr-2.5 pl-1.5 hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+        class="ml-[calc(var(--u)*-8)] h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-6) bg-sheet pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Icon name={isOpen() ? "down" : "right"} color={token("weak")} size={14} />}
-        {() => <Text class="text-[13px] leading-[18px] tabular-nums text-mid">{words().count}</Text>}
+        {() => <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-mid">{words().count}</Text>}
         {() =>
           words().problems.map((problem) => (
-            <View class="flex-row items-center gap-1.5">
-              <Text class="text-[13px] leading-[18px] text-weak">·</Text>
-              <Text class="text-[13px] leading-[18px] tabular-nums text-err">{problem}</Text>
+            <View class="flex-row items-center gap-[calc(var(--u)*6)]">
+              <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">·</Text>
+              <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-err">{problem}</Text>
             </View>
           ))
         }
         {() => {
           const text = latest();
           return text === undefined ? null : (
-            <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-mid line-clamp-1">
+            <Text testID={`${runKey}:latest`} class="min-w-0 flex-1 text-left text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">
               {text}
             </Text>
           );
@@ -420,7 +423,7 @@ function RunBlock(props: {
       </Each>
       {() =>
         isOpen() ? (
-          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-1 pr-2 pl-[13px]">
+          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-[calc(var(--u)*4)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*13)]">
             <Each of={props.run().lines} key={(line) => `${line.kind}:${line.key}`}>
               {(line) => <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />}
             </Each>
@@ -448,7 +451,7 @@ function Pieces(props: {
   readonly onFold?: () => void;
 }) {
   return (
-    <View class="w-full gap-2.5">
+    <View class="w-full gap-[calc(var(--u)*10)]">
       <Each of={props.pieces()} key={pieceKey}>
         {(piece) => {
           const first = untracked(piece);
@@ -483,7 +486,7 @@ function Pieces(props: {
 function ReplyLine(props: { readonly message: Message }) {
   const stats = replyStats(props.message);
   return (
-    <View testID={`reply-line:${props.message.id}`} class="-mt-1 -ml-[7px] flex-row items-center gap-0.5">
+    <View testID={`reply-line:${props.message.id}`} class="mt-[calc(var(--u)*-4)] ml-[calc(var(--u)*-7)] flex-row items-center gap-[calc(var(--u)*2)]">
       <IconButton
         icon="copy"
         label={WORDS.copy}
@@ -578,9 +581,9 @@ function MessageRow(props: {
 
   if (kind === "person") {
     return (
-      <View class="w-full gap-3">
+      <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
-        <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-1.5 rounded-(--radius-16) bg-fill px-4 py-2.5">
+        <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-[calc(var(--u)*6)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*10)]">
           <Markdown text={split.text} />
           {message.attachments.map((attachment) => (
             <Text class="text-xs text-weak">{attachment.name}</Text>
@@ -595,15 +598,15 @@ function MessageRow(props: {
     const fold = foldLongText(split.text);
     const foldKey = `fold:${message.id}`;
     return (
-      <View class="w-full gap-3">
+      <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
-        <View testID={`message:${message.id}`} class="w-full gap-[7px]">
-          <View class="flex-row items-center gap-2">
-            {label === "" ? null : <Text class="text-[13px] leading-[18px] font-semibold text-ink">{label}</Text>}
-            <Text class="text-[13px] leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
+        <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*7)]">
+          <View class="flex-row items-center gap-[calc(var(--u)*8)]">
+            {label === "" ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{label}</Text>}
+            <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
-          <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-2 rounded-(--radius-16) bg-fill pt-3 pr-2 pb-2 pl-4">
-            <View class="min-w-0 flex-1 gap-1.5">
+          <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill pt-[calc(var(--u)*12)] pr-[calc(var(--u)*8)] pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
+            <View class="min-w-0 flex-1 gap-[calc(var(--u)*6)]">
               {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} />}
               {message.attachments.map((attachment) => (
                 <Text class="text-xs text-weak">{attachment.name}</Text>
@@ -630,7 +633,7 @@ function MessageRow(props: {
   const label = senderLabel(message, labelView(props.view), props.ownerName) ?? WORDS.agent;
   const pieces = messagePieces(message);
   return (
-    <View testID={`message:${message.id}`} class="w-full gap-2.5">
+    <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*10)]">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
       <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
       {message.attachments.map((attachment) => (
@@ -687,14 +690,14 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
             role="status"
             accessible
             accessibilityLabel={line.announce}
-            class="h-5 flex-row items-center gap-2 text-[13px] leading-5 text-weak"
+            class="h-5 flex-row items-center gap-[calc(var(--u)*8)] text-(length:--fs-ui-13) leading-5 text-weak"
           >
             <View testID="working-dot" style={{ opacity: pulse }} class="mx-px size-1.5 shrink-0 rounded-[3px] bg-step" />
             <Text testID="working-word" class="shrink-0 text-mid">
               {line.word}
             </Text>
             {line.object === undefined ? null : (
-              <Text testID="working-object" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
+              <Text testID="working-object" style={codeStyle()} class="min-w-0 shrink font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
                 {line.object}
               </Text>
             )}
@@ -731,13 +734,13 @@ function ChatFoot(props: {
   let inputRef: InputRef | undefined;
   const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
   return (
-    <View class="shrink-0 px-8 pb-5 pt-2">
-      <View class={`w-full self-center gap-1.5 ${props.columnClass}`}>
+    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*20)] pt-[calc(var(--u)*8)]">
+      <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
           style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-3.5 pr-2.5 pb-2.5 pl-[18px] focus-within:ring-2 focus-within:ring-now"
+          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*14)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*18)] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -752,11 +755,11 @@ function ChatFoot(props: {
             onChange={({ value }) => props.onChange(value)}
             onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
             onSubmit={props.onSend}
-            class="w-full text-[15px] leading-5 text-ink placeholder:text-weak"
+            class="w-full text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
-          <View class="mt-3 flex-row items-center gap-1">
+          <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
             {shortModel(props.model) === "" ? null : (
-              <Text testID="model-name" class="mr-1.5 text-[13px] text-weak">
+              <Text testID="model-name" class="mr-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
                 {shortModel(props.model)}
               </Text>
             )}
@@ -1119,7 +1122,7 @@ export function ChatPage(props: ChatPageProps) {
         const { ended } = current;
         const line = WORDS.questionEnded(ended.reason === "answered", ended.answer);
         return (
-          <View testID={`ended:${ended.id}`} class={`w-full self-center gap-1 py-1 ${columnClass}`}>
+          <View testID={`ended:${ended.id}`} class={`w-full self-center gap-[calc(var(--u)*4)] py-[calc(var(--u)*4)] ${columnClass}`}>
             <Text class="text-sm leading-[21px] text-mid">{ended.text}</Text>
             <Text class="text-base leading-6 font-semibold text-ink">{line}</Text>
           </View>
@@ -1135,7 +1138,7 @@ export function ChatPage(props: ChatPageProps) {
       return current.kind === "output" ? current.pieces : first.pieces;
     };
     return (
-      <View testID="output" class={`w-full self-center gap-2.5 ${columnClass}`}>
+      <View testID="output" class={`w-full self-center gap-[calc(var(--u)*10)] ${columnClass}`}>
         {() => <AgentWho name={rowContext()?.agent ?? WORDS.agent} />}
         <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} />
       </View>
@@ -1143,9 +1146,9 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   const header = (
-    <View testID="chat-header" class={`w-full self-center gap-4 ${columnClass}`}>
-      <View class="gap-[11px]">
-        <View class="min-w-0 flex-row items-center gap-2">
+    <View testID="chat-header" class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
+      <View class="gap-[calc(var(--u)*11)]">
+        <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*8)]">
           <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
             {() => <Title text={titleNow()} />}
           </View>
@@ -1167,23 +1170,23 @@ export function ChatPage(props: ChatPageProps) {
               {() => {
                 builds.notice += 1;
                 const note = controls.noticeContent();
-                return note === null ? null : <View class="mt-[26px]">{note}</View>;
+                return note === null ? null : <View class="mt-[calc(var(--u)*26)]">{note}</View>;
               }}
               {() => {
                 const line = status();
                 return line === undefined ? null : (
-                  <View class="mt-[26px]">
+                  <View class="mt-[calc(var(--u)*26)]">
                     <Notice text={line} testID="status-notice" />
                   </View>
                 );
               }}
               {loadedDetail.state === "failed" ? (
-                <View class="mt-[26px]">
+                <View class="mt-[calc(var(--u)*26)]">
                   <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
                 </View>
               ) : null}
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
-                <View class="mt-[26px]">
+                <View class="mt-[calc(var(--u)*26)]">
                   <TaskMetadata
                     {...(shownCheck === undefined ? {} : { check: shownCheck })}
                     {...(took === undefined ? {} : { checkTook: took })}
@@ -1222,13 +1225,13 @@ export function ChatPage(props: ChatPageProps) {
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
-              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                <Text testID="toolbar-title" class="min-w-0 flex-1 text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
+              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
+                <Text testID="toolbar-title" class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
                 {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />}
                 {task === undefined ? null : (
-                  <Text testID="toolbar-state" class="shrink-0 text-[13px] leading-[18px] text-weak">
+                  <Text testID="toolbar-state" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}
                   </Text>
                 )}
@@ -1247,14 +1250,14 @@ export function ChatPage(props: ChatPageProps) {
           const line = failure();
           if (line !== undefined) {
             return (
-              <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+              <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
                 <LoadFailed testID="chat-error" retryTestID="retry-chat" text={line} onRetry={loadChat} />
               </View>
             );
           }
           if (!loaded()) {
             return (
-              <View class={`w-full self-center px-8 pt-5 ${columnClass}`}>
+              <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
                 <Muted text="…" />
               </View>
             );
@@ -1268,7 +1271,7 @@ export function ChatPage(props: ChatPageProps) {
               }}
               testID="messages"
               class="flex-1 min-h-0"
-              contentClass="gap-6 px-8 pt-[18px] pb-3"
+              contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]"
               inverted
               onScroll={({ offset }) => scrollOffset.set(offset.y)}
               each={rows()}
@@ -1303,8 +1306,8 @@ export function ChatPage(props: ChatPageProps) {
         builds.foot += 1;
         if (now.kind === "question") {
           return (
-            <View testID="question-dock" class="shrink-0 px-8 pt-2 pb-5">
-              <View class={`w-full self-center gap-2 ${columnClass}`}>
+            <View testID="question-dock" class="shrink-0 px-[calc(var(--u)*32)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*20)]">
+              <View class={`w-full self-center gap-[calc(var(--u)*8)] ${columnClass}`}>
                 {now.questions.map((question) => (
                   <QuestionCard
                     chat={chat}

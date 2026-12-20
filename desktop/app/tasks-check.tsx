@@ -32,6 +32,8 @@ const log: string[] = [];
 const counted = signal("rows 0 list 0");
 const calls = signal("calls");
 const went = signal<readonly string[]>([]);
+/** Whether the page is open: `ctl:leave` goes away from it, as a task opened does, and `ctl:return` comes back. */
+const present = signal(true);
 let holding = false;
 const held: (() => void)[] = [];
 
@@ -86,13 +88,16 @@ mount(() => (
             builds.list = 0;
             builds.waits = 0;
             log.length = 0;
+            went.set([]);
           })}
+          {control("ctl:leave", "leave", () => present.set(false))}
+          {control("ctl:return", "return", () => present.set(true))}
         </View>
         <Text testID="counted">{() => counted()}</Text>
         <Text testID="calls">{() => calls()}</Text>
         <Text testID="went">{() => `went ${went().join(" ")}`}</Text>
         <View class="flex-1 min-h-0">
-          <TasksPage client={client} go={(route: Route) => went.update((all) => [...all, route.page === "chat" ? route.chat : route.page])} />
+          {() => (present() ? <TasksPage client={client} go={(route: Route) => went.update((all) => [...all, route.page === "chat" ? route.chat : route.page])} /> : null)}
         </View>
       </View>
     )}
