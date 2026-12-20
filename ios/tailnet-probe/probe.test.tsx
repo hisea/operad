@@ -8,7 +8,7 @@ test("the tailnet node starts in the simulator, reports its state, and stops cle
   const app = await open("./App.tsx", { network: "live" });
 
   // Initially stopped.
-  await app.waitUntil(() => app.texts().includes("stopped"), { timeout: 10000 });
+  await app.waitUntil(() => app.texts().includes("Stopped"), { timeout: 10000 });
 
   // Start the node via the UI button.
   await app.press("id:tailnet-toggle");
@@ -18,21 +18,21 @@ test("the tailnet node starts in the simulator, reports its state, and stops cle
   await app.waitUntil(
     () => {
       const texts = app.texts();
-      const needsLogin = texts.includes("needs login") && texts.some((line) => line.startsWith("https://"));
-      const running = texts.some((line) => line === "running" || line.startsWith("running · "));
+      const needsLogin = texts.includes("Needs login") && texts.some((line) => line.startsWith("https://"));
+      const running = texts.some((line) => line === "Running" || line.startsWith("Running · "));
       return needsLogin || running;
     },
     { timeout: 60000 },
   );
 
   const texts = app.texts();
-  const state = texts.find((line) => line === "needs login" || line === "running" || line.startsWith("running · "));
+  const state = texts.find((line) => line === "Needs login" || line === "Running" || line.startsWith("Running · "));
   const hasLoginUrl = texts.some((line) => line.startsWith("https://"));
   console.log("tailnet-probe simulator:", JSON.stringify({ state, hasLoginUrl }));
 
   // Stop the node via the UI button and verify it returns to stopped.
   await app.press("id:tailnet-toggle");
-  await app.waitUntil(() => app.texts().includes("stopped"), { timeout: 15000 });
+  await app.waitUntil(() => app.texts().includes("Stopped"), { timeout: 15000 });
 });
 
 test("real iOS keychain (get/set/delete/not-found/errors) and nsh-tailnet lifecycle (403 guard/dropSession/logOut) work in simulator", async () => {

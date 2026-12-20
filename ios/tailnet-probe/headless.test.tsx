@@ -178,9 +178,9 @@ test("starts node, shows login URL, pairs over tailnet, reads /v1/inbox and stre
   const app = await openProbe(w);
 
   // 1. Start the tailnet node: shows needs login and the login URL without opening a browser automatically.
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   await app.press("id:tailnet-toggle");
-  await app.waitFor("text:needs login");
+  await app.waitFor("text:Needs login");
   await app.waitFor(`text:${LOGIN_URL}`);
   expect(app.openedUrls()).toEqual([]);
   expect(app.storage()["tailnet.enabled"]).toBe("1");
@@ -195,7 +195,7 @@ test("starts node, shows login URL, pairs over tailnet, reads /v1/inbox and stre
   w.tailnet = "example.ts.net";
   if (app.clock === null) throw new Error("expected test clock");
   await app.clock.runFor(500);
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
 
   // 3. Pair with a tailnet address and token, and read /v1/inbox over the loopback proxy.
   await app.type("id:address", TARGET);
@@ -220,24 +220,24 @@ test("turns the tailnet switch off, logs out, ignores saved disabled, and shows 
   const w = makeWorld({ startRunning: true });
   const app = await openProbe(w, { startRunning: true, storage: { "tailnet.enabled": "0" } });
 
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.startCalls).toBe(0);
   await app.press("id:tailnet-toggle");
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   expect(app.storage()["tailnet.enabled"]).toBe("1");
 
   // Turning the switch off stops the node and persists the disabled choice.
   const stopsBeforeOff = w.stopCalls;
   await app.press("id:tailnet-toggle");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.stopCalls).toBe(stopsBeforeOff + 1);
   expect(app.storage()["tailnet.enabled"]).toBe("0");
 
   // Turn back on, then log out: calls logOut, stops the node, and clears enabled.
   await app.press("id:tailnet-toggle");
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   await app.press("id:tailnet-logout");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.logOutCalls).toBe(1);
   expect(app.storage()["tailnet.enabled"]).toBe("0");
 
@@ -260,7 +260,7 @@ test("loads saved enabled and pairing on start, shows pair errors, and cleans up
   });
 
   // Saved enabled starts the node automatically and saved pairing loads /v1/inbox.
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   await app.waitFor(`text:Connected · ${TARGET}`);
   await app.waitFor("text:Check cellular tailnet");
   expect(w.startCalls).toBe(1);
@@ -281,7 +281,7 @@ test("loads saved enabled and pairing on start, shows pair errors, and cleans up
   // Re-pairing with a bad token displays the server's error on id:pair-error and keeps the typed token.
   await app.press("id:tailnet-toggle");
   await app.press("id:tailnet-toggle");
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   await app.type("id:address", TARGET);
   await app.type("id:token", "wrong");
   await app.press("id:pair");
@@ -405,11 +405,11 @@ test("inbox shows error, reloads to empty, renders task/question/login items, an
   expect(app.shows("text:Confirm deploy")).toBe(true);
   const stopsBeforeBg = w.stopCalls;
   await app.setLifecycle("background");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.stopCalls).toBe(stopsBeforeBg + 1);
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
 
   // Tapping the working question opens the chat stream and shows Reconnecting when the SSE stream ends.
   w.eventsResponse = (_chatId, request) => {
@@ -436,7 +436,7 @@ test("lifecycle observer: background -> inactive -> active restarts node, active
     },
   });
 
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   await app.waitFor("text:Check cellular tailnet");
   expect(w.startCalls).toBe(1);
   const stopsAfterStart = w.stopCalls;
@@ -452,16 +452,16 @@ test("lifecycle observer: background -> inactive -> active restarts node, active
   // stops on background, stays stopped on inactive, starts again on active.
   await app.setLifecycle("inactive");
   await app.setLifecycle("background");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.stopCalls).toBe(stopsAfterStart + 1);
   expect(w.startCalls).toBe(1);
 
   await app.setLifecycle("inactive");
   expect(w.startCalls).toBe(1);
-  expect(app.texts()).toContain("stopped");
+  expect(app.texts()).toContain("Stopped");
 
   await app.setLifecycle("active");
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   expect(w.startCalls).toBe(2);
 
   // With an open chat stream, background keeps the node running and return drops the stale session.
@@ -479,12 +479,12 @@ test("lifecycle observer: background -> inactive -> active restarts node, active
 
   // After unpair (node stopped, enabled still true), active -> inactive -> active must NOT call enteredForeground / restart.
   await app.press("id:unpair");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(w.stopCalls).toBe(stopsBeforeStreamBg + 1);
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
   expect(w.startCalls).toBe(2);
-  expect(app.texts()).toContain("stopped");
+  expect(app.texts()).toContain("Stopped");
 });
 
 test("network observer: first observation and same kind do nothing; every change of kind drops session once", async () => {
@@ -494,7 +494,7 @@ test("network observer: first observation and same kind do nothing; every change
     storage: { "tailnet.enabled": "1" },
   });
 
-  await app.waitFor("text:running · example.ts.net");
+  await app.waitFor("text:Running · example.ts.net");
   expect(w.dropSessionCalls).toBe(0);
 
   // Repeating the initial unknown kind does nothing.
