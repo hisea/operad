@@ -37,6 +37,7 @@ export const COLOR_TOKENS = [
   "ok",
   "lift",
   "well",
+  "menu",
   "scrim",
   "addbg",
   "delbg",
@@ -73,10 +74,13 @@ export const SIZE_TOKENS = [
 export const RADIUS_TOKENS = ["2", "6", "8", "10", "12", "14", "16", "20", "pill"] as const;
 export const SPACE_TOKENS = ["2", "4", "6", "8", "10", "14", "16", "26", "32"] as const;
 export const OPACITY_TOKENS = ["disabled"] as const;
-/** The two surfaces of the raised look: a raised thing and the well it sits in. */
-export const SURFACE_TOKENS = ["lift", "well"] as const;
-/** The shadows of the raised look: a raised surface's, the primary button's highlight, the larger soft shadow of the message field and the question card, and the pop shadow of menus, popovers and dialogs. */
-export const SHADOW_TOKENS = ["lift", "pri", "soft", "pop"] as const;
+/** The surfaces of the raised look: a raised thing, the well it sits in and the ground of menus, popovers and dialogs. */
+export const SURFACE_TOKENS = ["lift", "well", "menu"] as const;
+/** The shadows of the raised look: a control's, the primary button's highlight, the shadow of the message field and the question card, the pop shadow of menus, popovers and dialogs, and the card's (cards and raised blocks that hold other things). */
+export const SHADOW_TOKENS = ["lift", "pri", "soft", "pop", "card"] as const;
+
+/** Tokens a theme file may leave out: `menu` is then its `lift` surface and `card` its `lift` shadow (older theme files have neither). */
+export const OPTIONAL_TOKENS: readonly string[] = ["color.menu", "surface.menu", "shadow.card"];
 
 /** Tokens an earlier version of the app had, which a person's theme file may still name: they are ignored, not refused. */
 export const RETIRED_TOKENS: readonly string[] = ["size.text-column"];
@@ -283,6 +287,7 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
   const values = new Map<string, unknown>([...(base?.values ?? []), ...file.values]);
   const out: Record<string, Record<string, unknown>> = {};
   for (const path of allPaths()) {
+    if (!values.has(path) && OPTIONAL_TOKENS.includes(path)) continue;
     if (!values.has(path)) return refuse(THEME_REFUSAL_WORDS.missing(path));
     const resolved = resolveValue(path, values);
     if (!resolved.ok) return resolved;
@@ -293,7 +298,11 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
   if (out.color !== undefined && out.surface !== undefined) {
     if (file.values.has("color.lift")) out.surface.lift = out.color.lift;
     if (file.values.has("color.well")) out.surface.well = out.color.well;
+    if (file.values.has("color.menu")) out.surface.menu = out.color.menu ?? "";
+    out.color.menu ??= out.color.lift ?? "";
+    out.surface.menu ??= out.surface.lift ?? "";
   }
+  if (out.shadow !== undefined) out.shadow.card ??= out.shadow.lift ?? "";
   const baseId = file.extends ?? (isBuiltIn(file.id) ? file.id : undefined);
   const theme = {
     id: file.id,
@@ -401,6 +410,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...(["ink", "mid", "weak"] as const).map((text) => ({ text, on: "hov" as const, min: TEXT })),
   ...(["ink", "mid", "now"] as const).map((text) => ({ text, on: "tint" as const, min: TEXT })),
   ...(["ink", "mid", "weak", "err", "ok"] as const).map((text) => ({ text, on: "lift" as const, min: TEXT })),
+  ...(["ink", "mid", "weak", "err", "ok"] as const).map((text) => ({ text, on: "menu" as const, min: TEXT })),
   ...(["ink", "mid", "weak"] as const).map((text) => ({ text, on: "well" as const, min: TEXT })),
   { text: "ink", on: "errbg", min: TEXT },
   { text: "ink", on: "addbg", min: TEXT },

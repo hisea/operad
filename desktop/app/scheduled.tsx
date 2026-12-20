@@ -26,6 +26,7 @@ import {
 import { shortModel } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { shadow } from "./raised";
 import { load, MoreMenu, BackButton, type Loaded, type Route } from "./pages";
 import { TaskId } from "./taskid";
 import { Button as UiButton, Group, Icon, LoadFailed, Notice, Sheet, StateMark, Title, Toolbar, Weak } from "./ui";
@@ -146,7 +147,7 @@ function ScheduledRow(props: {
   const recent = recentLine(task.runs, props.now(), {}, task.failedCount);
   const runs = task.runs;
   return (
-    <View testID={`scheduled:${task.id}`} class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${expanded() ? "bg-lift" : "hover:bg-ink/3"}`}>
+    <View testID={`scheduled:${task.id}`} style={expanded() ? { boxShadow: shadow("card") } : undefined} class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${expanded() ? "bg-lift" : "hover:bg-ink/3"}`}>
       <View class="min-h-[58px] flex-row items-center gap-[calc(var(--u)*16)]">
         <BaseButton
           testID={`open:${task.id}`}

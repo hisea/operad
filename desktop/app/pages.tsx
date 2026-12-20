@@ -452,7 +452,7 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       offset={4}
-      popupClass="w-[176px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
+      popupClass="w-[176px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton
@@ -796,7 +796,7 @@ export function TaskMetadata(props: {
   if (!hasChecks && !hasReview && !hasAfter) return null;
   return (
     <View testID="task-metadata" class="gap-[calc(var(--u)*12)]">
-      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+      <View testID="task-card" style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         {hasChecks ? (
           <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.checks}</Text>
@@ -1669,7 +1669,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
-                  <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.empty}</Text>
+                  <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.inboxEmpty}</Text>
                   {() => {
                     const current = statusBanner();
                     return current === undefined ? null : (

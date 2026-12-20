@@ -74,6 +74,6 @@ describe("the panel's surfaces", () => {
 
   test("the card's shadow is the theme's pop shadow", () => {
     for (const id of IDS) expect(themeOf(id).shadow.pop.length).toBeGreaterThan(0);
-    expect(themeOf("light").shadow.pop).toBe("0 0 0 1px rgba(20,20,30,.07),0 12px 32px rgba(20,20,30,.14)");
+    expect(themeOf("light").shadow.pop).toBe("0 0 0 1px rgba(20,20,30,.08),0 8px 24px rgba(20,20,30,.10)");
   });
 });

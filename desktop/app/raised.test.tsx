@@ -28,16 +28,16 @@ for (const scheme of ["light", "dark"] as const) {
     const other = scheme === "light" ? "dark" : "light";
     const check = (now: "light" | "dark"): void => {
       const lifted = app.viewStyle("id:by-token");
-      expect(lifted?.backgroundColor).toBe(now === "light" ? "#ffffffff" : "#34343cff");
-      expect(lifted?.boxShadow?.length).toBe(3);
-      expect(lifted?.boxShadow?.some((layer) => layer.inset)).toBe(now === "dark");
+      expect(lifted?.backgroundColor).toBe(now === "light" ? "#ffffffff" : "#212126ff");
+      expect(lifted?.boxShadow?.length).toBe(now === "light" ? 2 : 1);
+      expect(lifted?.boxShadow?.some((layer) => layer.inset)).toBe(false);
       expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.inset).toBe(true);
       expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.color).toBe(now === "light" ? "#ffffff29" : "#ffffff80");
       expect(app.viewStyle("id:by-class")?.backgroundColor).toBe(now === "light" ? "#f4f4f6ff" : "#111114ff");
     };
     check(scheme);
     await app.setColorScheme(other);
-    await app.waitUntil(() => app.viewStyle("id:by-token")?.backgroundColor === (other === "light" ? "#ffffffff" : "#34343cff"));
+    await app.waitUntil(() => app.viewStyle("id:by-token")?.backgroundColor === (other === "light" ? "#ffffffff" : "#212126ff"));
     check(other);
   });
 }

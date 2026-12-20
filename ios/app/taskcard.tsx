@@ -38,7 +38,7 @@ export function TaskCard(props: {
   if (!hasChecks && review === undefined && !hasAfter) return null;
   return (
     <View testID="task-metadata" class="gap-3">
-      <View testID="task-card" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-20) bg-lift px-4 py-[2px]">
+      <View testID="task-card" style={{ boxShadow: shadow("card") }} class="rounded-(--radius-20) bg-lift px-4 py-[2px]">
         {check === undefined ? null : (
           <View testID="meta-checks" class={`${ROW} items-center`}>
             <Text class={LABEL}>{WORDS.checks}</Text>

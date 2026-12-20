@@ -32,6 +32,7 @@ import {
 import { svgColor } from "../src/logic/icons";
 import { WORDS } from "../src/logic/words";
 import { BackButton } from "./pages";
+import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { Button, Icon, LoadFailed, Sheet, Toolbar } from "./ui";
@@ -68,7 +69,7 @@ function Heading(props: { readonly text: string }) {
 
 function Card(props: { readonly children?: JSX.Element; readonly testID?: string; readonly class?: string }) {
   return (
-    <View testID={props.testID} style={{ boxShadow: shadow("lift") }} class={`${CARD} ${props.class ?? ""}`}>
+    <View testID={props.testID} style={{ boxShadow: shadow("card") }} class={`${CARD} ${props.class ?? ""}`}>
       {props.children}
     </View>
   );
@@ -154,10 +155,10 @@ function Choice(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
-      popupStyle={{ boxShadow: shadow("lift") }}
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupStyle={{ boxShadow: shadow("pop") }}
       listClass={LIST_MAX}
-      itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
+      itemClass={CHOICE_ITEM_CLASS}
       trigger={<Pill testID={props.testID} value={shown()} />}
     />
   );
@@ -381,7 +382,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
   return (
     <View testID="section:skills">
       <Heading text={WORDS.skills} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*14)] pb-[calc(var(--u)*2)]">
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*14)] pb-[calc(var(--u)*2)]">
         <View testID="field:find-skill" class="mb-[calc(var(--u)*10)] h-[calc(var(--u)*32)] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now">
           <Image src={searchSource(token("weak"))} class="size-[15px] shrink-0" />
           <Input

@@ -206,7 +206,7 @@ describe("convertVsCodeTheme", () => {
     const written = JSON.parse(converted.ok ? converted.value.text : "{}");
     expect(written.$description).toBe(VSCODE_MARK);
     expect(written.$extensions["io.operad.desktop"]).toEqual({ name: "Small Light", extends: "paper" });
-    expect(Object.keys(written.color).length).toBe(33);
+    expect(Object.keys(written.color).length).toBe(34);
     expect(written.color.$type).toBe("color");
   });
 

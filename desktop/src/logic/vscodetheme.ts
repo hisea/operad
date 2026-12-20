@@ -121,6 +121,7 @@ const SOURCES: Readonly<Partial<Record<ColorToken, readonly string[]>>> = {
   warn: ["editorWarning.foreground", "list.warningForeground"],
   ok: ["gitDecoration.addedResourceForeground", "terminal.ansiGreen"],
   lift: ["editorWidget.background", "menu.background", "dropdown.background"],
+  menu: ["menu.background", "editorWidget.background", "dropdown.background"],
   addbg: ["diffEditor.insertedTextBackground", "diffEditor.insertedLineBackground"],
   delbg: ["diffEditor.removedTextBackground", "diffEditor.removedLineBackground"],
   "syn-n": ["editor.foreground"],
@@ -130,7 +131,7 @@ const SOURCES: Readonly<Partial<Record<ColorToken, readonly string[]>>> = {
 const SCOPES: Readonly<Partial<Record<ColorToken, string>>> = { "syn-k": "keyword", "syn-s": "string", "syn-c": "comment" };
 
 /** The tokens that are grounds for text: a colour the file gives one is never moved, and a derived one is not either. */
-const GROUNDS: ReadonlySet<ColorToken> = new Set<ColorToken>(["ground", "sheet", "fill", "hov", "tint", "lift", "well", "errbg", "addbg", "delbg", "pri"]);
+const GROUNDS: ReadonlySet<ColorToken> = new Set<ColorToken>(["ground", "sheet", "fill", "hov", "tint", "lift", "well", "menu", "errbg", "addbg", "delbg", "pri"]);
 
 const WHITE: Rgba = { r: 1, g: 1, b: 1, a: 1 };
 const BLACK: Rgba = { r: 0, g: 0, b: 0, a: 1 };

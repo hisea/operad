@@ -118,7 +118,7 @@ words (no new word):
   use `taskListRows`, as Tasks and a project's Tasks do.
 - **The menu of the three dots** is a popover (`presentation="popover"`): 4 below the button, its right edge on the
   button's, 4 from the edges of the safe area at most. The popup itself carries the look (`popupClass`, `popupStyle`), so its
-  shadow is not cut: the raised ground `lift` on purpose (the lead's decision: on a phone the menu lies on `sheet`, and in the dark themes `sheet` on `sheet` cannot be seen; the desktop's menus keep `sheet`), radius 16 and the `pop` shadow,
+  shadow is not cut: the `menu` ground (owner, 2026-12-20: this replaces the lead's earlier choice of `lift`; the desktop's menus take it too), radius 16 and the `pop` shadow,
   rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone. The names under
   the theme swatches are centred, also when one breaks into two lines.
 
@@ -140,3 +140,11 @@ from canvas version 1797778296-1e90; approved by the owner.
 Built (261220-2hgf): the tabs are `StepTabs` in `ios/app/steps.tsx`; what is chosen and shown is `desktop/src/logic/phonesteps.ts`.
 The result of a review with findings is the number of them (the desktop's own word; "N findings" is not in ADR 0002 D2). A
 tab's text is 15; the fade is the native one of `fadingEdgeLength` (28), shown only at an edge that hides tabs.
+
+## The kinds of raised things and their shadows, 2026-12-20
+
+The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`) for all four themes (owner,
+2026-12-20). The phone takes the desktop's themes, so the values are the desktop's (`desktop/design/README.md`). On the
+phone: a card (the task's card of facts) has `card`; the message field and the question card have `soft`; a control (the
+chosen filter, a button) has `lift`; the menu of the three dots lies on `menu` with `pop`. The boards still show the old
+shadows and grounds until they are redrawn.

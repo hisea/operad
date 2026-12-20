@@ -98,7 +98,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
     <View copyText={id}>
       <ContextMenu
         presentation="popover"
-        popupClass="w-[calc(var(--u)*176)] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
+        popupClass="w-[calc(var(--u)*176)] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
         popupStyle={{ boxShadow: shadow("pop") }}
         trigger={chip}
       >

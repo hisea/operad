@@ -52,7 +52,7 @@ export function QuestionCard(props: {
   };
   const submit = (): void => void send({ choices: picked(), text: text() });
   return (
-    <View testID={`question-card:${id}`} style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-20) bg-lift px-2 pt-4 pb-2">
+    <View testID={`question-card:${id}`} style={{ boxShadow: shadow("soft") }} class="rounded-(--radius-20) bg-lift px-2 pt-4 pb-2">
       <Text testID={`question-text:${id}`} style={readStyle()} class="mx-[10px] mb-2 font-(family-name:--font-read) text-base leading-[22px] font-semibold text-ink">
         {() => props.question().text}
       </Text>
@@ -150,7 +150,7 @@ export function MessageField(props: {
     <View
       testID="message-field"
       onPress={() => inputRef?.focus()}
-      style={{ boxShadow: shadow("lift") }}
+      style={{ boxShadow: shadow("soft") }}
       class="h-[52px] flex-row items-center rounded-full bg-lift py-1 pr-1 pl-4 focus-within:ring-2 focus-within:ring-now"
     >
       <Input

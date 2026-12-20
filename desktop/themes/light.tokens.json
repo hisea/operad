@@ -90,11 +90,15 @@
     },
     "lift": {
       "$value": "#FFFFFF",
-      "$description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
+      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
     },
     "well": {
       "$value": "#F4F4F6",
       "$description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
+    },
+    "menu": {
+      "$value": "#FFFFFF",
+      "$description": "The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text."
     },
     "scrim": {
       "$value": "#0A0A0E47",
@@ -411,30 +415,38 @@
     "$type": "color",
     "lift": {
       "$value": "#FFFFFF",
-      "$description": "A raised surface: a secondary button, the selected row or pill, a card of facts, the message field, the question card. Always with lift-shadow. Hosts ink, mid, weak, err and ok text."
+      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
     },
     "well": {
       "$value": "#F4F4F6",
       "$description": "A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text."
+    },
+    "menu": {
+      "$value": "#FFFFFF",
+      "$description": "The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text."
     }
   },
   "shadow": {
     "$type": "shadow",
     "lift": {
-      "$value": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)",
-      "$description": "The one soft shadow, with a hairline ring: on every lift surface and nowhere else. In the dark themes it is mostly a light top edge."
+      "$value": "0 0 0 1px rgba(20,20,30,.13),0 1px 2px rgba(20,20,30,.04)",
+      "$description": "The shadow of a control: a button, a choice, an icon button, the chosen part of a segmented control and the selected row. In the dark themes it is a hairline ring and nothing else."
     },
     "pri": {
       "$value": "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
       "$description": "The highlight and shadow of the primary button and the send button."
     },
     "soft": {
-      "$value": "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04),0 6px 20px rgba(20,20,30,.05)",
-      "$description": "The larger soft shadow of the message field and the question card, and nowhere else: the lift shadow and a 6px 20px layer, as the boards draw them."
+      "$value": "0 0 0 1px rgba(20,20,30,.10),0 1px 3px rgba(20,20,30,.05)",
+      "$description": "The shadow of the message field and the question card, and nowhere else."
     },
     "pop": {
-      "$value": "0 0 0 1px rgba(20,20,30,.07),0 12px 32px rgba(20,20,30,.14)",
+      "$value": "0 0 0 1px rgba(20,20,30,.08),0 8px 24px rgba(20,20,30,.10)",
       "$description": "Menus, popovers and dialogs only."
+    },
+    "card": {
+      "$value": "0 0 0 1px rgba(20,20,30,.10),0 1px 2px rgba(20,20,30,.05)",
+      "$description": "The shadow of a card and of a raised block that holds other things."
     }
   },
   "opacity": {
