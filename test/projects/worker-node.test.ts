@@ -566,6 +566,57 @@ describe("a check on a worker node", () => {
     }
   });
 
+  test("a command given twice with two queues runs once on the node and once here", async () => {
+    const { root, repo, home } = await makeRepo({
+      checksQueue: "local",
+      queues: {
+        default: { agents: ["fake"], places: 10 },
+        local: { places: 1 },
+        checks: { places: 1, workerNode: "linux" },
+      },
+    });
+    const marker = join(root, "local-runs");
+    const command = `echo run >> '${marker}'`;
+    writeFileSync(
+      projectSettingsPath(repo),
+      JSON.stringify({
+        remote: null,
+        checksQueue: "local",
+        queues: {
+          default: { agents: ["fake"], places: 10 },
+          local: { places: 1 },
+          checks: { places: 1, workerNode: "linux" },
+        },
+        checks: [{ run: command, queue: "checks" }, command],
+      }),
+    );
+    writeNode(home, linuxNode());
+    const fake = new FakeNodes();
+    const { store, projects } = openRepo(root, repo, home, fake);
+    try {
+      projects.openTask({
+        id: "a",
+        owner: OWNER,
+        opener: OPENER,
+        message: "do a",
+        rules: { queue: "default", checks: [command, command], doneBy: "checks" },
+      });
+      projects.tasks.start("a");
+      const ensured = projects.ensureWorktree("a");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      writeFileSync(join(ensured.path, "a.txt"), "a\n");
+      git(ensured.path, ["add", "a.txt"]);
+      git(ensured.path, ["commit", "-qm", "a"]);
+      projects.tasks.finishWork("a");
+      const task = await projects.runChecks("a");
+      expect(task.lastFailure).toBeUndefined();
+      expect(fake.runs.map((run) => run.line)).toEqual([command]);
+      expect(readFileSync(marker, "utf8")).toBe("run\n");
+    } finally {
+      store.close();
+    }
+  });
+
   test("a changed home setting applies to the next run", async () => {
     const { root, repo, home } = await makeRepo({
       checksQueue: "checks",

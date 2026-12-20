@@ -111,18 +111,26 @@ export function until(
   store: Store,
   get: () => Task | undefined,
   wanted: (task: Task) => boolean,
+  signal?: AbortSignal,
 ): Promise<Task> {
   return new Promise((resolve) => {
     let stop: (() => void) | undefined;
     let done = false;
+    const finish = (): void => {
+      done = true;
+      stop?.();
+      signal?.removeEventListener("abort", finish);
+    };
     const look = (): void => {
       const task = get();
       if (done || task === undefined || !wanted(task)) return;
-      done = true;
-      stop?.();
+      finish();
       resolve(task);
     };
     stop = store.watch(() => queueMicrotask(look));
+    // An aborted wait never resolves: it only lets go of its store listener.
+    if (signal?.aborted === true) finish();
+    else signal?.addEventListener("abort", finish, { once: true });
     look();
     if (done) stop();
   });

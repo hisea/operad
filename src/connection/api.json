@@ -221,6 +221,19 @@
         }
       }
     },
+    "/v1/events": {
+      "get": {
+        "operationId": "changeEvents",
+        "summary": "The live stream of changes in what the lists show, as server-sent events. Each event's data is one ChangeEvent: it says what changed and carries no content, so a client reads the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a reconnect; without it the stream starts at the present.",
+        "parameters": [
+          { "name": "Last-Event-ID", "in": "header", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ChangeEvent" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/inbox": {
       "get": {
         "operationId": "readInbox",
@@ -1024,6 +1037,48 @@
           { "$ref": "#/components/schemas/TaskEvent" },
           { "$ref": "#/components/schemas/ItemEvent" },
           { "$ref": "#/components/schemas/OutputEvent" }
+        ],
+        "discriminator": { "propertyName": "type" }
+      },
+      "TaskChange": {
+        "type": "object",
+        "description": "A task's list row changed (opened, state, step, reason, title or queue): read the lists that show it.",
+        "properties": {
+          "type": { "type": "string", "enum": ["task"] },
+          "task": { "type": "string" },
+          "owner": { "$ref": "#/components/schemas/Owner" }
+        },
+        "required": ["type", "task", "owner"],
+        "additionalProperties": false
+      },
+      "QuestionChange": {
+        "type": "object",
+        "description": "A question of this chat was opened or ended: read the inbox.",
+        "properties": { "type": { "type": "string", "enum": ["question"] }, "chat": { "type": "string" } },
+        "required": ["type", "chat"],
+        "additionalProperties": false
+      },
+      "BotChange": {
+        "type": "object",
+        "description": "A bot was made, changed or removed.",
+        "properties": { "type": { "type": "string", "enum": ["bot"] }, "bot": { "type": "string" } },
+        "required": ["type", "bot"],
+        "additionalProperties": false
+      },
+      "LoginChange": {
+        "type": "object",
+        "description": "The tailnet login link appeared or went away: read the inbox.",
+        "properties": { "type": { "type": "string", "enum": ["login"] } },
+        "required": ["type"],
+        "additionalProperties": false
+      },
+      "ChangeEvent": {
+        "description": "One event of the change stream, by type: task, question, bot and login. It names what changed and carries no content.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/TaskChange" },
+          { "$ref": "#/components/schemas/QuestionChange" },
+          { "$ref": "#/components/schemas/BotChange" },
+          { "$ref": "#/components/schemas/LoginChange" }
         ],
         "discriminator": { "propertyName": "type" }
       },

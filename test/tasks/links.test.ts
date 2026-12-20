@@ -21,7 +21,9 @@ import {
   cleanupTempRoots,
   tempRoot,
   waitForFile,
+  groupOf,
   waitForGone,
+  waitForGroupGone,
   waitForPid,
   waitUntil,
 } from "../support.ts";
@@ -669,6 +671,9 @@ describe("a killed server and the links it stored", () => {
     });
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let commandPid: number | undefined;
+    // The line runs in its sentinel's group; the sentinel and its helper end up to
+    // a second after the line, once they see the host is gone.
+    let commandGroup: number | undefined;
     let released = false;
     const releaseCommand = async (): Promise<void> => {
       if (!released) {
@@ -676,6 +681,7 @@ describe("a killed server and the links it stored", () => {
         released = true;
       }
       if (commandPid !== undefined) await waitForGone(commandPid);
+      if (commandGroup !== undefined) await waitForGroupGone(commandGroup);
     };
     try {
       child = Bun.spawn({
@@ -686,6 +692,7 @@ describe("a killed server and the links it stored", () => {
       });
       await waitForFile(started);
       commandPid = await waitForPid(pidFile);
+      commandGroup = groupOf(commandPid);
       child.kill("SIGKILL");
       await child.exited;
       child = undefined;

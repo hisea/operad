@@ -151,7 +151,7 @@ interface FoundTask {
   readonly project?: ServedProject | undefined;
 }
 
-function findTask(options: ResourcesOptions, id: string): FoundTask | undefined {
+export function findTask(options: ResourcesOptions, id: string): FoundTask | undefined {
   for (const project of options.projects) {
     const task = project.projects.tasks.get(id);
     if (task?.owner.type === "project" && task.owner.id === project.id) {
@@ -178,7 +178,7 @@ function byTimeThenKey(leftTime: number, leftKey: string, rightTime: number, rig
   return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
 }
 
-function allTasks(options: ResourcesOptions): FoundTask[] {
+export function allTasks(options: ResourcesOptions): FoundTask[] {
   const found: FoundTask[] = [];
   for (const project of options.projects) {
     for (const task of project.projects.tasks.list({ owner: { type: "project", id: project.id } })) {
@@ -245,7 +245,8 @@ export function taskSummary(tasks: Tasks, task: Task): Json {
   };
 }
 
-function botJson(bot: Bot): Json {
+// What the bot list shows of a bot; the change stream compares it, so a field added here is followed too.
+export function botJson(bot: Bot): Json {
   return {
     id: bot.id,
     name: bot.name,

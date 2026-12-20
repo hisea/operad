@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runDoctor, formatDoctorLine, type DoctorOptions } from "../../src/cli/doctor.ts";
 import { readHomeProjects } from "../../src/cli/home-projects.ts";
@@ -312,7 +312,13 @@ describe("doctor reads the task links without changing the store", () => {
     const found = await lines(root);
     expect(found.get("tasks")).toMatchObject({ ok: true, detail: expect.stringContaining("the next serve moves it") });
     expect(readFileSync(path).equals(before)).toBe(true);
-    expect(readdirSync(root).sort()).toEqual(names);
+    // A read-only connection to a store in WAL mode may leave its two side files
+    // (Linux does and cannot remove them): nothing else appears, and a -wal is empty.
+    const after = readdirSync(root).sort();
+    expect(after.filter((name) => names.includes(name))).toEqual(names);
+    const extra = after.filter((name) => !names.includes(name));
+    expect(extra.filter((name) => !["store.sqlite-shm", "store.sqlite-wal"].includes(name))).toEqual([]);
+    if (extra.includes("store.sqlite-wal")) expect(statSync(join(root, "store.sqlite-wal")).size).toBe(0);
     const again = new Database(path, { readonly: true });
     expect(again.query<{ version: number }, []>("SELECT version FROM schema_version").get()?.version).toBe(2);
     again.close();

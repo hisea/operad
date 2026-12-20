@@ -113,6 +113,11 @@ const CASES: Record<string, Case> = {
       },
     },
   },
+  checkQueue: {
+    before: { checks: [{ run: "bun test", queue: "checks" }, "echo b"] },
+    loosens: { checks: [{ run: "bun test" }, "echo b"] },
+    tightens: { checks: [{ run: "bun test", queue: "checks" }, "echo b", "echo c"] },
+  },
   workerNode: {
     before: {},
     loosens: { queues: { ...QUEUES, checks: { places: 1, workerNode: "box" } } },
@@ -162,6 +167,33 @@ describe("the list of what cannot be loosened", () => {
     const before = settings(CHAINED);
     const after = settings({ ...CHAINED, defaultKind: "code" });
     expect(looseningRefusal(before, after)).toBeDefined();
+  });
+
+  test("the queue of a check is compared in each list on its own, repeated commands kept", () => {
+    const refused = "checks: only the person changes that, by editing .operad/project.json";
+    const merged = (commands: unknown[]) => ({ mergedCheck: { commands, batch: 1 } });
+    // The same command in both lists: dropping the queue in one list is seen.
+    const both = settings({
+      checks: [{ run: "bun test", queue: "checks" }],
+      ...merged(["bun test"]),
+    });
+    expect(
+      looseningRefusal(both, settings({ checks: ["bun test"], ...merged(["bun test"]) })),
+    ).toBe(refused);
+    // A queue moved onto the other list's entry of the same command is seen.
+    expect(
+      looseningRefusal(
+        both,
+        settings({ checks: [{ run: "bun test", queue: "checks" }], ...merged([{ run: "bun test", queue: "checks" }]) }),
+      ),
+    ).toBe(refused);
+    // The same command twice in one list: the second entry's queue is guarded too.
+    const twice = settings({ checks: ["bun test", { run: "bun test", queue: "checks" }] });
+    expect(looseningRefusal(twice, settings({ checks: ["bun test", "bun test"] }))).toBe(refused);
+    expect(
+      looseningRefusal(twice, settings({ checks: [{ run: "bun test", queue: "checks" }, "bun test"] })),
+    ).toBe(refused);
+    expect(looseningRefusal(twice, settings({ checks: ["bun test", { run: "bun test", queue: "checks" }] }))).toBeUndefined();
   });
 
   test("nothing changed is never a loosening", () => {

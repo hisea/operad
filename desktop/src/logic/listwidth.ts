@@ -30,6 +30,21 @@ function parsed(text: string | undefined): SettingsFile {
   return {};
 }
 
+/** The saved width is applied only while the person has not chosen one: a late read of the file never undoes a drag. */
+export class ListWidthLoad {
+  private chosen = false;
+
+  /** The person chose a width. */
+  choose(): void {
+    this.chosen = true;
+  }
+
+  /** The saved width to apply, or undefined when a chosen one already won. */
+  loaded(saved: number): number | undefined {
+    return this.chosen ? undefined : saved;
+  }
+}
+
 /** The widest the list may be in a window `windowWidth` wide with a sidebar `sidebarWidth` wide: 420, or less when the sheet would keep less than its minimum; never under 260. */
 export function listMax(windowWidth: number, sidebarWidth: number): number {
   const room = windowWidth - sidebarWidth - SHEET_FRAME - SHEET_MIN;

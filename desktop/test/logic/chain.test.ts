@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { InboxItem, LinkProgress, TaskDetail, TaskLink } from "../../src/api/operad-api";
+import type { InboxItem, LinkProgress, TaskDetail, TaskLink, TaskSummary } from "../../src/api/operad-api";
 import {
   askedApproval,
   asksSomething,
@@ -23,7 +23,8 @@ import {
 } from "../../src/logic/chain";
 import { checksFailed, stepBars, visibleCheck } from "../../src/logic/steps";
 import { itemChat, taskActions, taskIsAsking, taskNote, taskStateLine, underChain, withoutReviews } from "../../src/logic/tasks";
-import { itemEntry } from "../../src/logic/tray";
+import { readInbox } from "../../src/logic/heldinbox";
+import { itemEntry, panelItem } from "../../src/logic/tray";
 import { question, task } from "../fake";
 
 const MINUTE = 60_000;
@@ -179,6 +180,7 @@ describe("the inbox of chains", () => {
     const inbox = { items: [{ kind: "task", task: link }, { kind: "task", task: chain }] as InboxItem[] };
     expect(withoutReviews(inbox).items).toEqual([{ kind: "task", task: chain }]);
     expect(itemEntry({ kind: "task", task: chain })).toMatchObject({ label: "Icon · failed 3 times", data: { chat: "261219-cek7" } });
+    expect(panelItem({ kind: "task", task: chain }, 0)).toMatchObject({ title: "Icon", line: "failed 3 times", task: chain, chat: "261219-cek7" });
   });
 
   test("shows a question of a link's agent under the chain, and answers it in the link's chat", () => {
@@ -188,10 +190,43 @@ describe("the inbox of chains", () => {
     expect(shown).toMatchObject({ kind: "question", chat: "261219-cek7-2", task: { id: "261219-cek7", title: "Icon" } });
     expect(shown.kind === "question" ? itemChat(shown) : "").toBe("261219-cek7");
     expect(itemEntry(shown)).toMatchObject({ label: "Which database?", data: { chat: "261219-cek7" } });
+    expect(panelItem(shown, 0)).toMatchObject({ title: "Icon", line: "Which database?", task: running, asking: true, chat: "261219-cek7" });
     expect(taskIsAsking(running, { inbox: { items: [asked] } })).toBe(true);
     // With no chain at hand it stays as the server gave it.
     expect(underChain(asked, [])).toBe(asked);
     expect(itemChat({ kind: "question", chat: "chat-x", question: question(), task: task({}) })).toBe("chat-x");
+  });
+});
+
+describe("the inbox as the app reads it", () => {
+  const running = working([step("plan", "passed"), step("code", "running")], { id: "261219-cek7", title: "Icon", chat: "261219-cek7" });
+  const asks = (id: string): InboxItem => ({ kind: "question", chat: id, question: question(), task: task({ id, chat: id, state: "working" }) });
+  const server = (item: InboxItem, tasks: () => Promise<{ tasks: TaskSummary[] }>) => {
+    let lists = 0;
+    const client = {
+      readInbox: () => Promise.resolve({ items: [item] }),
+      listTasks: () => {
+        lists += 1;
+        return tasks();
+      },
+    };
+    return { client, lists: () => lists };
+  };
+
+  test("has a question of a link's agent under its chain", async () => {
+    const { client } = server(asks("261219-cek7-2"), () => Promise.resolve({ tasks: [running] }));
+    expect((await readInbox(client)).items).toMatchObject([{ kind: "question", chat: "261219-cek7-2", task: { id: "261219-cek7", title: "Icon" } }]);
+  });
+
+  test("asks for no task list when no question can be a link's", async () => {
+    const { client, lists } = server(asks("261219-cek7"), () => Promise.resolve({ tasks: [running] }));
+    expect((await readInbox(client)).items).toEqual([asks("261219-cek7")]);
+    expect(lists()).toBe(0);
+  });
+
+  test("keeps the question when the task list cannot be read", async () => {
+    const { client } = server(asks("261219-cek7-2"), () => Promise.reject(new Error("no answer")));
+    expect((await readInbox(client)).items).toEqual([asks("261219-cek7-2")]);
   });
 });
 

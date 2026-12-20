@@ -912,6 +912,7 @@ export async function runWorker(
     }
     if (cancelled) return;
     settled = arm();
+    const usageBefore = tally.lastUsage;
     try {
       await session.prompt(CONTINUE_AFTER_COMPACTION, { expandPromptTemplates: false });
       if (!cancelled) await settled;
@@ -919,6 +920,8 @@ export async function runWorker(
       io.log(`the turn could not go on after the compaction: ${messageOf(error)}`);
       tally.lastStop = "length";
     }
+    // The estimate stands only until the continuation has a message of its own.
+    if (tally.lastUsage !== usageBefore) heldUsed = undefined;
   };
 
   // Every way this run ends writes its Result here: text still held back as a
@@ -1006,6 +1009,7 @@ export async function runWorker(
             sessionId: session.sessionFile ?? null,
             usage: tally.usage,
             cost: tally.cost,
+            finalMessage: tally.lastText ?? null,
             ...(compaction === undefined ? {} : { compaction }),
           },
           EXIT_FAILED,
