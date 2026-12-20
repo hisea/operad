@@ -14,8 +14,6 @@ async function finishedTask(f: Fixture, text: string): Promise<string> {
   session.end("done");
   await round;
   f.alpha.tasks.finishWork(task, { changed: false, result: text });
-  f.alpha.tasks.checkPassed(task);
-  f.alpha.tasks.accept(task, "person");
   return task;
 }
 
@@ -82,8 +80,6 @@ describe("long results", () => {
     const reply = messages.findLast((item) => item.role === "agent");
     expect(reply?.text).toBe("First block.\n\nSecond block.");
     f.alpha.tasks.finishWork(task, { changed: false, result: reply?.text });
-    f.alpha.tasks.checkPassed(task);
-    f.alpha.tasks.accept(task, "person");
     const read = await ok(f, "read_task", { task });
     expect(read.result).toBe("First block.\n\nSecond block.");
     const stream = await listen(f);
@@ -148,9 +144,8 @@ describe("long results", () => {
     expect(await f.chats.messages(task)).toHaveLength(32);
     const stream = await listen(f);
     f.alpha.tasks.finishWork(task, { changed: false });
-    f.alpha.tasks.checkPassed(task);
     const event = await stream.next();
-    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "done", reason: "ended" });
     expect(event?.content).toContain("characters were cut");
     expect(event?.content).not.toContain(LONG);
     const lastLine = event?.content.split("\n").at(-1) ?? "";
@@ -211,9 +206,8 @@ describe("long results", () => {
     const task = await open(f, "one");
     const stream = await listen(f);
     f.alpha.tasks.finishWork(task, { changed: false, result: LONG });
-    f.alpha.tasks.checkPassed(task);
     const event = await stream.next();
-    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "pending", reason: "waiting" });
+    expect(event?.meta).toEqual({ id: task, project: "alpha", state: "done", reason: "ended" });
     expect(event?.content).toContain("characters were cut");
     expect(event?.content).not.toContain(LONG);
     const lastLine = event?.content.split("\n").at(-1) ?? "";

@@ -167,6 +167,23 @@ describe("a started task", () => {
     }
   });
 
+  test("a task done by acceptance that changed nothing is done with its last message and runs no check", async () => {
+    const marker = join(await tempRoot(), "check-ran");
+    const w = await world({ checks: [`touch ${marker} && false`], doneBy: "accept" });
+    try {
+      const task = w.open("one");
+      const session = await w.adapter.session();
+      session.text("nothing needed changing");
+      session.end("done");
+      const ended = await w.reach(task.id, done);
+      expect(ended.result).toBe("nothing needed changing");
+      expect(ended.changed).toBe(false);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      await w.runner.stop();
+    }
+  });
+
   test("in a project with no checks merges once accepted", async () => {
     const w = await world({ doneBy: "checks" });
     const task = w.open("one");
@@ -233,6 +250,7 @@ describe("a started task", () => {
     const second = await w.adapter.session();
     expect(first.stopCalls).toBe(1);
     expect(second.request.prompt).toContain("do it the other way");
+    commitFile(second.request.cwd, "other.txt");
     second.end("done");
     await w.reach(task.id, pending);
     await w.runner.stop();
@@ -241,7 +259,9 @@ describe("a started task", () => {
   test("stops a later round too for a reply the session does not take", async () => {
     const w = await world({ checks: ["test -f feature.txt"] });
     const task = w.open("one");
-    (await w.adapter.session()).end("done");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "other.txt");
+    first.end("done");
     const second = await w.adapter.session();
     w.runner.tasks.reply(task.id, "name it feature.txt");
     const third = await w.adapter.session();
@@ -329,7 +349,9 @@ describe("a started task", () => {
       { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
     );
     const one = w.open("one");
-    (await w.adapter.session()).end("done");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "other.txt");
+    first.end("done");
     // The second round holds the only place, taken by the chat itself.
     const second = await w.adapter.session();
     w.open("two");

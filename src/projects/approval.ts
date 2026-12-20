@@ -12,7 +12,7 @@ import { openPersonLink } from "../tasks/person-link.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { filesExecMade, untrackedFiles } from "./exec-record.ts";
-import { baseRef, git } from "./git.ts";
+import { baseRef, changedAgainstMain, git } from "./git.ts";
 import { taskCommit } from "./review.ts";
 import { resolveRemote } from "./worktree.ts";
 
@@ -42,9 +42,9 @@ export function filesCommitted(
   commit: string,
   since: string | undefined,
 ): readonly string[] {
-  const own = changedNames(projectPath, [`${base}...${commit}`]);
+  const own = changedAgainstMain(projectPath, base, commit);
   if (since === undefined) return own;
-  const branch = new Set([...own, ...changedNames(projectPath, [`${base}...${since}`])]);
+  const branch = new Set([...own, ...changedAgainstMain(projectPath, base, since)]);
   return changedNames(projectPath, [since, commit]).filter((name) => branch.has(name));
 }
 

@@ -20,7 +20,7 @@ import type {
   Tasks,
 } from "../tasks/types.ts";
 import { uncommittedStatus } from "./exec-record.ts";
-import { baseRef, commitOf, git } from "./git.ts";
+import { baseRef, changedAgainstMain, commitOf, git } from "./git.ts";
 import { resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** The commit of a task's branch, the one a merge would take. */
@@ -204,19 +204,7 @@ export function taskChangedFiles(
   const commit = taskCommit(projectPath, taskId);
   if (commit === undefined) return [];
   const base = baseRef(resolveRemote(projectPath, settings));
-  const result = git(projectPath, [
-    "diff",
-    "--name-only",
-    "--no-renames",
-    `${base}...${commit}`,
-  ]);
-  if (!result.ok || result.out.length === 0) return [];
-  return [...new Set(
-    result.out
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0),
-  )].sort();
+  return changedAgainstMain(projectPath, base, commit);
 }
 
 /** The changed files that match the project's acceptByPerson globs. */

@@ -120,3 +120,30 @@ test("the own link's runs after its own failure and after a return are counted a
     store.close();
   }
 });
+
+test("a check the person stopped carries the commit of the nearest work link, whatever its kind", () => {
+  const link = (number: number, kind: string, state: "passed" | "open", commit?: string) => ({
+    id: `t-${number}`, number, kind, state, startedAt: number, ...(commit === undefined ? {} : { commit }),
+  });
+  const task: Task = {
+    id: "t", owner: { type: "project", id: "p" },
+    opener: { type: "chat", id: "c" },
+    rules: { after: [], queue: "q", checks: [], doneBy: "accept", openerAuthorised: false },
+    state: "working", step: "check", messages: [], head: 2, checked: -1, merged: -1,
+    fails: 0, waived: [], accepted: false, prepareRun: 0, createdAt: 0, updatedAt: 0,
+    chain: [
+      { kind: "code", doer: "agent", changes: true, reviews: false },
+      { kind: "check", doer: "exec", changes: false, reviews: false },
+      { kind: "fix", doer: "agent", changes: true, reviews: false },
+      { kind: "recheck", doer: "exec", changes: false, reviews: false },
+    ],
+    links: [
+      link(1, "code", "passed", "c1"),
+      link(2, "check", "passed", "c1"),
+      link(3, "fix", "passed", "c2"),
+      link(4, "recheck", "open"),
+    ],
+  };
+  expect(endOpenLink(task, 9, "stoppedByPerson").links?.[3]?.commit).toBe("c2");
+  expect(endOpenLink(task, 9, "stoppedByRestart").links?.[3]?.commit).toBe("c2");
+});
