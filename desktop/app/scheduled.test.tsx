@@ -194,3 +194,78 @@ test("a run opens its chat, and Back goes to the Tasks", async () => {
   await app.press("id:ctl:count");
   expect(app.texts()).toContain("went chat r000 tasks");
 });
+
+test("Run now is on each row of a repeating task; while the last run works it is disabled and the row says so", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.texts().filter((line) => line === "Run now")).toHaveLength(3);
+  // The latest run of s-packages waits for the person: it has not ended.
+  expect(app.accessibility("id:run-now:s-packages")?.disabled).toBe(true);
+  expect(app.shows("id:run-now-line:s-packages")).toBe(true);
+  expect(app.texts()).toContain("The last run is still working.");
+  // The ones with no run, a paused one too, may run now.
+  expect(app.accessibility("id:run-now:s-early")?.disabled).toBeFalsy();
+  expect(app.accessibility("id:run-now:s-notes")?.disabled).toBeFalsy();
+  expect(app.shows("id:run-now-line:s-early")).toBe(false);
+});
+
+test("pressing Run now opens one run, disables the row with the line, and the new run is under Active at once", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-early");
+  await app.press("id:ctl:zero");
+  await app.press("id:run-now:s-early");
+  await app.waitFor("id:run-now-line:s-early");
+  expect(app.accessibility("id:run-now:s-early")?.disabled).toBe(true);
+  await app.press("id:ctl:count");
+  expect(calls(app)).toContain("run-now s-early");
+  expect(calls(app).match(/run-now/g)).toHaveLength(1);
+  await app.press("id:filter:active");
+  await app.waitFor("id:task:run-of-s-early");
+  // The paused one stays paused when it runs now.
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:run-now:s-notes");
+  await app.press("id:run-now:s-notes");
+  await app.waitFor("id:run-now-line:s-notes");
+  expect(app.shows("id:paused:s-notes")).toBe(true);
+});
+
+test("a refusal of Run now is said on the row", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-early");
+  await app.press("id:ctl:refuse");
+  await app.press("id:run-now:s-early");
+  await app.waitFor("id:refusal-run:s-early");
+  expect(app.texts()).toContain("The last run is still working.");
+});
+
+test("the page of one task: Run now beside Pause, disabled with the line while the last run works, and enabled once it ended", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:month:2026-12");
+  expect(app.texts()).toContain("Run now");
+  expect(app.accessibility("id:run-now:s-packages")?.disabled).toBe(true);
+  expect(app.shows("id:run-now-line")).toBe(true);
+  await app.press("id:ctl:ended");
+  await app.waitUntil(() => !app.shows("id:run-now-line"));
+  expect(app.accessibility("id:run-now:s-packages")?.disabled).toBeFalsy();
+  await app.press("id:ctl:zero");
+  await app.press("id:run-now:s-packages");
+  await app.waitFor("id:run-now-line");
+  expect(app.accessibility("id:run-now:s-packages")?.disabled).toBe(true);
+  await app.press("id:ctl:count");
+  expect(calls(app)).toContain("run-now s-packages");
+});
+
+test("Run now and its line are in the app's language", async () => {
+  const app = await opened();
+  await app.press("id:ctl:zh");
+  await app.press("id:ctl:remount");
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.texts()).toContain("立即运行");
+  expect(app.texts()).toContain("上一次还在运行。");
+  expect(app.texts()).not.toContain("Run now");
+});

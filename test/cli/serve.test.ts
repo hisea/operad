@@ -10,6 +10,7 @@ import {
   type RunningServe,
 } from "../../src/cli/serve.ts";
 import { defaultBrief } from "../../src/index.ts";
+import { loadServerKey } from "../../src/connection/node-keys.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const running: RunningServe[] = [];
@@ -53,6 +54,18 @@ describe("startServe", () => {
     const again = await startServe({ home: root, port: 0, ...quiet });
     await again.stop();
     await again.stop();
+  });
+
+  test("serves the worker node endpoint with the home's own server key, and gives the given version", async () => {
+    const root = await tempRoot();
+    const serve = await startServe({ home: root, port: 0, ...quiet, nodeVersion: { commit: "a".repeat(40), root } });
+    const answer = await fetch(`http://127.0.0.1:${serve.port}/worker-node/identity`);
+    expect(answer.status).toBe(200);
+    const { serverKey } = (await answer.json()) as { serverKey: string };
+    expect(serverKey).toBe(loadServerKey(root).publicKey);
+    // The apps list no node yet; a node's endpoint needs no token, every other address still does.
+    expect((await fetch(`http://127.0.0.1:${serve.port}/v1/worker-nodes`)).status).toBe(401);
+    await serve.stop();
   });
 
   test("two homes run side by side", async () => {

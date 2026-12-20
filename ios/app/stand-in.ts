@@ -26,6 +26,8 @@ export interface StandIn {
   queued: unknown[];
   /** The scheduled tasks as the list answers them; undefined is a server that has no such list (it answers 404). */
   scheduled?: Record<string, unknown>[];
+  /** An answer of its own for a read of the scheduled tasks; undefined leaves the read to the list. */
+  scheduledHook?: () => Answer | undefined;
   /** The runs of each scheduled task, newest first, by task id: a read answers a page of `limit` after the run `after`. */
   scheduledRuns: Record<string, Record<string, unknown>[]>;
   /** The query of each read of the runs, as the URL has it. */
@@ -145,7 +147,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     [`PATCH ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`DELETE ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/tasks/*`]: guard((request) => called(w, request)),
-    [`GET ${server}/v1/scheduled`]: guard(() => (w.scheduled === undefined ? { status: 404, body: { message: "no such call" } } : { body: { scheduled: w.scheduled } })),
+    [`GET ${server}/v1/scheduled`]: guard(() => w.scheduledHook?.() ?? (w.scheduled === undefined ? { status: 404, body: { message: "no such call" } } : { body: { scheduled: w.scheduled } })),
     [`GET ${server}/v1/scheduled/*/runs*`]: guard((request) => {
       const url = new URL(request.url);
       w.runQueries.push(url.search);

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/node.schema.json",
+  "title": "A worker node's settings (node.json in the daemon's folder)",
+  "description": "Written once by `operad node join`; read by `operad node run`. The node's private key is beside it in node-key.pem, of mode 600, and is never in this file.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "server": {
+      "type": "string",
+      "description": "The server's address: its https address on the tailnet, or http://127.0.0.1:<port> for a test."
+    },
+    "node": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
+      "description": "The node's name, as the server knows it and a queue names it."
+    },
+    "serverKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "The server's Ed25519 public key, 32 bytes in base64url, pinned when the node joined."
+    }
+  },
+  "required": ["server", "node", "serverKey"],
+  "additionalProperties": false
+}

@@ -115,7 +115,7 @@ describe("a bot's own task", () => {
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ task: id, bot: "ada", rule: "Every day at 09:00", paused: false });
     expect(((await ok(f, "list_scheduled", {}, bob)).scheduled as unknown[]).length).toBe(0);
-    for (const tool of ["pause_scheduled", "resume_scheduled", "close_task"]) {
+    for (const tool of ["pause_scheduled", "resume_scheduled", "run_scheduled_now", "close_task"]) {
       expect(await refused(f, tool, { task: id }, bob)).toContain("no task");
     }
     expect(await refused(f, "change_schedule", { task: id, start: { days: ["mon"], time: "08:00" } }, bob)).toContain(
@@ -179,7 +179,7 @@ describe("a scheduled task a person opened", () => {
     const bot = botToken(f, "ada");
     expect(((await ok(f, "list_scheduled", {}, bot)).scheduled as unknown[]).length).toBe(0);
     for (const id of [fromChat, "from-page"]) {
-      for (const tool of ["pause_scheduled", "resume_scheduled", "close_task"]) {
+      for (const tool of ["pause_scheduled", "resume_scheduled", "run_scheduled_now", "close_task"]) {
         expect(await refused(f, tool, { task: id }, bot)).toContain("no task");
       }
       expect(await refused(f, "change_schedule", { task: id, start: { days: ["tue"], time: "08:00" } }, bot)).toContain("no task");
@@ -191,6 +191,29 @@ describe("a scheduled task a person opened", () => {
     // The project's own chat still sees and manages them.
     const own = tokenOf(f, chat);
     expect(((await ok(f, "list_scheduled", {}, own)).scheduled as unknown[]).length).toBe(2);
+    await f.stop();
+  });
+
+  test("run now opens a run at once from a bot's chat and a project's chat, keeps the next time, and is refused while the last run works", async () => {
+    const { f } = await timed();
+    const own = await openOwn(f, "ada");
+    const ada = botToken(f, "ada");
+    const before = f.home.get(own)?.repeatAfter;
+    await ok(f, "run_scheduled_now", { task: own }, ada);
+    const runs = f.home.list().filter((task) => task.seriesId === own);
+    expect(runs).toHaveLength(1);
+    expect(f.home.get(own)?.repeatAfter).toBe(before);
+    expect(await refused(f, "run_scheduled_now", { task: own }, ada)).toContain("The last run is still working.");
+    const chat = tokenOf(f, `${PROJECT_CHAT_PREFIX}alpha`);
+    const mine = await openDaily(f, chat);
+    await ok(f, "run_scheduled_now", { task: mine }, chat);
+    expect(f.alpha.tasks.list().filter((task) => task.seriesId === mine)).toHaveLength(1);
+    // A paused one runs now, and stays paused.
+    const later = await openDaily(f, chat);
+    await ok(f, "pause_scheduled", { task: later }, chat);
+    await ok(f, "run_scheduled_now", { task: later }, chat);
+    expect(f.alpha.tasks.get(later)?.paused).toBe(true);
+    expect(f.alpha.tasks.list().filter((task) => task.seriesId === later)).toHaveLength(1);
     await f.stop();
   });
 

@@ -107,6 +107,10 @@ interface World {
   readonly tailnetPuts: string[];
   tailnetLogOuts: number;
   tailnetReads: number;
+  /** The worker nodes that joined the server; undefined is a server from before these routes (404). */
+  workerNodes: { name: string; fingerprint: string; joinedAt: number; online: boolean; ready: boolean; version?: string; lastSeenAt?: number }[] | undefined;
+  /** The names asked to be removed. */
+  readonly removedNodes: string[];
 }
 
 function world(): World {
@@ -153,6 +157,8 @@ function world(): World {
     tailnetPuts: [],
     tailnetLogOuts: 0,
     tailnetReads: 0,
+    workerNodes: undefined,
+    removedNodes: [],
   };
 }
 
@@ -298,6 +304,17 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
       return { body: { usage: w.usage } };
+    }),
+    [`GET ${origin}/v1/worker-nodes`]: guard(() =>
+      w.workerNodes === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { nodes: w.workerNodes } },
+    ),
+    [`POST ${origin}/v1/worker-nodes/*/remove`]: guard((request) => {
+      const name = decodeURIComponent(request.url.split("/").at(-2) ?? "");
+      w.removedNodes.push(name);
+      const found = w.workerNodes?.find((item) => item.name === name);
+      if (found === undefined) return { status: 404, body: { message: `there is no worker node named "${name}"` } };
+      w.workerNodes = (w.workerNodes ?? []).filter((item) => item.name !== name);
+      return { body: { ...found, online: false, ready: false } };
     }),
     [`GET ${origin}/v1/settings/tailnet`]: guard(() => {
       w.tailnetReads += 1;
@@ -4094,6 +4111,23 @@ function rowsWorld(): World {
   return w;
 }
 
+test("a queued task's row in the Inbox says the time it waits for as a time, not as milliseconds", async () => {
+  const w = running();
+  // The expected text comes from the date itself, so no zone is fixed.
+  const at = new Date(2026, 11, 22, 9, 5).getTime();
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const written = `starts at ${date.getDate()} ${months[date.getMonth()]}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const queued = task("t3", "queued", { title: "Waits for its time", reason: `starts at ${at}` });
+  w.inbox = [{ kind: "task", task: queued }];
+  w.tasks = [queued];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t3");
+  expect(app.texts()).toContain(written);
+  expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
+});
+
 test("every row beside the sheet is 88 high whatever it holds, with the steps on one line", async () => {
   const app = await openApp(rowsWorld());
   await app.waitFor("id:row:task:t4");
@@ -7479,6 +7513,42 @@ for (const scale of [100, 125]) {
     expect(app.count(`id:chip:${B} >> id:bar:now`)).toBe(1);
   });
 }
+
+// --- The settings page: the Worker nodes section (261220-h85e) ---------------
+
+test("Worker nodes lists each node online or when it was last seen, and Remove takes it away", async () => {
+  const w = themed(undefined);
+  w.workerNodes = [
+    { name: "linux", fingerprint: "SHA256:a", joinedAt: 1, online: true, ready: true, version: "a".repeat(40), lastSeenAt: Date.now() },
+    { name: "mini", fingerprint: "SHA256:b", joinedAt: 1, online: false, ready: false, lastSeenAt: Date.now() - 5 * 60_000 },
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:settings");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:nodes:item");
+  expect(app.shows("id:section:nodes:item >> text:Worker nodes")).toBe(true);
+  await app.press("id:section:nodes:item");
+  await app.waitFor("id:node:linux");
+  expect(app.shows("id:node:linux >> text:Online")).toBe(true);
+  expect(app.shows("id:node:mini >> text:Last seen 5m ago")).toBe(true);
+  expect(app.accessibility("id:node:mini:remove")?.label).toBe("Remove mini");
+  await app.press("id:node:mini:remove");
+  await app.waitUntil(() => !app.shows("id:node:mini"));
+  expect(w.removedNodes).toEqual(["mini"]);
+  expect(app.shows("id:node:linux")).toBe(true);
+});
+
+test("Worker nodes is not listed when no node joined, nor by a server from before these routes", async () => {
+  const none = themed(undefined);
+  none.workerNodes = [];
+  for (const w of [none, themed(undefined)]) {
+    const app = await openApp(w);
+    await app.waitFor("id:nav:settings");
+    await app.press("id:nav:settings");
+    await app.waitFor("id:section:fonts:item");
+    expect(app.shows("id:section:nodes:item")).toBe(false);
+  }
+});
 
 // --- The settings page: the Tailnet section (261219-32f2) --------------------
 

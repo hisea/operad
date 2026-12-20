@@ -1,0 +1,229 @@
+/**
+ * `operad node` (ADR 0002 D11), on a worker node only:
+ *
+ *   operad node join <server> --code <join code> --fingerprint <SHA256:…> [--dir <folder>]
+ *   operad node run [--dir <folder>]
+ *
+ * `join` is setup, run once by a person: it checks the server's key against
+ * the fingerprint the person read on the server's machine, makes the node's
+ * key pair, registers the public key with the join code, takes the server's
+ * version of operad into the folder's `current`, and installs the daemon as a
+ * user service (systemd on Linux, with lingering so it starts at boot; a
+ * LaunchAgent on a Mac, which starts at login). `run` is the daemon the
+ * service starts.
+ *
+ * `bin/operad.ts` loads this file on its own, without the server's: the node
+ * has no packages installed.
+ */
+
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { join, resolve } from "node:path";
+import { fingerprintOf, isPublicKey, makeKeyPair, NODE_PATHS, serverAddressProblem } from "../connection/node-crypto.ts";
+import { sourceCommit } from "../connection/node-version.ts";
+import {
+  daemonSystemClock,
+  NODE_FILES,
+  NodeRefusal,
+  openConnection,
+  readNodeFolder,
+  RESTART_EXIT_CODE,
+  runDaemon,
+  takeVersion,
+  type DaemonClock,
+  type NodeConfig,
+} from "./node-daemon.ts";
+import { installService, realServiceHost, type ServiceHost, type ServiceSpec } from "./service.ts";
+
+/** The label of the daemon's service. */
+export const NODE_SERVICE_LABEL = "io.operad.next.node";
+
+const USAGE = "usage: operad node join <server> --code <join code> --fingerprint <SHA256:…> [--dir <folder>] | node run [--dir <folder>]";
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+export interface NodeIo {
+  write(text: string): void;
+  error(text: string): void;
+}
+
+export interface NodeMainOptions {
+  readonly io?: NodeIo | undefined;
+  /** The service manager; a test gives one whose commands are found on its own PATH. */
+  readonly host?: ServiceHost | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly clock?: DaemonClock | undefined;
+  /** Ends `run`; production ends it on SIGTERM and SIGINT. */
+  readonly signal?: AbortSignal | undefined;
+}
+
+class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+function value(args: readonly string[], name: string): string | undefined {
+  const at = args.indexOf(name);
+  if (at < 0) return undefined;
+  const given = args[at + 1];
+  if (given === undefined || given.startsWith("--")) throw new UsageError(`${name} needs a value`);
+  return given;
+}
+
+/** The daemon's folder: `--dir`, else `OPERAD_NODE_DIR`, else `~/.operad-node`. */
+export function nodeDirOf(args: readonly string[], env: Env): string {
+  const given = value(args, "--dir") ?? env.OPERAD_NODE_DIR;
+  return resolve(given !== undefined && given.length > 0 ? given : join(homedir(), ".operad-node"));
+}
+
+/** Writes a file that must not exist yet, of mode 600. */
+function writeNew(path: string, text: string): void {
+  const fd = openSync(path, "wx", 0o600);
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+async function refusal(response: Response): Promise<string> {
+  const text = await response.text();
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && "message" in parsed && typeof parsed.message === "string") return parsed.message;
+  } catch {
+    // Not JSON.
+  }
+  return `the server answered ${response.status}`;
+}
+
+/** The service that runs the daemon from the folder's `current`. */
+export function nodeServiceSpec(dir: string, platform: NodeJS.Platform, env: Env): ServiceSpec {
+  return {
+    platform,
+    label: NODE_SERVICE_LABEL,
+    program: [process.execPath, join(dir, NODE_FILES.current, "bin", "operad.ts")],
+    arguments: ["node", "run", "--dir", dir],
+    home: dir,
+    port: 0,
+    path: env.PATH ?? "",
+    serviceDir: env.OPERAD_SERVICE_DIR,
+    logFile: join(dir, "daemon.log"),
+    description: "operad worker node daemon",
+  };
+}
+
+async function join_(args: readonly string[], env: Env, io: NodeIo, options: NodeMainOptions): Promise<number> {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "linux" && platform !== "darwin") throw new UsageError("a worker node runs Linux or macOS");
+  const server = args.find((arg, index) => index > 0 && !arg.startsWith("--") && !["--code", "--fingerprint", "--dir"].includes(args[index - 1] ?? ""));
+  if (server === undefined) throw new UsageError(USAGE);
+  const problem = serverAddressProblem(server);
+  if (problem !== undefined) throw new UsageError(problem);
+  const dir = nodeDirOf(args, env);
+  const configPath = join(dir, NODE_FILES.config);
+  let config: NodeConfig;
+  let privatePem: string;
+  if (existsSync(configPath)) {
+    // Joined before: the service is put in place again, with no new key and no code.
+    ({ config, privatePem } = readNodeFolder(dir));
+    if (config.server.replace(/\/+$/, "") !== server.replace(/\/+$/, "")) {
+      throw new UsageError(`this folder joined ${config.server} already; give another --dir for another server`);
+    }
+    io.write(`this node joined ${config.server} as ${config.node} before; installing its service again\n`);
+  } else {
+    const code = value(args, "--code");
+    const fingerprint = value(args, "--fingerprint");
+    if (code === undefined || fingerprint === undefined) throw new UsageError(USAGE);
+    const base = server.replace(/\/+$/, "");
+    const identity = await fetch(`${base}${NODE_PATHS.identity}`);
+    if (!identity.ok) throw new Error(`the server at ${server}: ${await refusal(identity)}`);
+    const serverKey: unknown = ((await identity.json()) as { serverKey?: unknown } | null)?.serverKey;
+    if (!isPublicKey(serverKey)) throw new Error(`the server at ${server} shows no key`);
+    if (fingerprintOf(serverKey) !== fingerprint) {
+      throw new NodeRefusal(
+        `the server at ${server} shows key ${fingerprintOf(serverKey)}, not ${fingerprint}: it is not the server you read the code on. Nothing was written.`,
+      );
+    }
+    const keys = makeKeyPair();
+    const joined = await fetch(`${base}${NODE_PATHS.join}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, publicKey: keys.publicKey }),
+    });
+    if (!joined.ok) throw new NodeRefusal(`the server refused to join: ${await refusal(joined)}`);
+    const answer = (await joined.json()) as { node?: unknown; serverKey?: unknown } | null;
+    if (typeof answer?.node !== "string" || answer.serverKey !== serverKey) throw new Error("the server's answer to the join is not one this node reads");
+    config = { server: base, node: answer.node, serverKey };
+    privatePem = keys.privatePem;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    writeNew(join(dir, NODE_FILES.key), privatePem);
+    writeNew(configPath, `${JSON.stringify({ $schema: "https://operad.io/schemas/node.schema.json", ...config }, null, 2)}\n`);
+    io.write(`joined ${base} as ${config.node}; server key ${fingerprintOf(serverKey)}\n`);
+  }
+  const connection = await openConnection(config, privatePem, undefined);
+  try {
+    await takeVersion(dir, config, connection);
+  } finally {
+    connection.close();
+  }
+  io.write(`took the server's version ${connection.commit.slice(0, 12)}\n`);
+  const host = options.host ?? realServiceHost(platform, env);
+  if (platform === "linux") {
+    // A user's service stops at logout and does not start at boot unless the user lingers.
+    const user = env.USER ?? userInfo().username;
+    const linger = await host.run(["loginctl", "enable-linger", user]);
+    if (linger.code !== 0) {
+      io.error(`could not let ${user}'s services run without a login (${linger.out.trim()}); run: loginctl enable-linger ${user}\n`);
+    }
+  }
+  await installService(nodeServiceSpec(dir, platform, env), host);
+  io.write(`the service ${NODE_SERVICE_LABEL} runs the daemon${platform === "darwin" ? " (it starts when you log in)" : ""}\n`);
+  return 0;
+}
+
+async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeMainOptions): Promise<number> {
+  const dir = nodeDirOf(args, env);
+  const { config, privatePem } = readNodeFolder(dir);
+  const stop = new AbortController();
+  const signal = options.signal ?? stop.signal;
+  const end = (): void => stop.abort();
+  if (options.signal === undefined) {
+    process.on("SIGTERM", end);
+    process.on("SIGINT", end);
+  }
+  try {
+    const ended = await runDaemon({
+      dir,
+      config,
+      privatePem,
+      commit: sourceCommit(),
+      clock: options.clock ?? daemonSystemClock,
+      log: (line) => io.error(`${new Date().toISOString()} ${line}\n`),
+      signal,
+    });
+    return ended.kind === "update" ? RESTART_EXIT_CODE : 0;
+  } finally {
+    process.off("SIGTERM", end);
+    process.off("SIGINT", end);
+  }
+}
+
+export async function nodeMain(args: readonly string[], env: Env = process.env, options: NodeMainOptions = {}): Promise<number> {
+  const io: NodeIo = options.io ?? {
+    write: (text) => void process.stdout.write(text),
+    error: (text) => void process.stderr.write(text),
+  };
+  try {
+    if (args[0] === "join") return await join_(args, env, io, options);
+    if (args[0] === "run") return await run(args, env, io, options);
+    io.error(`${USAGE}\n`);
+    return 2;
+  } catch (error) {
+    io.error(`operad: ${error instanceof Error ? error.message : String(error)}\n`);
+    return error instanceof UsageError ? 2 : 1;
+  }
+}

@@ -147,6 +147,17 @@ export function whenLine(task: { readonly paused: boolean; readonly next?: numbe
   return task.paused ? WORDS.paused : nextLine(task.next, now, reading);
 }
 
+/** Whether a scheduled task's last run has not ended: the server refuses a run now then. The runs are newest first. */
+export function lastRunWorking(task: Pick<Scheduled, "runs">): boolean {
+  const last = task.runs[0];
+  return last !== undefined && last.state !== "done" && last.state !== "closed";
+}
+
+/** Whether a scheduled task has a Run now: a repeating one a person has confirmed; one that starts once is its own run. */
+export function hasRunNow(task: Pick<Scheduled, "start" | "confirmed">): boolean {
+  return task.start.kind !== "at" && task.confirmed;
+}
+
 /** A run that went wrong: the server says so. A run it does not flag, a closed one too, was ended by hand. */
 export function runFailed(run: { readonly failed?: boolean | undefined }): boolean {
   return run.failed === true;

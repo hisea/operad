@@ -3,8 +3,9 @@
 // time, and one after it for the changes that came meanwhile). An answer is
 // shown only when no newer one was, and only while the server it came from is
 // the server in use (`server`): a read that ends late, across a change of
-// server too, is dropped. A read that fails keeps what is shown.
+// server too, is dropped. A read that fails keeps what is shown, and says why in `failure` until a read answers.
 import { computed, signal } from "nsh";
+import { messageOf } from "../../desktop/src/logic/host";
 import { Answers, CoalescedRead, type Change, type ChangeHub, type ReadClock } from "../../desktop/src/logic/changes";
 
 export class Feed<T> {
@@ -14,6 +15,8 @@ export class Feed<T> {
     const now = this.held();
     return now !== undefined && now.server === this.server() ? now.value : undefined;
   });
+  /** Why the last read of the server in use failed, in the server's words; undefined after a read that answered. */
+  readonly failure = signal<string | undefined>(undefined);
   private readonly answers = new Answers();
   private readonly reader: CoalescedRead;
   private readonly unsubscribe: () => void;
@@ -38,6 +41,7 @@ export class Feed<T> {
 
   /** Reads again soon. */
   reload(): void {
+    this.failure.set(undefined);
     this.reader.request();
   }
 
@@ -55,9 +59,13 @@ export class Feed<T> {
     const ticket = this.answers.ticket();
     try {
       const value = await reading;
-      if (!this.gone && this.server() === server && this.answers.accept(ticket)) this.held.set({ server, value });
-    } catch {
+      if (!this.gone && this.server() === server && this.answers.accept(ticket)) {
+        this.held.set({ server, value });
+        this.failure.set(undefined);
+      }
+    } catch (error) {
       // A read that fails keeps what is shown.
+      if (!this.gone && this.server() === server) this.failure.set(messageOf(error));
     }
   }
 }

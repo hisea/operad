@@ -11,6 +11,8 @@ import { keepSame, touchesTasks } from "../src/logic/changes";
 import { messageOf } from "../src/logic/host";
 import {
   belongsTo,
+  hasRunNow,
+  lastRunWorking,
   recentLine,
   ruleLine,
   runFailed,
@@ -68,6 +70,29 @@ export type ScheduledSource = ReturnType<typeof useScheduledList>;
 /** What the Pause button does for a task: stops it, or lets it go on. */
 function act(client: OperadClient, task: Scheduled): Promise<Scheduled> {
   return task.paused ? client.resumeTask(task.id) : client.pauseTask(task.id);
+}
+
+/** Run now: one press opens a run, and the page reads again; a refusal is said where it was pressed. */
+function useRunNow(client: OperadClient, id: string, done: (task: Scheduled) => void) {
+  const busy = signal(false);
+  const failure = signal<string | undefined>(undefined);
+  const press = async (): Promise<void> => {
+    if (busy()) return;
+    busy.set(true);
+    failure.set(undefined);
+    try {
+      done(await client.runNowTask(id));
+    } catch (error) {
+      failure.set(messageOf(error));
+    } finally {
+      busy.set(false);
+    }
+  };
+  const notice = (): JSX.Element | null => {
+    const line = failure();
+    return line === undefined ? null : <Notice text={line} risk testID={`refusal-run:${id}`} />;
+  };
+  return { busy, press, notice };
 }
 
 /** Ending a task from its More menu: the question that asks once, the refusal if there is one, and the end. */
@@ -146,6 +171,7 @@ function ScheduledRow(props: {
   const fold = (): void => openRows.update((now) => new Map(now).set(task.id, !expanded()));
   const open = (): void => props.go({ page: "scheduled", task: task.id, ...(props.scope.project === undefined ? {} : { project: props.scope.project }), ...(props.scope.bot === undefined ? {} : { bot: props.scope.bot }) });
   const end = useEnd(props.client, task.id, props.changed);
+  const run = useRunNow(props.client, task.id, props.changed);
   const title = task.title ?? task.id;
   const when = whenLine(task, props.now());
   const recent = recentLine(task.runs, props.now(), {}, task.failedCount);
@@ -184,6 +210,7 @@ function ScheduledRow(props: {
             )}
           </View>
         </BaseButton>
+        {hasRunNow(task) ? <UiButton label={WORDS.runNow} testID={`run-now:${task.id}`} kind="gho" sm disabled={lastRunWorking(task) || run.busy()} onPress={() => void run.press()} /> : null}
         <View class="w-[62px] shrink-0 flex-row justify-end gap-[calc(var(--u)*2)]">
           <BaseButton
             testID={`fold:${task.id}`}
@@ -219,6 +246,10 @@ function ScheduledRow(props: {
           </View>
         );
       }}
+      {hasRunNow(task) && lastRunWorking(task) ? (
+        <Text testID={`run-now-line:${task.id}`} class="pb-[calc(var(--u)*8)] pl-[calc(var(--u)*28)] text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text>
+      ) : null}
+      <View class="pb-[calc(var(--u)*4)]">{() => run.notice()}</View>
       <View class="pb-[calc(var(--u)*4)]">{() => end.notice()}</View>
     </View>
   );
@@ -316,6 +347,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
 
   const ended = (): void => props.go(tasks);
   const end = useEnd(props.client, props.id, ended);
+  const run = useRunNow(props.client, props.id, (task) => info.set(task));
   const toggle = async (task: Scheduled): Promise<void> => {
     if (pausing()) return;
     pausing.set(true);
@@ -342,6 +374,8 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
             actions={
               task === undefined ? undefined : (
                 <View class="flex-row items-center gap-[calc(var(--u)*6)]">
+                  {hasRunNow(task) && lastRunWorking(task) ? <Text testID="run-now-line" class="text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text> : null}
+                  {hasRunNow(task) ? <UiButton label={WORDS.runNow} testID={`run-now:${task.id}`} kind="gho" disabled={lastRunWorking(task) || run.busy()} onPress={() => void run.press()} /> : null}
                   <UiButton label={task.paused ? WORDS.resume : WORDS.pause} testID={`toggle:${task.id}`} kind="fill" disabled={pausing()} onPress={() => void toggle(task)} />
                   <MoreMenu taskId={task.id} items={[{ action: "close", label: WORDS.close, onSelect: end.ask }]} />
                 </View>
@@ -390,6 +424,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
                   </View>
                 </View>
                 {end.notice()}
+                {run.notice()}
                 {() => {
                   const line = problem();
                   return line === undefined ? null : <Notice text={line} risk testID="refusal" />;
