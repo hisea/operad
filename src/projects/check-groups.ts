@@ -309,7 +309,8 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
       }
       let prepareLogger: EntryLogger | undefined;
       let checkLogger: EntryLogger | undefined;
-      // One queue: the check keeps the one log as it is.
+      // One queue: its entries run one after another, each under its own heading as
+      // before, so the check keeps the one log as it is and its lines need no number.
       if (many && sharedPrepare !== undefined) {
         const ownPrepare = await createProjectLogger(
           options.logDirectory,

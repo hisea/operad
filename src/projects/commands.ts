@@ -485,11 +485,19 @@ export function taskCheckDefinitions(
   task: Pick<Task, "rules">,
   settings: { readonly checks: readonly CheckCommand[] },
 ): readonly CheckCommand[] {
+  // A command the task names twice takes the settings entries of that command in
+  // order, so each keeps its own queue and rerun; one more than the settings
+  // have, or one the settings do not have, stays as the task wrote it.
+  const entries = new Map<string, CheckCommand[]>();
+  for (const candidate of settings.checks) {
+    const run = typeof candidate === "string" ? candidate : candidate.run;
+    entries.set(run, [...(entries.get(run) ?? []), candidate]);
+  }
+  const taken = new Map<string, number>();
   return task.rules.checks.map((command) => {
-    const found = settings.checks.find(
-      (candidate) => (typeof candidate === "string" ? candidate : candidate.run) === command,
-    );
-    return found ?? command;
+    const seen = taken.get(command) ?? 0;
+    taken.set(command, seen + 1);
+    return entries.get(command)?.[seen] ?? command;
   });
 }
 

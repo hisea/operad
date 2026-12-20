@@ -2202,3 +2202,4 @@ merge.
 | 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |
 | 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |
 | 261219-h52d-M13 | src/tasks/settings-limits.ts | looked only at the first entry of a repeated command in a list, so a later entry's queue was not guarded | the list of what cannot be loosened > the queue of a check is compared in each list on its own, repeated commands kept |
+| 261219-h52d-M14 | src/projects/commands.ts | took the first settings entry for every repeat of a command, so both ran in the first queue | a check on a worker node > a command given twice with two queues runs once on the node and once here |

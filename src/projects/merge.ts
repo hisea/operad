@@ -276,17 +276,25 @@ function mergeCommands(
 ): readonly CheckCommand[] {
   const commands: CheckCommand[] = [];
   const seen = new Set<string>();
-  const add = (command: CheckCommand): void => {
-    const run = typeof command === "string" ? command : command.run;
-    if (seen.has(run)) return;
-    seen.add(run);
-    commands.push(command);
+  // A command a list gives twice is two entries (they may name two queues); the
+  // same entry from another task or list is added once.
+  const addAll = (list: readonly CheckCommand[]): void => {
+    const counted = new Map<string, number>();
+    for (const command of list) {
+      const run = typeof command === "string" ? command : command.run;
+      const occurrence = counted.get(run) ?? 0;
+      counted.set(run, occurrence + 1);
+      const key = `${run}\u0000${occurrence}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      commands.push(command);
+    }
   };
   for (const entry of entries) {
-    for (const command of taskCheckDefinitions(entry.task, settings)) add(command);
-    for (const command of addedChecks(entry.task, context, settings)) add(command);
+    addAll(taskCheckDefinitions(entry.task, settings));
+    addAll(addedChecks(entry.task, context, settings));
   }
-  for (const command of settings.mergedCheck.commands) add(command);
+  addAll(settings.mergedCheck.commands);
   return commands;
 }
 
