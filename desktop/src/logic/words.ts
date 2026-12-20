@@ -262,6 +262,32 @@ const en = {
   scanNoAddress: "the address is missing",
   scanBadAddress: "the address must be http or https with a host",
   scanNoToken: "the token is missing",
+
+  // ADR 0002 D2: the New bot page and a bot's settings (owner, 2026-12-20). "Name", "Cancel", "Remove", "Settings", "Agent" and "Model" are the words above.
+  newBot: "New bot",
+  effort: "Effort",
+  defaultChoice: "Default",
+  access: "Access",
+  accessAsk: "Ask first",
+  accessAskLine: "Reads files and runs read-only commands. Asks before it writes.",
+  accessEdits: "Edit its folder",
+  accessEditsLine: "Reads and writes files in its own folder. Asks before a command.",
+  accessFull: "Full access",
+  accessFullLine: "Does everything that is not forbidden, without asking.",
+  // The line under Access of an agent that carries only full access; `agent` is the agent's own name.
+  onlyFull: (agent: string): string => `${agent} works only with full access.`,
+  folder: "Folder",
+  changeFolder: "Change…",
+  skills: "Skills",
+  findSkill: "Find a skill",
+  addFolder: "Add a folder…",
+  create: "Create",
+  newChatLine: "Changing the agent starts a new chat. The bot keeps its memory.",
+  removeBotLine: "Remove this bot? Its folder stays on this computer.",
+  nameTaken: "A bot with this name exists.",
+  folderTaken: "Another bot uses this folder.",
+  // The refusal of an agent the computer does not have; `agent` is the agent's own name.
+  notInstalled: (agent: string): string => `${agent} is not installed on this computer.`,
 };
 
 /** The words of one language: the same keys in every language. */
@@ -456,6 +482,29 @@ const zhHans: Words = {
   scanNoAddress: "缺少地址",
   scanBadAddress: "地址必须是带主机名的 http 或 https 地址",
   scanNoToken: "缺少 token",
+
+  newBot: "新建 Bot",
+  effort: "思考强度",
+  defaultChoice: "默认",
+  access: "权限",
+  accessAsk: "先问我",
+  accessAskLine: "可以读文件、运行只读的命令；要写入时先问你。",
+  accessEdits: "可改自己的文件夹",
+  accessEditsLine: "可以读写自己文件夹里的文件；运行命令前先问你。",
+  accessFull: "完全放开",
+  accessFullLine: "除了明确禁止的，都直接做，不问。",
+  onlyFull: (agent) => `${agent} 只能用"完全放开"。`,
+  folder: "文件夹",
+  changeFolder: "更换…",
+  skills: "技能",
+  findSkill: "查找技能",
+  addFolder: "添加文件夹…",
+  create: "新建",
+  newChatLine: "更换 Agent 会开始新的对话，Bot 的记忆会保留。",
+  removeBotLine: "移除这个 Bot？它的文件夹会留在这台电脑上。",
+  nameTaken: "已有同名的 Bot。",
+  folderTaken: "这个文件夹已被另一个 Bot 使用。",
+  notInstalled: (agent) => `这台电脑没有安装 ${agent}。`,
 };
 
 /** The words of each language, for a test or a table to read whole. */

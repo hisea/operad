@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { dirname, posix } from "node:path";
 import { writeJsonAtomic } from "../../platform/index.ts";
 export { isReadOnlyCommand } from "./readonly.ts";
+export { OPERAD_TOOL_PREFIX, agentServerName, hasPlacementRules, judgeMcpTool, operadToolName, readMcpName, type McpJudgement, type McpName } from "./mcp.ts";
 export { COMMAND_SUMMARY_CHARS, SUMMARY_CHARS, COMMAND_NOT_SHOWN, REFUSED_IN_LOG, summarizeCall, firstErrorLine, messageSummary, secretValuesOf, type SummaryOptions } from "./summary.ts";
 export { OUTWARD_ALLOW_TARGET, OUTWARD_REJECT_ONCE, OUTWARD_SEND_ONCE, declaredOutward, guardDeclaredOutward, guardOutward, outwardAllowed, outwardCommandWrites, outwardQuestion, personStarted, type OutwardGuardContext, type OutwardQuestionOptions } from "./outward.ts";
 export { ACCESS_GRANTS_FILE, accessGrantsPath, appendTargetGrant, flowDefinitionDigest, readTargetGrants, revokeTargetGrants, targetGrantFor, type FlowDefinitionIdentity, type TargetGrant, type TargetGrantFile, type TargetGrantRead } from "./target-grants.ts";

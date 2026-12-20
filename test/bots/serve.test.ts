@@ -1,9 +1,10 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   botsSettingsPath,
   createClientToken,
+  createSessionToken,
   openBots,
   openRunner,
   openStore,
@@ -86,6 +87,31 @@ describe("bots from the home settings", () => {
       ["person", "hello"],
       ["agent", "Written."],
     ]);
+  });
+});
+
+describe("a bot's credentials", () => {
+  test("those an earlier server left behind end when the server starts", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(join(home, "bot-credentials"), { recursive: true });
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+    const store = openStore({ path: join(home, "store.sqlite") });
+    const left = createSessionToken(store, { session: "bot:old", projects: [], bot: "old" }).token;
+    const lead = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
+    writeFileSync(join(home, "bot-credentials", "old.token"), left);
+    store.close();
+    const serve = await startServe({ home, port: 0, ...quiet });
+    running.push(serve);
+    expect(readdirSync(join(home, "bot-credentials"))).toEqual([]);
+    const answer = (token: string) =>
+      fetch(serve.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+    expect((await answer(left)).status).toBe(401);
+    expect((await answer(lead)).status).toBe(200);
   });
 });
 

@@ -64,6 +64,8 @@ export interface OpenStream {
 export interface ChatStreamInput {
   readonly chat: string;
   readonly lastEventId: string | null;
+  /** The client asked for the events of waiting messages; one that did not never gets them. */
+  readonly waiting?: boolean | undefined;
   /** True while the client's token still works. */
   readonly authorised: () => boolean;
   /** Called with the stream once it is open, and its forget when it ends. */
@@ -294,6 +296,12 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
           stream.send({ type: "question", question: questionJson(event.question) }, fact.seq);
         } else if (event?.type === "question-end") {
           stream.send({ type: "question-end", question: event.questionId, reason: event.reason }, fact.seq);
+        } else if (input.waiting === true && event?.type === "waiting") {
+          stream.send({ type: "waiting", message: messageJson(event.message) }, fact.seq);
+        } else if (input.waiting === true && event?.type === "waiting-edit") {
+          stream.send({ type: "waiting-edit", message: event.messageId, text: event.text }, fact.seq);
+        } else if (input.waiting === true && event?.type === "waiting-end") {
+          stream.send({ type: "waiting-end", message: event.messageId, reason: event.reason }, fact.seq);
         }
         return;
       }

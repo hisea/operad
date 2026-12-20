@@ -179,6 +179,11 @@ function backgroundQuestionReason(name: string): string {
     : "a task does not ask a person; continue without an answer";
 }
 
+/** The tools the server's own MCP server offers this session, from the run's input; none when it was not given. */
+function ownToolsOf(input: WorkerInput): readonly string[] {
+  return input.mcpServers?.find((server) => server.name === "operad")?.tools ?? [];
+}
+
 /**
  * A profile ask that stays a refusal in a task even when auto mode did not
  * engage: read-only writes and MCP rules. Other asks become a question to the
@@ -1316,7 +1321,7 @@ class ClaudeSession {
         backgroundQuestionReason(toolName),
       );
     }
-    const check = checkProfile(profile, toolName, toolInput, turn.input.cwd);
+    const check = checkProfile(profile, toolName, toolInput, turn.input.cwd, ownToolsOf(turn.input));
     if (check.kind === "allow") {
       return this.backgroundRefusal(
         turn,
@@ -1354,7 +1359,7 @@ class ClaudeSession {
       const hooked = this.hookGrantVerdict(turn, toolName, toolInput, options.toolUseID);
       if (hooked !== undefined) return hooked;
       if (toolName !== ASK_QUESTION_TOOL && toolName !== EXIT_PLAN_MODE_TOOL) {
-        const check = checkProfile(profile, toolName, toolInput, input.cwd);
+        const check = checkProfile(profile, toolName, toolInput, input.cwd, ownToolsOf(input));
         if (check.kind === "refuse") {
           return this.backgroundRefusal(turn, toolName, options.toolUseID, check.reason);
         }
@@ -1388,6 +1393,7 @@ class ClaudeSession {
             });
             return askHost({ ...question, shown: shown ?? question.value, session: this.sessionId });
           },
+      ownToolsOf(input),
     );
     if (verdict.allow) return { behavior: "allow", updatedInput: toolInput };
     if (verdict.stop === true) {
@@ -1598,7 +1604,7 @@ class ClaudeSession {
 
   private deniedByProfile(turn: Turn, name: string, toolInput: unknown): { readonly rule?: string } | undefined {
     const record = typeof toolInput === "object" && toolInput !== null ? (toolInput as Record<string, unknown>) : {};
-    const check = checkProfile(liveAccess(turn.profile), name, record, turn.input.cwd);
+    const check = checkProfile(liveAccess(turn.profile), name, record, turn.input.cwd, ownToolsOf(turn.input));
     if (check.kind !== "refuse") return undefined;
     return check.rule === undefined ? {} : { rule: check.rule };
   }
@@ -1629,7 +1635,7 @@ class ClaudeSession {
         if (this.taskAsksPerson()) return { decision: "ask" };
         return { decision: "deny", reason: oneLine(backgroundQuestionReason(name)) };
       }
-      const check = checkProfile(profile, name, record, turn.input.cwd);
+      const check = checkProfile(profile, name, record, turn.input.cwd, ownToolsOf(turn.input));
       if (check.kind === "refuse") {
         return { decision: "deny", reason: oneLine(check.reason) };
       }
@@ -1655,7 +1661,7 @@ class ClaudeSession {
       }
       return undefined;
     }
-    const check = checkProfile(profile, name, record, turn.input.cwd);
+    const check = checkProfile(profile, name, record, turn.input.cwd, ownToolsOf(turn.input));
     if (check.kind === "refuse") return { decision: "deny", reason: oneLine(check.reason) };
     if (profile.readOnly === true) {
       const alone = checkProfile({ readOnly: true }, name, record, turn.input.cwd);

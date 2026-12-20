@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withAccessLevel, type AccessLevel, type AccessProfile } from "../../../src/agents/access/index.ts";
+import { defaultAccess, withAccessLevel, type AccessLevel, type AccessProfile } from "../../../src/agents/access/index.ts";
 import { INERT_TOOLS, TOOL_TABLE, decideAccess, hasRules, translate } from "../../../src/agents/claude/access.ts";
+import { MCP_CASES, OWN_TOOLS } from "../mcp-cases.ts";
 
 const CWD = "/work/project";
 
@@ -292,11 +293,26 @@ describe("one-time grants", () => {
 describe("operad's own tools", () => {
   test("are not judged by the profile, though other MCP tools are refused while a deny rule is set", async () => {
     const profile: AccessProfile = { denyPaths: ["~/.ssh"], readOnly: true };
-    expect(translate("mcp__operad__act", { id: "task:1" })).toEqual({ kind: "inert" });
-    expect(await decideAccess(profile, "mcp__operad__list", { type: "task" }, CWD)).toEqual({ allow: true });
+    expect(translate("mcp__operad__act", { id: "task:1" }, false, ["act"])).toEqual({ kind: "inert" });
+    expect(await decideAccess(profile, "mcp__operad__list", { type: "task" }, CWD, undefined, undefined, ["list"])).toEqual({ allow: true });
     const other = await decideAccess(profile, "mcp__other__list", {}, CWD);
     expect(other.allow).toBe(false);
   });
+
+  for (const level of ["plan", "edits", "full"] as const) {
+    test(`pass at the "${level}" level without a question, as the default's deny rules stand`, async () => {
+      const profile = withAccessLevel(defaultAccess(), level);
+      const asked: unknown[] = [];
+      for (const tool of ["list_projects", "open_task", "close_task"]) {
+        const verdict = await decideAccess(profile, `mcp__operad__${tool}`, { task: "t" }, CWD, undefined, async (question) => {
+          asked.push(question);
+          return { decision: "deny" };
+        }, ["list_projects", "open_task", "close_task"]);
+        expect(verdict).toEqual({ allow: true });
+      }
+      expect(asked).toEqual([]);
+    });
+  }
 
   test("another server's tool is judged by server and tool when the profile has allowMcp: a listed one runs, any other asks", async () => {
     const profile: AccessProfile = { denyPaths: ["~/.ssh"], allowMcp: ["notes.echo"] };
@@ -313,8 +329,16 @@ describe("operad's own tools", () => {
     expect(allowed).toEqual({ allow: true });
     expect(asked).toEqual([{ kind: "command", value: "mcp notes.wipe" }]);
     // Operad's own tools stay outside the profile.
-    expect(await decideAccess(profile, "mcp__operad__list", {}, CWD)).toEqual({ allow: true });
+    expect(await decideAccess(profile, "mcp__operad__list", {}, CWD, undefined, undefined, ["list"])).toEqual({ allow: true });
   });
+
+  for (const item of MCP_CASES) {
+    test(`the table of MCP calls: ${item.label}, ${item.name} ${item.passes ? "passes" : "is refused"}`, async () => {
+      // The host uses up a grant that is given; nobody is asked.
+      const verdict = await decideAccess(item.profile("~/.ssh"), item.name, {}, CWD, async () => true, undefined, OWN_TOOLS);
+      expect(verdict.allow).toBe(item.passes);
+    });
+  }
 
   test("a read-only profile asks about a write in the working directory", async () => {
     const asked: unknown[] = [];

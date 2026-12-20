@@ -1,0 +1,109 @@
+/**
+ * What happens to the tasks a bot opened reaches its chat: the same events a
+ * lead's session is told of (`events.ts`), written into the bot's chat as
+ * messages from the server, which wake the bot. The bot's session id is the
+ * same in every session, so a task it opened in an earlier one still tells.
+ */
+
+import type { Chats } from "../chats/index.ts";
+import { messageOf } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
+import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
+import { botOfSession, botSessionId } from "./bot-session.ts";
+import { openFeed, type ChannelNotification, type Feed } from "./events.ts";
+import type { SessionGrant } from "./tokens.ts";
+import type { ServedProject } from "./tools.ts";
+
+export interface BotFeedsOptions {
+  readonly store: Store;
+  readonly chats: Chats;
+  /** The projects now; read at each event, so a project added later is seen. */
+  readonly served: readonly ServedProject[];
+  readonly log: (message: string) => void;
+}
+
+export interface BotFeeds {
+  close(): void;
+}
+
+/** The chat of a bot. */
+function chatOf(bot: string): string {
+  return `bot-${bot}`;
+}
+
+/** Opens a feed for each bot that has opened a task, now and as one opens its first. */
+export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
+  const { store, chats, log } = options;
+  const feeds = new Map<string, Feed>();
+  let closed = false;
+  /** Messages go in order, one after another. */
+  let sending: Promise<void> = Promise.resolve();
+
+  const deliver = async (bot: string, notification: ChannelNotification): Promise<void> => {
+    const chat = chatOf(bot);
+    if ((await chats.get(chat)) === undefined) {
+      log(`bot ${bot}: its chat is gone, so it is not told of task ${notification.meta.id}`);
+      return;
+    }
+    const sender = { type: "server" } as const;
+    if (await chats.deliver(chat, notification.content, { sender })) return;
+    await chats.post(chat, { text: notification.content }, { sender });
+    void chats.run(chat).catch((error: unknown) => {
+      log(`bot ${bot}: the reply to a task's news failed: ${messageOf(error)}`);
+    });
+  };
+
+  const open = (bot: string): void => {
+    if (closed || feeds.has(bot)) return;
+    const grant: SessionGrant = { session: botSessionId(bot), projects: [], createdAt: 0, bot };
+    feeds.set(
+      bot,
+      openFeed({
+        store,
+        chats,
+        served: options.served,
+        grant: () => grant,
+        revoked: () => undefined,
+        send: (notification) => {
+          sending = sending
+            .then(() => deliver(bot, notification))
+            .catch((error: unknown) => {
+              log(`bot ${bot}: telling it of task ${notification.meta.id} failed: ${messageOf(error)}`);
+            });
+        },
+        log,
+      }),
+    );
+  };
+
+  const botOpening = (id: string): string | undefined => {
+    for (const project of options.served) {
+      const task = project.projects.tasks.get(id);
+      if (task === undefined) continue;
+      return task.opener.type === "session" ? botOfSession(task.opener.id) : undefined;
+    }
+    return undefined;
+  };
+
+  for (const project of options.served) {
+    for (const task of project.projects.tasks.list({ owner: { type: "project", id: project.id } })) {
+      const bot = task.opener.type === "session" ? botOfSession(task.opener.id) : undefined;
+      if (bot !== undefined) open(bot);
+    }
+  }
+  const stop = store.watch((fact) => {
+    if (fact.object?.type !== TASK_OBJECT_TYPE) return;
+    const bot = botOpening(fact.object.id);
+    if (bot !== undefined) open(bot);
+  });
+
+  return {
+    close() {
+      if (closed) return;
+      closed = true;
+      stop();
+      for (const feed of feeds.values()) feed.close();
+      feeds.clear();
+    },
+  };
+}

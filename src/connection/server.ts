@@ -120,7 +120,8 @@ export function startMcpServer(options: McpServerOptions): McpServer {
         streams.get(grant.session)?.close();
         streams.set(grant.session, stream);
         controller.enqueue(encoder.encode(": open\n\n"));
-        feed = openFeed({
+        // A bot hears of its tasks as messages in its chat (`bot-feed.ts`), not here: nothing reads a channel of its session.
+        if (grant.bot === undefined) feed = openFeed({
           store,
           chats,
           served: projects,

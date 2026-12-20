@@ -74,8 +74,24 @@ export interface AgentMcpServer {
   readonly command: string;
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** For the server named `operad` only: the tools it offers this session. */
+  readonly tools?: readonly string[] | undefined;
   /** Names of variables the agent passes on from its own environment; Codex's config takes them. */
   readonly envVars?: readonly string[] | undefined;
+}
+
+/**
+ * The server's own tools, as the one MCP server a session is given for them.
+ * It is named `operad` and the name is its alone: a request's own servers may
+ * not take it, so a tool of that name is known to be the server's. It has no
+ * environment on purpose: claude hands its servers to its command line, which
+ * other processes read, so a credential belongs in a file the command names.
+ */
+export interface AgentOperadServer {
+  readonly command: string;
+  readonly args: readonly string[];
+  /** The tools the server offers this session, by name; the judges let only these pass as its own. */
+  readonly tools: readonly string[];
 }
 
 /** The MCP servers a request names: either the named list or the older name-to-command map. */
@@ -162,6 +178,8 @@ export interface AgentStartRequest {
   readonly skills?: readonly string[] | undefined;
   /** The named MCP servers to start for the agent. */
   readonly mcpServers?: AgentMcpServers | undefined;
+  /** The server's own tools for this session; started beside `mcpServers` under the name `operad`. */
+  readonly operad?: AgentOperadServer | undefined;
 }
 
 /** What resumes an earlier session: the same start fields and the session's id. */

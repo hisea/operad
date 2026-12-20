@@ -1,5 +1,6 @@
 /** Encoding chats, messages and questions as store facts and objects. */
 
+import { isAccessLevel } from "../agents/index.ts";
 import type {
   AccessProfile,
   AgentAnswer,
@@ -15,8 +16,12 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  WAITING_EDIT_FACT,
+  WAITING_END_FACT,
+  WAITING_FACT,
   type AnsweredQuestion,
   type Chat,
+  type ChatChoice,
   type ChatEvent,
   type ChatContext,
   type ChatMessage,
@@ -37,6 +42,10 @@ export interface ChatMeta {
   readonly sessionId?: string | undefined;
   /** What the chat's latest session was started with; absent for a chat from before it was kept. */
   readonly session?: SessionStart | undefined;
+  /** What a person chose for this chat over its defaults; absent when nothing is chosen. */
+  readonly chosen?: ChatChoice | undefined;
+  /** The next message starts a new session. */
+  readonly fresh?: boolean | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -92,6 +101,8 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   };
   if (meta.model !== undefined) data.model = meta.model;
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
+  if (meta.chosen !== undefined && Object.keys(meta.chosen).length > 0) data.chosen = { ...meta.chosen } as JsonObject;
+  if (meta.fresh === true) data.fresh = true;
   if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
   return data;
 }
@@ -103,6 +114,17 @@ function decodeSessionStart(value: unknown): SessionStart | undefined {
   return { agent: value["agent"], skills: skills.filter((item): item is string => typeof item === "string") };
 }
 
+function decodeChosen(value: unknown): ChatChoice | undefined {
+  if (!isRecord(value)) return undefined;
+  const { model, effort, access } = value;
+  const chosen: ChatChoice = {
+    ...(typeof model === "string" && model.length > 0 ? { model } : {}),
+    ...(typeof effort === "string" && effort.length > 0 ? { effort } : {}),
+    ...(isAccessLevel(access) ? { access } : {}),
+  };
+  return Object.keys(chosen).length === 0 ? undefined : chosen;
+}
+
 /** Reads the fields of a chat object row. */
 export function decodeChatMeta(stored: StoredObject): ChatMeta {
   if (stored.type !== CHAT_OBJECT_TYPE) {
@@ -112,6 +134,7 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
   const model = optionalModel(data.model, "model");
   const session = decodeSessionStart(data.session);
+  const chosen = decodeChosen(data.chosen);
   return {
     agent: nonEmpty(data.agent, "agent"),
     ...(model === undefined ? {} : { model }),
@@ -119,6 +142,8 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
     access: decodeAccess(data.access),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(session === undefined ? {} : { session }),
+    ...(chosen === undefined ? {} : { chosen }),
+    ...(data.fresh === true ? { fresh: true } : {}),
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
   };
@@ -275,8 +300,8 @@ function decodeContext(value: unknown): ChatContext | undefined {
   return used === undefined || window === undefined || window === 0 ? undefined : { used, window };
 }
 
-function decodeMessage(fact: Fact): ChatMessage | undefined {
-  if (fact.kind !== MESSAGE_FACT || !isRecord(fact.payload)) return undefined;
+function decodeMessage(fact: Fact, kind: string = MESSAGE_FACT): ChatMessage | undefined {
+  if (fact.kind !== kind || !isRecord(fact.payload)) return undefined;
   const data = fact.payload;
   if (typeof data.id !== "string" || data.id.length === 0) return undefined;
   if (typeof data.text !== "string") return undefined;
@@ -414,6 +439,7 @@ export interface ChatFactRead {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  readonly waiting: readonly ChatMessage[];
 }
 
 /** Reads messages and questions out of one chat's facts, oldest first. */
@@ -422,7 +448,24 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
   const questionFacts = new Map<string, PendingQuestion>();
   const openQuestions = new Map<string, PendingQuestion>();
   const answered: AnsweredQuestion[] = [];
+  const waiting = new Map<string, ChatMessage>();
   for (const fact of facts) {
+    if (fact.kind === WAITING_FACT) {
+      const message = decodeMessage(fact, WAITING_FACT);
+      if (message !== undefined) waiting.set(message.id, message);
+      continue;
+    }
+    if (fact.kind === WAITING_EDIT_FACT && isRecord(fact.payload)) {
+      const held = typeof fact.payload.id === "string" ? waiting.get(fact.payload.id) : undefined;
+      if (held !== undefined && typeof fact.payload.text === "string") {
+        waiting.set(held.id, { ...held, text: fact.payload.text });
+      }
+      continue;
+    }
+    if (fact.kind === WAITING_END_FACT && isRecord(fact.payload)) {
+      if (typeof fact.payload.id === "string") waiting.delete(fact.payload.id);
+      continue;
+    }
     if (fact.kind === MESSAGE_FACT) {
       const message = decodeMessage(fact);
       if (message !== undefined) messages.push(message);
@@ -457,7 +500,7 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       });
     }
   }
-  return { messages, pending: [...openQuestions.values()], answered };
+  return { messages, pending: [...openQuestions.values()], answered, waiting: [...waiting.values()] };
 }
 
 /** The person messages no agent reply answers yet, oldest first. */
@@ -481,9 +524,12 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     folder: meta.folder,
     access: meta.access,
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
+    ...(meta.chosen === undefined ? {} : { chosen: meta.chosen }),
+    ...(meta.fresh === true ? { fresh: true } : {}),
     messages: read.messages,
     pending: read.pending,
     answered: read.answered,
+    waiting: read.waiting,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
@@ -491,6 +537,22 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
 
 /** Turns one new chat fact into a live event, or undefined for another fact. */
 export function chatEventOfFact(fact: Fact): ChatEvent | undefined {
+  if (fact.kind === WAITING_FACT) {
+    const message = decodeMessage(fact, WAITING_FACT);
+    return message === undefined ? undefined : { type: "waiting", seq: fact.seq, message };
+  }
+  if (fact.kind === WAITING_EDIT_FACT && isRecord(fact.payload)) {
+    const { id, text: changed } = fact.payload;
+    return typeof id === "string" && typeof changed === "string"
+      ? { type: "waiting-edit", seq: fact.seq, messageId: id, text: changed }
+      : undefined;
+  }
+  if (fact.kind === WAITING_END_FACT && isRecord(fact.payload)) {
+    const { id, reason } = fact.payload;
+    return typeof id === "string"
+      ? { type: "waiting-end", seq: fact.seq, messageId: id, reason: reason === "sent" ? "sent" : "withdrawn" }
+      : undefined;
+  }
   if (fact.kind === MESSAGE_FACT) {
     const message = decodeMessage(fact);
     return message === undefined ? undefined : { type: "message", seq: fact.seq, message };

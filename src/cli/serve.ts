@@ -9,9 +9,13 @@ import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents
 import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
+  clearBotCredentials,
+  issueBotTools,
+  openBotFeeds,
   openSettingsQuestions,
   readListenSettings,
   readTailnetSettings,
+  revokeBotTokens,
   startMcpServer,
   startTailnet,
   startTelegram,
@@ -327,8 +331,15 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const adapters = time("agent settings", () =>
       adaptersFor(defaultAgentNames(agents.settings), agents.settings),
     );
+    // A token of a bot's session that an earlier server left behind ends here, with its file.
+    const botCredentials = join(home, "bot-credentials");
+    revokeBotTokens(store);
+    clearBotCredentials(botCredentials);
+    /** The server's address, known once it listens; a bot's session asks for it. */
+    let mcpUrl: string | undefined;
     const runner = time("tasks, chats and bots", () =>
       openRunner({
+        botTools: (bot) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot),
         store,
         adapters,
         adaptersFor,
@@ -395,6 +406,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }),
     );
     undo.push(() => mcp.stop());
+    mcpUrl = mcp.url;
+    const botFeeds = openBotFeeds({ store, chats: runner.chats, served: runner.served, log });
+    undo.push(() => botFeeds.close());
     const telegram = await time("Telegram", () =>
       startTelegram({
         home,

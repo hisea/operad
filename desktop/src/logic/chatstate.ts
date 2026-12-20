@@ -109,6 +109,11 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
         : { ...next, steps: withStep(next.steps, data.index, data.item, data.at) };
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
+    case "waiting":
+    case "waiting-edit":
+    case "waiting-end":
+      // Only a client that asks for them gets these; this page shows no waiting messages yet.
+      return next;
   }
 }
 
@@ -171,7 +176,7 @@ export interface FollowStreamOptions<T> {
 /** Follows a chat's stream (see `followStream`). */
 export function followChat(options: FollowOptions): Promise<void> {
   return followStream<ChatEvent>({
-    open: (last, signal) => options.client.chatEvents(options.chat, last, signal),
+    open: (last, signal) => options.client.chatEvents(options.chat, last, undefined, signal),
     from: options.from,
     onEvent: options.onEvent,
     ...(options.onState === undefined ? {} : { onState: options.onState }),

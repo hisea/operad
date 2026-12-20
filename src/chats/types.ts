@@ -4,12 +4,13 @@ import type {
   AgentAdapter,
   AgentAnswer,
   AgentEndReason,
+  AgentOperadServer,
   AgentPlace,
   AgentQuestion,
   AgentSessions,
   AgentsSettings,
 } from "../agents/index.ts";
-import type { AccessProfile } from "../agents/index.ts";
+import type { AccessLevel, AccessProfile } from "../agents/index.ts";
 import type { Clock } from "../platform/index.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import type { ChatUpload, UploadClaim } from "./uploads.ts";
@@ -25,6 +26,15 @@ export const QUESTION_FACT = "chat.question";
 
 /** The fact kind of a question that was answered or closed. */
 export const QUESTION_END_FACT = "chat.question-end";
+
+/** The fact kind of a message that waits for the running reply to end; it carries a message's payload. */
+export const WAITING_FACT = "chat.waiting";
+
+/** The fact kind of a new text for a waiting message. */
+export const WAITING_EDIT_FACT = "chat.waiting-edit";
+
+/** The fact kind that ends a waiting message: withdrawn, or sent as a message. */
+export const WAITING_END_FACT = "chat.waiting-end";
 
 /** Who wrote a message; a note is a line the server adds, which no agent answers. */
 export type ChatMessageRole = "person" | "agent" | "note";
@@ -161,6 +171,10 @@ export interface AnsweredQuestion extends PendingQuestion {
 /** A chat with its agent, folder, messages and questions. */
 export interface Chat {
   readonly id: string;
+  /** What a person chose for this chat over its defaults; absent when nothing is chosen. */
+  readonly chosen?: ChatChoice | undefined;
+  /** The next message starts a new session. */
+  readonly fresh?: boolean | undefined;
   readonly agent: string;
   /** The model the next session uses; unset uses the agent's configured model or its default. */
   readonly model?: string | undefined;
@@ -170,8 +184,24 @@ export interface Chat {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  /** Messages sent while a reply ran, which wait to be sent, in their order. */
+  readonly waiting: readonly ChatMessage[];
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+/** The model, effort and access a person chose for one chat, over the defaults of its owner. */
+export interface ChatChoice {
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  readonly access?: AccessLevel | undefined;
+}
+
+/** A change to a chat's choice: a value sets it, null puts the default back, absent leaves it. */
+export interface ChatChoiceChange {
+  readonly model?: string | null | undefined;
+  readonly effort?: string | null | undefined;
+  readonly access?: AccessLevel | null | undefined;
 }
 
 /** What to open a chat with. */
@@ -229,6 +259,15 @@ export type ChatEvent =
       readonly item: ChatMessageItem;
     }
   | { readonly type: "question"; readonly seq: number; readonly question: PendingQuestion }
+  | { readonly type: "waiting"; readonly seq: number; readonly message: ChatMessage }
+  | { readonly type: "waiting-edit"; readonly seq: number; readonly messageId: string; readonly text: string }
+  | {
+      readonly type: "waiting-end";
+      readonly seq: number;
+      readonly messageId: string;
+      /** `sent`: the message is stored as a message of the chat, with the same id. */
+      readonly reason: WaitingEnd;
+    }
   | {
       readonly type: "question-end";
       readonly seq: number;
@@ -238,6 +277,27 @@ export type ChatEvent =
       /** The opener session that relayed a person's answer, when one did. */
       readonly relayedBy?: string | undefined;
     };
+
+/** How a waiting message ended. */
+export type WaitingEnd = "withdrawn" | "sent";
+
+/** Why a waiting message could not be changed, withdrawn or sent. */
+export type WaitingRefusal =
+  /** The chat has no such message. */
+  | "unknown"
+  /** It was sent already. */
+  | "sent"
+  /** It was withdrawn already. */
+  | "withdrawn"
+  /** It is being sent at this moment. */
+  | "sending"
+  /** The agent could not take it now; it still waits. */
+  | "refused";
+
+/** The result of changing, withdrawing or sending a waiting message. */
+export type WaitingOutcome =
+  | { readonly ok: true; readonly message: ChatMessage }
+  | { readonly ok: false; readonly why: WaitingRefusal };
 
 /** A piece of the running reply's text: `text` goes at character `from` of the reply so far. */
 export interface ChatOutput {
@@ -264,6 +324,16 @@ export interface ChatAgentSettings {
   readonly skills?: readonly string[] | undefined;
 }
 
+/**
+ * The server's own tools for one session of a chat: the server to start for the
+ * agent, and what to call when the session is over, so its credential ends with
+ * it. The credential is in the server's environment and nowhere else.
+ */
+export interface ChatSessionTools {
+  readonly operad: AgentOperadServer;
+  end(): void;
+}
+
 /** What the chats module needs to know. */
 export interface ChatsOptions {
   readonly store: Store;
@@ -282,6 +352,12 @@ export interface ChatsOptions {
    * change holds from the next message. Unset for a chat that has none.
    */
   readonly settingsFor?: ((chatId: string) => ChatAgentSettings | undefined) | undefined;
+  /**
+   * The server's own tools for the next session of a chat run by this agent,
+   * asked for at each session. Unset, or undefined for a chat, leaves it with
+   * none. The module calls `end` once the session is over, however it ended.
+   */
+  readonly toolsFor?: ((chatId: string, agent: string) => ChatSessionTools | undefined) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */
@@ -343,6 +419,25 @@ export interface Chats {
   post(id: string, input: SendMessageInput, options?: PostOptions): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
+  /** The messages waiting to be sent, in their order. */
+  waiting(id: string): Promise<readonly ChatMessage[]>;
+  /**
+   * Stores a person's message to wait while a reply runs. Undefined, storing
+   * nothing, when no reply runs: the message is then sent as usual. The waiting
+   * messages are sent in their order, as one turn, when the reply ends; a stop
+   * leaves them waiting.
+   */
+  enqueue(id: string, input: SendMessageInput): Promise<ChatMessage | undefined>;
+  /** Gives a waiting message a new text. */
+  changeWaiting(id: string, messageId: string, text: string): Promise<WaitingOutcome>;
+  /** Withdraws a waiting message and deletes its files. */
+  withdrawWaiting(id: string, messageId: string): Promise<WaitingOutcome>;
+  /**
+   * Hands a waiting message to the running reply. When the agent cannot take it
+   * it stays waiting and the outcome says `refused`. With no reply running the
+   * message is sent as a turn of its own.
+   */
+  sendWaitingNow(id: string, messageId: string): Promise<WaitingOutcome>;
   /** Stops the running reply, if any, and resolves when its round has ended. What it wrote so far stays. */
   stop(id: string): Promise<void>;
   /** Whether a reply is running in the chat, or about to start for a message waiting for one. */
@@ -359,6 +454,16 @@ export interface Chats {
   readAttachment(id: string, messageId: string, index: number): Promise<Attachment | undefined>;
   /** Adds a line of the server to the chat, with an optional sender. */
   note(id: string, text: string, options?: { readonly sender?: ChatMessageSender | undefined }): void;
+  /** What a person chose for the chat over its defaults. */
+  chosen(id: string): Promise<ChatChoice>;
+  /**
+   * Sets or puts back the model, effort and access of the chat's later rounds,
+   * kept over a restart and over changes to the owner's defaults. A reply that
+   * runs keeps what it started with. Returns the choice now.
+   */
+  choose(id: string, change: ChatChoiceChange): ChatChoice;
+  /** The next message of a person starts a new session; the messages so far stay. */
+  startNewSession(id: string): void;
   /** Changes the agent, folder or access of later rounds. */
   configure(id: string, input: Omit<OpenChatInput, "id">): void;
   /** Uses these adapters for sessions started after this call. */

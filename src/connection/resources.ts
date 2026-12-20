@@ -13,6 +13,7 @@ import {
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import {
+  agentChoices,
   botAccess,
   isBotAccess,
   botOptions,
@@ -27,7 +28,7 @@ import {
   type Bots,
   type NewBot,
 } from "../bots/index.ts";
-import { chatContext, isPicture, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
+import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -495,7 +496,10 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
     ...optional("model", chat?.model ?? unopenedModel(options, target)),
     messages: (chat?.messages ?? []).map(messageJson),
+    waiting: (chat?.waiting ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
+    ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
+    ...(chat?.fresh === true ? { newSession: true } : {}),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
@@ -563,10 +567,9 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after) };
   }
   await ensureOwnChat(options, id, target);
-  // Files go with a message of their own, which waits for the next reply when one runs.
-  if (uploads.length === 0 && text.trim().length > 0 && (await options.chats.deliver(id, text))) {
-    return { chat: id, delivered: true };
-  }
+  // A message sent while a reply runs waits for it to end, with its files.
+  const waiting = await options.chats.enqueue(id, { text, uploads });
+  if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
   const message = await options.chats.post(id, { text, uploads });
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
@@ -583,6 +586,83 @@ async function ownChat(input: HandlerInput, options: ResourcesOptions, why: stri
   return id;
 }
 
+/** What a chat of a bot runs with: each value in force and whether it is the bot's own. */
+function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoice): Json {
+  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const model = bot.model ?? agentSettingsFor(options.agents, bot.agent).model;
+  const value = (chose: string | undefined, own: string | undefined): Json => ({
+    ...optional("value", chose ?? own),
+    isDefault: chose === undefined,
+  });
+  return {
+    model: value(chosen.model, model),
+    effort: value(chosen.effort, bot.effort),
+    access: value(chosen.access, botAccess(bot)),
+    options: { models: [...choices.models], efforts: [...choices.efforts], access: [...choices.access] },
+  };
+}
+
+/** Refuses a value the bot's agent cannot carry, with the reason; nothing is changed by it. */
+function checkChoice(options: ResourcesOptions, bot: Bot, given: Json): void {
+  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const model = given.model;
+  if (typeof model === "string" && !choices.models.includes(model)) {
+    throw new HttpRefusal(
+      409,
+      choices.models.length === 0
+        ? `${bot.agent} has no model to choose from`
+        : `"${model}" is not a model of ${bot.agent}: it has ${choices.models.join(", ")}`,
+      "model",
+    );
+  }
+  const effort = given.effort;
+  if (typeof effort === "string" && !choices.efforts.includes(effort)) {
+    throw new HttpRefusal(
+      409,
+      choices.efforts.length === 0
+        ? `${bot.agent} takes no effort`
+        : `"${effort}" is not an effort of ${bot.agent}: it takes ${choices.efforts.join(", ")}`,
+      "effort",
+    );
+  }
+  const access = given.access;
+  if (typeof access === "string" && !choices.access.some((level) => level === access)) {
+    throw new HttpRefusal(409, `${bot.agent} cannot carry the access "${access}": it carries ${choices.access.join(", ")}`, "access");
+  }
+}
+
+function botOfOwnChat(input: HandlerInput, options: ResourcesOptions, why: string): { readonly id: string; readonly bot: Bot; readonly target: ChatTarget } {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  if (target.kind !== "bot") throw new HttpRefusal(409, why);
+  return { id, bot: target.bot, target };
+}
+
+/** The values a person chose for a bot's chat; a client's own token only, as every request here. */
+async function changeChatSettings(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { id, bot, target } = botOfOwnChat(input, options, "only the chat of a bot has these choices");
+  const given = body(input);
+  checkChoice(options, bot, given);
+  const pick = (key: string): string | null | undefined =>
+    given[key] === null ? null : typeof given[key] === "string" ? given[key] : undefined;
+  const access = pick("access");
+  await ensureOwnChat(options, id, target);
+  const chosen = options.chats.choose(id, {
+    model: pick("model"),
+    effort: pick("effort"),
+    ...(access === null || isBotAccess(access) ? { access } : {}),
+  });
+  return chatSettingsJson(options, bot, chosen);
+}
+
+/** The next message of a bot's chat starts a new session; what was said stays. */
+async function startNewSession(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { id, target } = botOfOwnChat(input, options, "only the chat of a bot starts a new session on its own");
+  await ensureOwnChat(options, id, target);
+  options.chats.startNewSession(id);
+  return { chat: id, newSession: true };
+}
+
 async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
@@ -592,6 +672,30 @@ async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise
   const stopped = await options.chats.running(id);
   await options.chats.stop(id);
   return { chat: id, stopped };
+}
+
+/** The refusal of a waiting message's change, withdrawal or sending, in words of the person. */
+function waitingRefusal(id: string, message: string, why: Exclude<WaitingRefusal, "refused">): HttpRefusal {
+  if (why === "unknown") return new HttpRefusal(404, `there is no message "${message}" to change in chat "${id}"`);
+  if (why === "sent") return new HttpRefusal(409, "the message was sent already");
+  if (why === "withdrawn") return new HttpRefusal(409, "the message was withdrawn already");
+  return new HttpRefusal(409, "the message is being sent now");
+}
+
+async function waitingAction(
+  input: HandlerInput,
+  options: ResourcesOptions,
+  act: (id: string, message: string) => Promise<WaitingOutcome>,
+): Promise<{ readonly id: string; readonly outcome: WaitingOutcome }> {
+  const id = await ownChat(input, options, "a task's chat has no waiting messages");
+  const message = param(input, "message");
+  const outcome = await act(id, message);
+  if (!outcome.ok && outcome.why !== "refused") throw waitingRefusal(id, message, outcome.why);
+  return { id, outcome };
+}
+
+function waitingMessageJson(outcome: WaitingOutcome): Json {
+  return outcome.ok ? messageJson(outcome.message) : {};
 }
 
 function uploadJson(upload: ChatUpload): Json {
@@ -615,6 +719,28 @@ async function uploadFile(input: HandlerInput, options: ResourcesOptions): Promi
     // One place gives the room back, whatever ended the upload.
     claim.release();
   }
+}
+
+async function changeWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const text = body(input).text;
+  if (typeof text !== "string") throw new HttpRefusal(400, 'the body needs "text"', "text");
+  const { outcome } = await waitingAction(input, options, (id, message) => options.chats.changeWaiting(id, message, text));
+  return waitingMessageJson(outcome);
+}
+
+async function withdrawWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { outcome } = await waitingAction(input, options, (id, message) => options.chats.withdrawWaiting(id, message));
+  return waitingMessageJson(outcome);
+}
+
+async function sendWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const message = param(input, "message");
+  const { id, outcome } = await waitingAction(input, options, (chat, found) => options.chats.sendWaitingNow(chat, found));
+  if (outcome.ok) return { chat: id, sent: true, message: messageJson(outcome.message) };
+  // The agent could not take it: it still waits, and the answer says so.
+  const kept = (await options.chats.waiting(id)).find((item) => item.id === message);
+  if (kept === undefined) throw waitingRefusal(id, message, "unknown");
+  return { chat: id, sent: false, message: messageJson(kept) };
 }
 
 async function removeUpload(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -1012,6 +1138,11 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readChat,
   sendMessage,
   stopChat,
+  changeChatSettings,
+  startNewSession,
+  changeWaiting,
+  withdrawWaiting,
+  sendWaiting,
   uploadFile,
   removeUpload,
   readMessageFile,
@@ -1065,6 +1196,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return clientTokenJson(grant);
   },
   listSessionTokens: (_input, options) => ({
+    // A bot's token is listed like a task's and a project chat's: its name is its session, `bot:<id>`.
     sessions: listSessionTokens(options.store).map(sessionTokenJson),
   }),
   revokeSessionToken: (input, options) => {

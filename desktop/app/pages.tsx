@@ -49,6 +49,10 @@ export type Route =
   | { readonly page: "bots" }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
+  /** The New bot page on the sheet; `back` is where the person was, which Cancel goes back to. */
+  | { readonly page: "botnew"; readonly back: Route }
+  /** A bot's settings, from the bar of its chat. */
+  | { readonly page: "botsettings"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string; readonly from?: ChatOrigin; readonly risk?: RiskKind }
   | { readonly page: "terminal" }
@@ -2097,6 +2101,14 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       <Toolbar
         actions={
           <View class="flex-row gap-[calc(var(--u)*6)]">
+            {props.kind === "bot" ? (
+              <UiButton
+                label={WORDS.settings}
+                testID={`settings:${props.id}`}
+                kind="gho"
+                onPress={() => props.go({ page: "botsettings", bot: props.id, name: props.name, chat: props.chat })}
+              />
+            ) : null}
             <UiButton
               label={WORDS.tasks}
               testID={`tasks:${props.id}`}

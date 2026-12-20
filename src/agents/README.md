@@ -10,10 +10,17 @@ The `codex`, `grok`, `agy` and `radian` adapters were ported from the old
 prompt, access profile and optional named `mcpServers` (a named list or the
 older name-to-command map). The adapters feed those servers to Codex's
 `mcp_servers` config, ACP's `session/new` and `session/load`, radian's
-`--mcp-config` and claude's `mcpServers`. pi has no MCP client, so its adapter
-refuses a request that names any server. The server name `operad` is reserved and refused in both forms;
-operad's own tools will come over MCP over HTTP with a per-session URL and
-token in a later task.
+`--mcp-config` and claude's `mcpServers`. pi connects them with its own MCP
+extension, given only these servers: its own `mcp.json` is never read. The
+server name `operad` is reserved: every name that, after an agent's own
+replacement of other characters by `_` and in lower case, starts with `operad`
+is refused in both forms, and so are two names that are equal after it.
+operad's own tools come in the request's `operad` field (a command, its arguments
+and the names of the tools the server offers this session), started under that
+name. A tool is the server's own, and outside the access profile, only when its
+full name is `mcp__operad__` plus one of those names (`src/agents/access/mcp.ts`);
+the prefix alone is no pass. Another server's `mcp__<server>__<tool>` is judged
+by the profile's `allowMcp` in claude and pi alike.
 
 ## What was dropped with the plugin interface
 
