@@ -348,7 +348,7 @@ function decodeMessage(fact: Fact, kind: string = MESSAGE_FACT): ChatMessage | u
 }
 
 /** Encodes the payload of a `chat.question` fact. */
-export function questionFactPayload(question: AgentQuestion, options: QuestionOptions = {}): JsonObject {
+export function questionFactPayload(question: AgentQuestion, options: QuestionOptions = {}, after?: string): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: question.id,
     prompt: question.prompt,
@@ -365,6 +365,7 @@ export function questionFactPayload(question: AgentQuestion, options: QuestionOp
   if (question.multiple !== undefined) data.multiple = question.multiple;
   if (question.freeText !== undefined) data.freeText = question.freeText;
   if (options.localOnly === true) data.localOnly = true;
+  if (after !== undefined) data.after = after;
   return data;
 }
 
@@ -410,6 +411,7 @@ function decodeQuestion(fact: Fact): PendingQuestion | undefined {
     ...(typeof data.multiple === "boolean" ? { multiple: data.multiple } : {}),
     ...(typeof data.freeText === "boolean" ? { freeText: data.freeText } : {}),
     ...(data.localOnly === true ? { localOnly: true as const } : {}),
+    ...(typeof data.after === "string" ? { after: data.after } : {}),
     askedAt: fact.time,
     seq: fact.seq,
   };
@@ -488,8 +490,10 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       continue;
     }
     if (fact.kind === QUESTION_FACT) {
-      const question = decodeQuestion(fact);
-      if (question === undefined) continue;
+      const decoded = decodeQuestion(fact);
+      if (decoded === undefined) continue;
+      // Where it sits in the transcript: after the message stored before it.
+      const question = decoded.after === undefined ? { ...decoded, after: messages.at(-1)?.id ?? "" } : decoded;
       questionFacts.set(question.id, question);
       openQuestions.delete(question.id);
       openQuestions.set(question.id, question);

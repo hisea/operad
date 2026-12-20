@@ -532,6 +532,33 @@ describe("the stream", () => {
     await f.stop();
   });
 
+  test("a question says which message it follows, in its event, as open and as answered when the chat is read", async () => {
+    const f = await httpFixture();
+    const stream = await follow(f, "project-alpha");
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const sent = await stream.next();
+    const first = sent?.data.type === "message" ? sent.data.message.id : "";
+    expect(first).not.toBe("");
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.ask({ id: "q1", prompt: "Which one?", freeText: true });
+    const asked = await stream.next();
+    expect(asked?.data).toMatchObject({ type: "question", question: { id: "q1", after: first } });
+    expect((await f.api.readChat("project-alpha")).questions[0]?.after).toBe(first);
+    await f.api.answerQuestion("project-alpha", "q1", { text: "the first" });
+    session.end();
+    await chatEvent(f, "project-alpha", "message", 2);
+    await f.api.sendMessage("project-alpha", { text: "and then" });
+    // The answered question follows the person's first message, before the reply and the next message.
+    const read = await f.api.readChat("project-alpha");
+    expect(read.answered.map((one) => [one.id, one.after])).toEqual([["q1", first]]);
+    expect(read.messages[0]?.id).toBe(first);
+    expect(read.messages.length).toBeGreaterThanOrEqual(3);
+    stream.close();
+    await f.stop();
+  });
+
   test("streams each step of the running reply as an item event", async () => {
     const f = await httpFixture();
     const stream = await follow(f, "project-alpha");

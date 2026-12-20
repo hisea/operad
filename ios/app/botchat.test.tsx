@@ -590,3 +590,57 @@ test("a bot's chat with no turn running shows no working line", async () => {
   await app.waitFor("id:who:m2");
   expect(app.count("id:working-line")).toBe(0);
 });
+
+const PLACES = ["message:m1", "ended:q1", "message:m2", "message:m3", "message:m4", "message:m5"];
+
+/** The rows among `ids` as they stand on the page, top to bottom. */
+const placed = (app: App, ids: readonly string[]): string[] =>
+  ids
+    .map((id) => ({ id, y: app.layout(`id:${id}`)?.y }))
+    .filter((row): row is { id: string; y: number } => row.y !== undefined)
+    .sort((a, b) => a.y - b.y)
+    .map((row) => row.id);
+
+test("in a bot's chat an open question keeps its card in the dock while messages come, and ended it stays where it was asked", async () => {
+  const asked = { id: "q1", text: "Add the project?", askedAt: NOW - 4 * MINUTE, after: "m1", choices: [{ label: "Add" }, { label: "Not now" }] };
+  const w = botWorld({ questions: [asked] });
+  w.chatStreams[CHAT] = {
+    body: "",
+    parts: [
+      { body: event(6, { type: "message", message: person("m2", "Meanwhile, from the desktop") }), delay: 1_000 },
+      { body: event(7, { type: "question-end", question: "q1", reason: "answered" }), delay: 1_000 },
+      { body: event(8, { type: "message", message: agent("m3", "Added.") }), delay: 1_000 },
+      { body: event(9, { type: "message", message: person("m4", "And then?") }), delay: 1_000 },
+      { body: event(10, { type: "message", message: agent("m5", "Nothing more.") }), delay: 1_000 },
+    ],
+  };
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:question-card:q1");
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:message:m2");
+  // Open: the card stays in the dock below the chat, which has gone on above it; the message field waits.
+  expect(app.shows("id:question-card:q1")).toBe(true);
+  expect(app.shows("id:message-field")).toBe(false);
+  expect(app.shows("id:ended:q1")).toBe(false);
+  await clockOf(app).runFor(4_000);
+  await app.waitFor("id:message:m5");
+  expect(app.shows("id:question-card:q1")).toBe(false);
+  expect(app.count("id:ended:q1")).toBe(1);
+  expect(placed(app, PLACES)).toEqual(PLACES);
+});
+
+test("a bot's chat read again puts an answered question after the message before it", async () => {
+  const w = botWorld(
+    {
+      answered: [{ id: "q1", text: "Add the project?", answer: { choices: ["Add"] }, after: "m1", answeredAt: NOW - 4 * MINUTE }],
+    },
+    [person("m1", "Anything tomorrow morning?"), person("m2", "Also"), agent("m3", "Added."), person("m4", "And then?"), agent("m5", "Nothing more.")],
+  );
+  const app = await openBot(w);
+  await app.waitFor("id:message:m5");
+  expect(app.texts()).toContain("Answered: Add");
+  expect(placed(app, PLACES)).toEqual(PLACES);
+});

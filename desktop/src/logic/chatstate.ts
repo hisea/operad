@@ -22,6 +22,8 @@ export interface EndedQuestion {
   readonly reason: QuestionEndReason;
   /** What was answered, when the chat's read or this window knows it. */
   readonly answer?: string;
+  /** The id of the message before it ("" before the first): where it stays in the transcript; absent from an older server. */
+  readonly after?: string;
 }
 
 /** What the chat page shows: the chat as read, with the stream's events applied in order. */
@@ -84,7 +86,13 @@ export function chatView(chat: Chat): ChatView {
     questions: chat.questions,
     ended: chat.answered.map((answered) => {
       const answer = answerText(answered);
-      return { id: answered.id, text: answered.text, reason: "answered" as const, ...(answer === undefined ? {} : { answer }) };
+      return {
+        id: answered.id,
+        text: answered.text,
+        reason: "answered" as const,
+        ...(answer === undefined ? {} : { answer }),
+        ...(answered.after === undefined ? {} : { after: answered.after }),
+      };
     }),
     ...(chat.task === undefined ? {} : { task: chat.task }),
     output: "",
@@ -119,7 +127,7 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       const open = next.questions.find((question) => question.id === data.question);
       const questions = next.questions.filter((question) => question.id !== data.question);
       if (open === undefined || next.ended.some((ended) => ended.id === data.question)) return { ...next, questions };
-      return { ...next, questions, ended: [...next.ended, { id: open.id, text: open.text, reason: data.reason }] };
+      return { ...next, questions, ended: [...next.ended, { id: open.id, text: open.text, reason: data.reason, ...(open.after === undefined ? {} : { after: open.after }) }] };
     }
     case "task":
       return { ...next, task: data.task };
@@ -187,7 +195,7 @@ export function rememberAnswer(view: ChatView, question: string, answer: string)
   return {
     ...view,
     questions: view.questions.filter((item) => item.id !== question),
-    ended: [...view.ended.filter((item) => item.id !== question), { id: open.id, text: open.text, reason: "answered", answer }],
+    ended: [...view.ended.filter((item) => item.id !== question), { id: open.id, text: open.text, reason: "answered", answer, ...(open.after === undefined ? {} : { after: open.after }) }],
   };
 }
 

@@ -159,6 +159,8 @@ export interface PendingQuestion {
   readonly freeText?: boolean | undefined;
   /** Internal: keep this question in the inbox and out of outside channels. */
   readonly localOnly?: true | undefined;
+  /** The id of the message stored before the question, "" when none was; absent on a question stored before this was kept. */
+  readonly after?: string | undefined;
   readonly askedAt: number;
   readonly seq: number;
 }

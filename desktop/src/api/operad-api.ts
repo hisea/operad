@@ -661,6 +661,12 @@ export interface Question {
   readonly choices?: readonly Choice[];
   readonly multiple?: boolean;
   readonly freeText?: boolean;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message; the question sits there in the transcript. Absent from older servers and on a
+   * question of no chat.
+   */
+  readonly after?: string;
   readonly askedAt: number;
 }
 
@@ -674,6 +680,11 @@ export interface AnsweredQuestion {
   readonly id: string;
   readonly text: string;
   readonly answer: GivenAnswer;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message; the question sits there in the transcript. Absent from older servers.
+   */
+  readonly after?: string;
   /** The session that passed the person's answer on, when one did. */
   readonly relayedBy?: string;
   readonly answeredAt: number;
