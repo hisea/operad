@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   distinctChecks,
   entryLogger,
+  MAX_OPEN_LINE,
   groupChecks,
   groupWaitHooks,
   runPlacedChecks,
@@ -384,6 +385,61 @@ describe("a check's entries name queues", () => {
     second.setEntry(2);
     await second.write("no newline");
     await expect(second.flush()).rejects.toThrow("the log is full");
+  });
+
+  test("sustained output keeps no settled write of the shared log", async () => {
+    const lines: string[] = [];
+    const own = { path: "/own.log", write: () => Promise.resolve("/own.log"), cap: () => Promise.resolve(0) };
+    const shared = {
+      path: "/shared.log",
+      write: async (text: string) => {
+        await Promise.resolve();
+        lines.push(text);
+        return "/shared.log";
+      },
+      cap: () => Promise.resolve(0),
+    };
+    const logger = entryLogger(shared, own);
+    logger.setEntry(2);
+    let most = 0;
+    for (let index = 0; index < 5_000; index += 1) {
+      await logger.write(`line ${index}\n`);
+      await new Promise((resolve) => setImmediate(resolve));
+      most = Math.max(most, logger.pendingWrites());
+    }
+    expect(most).toBeLessThan(5);
+    await logger.flush();
+    expect(logger.pendingWrites()).toBe(0);
+    expect(lines).toHaveLength(5_000);
+    expect(lines[4_999]).toBe("[2] line 4999\n");
+  });
+
+  test("a very long line is written out in parts, each with its entry's label", async () => {
+    const lines: string[] = [];
+    const own = { path: "/own.log", write: () => Promise.resolve("/own.log"), cap: () => Promise.resolve(0) };
+    const shared = {
+      path: "/shared.log",
+      write: (text: string) => {
+        lines.push(text);
+        return Promise.resolve("/shared.log");
+      },
+      cap: () => Promise.resolve(0),
+    };
+    const logger = entryLogger(shared, own);
+    logger.setEntry(3);
+    const long = "x".repeat(MAX_OPEN_LINE * 2 + 10);
+    // The text arrives in pieces and never has an end.
+    for (let at = 0; at < long.length; at += 1_000) await logger.write(long.slice(at, at + 1_000));
+    const before = lines.join("");
+    expect(before.length).toBeGreaterThan(0);
+    for (const part of lines.join("").split("\n").filter((part) => part.length > 0)) {
+      expect(part.startsWith("[3] ")).toBe(true);
+      expect(part.length).toBeLessThanOrEqual(MAX_OPEN_LINE + 4);
+    }
+    await logger.flush();
+    const written = lines.join("").split("\n").filter((part) => part.length > 0);
+    expect(written.map((part) => part.slice(4)).join("")).toBe(long);
+    expect(written.length).toBe(3);
   });
 
   test("a stop ends every entry, the process on the node too", async () => {

@@ -9,7 +9,7 @@ import {
   startMcpServer,
   type SendMessageInput,
 } from "../../src/index.ts";
-import { makeProject, openWorld } from "../fixtures/runner-world.ts";
+import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { fixture, ok, open, type Fixture } from "./support.ts";
 
@@ -73,7 +73,9 @@ describe("who sent a task's chat messages", () => {
       const task = String(
         (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
       );
-      (await w.adapter.session()).end("done");
+      const first = await w.adapter.session();
+      commitFile(first.request.cwd, "other.txt");
+      first.end("done");
       await w.adapter.session();
       const read = await ok(client, "read_task", { task });
       const instructions = read.instructions as { text: string; added?: string }[];
