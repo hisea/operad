@@ -1,0 +1,42 @@
+// A question the server itself asks a person (a project to add or to remove) says what it
+// is about in rows, and its words are English whatever the language. The app shows the
+// words it has a translation for, in the language in use, and the rest as they came.
+import type { Question } from "../api/operad-api";
+import { WORDS } from "./words";
+
+/** One row of such a question: a label and what it says, the label in the language in use. */
+export interface QuestionRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** The server's English words and the app's word for each, read at each call so the language in use is followed. */
+function known(): ReadonlyMap<string, string> {
+  return new Map([
+    ["Add this project?", WORDS.addProjectQuestion],
+    ["Test command", WORDS.testCommand],
+    ["Add", WORDS.add],
+    ["Don't add", WORDS.dontAdd],
+    ["Folder", WORDS.folder],
+    ["Agent", WORDS.agent],
+    ["Remove this project? Its folder stays on this computer.", WORDS.removeProjectLine],
+    ["Remove", WORDS.remove],
+    ["Cancel", WORDS.cancel],
+  ]);
+}
+
+/** A word of the server's question in the language in use; any other text as it is. */
+export function serverWord(text: string): string {
+  return known().get(text) ?? text;
+}
+
+/** The question's title: for a question with rows its first line, otherwise all its text. */
+export function questionHeading(question: Question): string {
+  if (question.details === undefined || question.details.length === 0) return question.text;
+  return serverWord(question.text.split("\n")[0] ?? question.text);
+}
+
+/** The rows of a question, with the labels it has words for in the language in use. */
+export function questionRows(question: Question): readonly QuestionRow[] {
+  return (question.details ?? []).map((detail) => ({ label: serverWord(detail.label), value: detail.value }));
+}

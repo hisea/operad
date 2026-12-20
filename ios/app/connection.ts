@@ -5,7 +5,7 @@
 // refuses the token.
 import { signal } from "nsh";
 import type { BotList, Inbox, OperadClient, Owner, ProjectList } from "../../desktop/src/api/operad-api";
-import { ChangeHub, CoalescedRead, touchesInbox, type ReadClock } from "../../desktop/src/logic/changes";
+import { ChangeHub, CoalescedRead, touchesInbox, touchesProjects, type ReadClock } from "../../desktop/src/logic/changes";
 import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
@@ -83,7 +83,7 @@ export class Connection {
       if (touchesInbox(change)) this.inboxRead.request();
     });
     this.changes.onLive = (live) => this.live.set(live);
-    this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => change.reconnected, this.changes, timers);
+    this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => touchesProjects(change), this.changes, timers);
     this.bots = new Feed(() => this.client()?.listBots(), () => this.client(), (change) => change.reconnected || change.events.some((event) => event.type === "bot"), this.changes, timers);
   }
 

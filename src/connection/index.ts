@@ -35,6 +35,19 @@ export {
 } from "./terminals.ts";
 export { toolsOffered } from "./offered.ts";
 export {
+  ADD_CHOICE,
+  ADD_QUESTION,
+  DONT_ADD_CHOICE,
+  KEEP_CHOICE,
+  openProjectQuestions,
+  PROJECT_TOOLS,
+  REMOVE_CHOICE,
+  REMOVE_QUESTION,
+  requestWorld,
+  type ProjectQuestions,
+  type ProjectQuestionsOptions,
+} from "./project-tools.ts";
+export {
   APPLY_CHOICE,
   DECLINE_CHOICE,
   openSettingsQuestions,

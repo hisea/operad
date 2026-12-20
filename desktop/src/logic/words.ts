@@ -320,6 +320,12 @@ const en = {
   // The size of a file: its amount and its unit, B, KB or MB.
   fileSize: (amount: string, unit: "B" | "KB" | "MB"): string => `${amount} ${unit}`,
 
+  // ADR 0002 D2: a bot's question to add a project (the first four owner, 2026-12-20; the last, not yet approved). "Folder", "Agent", "Remove" and "Cancel" are the words above.
+  addProjectQuestion: "Add this project?",
+  testCommand: "Test command",
+  add: "Add",
+  dontAdd: "Don't add",
+  removeProjectLine: "Remove this project? Its folder stays on this computer.",
   // ADR 0002 D2: the waiting messages, the menu on the model's name and "/" in a bot's chat (owner, 2026-12-20, approved in advance). "Send", "Cancel", "Close", "Model", "Effort", "Access", "Default" and "Context used" are the words above.
   edit: "Edit",
   withdraw: "Withdraw",
@@ -574,6 +580,11 @@ const zhHans: Words = {
   uploading: "正在上传…",
   tooLarge: "文件太大，最大 25 MB",
   fileSize: (amount, unit) => `${amount} ${unit}`,
+  addProjectQuestion: "添加这个项目？",
+  testCommand: "测试命令",
+  add: "添加",
+  dontAdd: "不添加",
+  removeProjectLine: "移除这个项目？它的文件夹会留在这台电脑上。",
   edit: "编辑",
   withdraw: "撤回",
   save: "保存",
