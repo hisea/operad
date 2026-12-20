@@ -1,6 +1,7 @@
 /** A secret of a bot's tool server on every way a session reaches operad: by what it emits, and by operad's own tools. */
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   allMcpSecretValues,
@@ -300,6 +301,22 @@ describe("the one set of values", () => {
     await writeMcpSecrets(home, "ada", { files: { API_KEY: later } });
     expect(mask.values()).toContain(later);
     expect(mask.text(`log line ${later}`)).toBe("log line ***");
+    await f.stop();
+  });
+});
+
+describe("a file edited by hand", () => {
+  test("its values are in the set when the next session starts", async () => {
+    const { f, home } = await world();
+    const byHand = "typed-by-hand-value-8";
+    writeFileSync(join(home, "mcp-secrets.json"), JSON.stringify({ ada: { files: { API_KEY: byHand } } }));
+    const sending = f.chats.sendMessage("bot-ada", { text: "go" });
+    await waitUntil(() => f.adapter.lastSession !== undefined);
+    f.adapter.lastSession?.text(`it says ${byHand} and more text to push it out`);
+    f.adapter.lastSession?.end("done", { sessionId: "s1" });
+    await sending;
+    expect(JSON.stringify(await f.chats.get("bot-ada"))).toContain("it says *** and more");
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(byHand);
     await f.stop();
   });
 });
