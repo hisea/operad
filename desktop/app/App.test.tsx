@@ -4039,7 +4039,7 @@ test("fonts: the person's Reading and Code reach the open page's title, chat tex
   expect(Math.round(nav.fontSize * 100)).toBe(1500);
 });
 
-test("fonts: Reading and Code weights reach the chat text and the code, and not the titles", async () => {
+test("fonts: Reading and Code weights reach the chat text, the code, the titles and the questions", async () => {
   const w = fontsFile({ fonts: { reading: { weight: 500 }, code: { weight: 500, family: "system-ui" } } });
   openedTask(w);
   const app = await openApp(w);
@@ -4047,7 +4047,8 @@ test("fonts: Reading and Code weights reach the chat text and the code, and not 
   await app.press("id:nav:tasks");
   await app.press("id:open:t-one");
   await app.waitFor("id:title");
-  expect(app.spanStyle("id:title >> text:Plan the release").fontWeight).toBe(600);
+  // The Reading weight is the title's too; with none chosen it stays semibold.
+  expect(app.spanStyle("id:title >> text:Plan the release").fontWeight).toBe(500);
   expect(app.spanStyle("text:t-one").fontWeight).toBe(500);
   expect(app.spanStyle("text:The release is ready.").fontWeight).toBe(500);
   const plain = fontsFile();
@@ -4057,6 +4058,7 @@ test("fonts: Reading and Code weights reach the chat text and the code, and not 
   await other.press("id:nav:tasks");
   await other.press("id:open:t-one");
   await other.waitFor("id:title");
+  expect(other.spanStyle("id:title >> text:Plan the release").fontWeight).toBe(600);
   expect(other.spanStyle("text:t-one").fontWeight).toBe(400);
   expect(other.spanStyle("text:The release is ready.").fontWeight).toBe(400);
 });
@@ -4579,4 +4581,19 @@ test("fonts: in a narrow window every control of a font row stays inside the row
     await app.press("id:family:code");
     expect(app.accessibility("id:family:code")?.expanded).toBe(true);
   }
+});
+
+test("fonts: the Reading weight is the weight of a question, and a question keeps its semibold when none is chosen", async () => {
+  const weightOfQuestion = async (file: Record<string, unknown>) => {
+    const w = fontsFile(file);
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    w.inbox = [{ kind: "question", chat: "chat-t2", question: { id: "q1", text: "Keep old chats?", askedAt: 1, choices: [{ label: "Keep them" }] }, task: asked }];
+    w.tasks = [asked];
+    const app = await openApp(w);
+    await app.waitFor("id:question-card:q1");
+    return app.spanStyle("id:question-card:q1 >> text:Keep old chats?").fontWeight;
+  };
+  expect(await weightOfQuestion({ fonts: { reading: { weight: 400 } } })).toBe(400);
+  expect(await weightOfQuestion({ fonts: { reading: { weight: 500 } } })).toBe(500);
+  expect(await weightOfQuestion({})).toBe(600);
 });

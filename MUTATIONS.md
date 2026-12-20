@@ -2238,3 +2238,5 @@ merge.
 | 261219-mdyb-M48 | desktop/app/pages.tsx | a column of the table row lay outside the row | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |
 | 261219-mdyb-M49 | desktop/app/settings.tsx | the interface scale row did not wrap, so its choices left its label no room in a narrow window at 125% | fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used |
 | 261219-mdyb-M50 | desktop/app/settings.tsx | the scale's four choices did not wrap, so the last ran out of the column at 420 wide and 125% | fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used |
+| 261219-mdyb-M51 | desktop/app/ui.tsx | a page title kept its semibold whatever Reading weight the person chose | fonts: Reading and Code weights reach the chat text, the code, the titles and the questions |
+| 261219-mdyb-M52 | desktop/app/ui.tsx | a question kept its semibold whatever Reading weight the person chose | fonts: the Reading weight is the weight of a question, and a question keeps its semibold when none is chosen |

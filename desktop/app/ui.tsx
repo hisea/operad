@@ -13,7 +13,7 @@ import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
-import { codeStyle } from "./typeface";
+import { codeStyle, readStyle } from "./typeface";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
@@ -382,13 +382,13 @@ export function Weak(props: { readonly text: string }) {
   return <Text class="text-(length:--fs-ui-13) text-weak">{props.text}</Text>;
 }
 
-/** The title of the open thing: one per view, in the theme's reading face, at most two lines with an ellipsis. */
+/** The title of the open thing: one per view, in the theme's reading face (semibold, or the weight chosen for Reading), at most two lines with an ellipsis. */
 export function Title(props: { readonly text: string }) {
   return (
     <Text
       testID="title"
       role="header"
-      style={{ numberOfLines: 2, textOverflow: "ellipsis" }}
+      style={{ numberOfLines: 2, textOverflow: "ellipsis", ...readStyle() }}
       class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink"
     >
       {props.text}
@@ -398,7 +398,7 @@ export function Title(props: { readonly text: string }) {
 
 /** A question a task asks, in the reading face. */
 export function QuestionText(props: { readonly text: string }) {
-  return <Text class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
+  return <Text style={readStyle()} class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
 }
 
 /** The one open thing: 8 points from the window's edge, radius 20, a 1-point edge, no shadow. */
