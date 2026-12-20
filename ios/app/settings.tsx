@@ -1,0 +1,110 @@
+// Settings (board Settings): the server in use, the theme as four swatches, and leaving the server. A group is a
+// `well` of radius 20 with a hairline between rows that starts at the row's text. The tailnet node's rows
+// are step 4's and go between the theme and Unpair. The theme is kept on the phone and drawn at once.
+import { computed, Text, token, View, Scroll, network } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import type { JSX } from "nsh/types";
+import { type BuiltInId } from "../../desktop/src/logic/theme";
+import { TAILNET_WORDS, WORDS } from "../../desktop/src/logic/words";
+import type { Connection } from "./connection";
+import { keepTheme, chosenTheme, themeSwatches } from "./theme";
+import { GroupHeading, PageHeader } from "./ui";
+
+/** The address the way a person says it: without its scheme or a closing slash. */
+export function shownAddress(address: string): string {
+  return address.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
+}
+
+function Block(props: { readonly children: JSX.Element }) {
+  return <View class="rounded-(--radius-20) bg-well p-1">{props.children}</View>;
+}
+
+function Hairline() {
+  return <View class="ml-4 h-px bg-ink/9" />;
+}
+
+function InfoRow(props: { readonly testID: string; readonly label: JSX.Element; readonly value?: () => string }) {
+  return (
+    <View testID={props.testID} class="min-h-[52px] flex-row items-center gap-3 px-4">
+      <View class="flex-1">{props.label}</View>
+      {props.value === undefined ? null : (
+        <Text testID={`${props.testID}-value`} class="max-w-[200px] text-base text-weak line-clamp-1">
+          {props.value()}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** The four themes as swatches: the theme's own sheet with its ink and accent bars, its name under it; the chosen one has a ring of `now`. */
+function Swatches() {
+  return (
+    <View testID="themes" role="radiogroup" class="flex-row gap-[10px] px-1 pt-[6px]">
+      {() =>
+        themeSwatches().map((swatch) => {
+          const on = (): boolean => chosenTheme() === swatch.id;
+          return (
+            <BaseButton
+              testID={`theme:${swatch.id}`}
+              role="radio"
+              accessibilityLabel={swatch.name}
+              accessibilityState={{ checked: on() }}
+              onPress={() => void keepTheme(swatch.id as BuiltInId)}
+              class="min-h-11 flex-1 items-center gap-2 focus-visible:ring-2 focus-visible:ring-now"
+            >
+              <View
+                class="h-14 w-full flex-row items-end gap-1 rounded-(--radius-8) p-2"
+                style={{ backgroundColor: swatch.sheet, boxShadow: on() ? `inset 0 0 0 2px ${token("now")}` : `inset 0 0 0 1px ${token("edge")}` }}
+              >
+                <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.ink }} />
+                <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.step }} />
+              </View>
+              <Text class={`text-sm ${on() ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
+            </BaseButton>
+          );
+        })
+      }
+    </View>
+  );
+}
+
+export function SettingsPage(props: { readonly connection: Connection }) {
+  const { connection } = props;
+  const away = computed(() => connection.waiting() || !connection.live() || !network().online);
+  return (
+    <View testID="settings" class="min-h-0 flex-1 bg-sheet">
+      <PageHeader title={WORDS.settings} />
+      <Scroll class="flex-1" contentClass="gap-[22px] px-3 pb-6">
+        <View>
+          <GroupHeading text={WORDS.thisComputer} />
+          <Block>
+            <InfoRow testID="address" label={<Text class="text-base text-ink">{WORDS.address}</Text>} value={() => shownAddress(connection.address() ?? "")} />
+            <Hairline />
+            <InfoRow
+              testID="connection"
+              label={
+                <View class="flex-row items-center gap-[10px]">
+                  {() => (away() ? <View class="size-[7px] rounded-full border-[1.5px] border-weak" /> : <View class="size-[7px] rounded-full bg-ok" />)}
+                  <Text class="text-base text-ink">{() => (away() ? WORDS.reconnecting : TAILNET_WORDS.connected)}</Text>
+                </View>
+              }
+            />
+          </Block>
+        </View>
+        <View>
+          <GroupHeading text={WORDS.theme} />
+          <Swatches />
+        </View>
+        <Block>
+          <BaseButton
+            testID="unpair"
+            onPress={() => void connection.unpair()}
+            class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now"
+          >
+            <Text class="text-base text-err">{TAILNET_WORDS.unpair}</Text>
+          </BaseButton>
+        </Block>
+      </Scroll>
+    </View>
+  );
+}

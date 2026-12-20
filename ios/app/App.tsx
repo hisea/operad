@@ -1,30 +1,33 @@
 // The operad iPhone app on Native Shell (step 1: the app, pairing and the
 // Inbox). The pages know a connection (a client and a state, ./connection.ts),
 // not how bytes travel (./ports.ts). Not paired: Pair. Paired: the five tabs
-// on the system's tab bar; a tab whose page comes in a later step shows its
-// title only.
+// on the system's tab bar; the pages of Tasks, Projects, Bots and Settings are step 3's.
 import { computed, effect, lifecycle, mount, network, signal, untracked, View, type Signal } from "nsh";
+import type { JSX } from "nsh/types";
 import { TabBar, Icon as TabIcon } from "nsh/mobile";
 import { iconSvg } from "../../desktop/src/logic/icons";
 import { PHONE_TABS, tabBadge, tabTitle, type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { Connection } from "./connection";
 import { InboxPage, type Opened } from "./inbox";
+import { BotsPage, ProjectsPage } from "./lists";
+import { ProjectPage } from "./project";
+import { SettingsPage } from "./settings";
+import { TasksPage } from "./tasks";
 import { followSystemLanguage } from "./language";
 import { PairPage } from "./pair";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
-import { PageHeader } from "./ui";
 
 const connection = new Connection({ ...sessionPorts, forget: clearSavedPairing });
 
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
-function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly opened: Signal<Opened | undefined> }) {
-  const { tab, opened } = props;
+function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: PhoneTab) => void; readonly opened: () => boolean }) {
+  const { tab } = props;
   return (
     <TabBar
       testID="tabs"
-      hidden={opened() !== undefined}
+      hidden={props.opened()}
       selectedIndex={PHONE_TABS.findIndex((entry) => entry.tab === tab())}
       items={PHONE_TABS.map((entry) => {
         const badge = tabBadge(entry.tab, connection.inbox().items.length);
@@ -33,38 +36,65 @@ function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly opened: Signal<O
       })}
       onChange={({ index }) => {
         const chosen = PHONE_TABS[index];
-        if (chosen !== undefined) tab.set(chosen.tab);
+        if (chosen !== undefined) props.onChoose(chosen.tab);
       }}
     />
   );
 }
 
-// The tab and the opened page belong to the shell: when the connection is
-// unpaired (a 401 while a page is open) the shell goes and the next pairing
-// opens on the Inbox.
+// The tab and the pages opened over the tabs belong to the shell: when the connection is unpaired (a 401 while a
+// page is open, or Unpair) the shell goes and the next pairing opens on the Inbox. A page opened from a list goes
+// above what was open; the way back takes it off. The tabs' pages are made when first shown and kept, so each
+// comes back as it was left.
 function Shell() {
   const tab = signal<PhoneTab>("inbox");
-  /** The task or chat page opened over the tabs. */
-  const opened = signal<Opened | undefined>(undefined);
+  const visited = signal<ReadonlySet<PhoneTab>>(new Set<PhoneTab>(["inbox"]));
+  /** The pages opened over the tabs, the last one in view. */
+  const stack = signal<readonly Opened[]>([]);
+  const top = computed(() => stack().at(-1));
+  const covered = computed(() => top() !== undefined);
+  const push = (next: Opened): void => stack.update((now) => [...now, next]);
+  const replace = (next: Opened): void => stack.update((now) => [...now.slice(0, -1), next]);
+  const back = (): void => stack.update((now) => now.slice(0, -1));
+  const choose = (next: PhoneTab): void => {
+    visited.update((now) => (now.has(next) ? now : new Set([...now, next])));
+    tab.set(next);
+  };
+  /** A tab's page: made when the tab is first chosen, in view only while it is the tab and nothing is open over it. */
+  const page = (id: Exclude<PhoneTab, "inbox">, make: () => JSX.Element): JSX.Element => {
+    const made = computed(() => visited().has(id));
+    return (
+      <View class={!covered() && tab() === id ? "flex-1" : "hidden"}>
+        {() => (made() ? untracked(make) : null)}
+      </View>
+    );
+  };
   return (
     <View testID="shell" class="flex-1 bg-sheet">
       <View class="flex-1">
-        <View class={opened() === undefined && tab() === "inbox" ? "flex-1" : "hidden"}>
-          <InboxPage connection={connection} onOpen={(next) => opened.set(next)} />
+        <View class={!covered() && tab() === "inbox" ? "flex-1" : "hidden"}>
+          <InboxPage connection={connection} onOpen={push} />
         </View>
+        {page("tasks", () => (
+          <TasksPage connection={connection} active={() => !covered() && tab() === "tasks"} from={tabTitle("tasks")} onOpen={push} />
+        ))}
+        {page("projects", () => (
+          <ProjectsPage connection={connection} onOpen={push} />
+        ))}
+        {page("bots", () => (
+          <BotsPage connection={connection} onOpen={push} />
+        ))}
+        {page("settings", () => (
+          <SettingsPage connection={connection} />
+        ))}
         {() => {
-          const now = opened();
-          if (now !== undefined) return <TaskPage connection={connection} opened={now} onBack={() => opened.set(undefined)} onOpen={(next) => opened.set(next)} />;
-          const here = tab();
-          if (here === "inbox") return null;
-          return (
-            <View testID={`page:${here}`} class="flex-1 bg-sheet">
-              <PageHeader title={tabTitle(here)} />
-            </View>
-          );
+          const now = top();
+          if (now === undefined) return null;
+          if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
+          return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} />;
         }}
       </View>
-      {() => (opened() === undefined ? <Tabs tab={tab} opened={opened} /> : null)}
+      {() => (covered() ? null : <Tabs tab={tab} onChoose={choose} opened={covered} />)}
     </View>
   );
 }

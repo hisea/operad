@@ -7,9 +7,9 @@
 // not move a person who reads further up, and a downward drag closes the
 // keyboard. A task that runs a chain shows what the server gives for a plain
 // task and the state of the chain; its links are not drawn here.
-import { cleanup, computed, effect, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize } from "nsh";
+import { cleanup, computed, effect, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
-import type { ListRef } from "nsh/types";
+import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { currentLink } from "../../desktop/src/logic/chain";
@@ -27,9 +27,15 @@ import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
 import { hasCard, TaskCard } from "./taskcard";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
-import { ActionButton, BackButton, ReconnectingLine } from "./ui";
+import { ActionButton, BackButton, ReconnectingLine, TextTabs } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A project's page has its Chat and its Tasks as text tabs: the tab in view, and the Tasks the second tab shows. The chat stays while the other tab is in view. */
+export interface ProjectTabs {
+  readonly tab: Signal<"chat" | "tasks">;
+  readonly tasks: () => JSX.Element;
+}
 
 /** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(view: ChatView, loaded: DetailLoad): readonly Message[] {
@@ -116,8 +122,12 @@ function TaskBody(props: {
   readonly session: ChatSession;
   readonly onBack: () => void;
   readonly onOpen: (opened: Opened) => void;
+  readonly tabs?: ProjectTabs | undefined;
 }) {
   const { connection, opened, session } = props;
+  // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
+  const own = opened.owner !== undefined;
+  const onTasks = (): boolean => props.tabs?.tab() === "tasks";
   const insets = safeAreaInsets();
   const controls = new TaskControls(session);
   const draft = signal("");
@@ -201,7 +211,7 @@ function TaskBody(props: {
     }
   };
 
-  const header = () => (
+  const header = (): JSX.Element => (
     <View testID="chat-header" class="w-full gap-4">
       <View>
         <Title text={titleNow()} />
@@ -289,9 +299,13 @@ function TaskBody(props: {
   return (
     <View testID="task-page" class="flex-1 bg-sheet">
       <View class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
-        <BackButton label={WORDS.inbox} accessibilityLabel={WORDS.backTo(WORDS.inbox)} onPress={props.onBack} />
+        <BackButton label={opened.from ?? WORDS.inbox} accessibilityLabel={WORDS.backTo(opened.from ?? WORDS.inbox)} onPress={props.onBack} />
         <View class="flex-1" />
-        {opened.task === undefined ? null : (
+        {own ? (
+          <Text testID="owner-name" class="font-mono text-xs text-weak line-clamp-1">
+            {opened.title}
+          </Text>
+        ) : opened.task === undefined ? null : (
           <Text testID="task-id" class="font-mono text-xs text-weak">
             {opened.task}
           </Text>
@@ -299,13 +313,25 @@ function TaskBody(props: {
         <View class="flex-1" />
         <MoreMenu controls={controls} />
       </View>
+      {props.tabs === undefined ? null : (
+        <TextTabs
+          tabs={[
+            { id: "chat", label: WORDS.chat },
+            { id: "tasks", label: WORDS.tasks },
+          ]}
+          chosen={props.tabs.tab}
+          onChoose={(id) => props.tabs?.tab.set(id)}
+        />
+      )}
+      {() => (onTasks() ? <View class="min-h-0 flex-1">{props.tabs?.tasks()}</View> : null)}
+      <View class={onTasks() ? "hidden" : "min-h-0 flex-1"}>
       <View class="min-h-0 flex-1">
         {() => {
           const failed = session.failure();
           if (failed !== undefined) {
             return (
               <View class="gap-3 px-5 pt-[6px]">
-                <Title text={titleNow()} />
+                {own ? null : <Title text={titleNow()} />}
                 <View testID="chat-error" class="flex-row flex-wrap items-center gap-3">
                   <Text role="alert" class="text-sm text-err">
                     {failed}
@@ -317,9 +343,7 @@ function TaskBody(props: {
           }
           if (!loaded()) {
             return (
-              <View class="px-5 pt-[6px]">
-                <Title text={titleNow()} />
-              </View>
+              <View class="px-5 pt-[6px]">{own ? null : <Title text={titleNow()} />}</View>
             );
           }
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
@@ -337,7 +361,7 @@ function TaskBody(props: {
               keyboardShouldPersistTaps="handled"
               each={ordered()}
               keyExtractor={(item) => item.key}
-              header={header()}
+              {...(own ? {} : { header: header() })}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -402,6 +426,7 @@ function TaskBody(props: {
           );
         }}
       </View>
+      </View>
     </View>
   );
 }
@@ -413,6 +438,8 @@ export function TaskPage(props: {
   readonly onOpen: (opened: Opened) => void;
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
   readonly schedule?: Schedule;
+  /** A project's page: its Chat and Tasks tabs. */
+  readonly tabs?: ProjectTabs;
 }) {
   // The page is made again when the server changes (a new client): what an older one still reads is dropped.
   return (
@@ -426,7 +453,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} tabs={props.tabs} />;
         });
       }}
     </>
