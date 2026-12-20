@@ -46,6 +46,8 @@ export interface ChatMeta {
   readonly chosen?: ChatChoice | undefined;
   /** The next message starts a new session. */
   readonly fresh?: boolean | undefined;
+  /** A name the chat was given, such as the name of the Telegram topic it belongs to. */
+  readonly title?: string | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -103,6 +105,7 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
   if (meta.chosen !== undefined && Object.keys(meta.chosen).length > 0) data.chosen = { ...meta.chosen } as JsonObject;
   if (meta.fresh === true) data.fresh = true;
+  if (meta.title !== undefined && meta.title.length > 0) data.title = meta.title;
   if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
   return data;
 }
@@ -144,6 +147,7 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
     ...(session === undefined ? {} : { session }),
     ...(chosen === undefined ? {} : { chosen }),
     ...(data.fresh === true ? { fresh: true } : {}),
+    ...(typeof data.title === "string" && data.title.length > 0 ? { title: data.title } : {}),
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
   };
@@ -542,6 +546,7 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
     ...(meta.chosen === undefined ? {} : { chosen: meta.chosen }),
     ...(meta.fresh === true ? { fresh: true } : {}),
+    ...(meta.title === undefined ? {} : { title: meta.title }),
     messages: read.messages,
     pending: read.pending,
     answered: read.answered,

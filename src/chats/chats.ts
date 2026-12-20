@@ -285,11 +285,13 @@ class ChatService implements Chats {
       throw new ChatInputError(`chat "${id}" already exists`);
     }
     const now = this.clock();
+    const title = input.title === undefined || input.title.trim().length === 0 ? undefined : input.title.trim();
     const meta: ChatMeta = {
       agent,
       ...(model === undefined ? {} : { model }),
       folder,
       access,
+      ...(title === undefined ? {} : { title }),
       createdAt: now,
       updatedAt: now,
     };
@@ -783,6 +785,16 @@ class ChatService implements Chats {
     this.sessions.setSettings(settings);
   }
 
+  /** Gives a chat a name; the same name again changes nothing. */
+  setTitle(id: string, title: string): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    const meta = decodeChatMeta(stored);
+    const next = title.trim();
+    if (next.length === 0 || meta.title === next) return;
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, title: next, updatedAt: this.clock() }), "chats:title");
+  }
+
   configure(id: string, input: Omit<OpenChatInput, "id">): void {
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
     if (stored === undefined) throw new ChatNotFoundError(id);
@@ -802,6 +814,7 @@ class ChatService implements Chats {
       ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
       ...(chosen === undefined ? {} : { chosen }),
       ...(meta.fresh === true ? { fresh: true } : {}),
+      ...(meta.title === undefined ? {} : { title: meta.title }),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };

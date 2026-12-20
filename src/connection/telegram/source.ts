@@ -21,9 +21,11 @@ import {
 } from "./bindings.ts";
 import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
 import type { PendingResponder } from "./pending.ts";
+import type { TypingSender } from "./typing.ts";
 import {
   readAlbums,
   readOffset,
+  readTopicName,
   writeTopicName,
   wasHandled,
   markHandled,
@@ -66,6 +68,8 @@ export interface TelegramSourceOptions {
   readonly updateRetry?: UpdateRetryPolicy | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly pending?: PendingResponder | undefined;
+  /** Shows the bot as typing in the chat an accepted message went to. */
+  readonly typing?: TypingSender | undefined;
   /** Called after files are downloaded and before their message is stored; a test stops here. */
   readonly afterDownload?: ((messageId: number) => void | Promise<void>) | undefined;
   readonly log?: ((line: string) => void) | undefined;
@@ -114,6 +118,7 @@ export class TelegramSource {
   private readonly updateRetry: UpdateRetryPolicy;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly pending: PendingResponder | undefined;
+  private readonly typing: TypingSender | undefined;
   private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
   private readonly logLine: (line: string) => void;
   private readonly redact: (line: string) => string;
@@ -138,6 +143,7 @@ export class TelegramSource {
     };
     this.wait = options.wait ?? delay;
     this.pending = options.pending;
+    this.typing = options.typing;
     this.afterDownload = options.afterDownload;
     this.logLine = options.log ?? (() => undefined);
     this.redact = options.redact ?? ((line) => line);
@@ -310,6 +316,12 @@ export class TelegramSource {
         this.allowedIds.includes(from)
       ) {
         writeTopicName(this.home, target.chatId, target.threadId, service.name, this.clock());
+        // A chat the topic already has takes the new name as its title.
+        const bound = botForTopic(this.home, target, "");
+        const chatId = bound === "" ? undefined : topicChatId(bound, target.chatId, target.threadId);
+        if (chatId !== undefined && (await this.chats.get(chatId)) !== undefined) {
+          this.chats.setTitle(chatId, service.name);
+        }
       }
       markHandled(this.home, key, this.clock(), this.botId);
       return;
@@ -360,6 +372,8 @@ export class TelegramSource {
     const chatId = topicChatId(bot.id, target.chatId, target.threadId);
     await syncBotChat(this.chats, bot, chatId, this.home);
     bindTopic(this.home, target, bot.id);
+    const name = readTopicName(this.home, target.chatId, target.threadId);
+    if (name !== undefined) this.chats.setTitle(chatId, name);
     return chatId;
   }
 
@@ -375,9 +389,14 @@ export class TelegramSource {
   }
 
   private async sendText(message: TelegramMessage, text: string): Promise<void> {
-    const chatId = await this.openBotChat(targetOfMessage(message));
-    if (await this.chats.deliver(chatId, text)) return;
+    const target = targetOfMessage(message);
+    const chatId = await this.openBotChat(target);
+    if (await this.chats.deliver(chatId, text)) {
+      this.typing?.received(chatId, target);
+      return;
+    }
     await this.chats.post(chatId, { text }, { sender: { type: "person" } });
+    this.typing?.received(chatId, target);
     void this.chats.run(chatId).catch((error: unknown) => {
       void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
     });
@@ -470,6 +489,7 @@ export class TelegramSource {
       { text: caption ?? "", attachments },
       { sender: { type: "person" } },
     );
+    this.typing?.received(chatId, target);
     void this.chats.run(chatId).catch((error: unknown) => {
       void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
     });

@@ -27,6 +27,7 @@ import {
   parseMcpServersText,
   removeBotFromHome,
   syncBotChat,
+  botOfChat,
   withHomeFilesProtected,
   type Bot,
   type BotChange,
@@ -295,19 +296,22 @@ function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
     const project = options.projects.find((item) => item.id === id.slice(PROJECT_CHAT_PREFIX.length));
     if (project !== undefined) return { kind: "project", project };
   }
-  if (id.startsWith(BOT_CHAT_PREFIX)) {
-    const bot = options.bots?.find(id.slice(BOT_CHAT_PREFIX.length));
+  const botName = botOfChat(id);
+  if (botName !== undefined) {
+    const bot = options.bots?.find(botName);
     if (bot !== undefined) return { kind: "bot", bot };
   }
   throw new HttpRefusal(404, `there is no chat "${id}"`);
 }
 
 /** Every chat that is not a task's: the projects' and the bots'. */
-function ownChatIds(options: ResourcesOptions): string[] {
-  return [
-    ...options.projects.map((project) => projectChatId(project.id)),
-    ...(options.bots?.list() ?? []).map((bot) => botChatId(bot.id)),
-  ];
+async function ownChatIds(options: ResourcesOptions): Promise<string[]> {
+  const bots = (options.bots?.list() ?? []).map((bot) => botChatId(bot.id));
+  // The chats a bot has beside its own (one per Telegram topic).
+  const beside = (await options.chats.list())
+    .map((chat) => chat.id)
+    .filter((id) => id.startsWith(`${BOT_CHAT_PREFIX}`) && id.includes(".") && bots.includes(botChatId(botOfChat(id) ?? "")));
+  return [...options.projects.map((project) => projectChatId(project.id)), ...bots, ...beside];
 }
 
 // --- shapes --------------------------------------------------------------
@@ -934,7 +938,7 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
       }
     }
   }
-  for (const id of ownChatIds(options)) {
+  for (const id of await ownChatIds(options)) {
     for (const question of (await options.chats.get(id))?.pending ?? []) {
       items.push({
         time: question.askedAt,

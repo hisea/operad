@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
+  botOfChat,
   botProtectedFolders,
   getBot,
   memoryDirectory,
@@ -86,12 +87,6 @@ export interface BotFileGuardOptions {
   readonly store: Store;
   readonly chats: Chats;
   readonly log: (message: string) => void;
-}
-
-function botOfChat(chat: string): string | undefined {
-  return chat.startsWith(BOT_CHAT_PREFIX) && chat.length > BOT_CHAT_PREFIX.length
-    ? chat.slice(BOT_CHAT_PREFIX.length)
-    : undefined;
 }
 
 /** The bot that owns a task, found from the stored task, when the chat is a task's. */
