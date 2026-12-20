@@ -1,15 +1,17 @@
 /**
  * The icon that starts every task row (the raised look's boards, `Tasks`,
- * `TasksDark`, `Chain`): which of the board's ten drawings a task gets, and
- * its color, from its state and step. Pure; the views draw the icon by name
+ * `TasksDark`, `Chain`): which of the eleven drawings a task gets, and its
+ * color, from its state and step. Pure; the views draw the icon by name
  * (`STATE_ICONS` in ./icons.ts) in the color's theme token.
  *
- * The board draws: working (half filled, `step`), running checks (three
+ * The board draws ten: working (half filled, `step`), running checks (three
  * quarters filled, `step`), in review (a magnifier, `step`), queued and
  * waiting (a dashed ring, `weak`), queued (a ring, `weak`), a link not
  * reached yet (a ring, `faint`), pending (an exclamation mark in a disc,
  * `warn`), checks failed (a cross in a disc, `err`), done (a check in a disc,
- * `ink`) and asks a question (a question mark in a disc, `warn`).
+ * `ink`) and asks a question (a question mark in a disc, `warn`). The
+ * eleventh, merging (a merge arrow, `step`), comes from the old operad's
+ * "integrating"; the owner's word, no board draws it.
  */
 import type { TaskSummary } from "../api/operad-api";
 import type { StateIconName } from "./icons";
@@ -19,6 +21,7 @@ export type { StateIconName };
 
 export const STATE_ICON_NAMES: readonly StateIconName[] = [
   "state-working",
+  "state-merging",
   "state-checking",
   "state-reviewing",
   "state-waiting",
@@ -38,6 +41,7 @@ export interface StateIcon {
 
 const COLOR: Readonly<Record<StateIconName, ColorToken>> = {
   "state-working": "step",
+  "state-merging": "step",
   "state-checking": "step",
   "state-reviewing": "step",
   "state-waiting": "weak",
@@ -58,9 +62,10 @@ export const namedStateIcon = icon;
  * The icon of a task. `checksFailed` is a pending task whose latest check
  * failed; `asking` a working task with a question open for the person. The
  * server's states are queued (waiting when it gives a reason, else a plain
- * ring), working (by its step: checking and reviewing have their own),
- * pending, done, and closed. The board has no drawing for closed: it takes
- * the faint ring, the quietest.
+ * ring), working (by its step: merging, checking and reviewing have their
+ * own), pending, done, and closed. A merge waiting for its check keeps the
+ * merging icon. The board has no drawing for closed: it takes the faint
+ * ring, the quietest.
  */
 export function stateIcon(
   task: Pick<TaskSummary, "state" | "step" | "reason">,
@@ -71,6 +76,7 @@ export function stateIcon(
       return icon(task.reason === undefined || task.reason === "" ? "state-queued" : "state-waiting");
     case "working":
       if (options.asking === true) return icon("state-asking");
+      if (task.step === "merge") return icon("state-merging");
       if (task.step === "check") return icon("state-checking");
       if (task.step === "review") return icon("state-reviewing");
       return icon("state-working");

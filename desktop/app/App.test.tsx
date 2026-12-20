@@ -2593,6 +2593,7 @@ const TASK_ICONS: readonly { readonly id: string; readonly state: string; readon
   { id: "a3", state: "working", extra: { step: "work" }, icon: "state-working" },
   { id: "a4", state: "working", extra: { step: "check" }, icon: "state-checking" },
   { id: "a5", state: "working", extra: { step: "review" }, icon: "state-reviewing" },
+  { id: "a8", state: "working", extra: { step: "merge" }, icon: "state-merging" },
   { id: "a6", state: "queued", extra: { reason: "waiting for a1" }, icon: "state-waiting" },
   { id: "a7", state: "queued", extra: {}, icon: "state-queued" },
 ];

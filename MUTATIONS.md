@@ -2465,6 +2465,7 @@ merge.
 | 261219-cek7-M65 | desktop/app/chain.tsx | draw a link's id without the weight chosen for Code | scale: a chain's row, its links and its opened page hold what they draw, and rows keep one height, at 90, 100 and 125 percent |
 | 261219-cek7-M66 | desktop/app/chain.tsx | keep the pills of an opened chain 28px whatever the scale | scale: a chain's row, its links and its opened page hold what they draw, and rows keep one height, at 90, 100 and 125 percent |
 | 261219-cek7-M67 | src/projects/link-files.ts | take the commits of main's own line on a link's branch for the link's | a fresh branch that takes main in by a fast-forward lists its own commit only, also once the chain is merged |
+| 261219-36k4-M1 | desktop/src/logic/stateicon.ts | a working task at the merge step got the working ring again | a task's state icon > working: by step, every step the server sends |
 | 261219-v5v8-M7 | desktop/app/pages.tsx | a press on a filter did not scroll the page to its top | tasks.test.tsx: a press on a filter scrolls the page to its top and draws its first rows; a read of the filter in view does not scroll |
 | 261219-v5v8-M8 | desktop/app/ui.tsx | a group's heading counted at most 20, as the rows drawn, not the whole | tasks.test.tsx: a group's heading says the whole count, not the rows that are drawn |
 | 261219-v5v8-M9 | desktop/app/pages.tsx | the row opened was not raised again when the page came back | tasks.test.tsx: the way back to a list whose raised row is far down shows that row raised, where it was |

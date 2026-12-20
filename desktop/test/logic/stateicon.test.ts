@@ -18,7 +18,8 @@ describe("a task's state icon", () => {
   test("working: by step, every step the server sends", () => {
     expect(stateIcon(task("working", { step: "prepare" }))).toEqual({ name: "state-working", color: "step" });
     expect(stateIcon(task("working", { step: "work" }))).toEqual({ name: "state-working", color: "step" });
-    expect(stateIcon(task("working", { step: "merge" }))).toEqual({ name: "state-working", color: "step" });
+    expect(stateIcon(task("working", { step: "merge" }))).toEqual({ name: "state-merging", color: "step" });
+    expect(stateIcon(task("working", { step: "merge", reason: 'queue "checks" is full' }))).toEqual({ name: "state-merging", color: "step" });
     expect(stateIcon(task("working"))).toEqual({ name: "state-working", color: "step" });
     expect(stateIcon(task("working", { step: "check" }))).toEqual({ name: "state-checking", color: "step" });
     expect(stateIcon(task("working", { step: "review" }))).toEqual({ name: "state-reviewing", color: "step" });
@@ -28,6 +29,7 @@ describe("a task's state icon", () => {
     for (const step of ["prepare", "work", "check", "merge", "review"] as const) {
       expect(stateIcon(task("working", { step }), { asking: true })).toEqual({ name: "state-asking", color: "warn" });
     }
+    expect(stateIcon(task("working", { step: "merge", reason: 'queue "checks" is full' }), { asking: true })).toEqual({ name: "state-asking", color: "warn" });
   });
 
   test("pending: an exclamation mark, a cross when its checks failed", () => {
@@ -48,7 +50,7 @@ describe("a task's state icon", () => {
     expect(stateIcon(task("working", { step: "check" }), { checksFailed: true }).name).toBe("state-checking");
   });
 
-  test("every state and step the server sends has a drawing, and all ten drawings are reached", () => {
+  test("every state and step the server sends has a drawing, and all eleven drawings are reached", () => {
     const api = JSON.parse(readFileSync(join(DESKTOP, "..", "src", "connection", "api.json"), "utf8")) as {
       components: { schemas: { TaskState: { enum: TaskState[] }; TaskStep: { enum: NonNullable<TaskSummary["step"]>[] } } };
     };
@@ -81,6 +83,7 @@ describe("the drawings", () => {
       expect(STATE_ICONS[name]).toContain("var(--mark,currentColor)");
     }
     expect(STATE_ICONS["state-working"]).toContain('<path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/>');
+    expect(STATE_ICONS["state-merging"]).toContain('<path d="M6 3.5v13M6 7c0 3.4 2.4 5.5 5.5 5.5H15M12.7 9.8l2.5 2.7-2.5 2.7"/>');
     expect(STATE_ICONS["state-checking"]).toContain('<path d="M10 3a7 7 0 1 0 7 7h-7z" fill="currentColor"/>');
     expect(STATE_ICONS["state-reviewing"]).toContain('<circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2L17 17"/>');
     expect(STATE_ICONS["state-waiting"]).toContain('stroke-dasharray="2.6 3.2"');
