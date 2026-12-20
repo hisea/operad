@@ -68,6 +68,13 @@ export class ChatSession {
     return now !== undefined && now.kind === "bot" && replyRuns(now, this.stoppedAt());
   });
 
+  /** When a turn that runs in a chat with no task began, on the app's clock: the moment it was first seen to run. */
+  readonly turnStartedAt = computed((previous: number | null | undefined): number | null => {
+    const now = this.view();
+    if (now === undefined || now.task !== undefined || !replyRuns(now, this.stoppedAt())) return null;
+    return previous ?? Date.now();
+  });
+
   private readonly stop = new AbortController();
   private readonly events: PerFrame<StreamEvent<ChatEvent>>;
 
