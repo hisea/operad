@@ -834,7 +834,7 @@ export interface OperadClient {
    */
   listSessionTokens(signal?: AbortSignal): Promise<SessionTokenList>;
   /** Tasks, oldest first, of every project and bot or of one. */
-  listTasks(query?: { readonly project?: string; readonly bot?: string; readonly state?: TaskState }, signal?: AbortSignal): Promise<TaskList>;
+  listTasks(query?: { readonly project?: string; readonly bot?: string; readonly state?: readonly TaskState[] }, signal?: AbortSignal): Promise<TaskList>;
   /**
    * The terminals the server keeps for the Terminal page. Local only: refused with 403 unless
    * the request comes straight from the computer the server runs on.
@@ -945,9 +945,12 @@ export interface OperadClient {
 export function operadClient(options: OperadClientOptions): OperadClient {
   const base = options.baseUrl.replace(/\/+$/, "");
   const segment = (value: string): string => encodeURIComponent(value);
-  const search = (query: Readonly<Record<string, string | undefined>> = {}): string => {
+  const search = (query: Readonly<Record<string, string | readonly string[] | undefined>> = {}): string => {
     const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, value);
+    for (const [key, value] of Object.entries(query)) {
+      if (typeof value === "string") params.append(key, value);
+      else for (const each of value ?? []) params.append(key, each);
+    }
     const text = params.toString();
     return text.length === 0 ? "" : `?${text}`;
   };

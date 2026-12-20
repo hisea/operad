@@ -68,7 +68,7 @@
         "parameters": [
           { "name": "project", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "bot", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "state", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/TaskState" } }
+          { "name": "state", "in": "query", "required": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/TaskState" } }, "description": "Only the tasks in one of these states; repeat it to name several." }
         ],
         "responses": {
           "200": { "description": "The tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskList" } } } },
