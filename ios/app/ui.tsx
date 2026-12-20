@@ -176,10 +176,10 @@ export function TextTabs<T extends string>(props: {
           role="tab"
           accessibilityState={{ selected: props.chosen() === tab.id }}
           onPress={() => props.onChoose(tab.id)}
-          style={props.chosen() === tab.id ? { boxShadow: "inset 0 -2px 0 " + token("ink") } : undefined}
           class="h-11 min-w-11 justify-center focus-visible:ring-2 focus-visible:ring-now"
         >
           <Text class={`text-base ${props.chosen() === tab.id ? "font-semibold text-ink" : "text-mid"}`}>{tab.label}</Text>
+          {() => (props.chosen() === tab.id ? <View testID={`line:${tab.id}`} class="absolute inset-x-0 bottom-0 h-[2px] bg-ink" /> : null)}
         </BaseButton>
       ))}
     </View>

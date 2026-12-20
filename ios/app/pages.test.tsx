@@ -233,8 +233,12 @@ test("Projects lists each project with what waits on it; a project opens on its 
   expect(app.shows("id:tab:chat")).toBe(true);
   expect(app.shows("id:tab:tasks")).toBe(true);
   expect(app.shows("id:tabs")).toBe(false);
+  expect(app.shows("id:line:chat")).toBe(true);
+  expect(app.shows("id:line:tasks")).toBe(false);
   await app.press("id:tab:tasks");
   await app.waitFor("text:Desktop on nsh: the native module");
+  expect(app.shows("id:line:tasks")).toBe(true);
+  expect(app.shows("id:line:chat")).toBe(false);
   expect(w.taskQueries).toContain("?project=p1&state=pending&state=working&state=queued");
   // The task of the bot b1 is not a task of the project.
   expect(app.shows("text:Telegram: send a long report as one message")).toBe(false);
