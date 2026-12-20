@@ -216,4 +216,26 @@ describe("the file bots.json", () => {
     );
     expect(() => validateBotsSettings("/tmp/operad-home", entry({ command: "node", env: { API_KEY: "x" } }))).toThrow(/mcpServers\.files\.env: is not a server setting/);
   });
+
+  const written = (mcpServers: unknown): unknown => ({ bots: { ada: { agent: "claude", mcpServers } } });
+  const problemOf = (value: unknown): string => {
+    try {
+      validateBotsSettings("/tmp/operad-home", value);
+    } catch (error) {
+      return error instanceof Error ? error.message : "";
+    }
+    return "";
+  };
+
+  test("the four lines of the reader of mcpServers: not an object of servers, an entry that is no object, an unknown key, envNames that is no list", () => {
+    expect(problemOf(written(["files"]))).toBe("bots.ada.mcpServers: must be an object of servers by name");
+    expect(problemOf(written("files"))).toBe("bots.ada.mcpServers: must be an object of servers by name");
+    expect(problemOf(written({ files: "npx" }))).toBe("bots.ada.mcpServers.files: must be an object");
+    expect(problemOf(written({ files: ["npx"] }))).toBe("bots.ada.mcpServers.files: must be an object");
+    expect(problemOf(written({ files: { command: "node", cwd: "/" } }))).toBe("bots.ada.mcpServers.files.cwd: is not a server setting");
+    expect(problemOf(written({ files: { command: "node", envNames: "API_KEY" } }))).toBe("bots.ada.mcpServers.files.envNames: must be a list of names");
+    expect(problemOf(written({ files: { command: "node", envNames: ["API_KEY", 7] } }))).toBe("bots.ada.mcpServers.files.envNames: must be a list of names");
+    expect(problemOf(written({ files: { command: "node", envNames: ["API_KEY"] } }))).toBe("");
+    expect(problemOf(written(undefined))).toBe("");
+  });
 });

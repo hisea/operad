@@ -102,6 +102,36 @@ function readAll(home: string): Read {
   return { found, bad, raw };
 }
 
+/** Every text of the file that could be a value: all bots, even an entry that breaks its schema. None when the file is missing or cannot be read. */
+export function allMcpSecretValues(home: string): readonly string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(mcpSecretsPath(home), "utf8"));
+  } catch {
+    return [];
+  }
+  const found = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.length >= LEAST_VALUE) found.add(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+    } else if (isRecord(value)) {
+      for (const item of Object.values(value)) walk(item);
+    }
+  };
+  walk(parsed);
+  return [...found];
+}
+
+const writeListeners = new Set<(home: string) => void>();
+
+/** Calls `listener` with the home after the file of secrets was written here; returns how to stop. */
+export function onMcpSecretsWritten(listener: (home: string) => void): () => void {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+}
+
 /** The secrets of one bot's servers; none when it has none. Throws `McpSecretsError` when the file cannot be read or the bot's entry breaks its schema (the line names the name, never a value). */
 export function readMcpSecrets(home: string, bot: string): BotMcpSecrets {
   const read = readAll(home);
@@ -119,6 +149,7 @@ export async function writeMcpSecrets(home: string, bot: string, secrets: BotMcp
   if (empty) delete all[bot];
   else all[bot] = secrets;
   await writeJsonAtomic(mcpSecretsPath(home), all, { space: 2, mode: MCP_SECRETS_MODE });
+  for (const listener of [...writeListeners]) listener(home);
 }
 
 /** Every secret value of a bot, for hiding them in what is shown. */

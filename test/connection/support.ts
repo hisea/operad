@@ -15,7 +15,7 @@ import {
   startMcpServer,
   type ChannelNotification,
   type OwnSearch,
-  type SessionGrant,
+  type SecretMask,
   type Store,
 } from "../../src/index.ts";
 import { tempRoot, waitUntil } from "../support.ts";
@@ -37,12 +37,10 @@ export interface FixtureOptions {
   readonly prepareFolder?: (folder: string) => void;
   /** The search a bot's session uses, made once the store is open. */
   readonly ownSearch?: (store: Store, root: string) => OwnSearch;
-  /** The secret values of the bot that owns a chat, and of the bot a session works for. */
-  readonly secretsFor?: (chatId: string) => readonly string[];
+  /** The one set of secret values every chat and call is masked with. */
+  readonly mask?: SecretMask;
   /** Sessions of the agent that may run at once; one without it. */
   readonly sessions?: number;
-  readonly botOf?: (chatId: string) => string | undefined;
-  readonly secretsOfGrant?: (grant: SessionGrant) => readonly string[];
 }
 
 export async function fixture(options: FixtureOptions = {}) {
@@ -60,8 +58,7 @@ export async function fixture(options: FixtureOptions = {}) {
   const chats = openChats({
     store,
     adapters: [adapter],
-    ...(options.secretsFor === undefined ? {} : { secretsFor: options.secretsFor }),
-    ...(options.botOf === undefined ? {} : { botOf: options.botOf }),
+    ...(options.mask === undefined ? {} : { mask: options.mask }),
     ...(options.sessions === undefined
       ? {}
       : { sessions: new AgentSessions({ limiter: new AgentLimiter({ limitsOf: () => ({ sessions: options.sessions ?? 1, wallTimeSecs: 0, stallSecs: 0 }) }) }) }),
@@ -96,7 +93,7 @@ export async function fixture(options: FixtureOptions = {}) {
     agentNames: ["fake", "claude", "pi"],
     log: (line) => logged.push(line),
     ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
-    ...(options.secretsOfGrant === undefined ? {} : { secretsOfGrant: options.secretsOfGrant }),
+    ...(options.mask === undefined ? {} : { mask: options.mask }),
   });
   const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
   return {

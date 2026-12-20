@@ -1,5 +1,6 @@
 /** The public shapes of the chats module: messages, questions, attachments and events. */
 
+import type { SecretMask } from "./secret-mask.ts";
 import type {
   AgentAdapter,
   AgentAnswer,
@@ -380,13 +381,11 @@ export interface ChatsOptions {
    */
   readonly mcpFor?: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
   /**
-   * The secret values of the bot that owns a chat (its own, or a task of the
-   * bot), read at the moment of asking. Everything of the chat that is stored or
-   * sent is masked with them; nothing depends on the chat having had a session.
+   * The one set of secret values to hide: those of every running session, of any
+   * bot, and the present values of every bot. Everything a chat stores or sends
+   * is masked with all of it. Without one, a set of this chats' own is made.
    */
-  readonly secretsFor?: ((chatId: string) => readonly string[]) | undefined;
-  /** The bot that owns a chat (its own, or a task of the bot): the values a running session started with are kept for the bot, as one mask for all its sessions. */
-  readonly botOf?: ((chatId: string) => string | undefined) | undefined;
+  readonly mask?: SecretMask | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */
@@ -524,12 +523,6 @@ export interface Chats {
    * as the reply message when the round ends. A listener first gets what the
    * reply said so far, from 0, then each new piece.
    */
-  /**
-   * The values to hide in a chat: the bot's now, and those a running session of
-   * it started with, until that session ends. One list for what the session
-   * emits and for what it says through the tools.
-   */
-  valuesToMask(chatId: string): readonly string[];
   watchOutput(id: string, listener: (output: ChatOutput) => void): () => void;
 
   /** Each step of the running reply as it happens, before the reply is stored. */

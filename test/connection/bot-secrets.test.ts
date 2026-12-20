@@ -3,6 +3,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
+  allMcpSecretValues,
+  onMcpSecretsWritten,
+  SecretMask,
   createBot,
   findBot,
   saveBot,
@@ -10,8 +13,6 @@ import {
   openBotMcp,
   removeBot,
   writeMcpSecrets,
-  type BotMcp,
-  type Store,
 } from "../../src/index.ts";
 import { tellBot } from "../../src/connection/bot-feed.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
@@ -22,23 +23,22 @@ afterAll(cleanupTempRoots);
 const SECRET = "s3cret-value-9f2c";
 
 async function world(secretOnFile = true, sessions = 1) {
-  let botMcp: BotMcp | undefined;
-  let storeRef: Store | undefined;
-  const f = await fixture({
-    secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
-    // As the runner does: a chat has a bot only while the bot is there.
-    botOf: (chat) => {
-      const id = botMcp?.botOf(chat);
-      return id !== undefined && storeRef !== undefined && findBot(storeRef, id) !== undefined ? id : undefined;
-    },
-    sessions,
-    secretsOfGrant: (grant) => botMcp?.secretsOfGrant(grant) ?? [],
+  let homeRef = "";
+  const mask = new SecretMask({ present: () => allMcpSecretValues(homeRef) });
+  const stop = onMcpSecretsWritten((written) => {
+    if (written === homeRef) mask.refresh();
   });
-  storeRef = f.store;
+  const f = await fixture({ sessions, mask });
+  const stopWith = f.stop;
+  f.stop = async (): Promise<void> => {
+    stop();
+    await stopWith();
+  };
   const home = join(f.root, "bot-home");
+  homeRef = home;
   createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   if (secretOnFile) await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET } });
-  botMcp = openBotMcp({
+  const botMcp = openBotMcp({
     store: f.store,
     chats: f.chats,
     home,
@@ -54,7 +54,7 @@ async function world(secretOnFile = true, sessions = 1) {
   f.chats.watchItems("bot-ada", (item) => sent.push(JSON.stringify(item)));
   const everything = async (): Promise<string> =>
     JSON.stringify(f.store.readSync({})) + JSON.stringify(await f.chats.get("bot-ada")) + sent.join("\n") + f.logged.join("\n");
-  return { f, home, token, botMcp, everything };
+  return { f, home, token, botMcp, everything, mask };
 }
 
 describe("what a session says through operad's own tools", () => {
@@ -93,10 +93,10 @@ describe("what a session says through operad's own tools", () => {
     await f.stop();
   });
 
-  test("masks nothing for a session of no bot, and a value removed from the file stops being masked", async () => {
+  test("masks a bot's value in the call of a session of no bot too, and a value removed from the file, with no session left that started with it, stops being masked", async () => {
     const { f, home, token } = await world();
     const lead = await ok(f, "open_task", { project: "alpha", title: `lead ${SECRET}`, text: "x" });
-    expect(f.alpha.tasks.get(String(lead.task))?.title).toBe(`lead ${SECRET}`);
+    expect(f.alpha.tasks.get(String(lead.task))?.title).toBe("lead ***");
     await writeMcpSecrets(home, "ada", {});
     const later = await ok(f, "open_task", { project: "alpha", title: `later ${SECRET}`, text: "x" }, token);
     expect(f.home.get(String(later.task))?.title).toBe(`later ${SECRET}`);
@@ -163,7 +163,7 @@ describe("a value taken away or changed while a session runs", () => {
     ["changed", { files: { API_KEY: "a-new-value-31ce" } }],
   ] as const) {
     test(`is still masked in what the session says through the tools until it ends, then no longer kept: ${what}`, async () => {
-      const { f, home, token } = await world();
+      const { mask, f, home, token } = await world();
       const sending = f.chats.sendMessage("bot-ada", { text: "go" });
       await waitUntil(() => f.adapter.lastSession !== undefined);
       await writeMcpSecrets(home, "ada", after);
@@ -172,7 +172,7 @@ describe("a value taken away or changed while a session runs", () => {
       expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
       f.adapter.lastSession?.end("done");
       await sending;
-      expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+      expect(mask.values()).not.toContain(SECRET);
       const later = await ok(f, "open_task", { title: `later ${SECRET}`, text: "x" }, token);
       expect(f.home.get(String(later.task))?.title).toBe(`later ${SECRET}`);
       await f.stop();
@@ -180,14 +180,14 @@ describe("a value taken away or changed while a session runs", () => {
   }
 
   test("a session that ends by a failure no longer keeps it either", async () => {
-    const { f } = await world();
+    const { mask, f } = await world();
     const sending = f.chats.sendMessage("bot-ada", { text: "go" });
     await waitUntil(() => f.adapter.lastSession !== undefined);
-    expect(f.chats.valuesToMask("bot-ada")).toContain(SECRET);
+    expect(mask.values()).toContain(SECRET);
     f.adapter.lastSession?.end("failed", { message: "broke" });
     await sending.catch(() => undefined);
     await writeMcpSecrets(join(f.root, "bot-home"), "ada", {});
-    expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+    expect(mask.values()).not.toContain(SECRET);
     await f.stop();
   });
 });
@@ -198,7 +198,7 @@ describe("two sessions of one bot at once", () => {
     ["changed", { files: { API_KEY: "a-new-value-31ce" } }],
   ] as const) {
     test(`each keeps what it started with for the bot: the old value stays masked until both have ended: ${what}`, async () => {
-      const { f, home, token } = await world(true, 2);
+      const { mask, f, home, token } = await world(true, 2);
       // The first session is the bot's own chat, the other one a task the bot owns.
       const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
       f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
@@ -213,7 +213,7 @@ describe("two sessions of one bot at once", () => {
       await first.catch(() => undefined);
       const call = await ok(f, "open_task", { title: `by the other ${SECRET}`, text: "x" }, token);
       expect(f.home.get(String(call.task))?.title).toBe("by the other ***");
-      expect(f.chats.valuesToMask(task)).toContain(SECRET);
+      expect(mask.values()).toContain(SECRET);
       two.text(`it says ${SECRET.slice(0, 8)}`);
       two.text(`${SECRET.slice(8)} and more text to push it out`);
       two.end("done", { sessionId: "s2" });
@@ -221,8 +221,8 @@ describe("two sessions of one bot at once", () => {
       expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
       expect(JSON.stringify(await f.chats.get(task))).not.toContain(SECRET);
       // Both have ended: the old value is let go.
-      expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
-      expect(f.chats.valuesToMask(task)).not.toContain(SECRET);
+      expect(mask.values()).not.toContain(SECRET);
+      expect(mask.values()).not.toContain(SECRET);
       await f.stop();
     });
   }
@@ -230,7 +230,7 @@ describe("two sessions of one bot at once", () => {
 
 describe("a bot taken out while its sessions run", () => {
   test("their values stay masked under the key they started with, and are let go when they end", async () => {
-    const { f, home, token } = await world(true, 2);
+    const { mask, f, home, token } = await world(true, 2);
     const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
     f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
     const first = f.chats.sendMessage("bot-ada", { text: "go" });
@@ -241,18 +241,65 @@ describe("a bot taken out while its sessions run", () => {
     removeBot(f.store, "ada");
     await writeMcpSecrets(home, "ada", {});
     // The bot is gone, so a chat has no bot now: the part of each running session is still found and let go.
-    expect(f.chats.valuesToMask(task)).toContain(SECRET);
-    expect(f.chats.valuesToMask("bot-ada")).toContain(SECRET);
+    expect(mask.values()).toContain(SECRET);
+    expect(mask.values()).toContain(SECRET);
     one.end("done", { sessionId: "s1" });
     await first;
-    expect(f.chats.valuesToMask(task)).toContain(SECRET);
+    expect(mask.values()).toContain(SECRET);
     two.text(`it says ${SECRET.slice(0, 8)}`);
     two.text(`${SECRET.slice(8)} and more text to push it out`);
     two.end("done", { sessionId: "s2" });
     await second;
     expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
-    expect(f.chats.valuesToMask(task)).not.toContain(SECRET);
-    expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+    expect(mask.values()).not.toContain(SECRET);
+    expect(mask.values()).not.toContain(SECRET);
+    await f.stop();
+  });
+});
+
+describe("the one set of values", () => {
+  test("a task session still runs after the bot's chat session ended and the bot was removed: a text written into the bot's chat is masked", async () => {
+    const { f, home, token, mask } = await world(true, 2);
+    const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
+    f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
+    const first = f.chats.sendMessage("bot-ada", { text: "go" });
+    const second = f.chats.sendMessage(task, { text: "go" });
+    await waitUntil(() => f.adapter.sessions.length === 2);
+    const [one, two] = f.adapter.sessions;
+    if (one === undefined || two === undefined) throw new Error("no sessions");
+    one.end("done", { sessionId: "s1" });
+    await first;
+    removeBot(f.store, "ada");
+    await writeMcpSecrets(home, "ada", {});
+    expect(mask.values()).toContain(SECRET);
+    await f.chats.note("bot-ada", `written into the bot's chat: ${SECRET}`);
+    expect(JSON.stringify(await f.chats.get("bot-ada"))).toContain("written into the bot's chat: ***");
+    two.end("done", { sessionId: "s2" });
+    await second;
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
+    expect(mask.values()).not.toContain(SECRET);
+    await f.stop();
+  });
+
+  test("the chat of another bot and a task of no bot get the value masked too", async () => {
+    const { f, mask } = await world();
+    f.chats.open({ id: "bot-bob", agent: "fake", folder: join(f.root, "bob") });
+    f.chats.open({ id: "plain-task", agent: "fake", folder: join(f.root, "plain") });
+    expect(mask.values()).toContain(SECRET);
+    await f.chats.note("bot-bob", `for bob: ${SECRET}`);
+    await f.chats.note("plain-task", `for nobody: ${SECRET}`);
+    expect(JSON.stringify(await f.chats.get("bot-bob"))).toContain("for bob: ***");
+    expect(JSON.stringify(await f.chats.get("plain-task"))).toContain("for nobody: ***");
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
+    await f.stop();
+  });
+
+  test("a value the person gives meanwhile is masked as soon as the file is written, in the log too", async () => {
+    const { f, home, mask } = await world();
+    const later = "given-later-value-55";
+    await writeMcpSecrets(home, "ada", { files: { API_KEY: later } });
+    expect(mask.values()).toContain(later);
+    expect(mask.text(`log line ${later}`)).toBe("log line ***");
     await f.stop();
   });
 });

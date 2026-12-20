@@ -31,7 +31,8 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
-import { maskStoredText, MessageItemBuilder } from "./items.ts";
+import { MessageItemBuilder } from "./items.ts";
+import { SecretMask } from "./secret-mask.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -228,17 +229,11 @@ class ChatService implements Chats {
   private readonly settingsFor: ChatsOptions["settingsFor"];
   private readonly toolsFor: ChatsOptions["toolsFor"];
   private readonly mcpFor: ChatsOptions["mcpFor"];
-  private readonly secretsFor: ChatsOptions["secretsFor"];
-  private readonly botOf: ChatsOptions["botOf"];
+  private readonly mask: SecretMask;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
   private readonly liveRaw = new Map<string, string>();
-  // The secret values of a chat's servers of other makers, from the first round that had them on.
-  // What each running session started with, by the bot that owns it and then by chat: the mask of a bot is the
-  // union of its present values and those of all its running sessions, and a session's part goes when it ends.
-  // The owner is the key the session started under: a bot taken out while the reply runs does not change it.
-  private readonly chatSecrets = new Map<string, { readonly owner: string; readonly values: readonly string[] }>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -266,10 +261,10 @@ class ChatService implements Chats {
     this.settingsFor = options.settingsFor;
     this.toolsFor = options.toolsFor;
     this.mcpFor = options.mcpFor;
-    this.secretsFor = options.secretsFor;
-    this.botOf = options.botOf;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
+    this.mask = options.mask ?? new SecretMask();
+    if (this.secrets.length > 0) this.mask.begin("chats:options", this.secrets);
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
     recoverOpenQuestions(this.store);
@@ -967,43 +962,14 @@ class ChatService implements Chats {
     };
   }
 
-  // The values to hide in a chat: the server's own, those the running session started with (kept until it ends,
-  // so a value changed or removed meanwhile stays hidden), and, unless `kept` is asked for alone, those the bot
-  // that owns the chat has now. Nothing depends on this chat having started a session before.
-  // The one list of values to hide in a chat, for everything the chat stores or sends (live output, steps, facts, errors)
-  // and for what a session says through the tools.
-  valuesToMask(chatId: string): readonly string[] {
-    return this.secretsOf(chatId);
-  }
-
-  // The key the values of a chat are kept under: its bot, or the chat itself when it has none.
-  private ownerOf(chatId: string): string {
-    return this.botOf?.(chatId) ?? chatId;
-  }
-
-  private secretsOf(chatId: string): readonly string[] {
-    const owner = this.chatSecrets.get(chatId)?.owner ?? this.ownerOf(chatId);
-    const running = [...this.chatSecrets.values()].filter((session) => session.owner === owner).flatMap((session) => session.values);
-    return [...new Set([...this.secrets, ...running, ...(this.secretsFor?.(chatId) ?? [])])];
-  }
-
-  // The one place a secret value is taken out of what a session says: everything of a chat that is stored or sent passes here.
-  private maskFor(chatId: string, text: string): string {
-    const secrets = this.secretsOf(chatId);
-    return secrets.length === 0 ? text : maskStoredText(text, secrets, {});
+  // The one place a secret value is taken out of what a session says: everything that is stored or sent passes the one set.
+  private maskFor(text: string): string {
+    return this.mask.text(text);
   }
 
   private maskedFact(fact: NewFact): NewFact {
-    const chat = fact.object?.type === CHAT_OBJECT_TYPE ? fact.object.id : undefined;
-    const secrets = chat === undefined ? [] : this.secretsOf(chat);
-    if (secrets.length === 0) return fact;
-    const walk = (value: unknown): unknown => {
-      if (typeof value === "string") return maskStoredText(value, secrets, {});
-      if (Array.isArray(value)) return value.map(walk);
-      if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item)]));
-      return value;
-    };
-    return { ...fact, payload: walk(fact.payload) as NewFact["payload"] };
+    if (this.mask.values().length === 0) return fact;
+    return { ...fact, payload: this.mask.walk(fact.payload) };
   }
 
   private appendFacts(facts: readonly NewFact[]): ReturnType<Store["append"]> {
@@ -1011,26 +977,26 @@ class ChatService implements Chats {
   }
 
   // An error as the person and the senders see it: its message and stack without a secret value.
-  private maskedError(chatId: string, error: unknown): unknown {
-    if (!(error instanceof Error) || this.secretsOf(chatId).length === 0) return error;
-    const message = this.maskFor(chatId, error.message);
+  private maskedError(error: unknown): unknown {
+    if (!(error instanceof Error) || this.mask.values().length === 0) return error;
+    const message = this.maskFor(error.message);
     if (message === error.message) return error;
     const copy = new Error(message);
     copy.name = error.name;
-    if (error.stack !== undefined) copy.stack = this.maskFor(chatId, error.stack);
+    if (error.stack !== undefined) copy.stack = this.maskFor(error.stack);
     return copy;
   }
 
   // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
   private pushOutput(chatId: string, piece: string): void {
-    const secrets = this.secretsOf(chatId);
+    const secrets = this.mask.values();
     const raw = (this.liveRaw.get(chatId) ?? "") + piece;
     this.liveRaw.set(chatId, raw);
     if (secrets.length === 0) {
       this.addOutput(chatId, piece);
       return;
     }
-    const masked = maskStoredText(raw, secrets, {});
+    const masked = this.mask.text(raw);
     const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
     const upto = masked.length - hold;
     const sent = this.outputs.get(chatId)?.length ?? 0;
@@ -1316,20 +1282,19 @@ class ChatService implements Chats {
       const access = accessChosen(meta.access, meta.chosen?.access);
       // The servers of other makers: one that is off does not stop the reply, the chat says it in a line.
       let mcp: ChatMcp | undefined;
+      this.mask.refresh();
       try {
         mcp = await this.mcpFor?.(chatId, adapter.name);
       } catch {
         this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
       }
-      const values = [...new Set([...(this.secretsFor?.(chatId) ?? []), ...(mcp?.secrets ?? [])])];
-      if (values.length > 0) {
-        this.chatSecrets.set(chatId, { owner: this.ownerOf(chatId), values });
-      }
+      // This session holds what is in the set now and what its servers were given, until it ends in any way.
+      this.mask.begin(chatId, [...this.mask.values(), ...(mcp?.secrets ?? [])]);
       for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       builder = new MessageItemBuilder({
         profile: access,
         cwd: meta.folder,
-        secrets: () => this.secretsOf(chatId),
+        secrets: () => this.mask.values(),
         at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });
@@ -1426,7 +1391,7 @@ class ChatService implements Chats {
           active.ended = true;
           reason = event.reason;
           endSessionId = event.sessionId ?? undefined;
-          endMessage = event.message === undefined ? undefined : this.maskFor(chatId, event.message);
+          endMessage = event.message === undefined ? undefined : this.maskFor(event.message);
           endRetryable = event.retryable === true;
           endUsage = event.usage;
           lastPiece ??= this.clock();
@@ -1438,7 +1403,7 @@ class ChatService implements Chats {
         await Promise.allSettled([...active.delivering]);
       }
       this.closeQuestions(chatId, active);
-      const finalText = this.maskFor(chatId, replyText.trim());
+      const finalText = this.maskFor(replyText.trim());
       const failed = reason !== "done";
       const replyId = this.newMessageId();
       const tookMs =
@@ -1512,7 +1477,7 @@ class ChatService implements Chats {
       this.settleMessageOutcome(chatId, reply);
       settled = true;
     } catch (caught) {
-      const error = this.maskedError(chatId, caught);
+      const error = this.maskedError(caught);
       active.ended = true;
       active.resolveSession(undefined);
       while (active.delivering.size > 0) {
@@ -1555,7 +1520,8 @@ class ChatService implements Chats {
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
       this.liveRaw.delete(chatId);
-      this.chatSecrets.delete(chatId);
+      this.mask.end(chatId);
+      this.mask.refresh();
       this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }

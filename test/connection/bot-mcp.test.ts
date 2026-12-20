@@ -4,6 +4,9 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  allMcpSecretValues,
+  onMcpSecretsWritten,
+  SecretMask,
   APPLY_CHOICE,
   askToAddServer,
   BOT_OWN_TOOLS,
@@ -93,13 +96,18 @@ async function world(
   writeFileSync(toolsFile, JSON.stringify([READS]));
   let botMcp: BotMcp | undefined;
   let sequence = 0;
+  const mask = new SecretMask({ present: () => allMcpSecretValues(home) });
+  closers.push(
+    onMcpSecretsWritten((written) => {
+      if (written === home) mask.refresh();
+    }),
+  );
   const chats = openChats({
     store,
     adapters: [claude, fake],
     newMessageId: () => `m${(sequence += 1)}`,
     mcpFor: async (chat, agent) => await botMcp?.forChat(chat, agent),
-    secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
-    botOf: (chat) => botMcp?.botOf(chat),
+    mask,
   });
   const added: { bot: string; server: McpServerGiven }[] = [];
   const logged: string[] = [];

@@ -6,6 +6,7 @@
  * client token; nothing logs either.
  */
 
+import type { SecretMask } from "../chats/secret-mask.ts";
 import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
@@ -74,8 +75,8 @@ export interface McpServerOptions {
   readonly now?: (() => number) | undefined;
   /** What a bot's session searches; without it the search tools say so. */
   readonly ownSearch?: OwnSearch | undefined;
-  /** The secret values of the bot a session works for; masked out of every argument of every call it makes. */
-  readonly secretsOfGrant?: ((grant: SessionGrant) => readonly string[]) | undefined;
+  /** The one set of secret values, masked out of every argument of every call a session makes. */
+  readonly mask?: SecretMask | undefined;
   /** The home, where `projects.json` is; defaults to the resources' home. Without one a bot cannot add a project. */
   readonly home?: string | undefined;
   /** The agents this server can run; defaults to the resources'. */
@@ -212,7 +213,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       grant,
       log,
       ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
-      ...(options.secretsOfGrant === undefined ? {} : { secretsOfGrant: options.secretsOfGrant }),
+      ...(options.mask === undefined ? {} : { mask: options.mask }),
       ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
       ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
       ...(options.now === undefined ? {} : { clock: options.now }),

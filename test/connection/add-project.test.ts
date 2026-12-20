@@ -20,6 +20,7 @@ import {
   REMOVE_CHOICE,
   REMOVE_QUESTION,
   requestWorld,
+  SecretMask,
   type Bot,
   type ProjectQuestions,
   defaultAccess,
@@ -47,8 +48,8 @@ interface World extends Fixture {
   readonly questions: ProjectQuestions;
 }
 
-async function world(): Promise<World> {
-  const f = await fixture();
+async function world(mask?: SecretMask): Promise<World> {
+  const f = await fixture(mask === undefined ? {} : { mask });
   open = f;
   const home = join(f.root, "home");
   mkdirSync(home, { recursive: true });
@@ -173,6 +174,24 @@ describe("proposing a project", () => {
     expect(git(folder, ["rev-parse", "HEAD"])).toBe(before);
     expect(git(folder, ["status", "--porcelain"])).toContain(".operad/");
     expect(getProjectRequest(f.store, question.id)?.state).toBe("applied");
+  });
+
+  test("a secret of any running session is masked in the request, the question and the line the bot is told", async () => {
+    const mask = new SecretMask();
+    const secret = "s3cret-value-9f2c";
+    mask.begin("a session of some bot", [secret]);
+    const f = await world(mask);
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, name: "tkrs", agent: "claude", model: "opus", test_command: `bun test --key ${secret}` }, f.token);
+    const question = await asked(f);
+    expect(question.details?.[1]).toEqual({ label: "Test command", value: "bun test --key ***" });
+    expect(question.prompt).not.toContain(secret);
+    expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] })).toBe(true);
+    const messages = await sent(f, "bot-ada", 1);
+    expect(messages[0]).toContain("Added: project tkrs");
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(secret);
+    expect(JSON.stringify(await f.chats.get("bot-ada"))).not.toContain(secret);
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toContain("bun test --key ***");
   });
 
   test("Don't add writes nothing, and the bot is told", async () => {

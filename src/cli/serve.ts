@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
-import { changeBotInHome, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
+import { allMcpSecretValues, changeBotInHome, onMcpSecretsWritten, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
   clearBotCredentials,
@@ -42,7 +42,7 @@ import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { openStore } from "../store/index.ts";
 import { openRunner, type Runner } from "../tasks/runner.ts";
-import type { Chats } from "../chats/index.ts";
+import { SecretMask, type Chats } from "../chats/index.ts";
 import type { Tasks } from "../tasks/types.ts";
 import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
@@ -214,7 +214,13 @@ function requireTailnet(running: RunningTailnet | undefined): RunningTailnet {
 /** Starts the server on a home. Rejects when another serve holds the home. */
 export async function startServe(options: ServeOptions): Promise<RunningServe> {
   const { home } = options;
-  const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
+  // The one set of secret values: every text that enters the store, a stream or the log is masked with it.
+  const mask = new SecretMask({ present: () => allMcpSecretValues(home) });
+  const stopMaskRefresh = onMcpSecretsWritten((written) => {
+    if (written === home) mask.refresh();
+  });
+  const written = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
+  const log = (message: string): void => written(mask.text(message));
   const now = clockFunction(options.clock) ?? Date.now;
   const begun = now();
   let reported = false;
@@ -262,7 +268,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
   }
   noteStartStep(log, "server start", now() - lockStarted);
 
-  const undo: (() => void | Promise<void>)[] = [];
+  const undo: (() => void | Promise<void>)[] = [stopMaskRefresh];
   const unwind = async (): Promise<void> => {
     for (const step of undo.splice(0).reverse()) {
       try {
@@ -345,6 +351,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     let mcpUrl: string | undefined;
     const runner = time("tasks, chats and bots", () =>
       openRunner({
+        mask,
         botTools: (bot) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot),
         store,
         adapters,
@@ -402,7 +409,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       },
     });
     runner.setMcpSource((chatId, agent) => botMcp.forChat(chatId, agent));
-    runner.setSecretsSource((chatId) => botMcp.secretsFor(chatId));
     await time("bots' tool servers", () => botMcp.recover());
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
@@ -432,7 +438,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         projects: runner.served,
         port: options.port,
         ownSearch: new OwnSearch(search, store),
-        secretsOfGrant: (grant) => botMcp.secretsOfGrant(grant),
+        mask,
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,
