@@ -83,3 +83,14 @@ export async function syncBotChat(chats: Chats, bot: Bot, id: string, home?: str
   if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home) });
   else chats.configure(id, botChatInput(bot, home));
 }
+
+/**
+ * The bot a chat id belongs to: `bot-<bot>` is the bot's own chat and
+ * `bot-<bot>.<rest>` is a chat that lives beside it (one per Telegram topic).
+ * A bot's name holds no dot, so the part before the first dot is the bot.
+ */
+export function botOfChat(chatId: string): string | undefined {
+  if (!chatId.startsWith("bot-")) return undefined;
+  const id = chatId.slice("bot-".length).split(".", 1)[0] ?? "";
+  return id.length === 0 ? undefined : id;
+}

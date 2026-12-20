@@ -25,6 +25,7 @@ import {
   withHomeFilesProtected,
   botChatInput,
   botSessionSettings,
+  botOfChat,
   botSkills,
   botsSettingsPath,
   botsSignature,
@@ -677,8 +678,9 @@ class TaskRunner implements Runner {
 
   /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
   private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
-    if (this.botTools === undefined || !chatId.startsWith("bot-")) return undefined;
-    const bot = this.botOf(chatId.slice("bot-".length));
+    const botName = botOfChat(chatId);
+    if (this.botTools === undefined || botName === undefined) return undefined;
+    const bot = this.botOf(botName);
     if (bot === undefined) return undefined;
     if (!agentCapabilities(agent).mcp) {
       const key = `${bot.id}:${agent}`;
@@ -693,7 +695,8 @@ class TaskRunner implements Runner {
 
   /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */
   private botOfChat(chatId: string): Bot | undefined {
-    if (chatId.startsWith("bot-")) return this.botOf(chatId.slice("bot-".length));
+    const own = botOfChat(chatId);
+    if (own !== undefined) return this.botOf(own);
     const task = this.tasks.get(chatId);
     return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }
