@@ -10,9 +10,9 @@ import type { Chats, ChatMessage } from "../../chats/index.ts";
 import { CHAT_OBJECT_TYPE, MESSAGE_FACT } from "../../chats/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
-import { BotApiError, type BotApi, type SendFileRequest } from "./api.ts";
+import { BotApiError, isThreadGone, type BotApi, type SendFileRequest } from "./api.ts";
 import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
-import { botOfChatId, telegramChatsForBot } from "./bindings.ts";
+import { targetsOfChat, unbindTopic, type TelegramTarget } from "./bindings.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
 import {
   pruneSent,
@@ -36,11 +36,6 @@ export interface RetryPolicy {
 
 export const DEFAULT_RETRY: RetryPolicy = { attempts: 5, baseMs: 1_000, maxMs: 60_000 };
 
-/** One Telegram chat a reply goes to. */
-export interface TelegramTarget {
-  readonly chatId: number;
-}
-
 export interface ReplySenderOptions {
   readonly api: BotApi;
   readonly store: Store;
@@ -58,6 +53,11 @@ interface Outgoing {
   readonly sequence: number;
   readonly text: string;
   readonly attachments: ChatMessage["attachments"];
+}
+
+/** The thread a send goes into; nothing for the user's own chat. */
+function threadOf(target: TelegramTarget): { readonly messageThreadId?: number } {
+  return target.threadId === undefined ? {} : { messageThreadId: target.threadId };
 }
 
 class SendGaveUp extends Error {
@@ -137,12 +137,9 @@ export class ReplySender {
   /** Sweeps every bot chat that has a Telegram chat bound to it once. */
   async sweepAll(): Promise<void> {
     const startedAt = this.clock();
-    const bots = new Set<string>();
-    for (const chat of await this.chats.list()) {
-      const bot = botOfChatId(chat.id);
-      if (bot !== undefined) bots.add(bot);
-    }
-    const ids = [...bots].filter((bot) => this.targetsFor(bot).length > 0).map((bot) => `bot-${bot}`);
+    const ids = (await this.chats.list())
+      .map((chat) => chat.id)
+      .filter((id) => this.targetsFor(id).length > 0);
     await Promise.all(ids.map((id) => this.sweepChat(id)));
     const since = Math.max(this.state.since, startedAt - SENT_STATE_MARGIN_MS);
     if (this.stopping || since <= this.state.since) return;
@@ -168,15 +165,30 @@ export class ReplySender {
     return run;
   }
 
-  private targetsFor(botId: string): readonly TelegramTarget[] {
-    return telegramChatsForBot(this.home, botId).map((chatId) => ({ chatId }));
+  private targetsFor(chatId: string): readonly TelegramTarget[] {
+    return targetsOfChat(this.home, chatId);
+  }
+
+  /** A topic Telegram reports gone: logged once, its binding dropped, nothing sent to the main chat instead. */
+  private async dropGoneTopic(target: TelegramTarget, error: unknown): Promise<boolean> {
+    if (target.threadId === undefined || !isThreadGone(error)) return false;
+    if (unbindTopic(this.home, target)) {
+      await this.log(
+        `the topic ${target.threadId} of Telegram chat ${target.chatId} is gone; its binding is dropped: ${messageOf(error)}`,
+      );
+    }
+    return true;
+  }
+
+  private isBound(chatId: string, target: TelegramTarget): boolean {
+    return this.targetsFor(chatId).some(
+      (item) => item.chatId === target.chatId && item.threadId === target.threadId,
+    );
   }
 
   private async sweep(chatId: string): Promise<void> {
     if (this.stopping) return;
-    const botId = botOfChatId(chatId);
-    if (botId === undefined) return;
-    const targets = this.targetsFor(botId);
+    const targets = this.targetsFor(chatId);
     if (targets.length === 0) return;
     const chat = await this.chats.get(chatId);
     if (chat === undefined) return;
@@ -203,6 +215,7 @@ export class ReplySender {
       for (const item of outgoing) {
         if (this.stopping) return;
         if (item.at < this.state.since) continue;
+        if (target.threadId !== undefined && !this.isBound(chatId, target)) break;
         const key = `${chatId}/${item.id}/${target.chatId}`;
         const record = this.state.sent[key];
         if (record?.done === true) continue;
@@ -233,6 +246,7 @@ export class ReplySender {
         if (this.stopping) return;
         const tries = error instanceof SendGaveUp ? error.tries : 1;
         const last = error instanceof SendGaveUp ? error.last : error;
+        if (await this.dropGoneTopic(target, last)) return;
         const part = chunks.length > 1 ? ` (part ${sent + 1} of ${chunks.length})` : "";
         await this.log(
           `reply ${message.id} of chat ${chatId}: could not send${part}; gave up after ${tries} ${
@@ -267,7 +281,7 @@ export class ReplySender {
       const file = message.attachments[files];
       if (file === undefined) break;
       const outcome = await this.sendFile(target, file, chatId, key, files);
-      if (outcome === "stopped") return;
+      if (outcome === "stopped" || outcome === "gone") return;
       files += 1;
       this.remember(key, {
         chunks: sent,
@@ -306,6 +320,7 @@ export class ReplySender {
     const caption = telegramCaption(file.caption);
     const request: SendFileRequest = {
       chatId: target.chatId,
+      ...threadOf(target),
       name: fileBaseName(file.name),
       bytes,
       type: file.type,
@@ -319,6 +334,7 @@ export class ReplySender {
         return "sent";
       } catch (error) {
         if (this.stopping) return "stopped";
+        if (await this.dropGoneTopic(target, error)) return "gone";
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (!retryable || attempt >= this.retry.attempts) {
           await this.log(
@@ -357,12 +373,13 @@ export class ReplySender {
     chatId: string,
     key: string,
     index: number,
-  ): Promise<"sent" | "stopped"> {
+  ): Promise<"sent" | "stopped" | "gone"> {
     try {
       await this.sendPlain(target, text);
       return "sent";
     } catch (error) {
       if (this.stopping) return "stopped";
+      if (await this.dropGoneTopic(target, error)) return "gone";
       await this.log(
         `could not say that the file ${fileBaseName(name)} did not go (${chatId}/${key}/${index}): ${messageOf(error)}`,
       );
@@ -375,13 +392,14 @@ export class ReplySender {
       try {
         return await this.api.sendMessage({
           chatId: target.chatId,
+          ...threadOf(target),
           text,
           signal: this.controller.signal,
         });
       } catch (error) {
         if (this.stopping) throw error;
         const retryable = error instanceof BotApiError ? error.retryable : true;
-        if (!retryable || attempt >= this.retry.attempts) throw error;
+        if (isThreadGone(error) || !retryable || attempt >= this.retry.attempts) throw error;
         const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
         const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
         await this.wait(Math.max(backoff, asked), this.controller.signal);
@@ -396,6 +414,7 @@ export class ReplySender {
       try {
         return await this.api.sendMessage({
           chatId: target.chatId,
+          ...threadOf(target),
           text: plain ? chunk.plain : chunk.html,
           ...(plain ? {} : { parseMode: "HTML" as const }),
           signal: this.controller.signal,
@@ -408,7 +427,7 @@ export class ReplySender {
           continue;
         }
         const retryable = error instanceof BotApiError ? error.retryable : true;
-        if (!retryable || attempt >= this.retry.attempts) throw new SendGaveUp(attempt, error);
+        if (isThreadGone(error) || !retryable || attempt >= this.retry.attempts) throw new SendGaveUp(attempt, error);
         const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
         const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
         await this.wait(Math.max(backoff, asked), this.controller.signal);

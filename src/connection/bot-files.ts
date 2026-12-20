@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
+  botOfChat,
   botProtectedFolders,
   getBot,
   memoryDirectory,
@@ -23,7 +24,7 @@ import { MESSAGE_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import { BOT_CHAT_PREFIX } from "./resources.ts";
+import { chatOfStoredTask } from "./bot-session.ts";
 
 /** Most files one fingerprint reads: a folder with more is not followed further. */
 const MOST_FILES = 5000;
@@ -88,12 +89,6 @@ export interface BotFileGuardOptions {
   readonly log: (message: string) => void;
 }
 
-function botOfChat(chat: string): string | undefined {
-  return chat.startsWith(BOT_CHAT_PREFIX) && chat.length > BOT_CHAT_PREFIX.length
-    ? chat.slice(BOT_CHAT_PREFIX.length)
-    : undefined;
-}
-
 /** The bot that owns a task, found from the stored task, when the chat is a task's. */
 function botOfTask(store: Store, chat: string): string | undefined {
   const data = store.get(TASK_OBJECT_TYPE, chat)?.data;
@@ -132,8 +127,8 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
       const paths = differing(before, now);
       if (paths.length === 0) return;
       accepted.set(id, now);
-      // The person reads the bot's own chat, whichever round it was.
-      chats.note(`${BOT_CHAT_PREFIX}${id}`, changedLine(paths, task ? fact.object.id : undefined));
+      // The person reads the chat of the round: the bot's chat that ran it, or the chat of the bot that owns the task.
+      chats.note(task ? chatOfStoredTask(store, fact.object.id, id) : fact.object.id, changedLine(paths, task ? fact.object.id : undefined));
     } catch (error) {
       log(`bot ${id}: looking at its memory and skills failed: ${messageOf(error)}`);
     }

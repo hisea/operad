@@ -25,6 +25,7 @@ import {
   withHomeFilesProtected,
   botChatInput,
   botSessionSettings,
+  botOfChat,
   botSkills,
   botsSettingsPath,
   botsSignature,
@@ -177,7 +178,7 @@ export interface RunnerOptions {
    * The server's own tools for one session of a bot's chat, by bot id: they end
    * with the session. Unset, or undefined for a bot, leaves its session without.
    */
-  readonly botTools?: ((bot: string) => ChatSessionTools | undefined) | undefined;
+  readonly botTools?: ((bot: string, chat: string) => ChatSessionTools | undefined) | undefined;
 }
 
 export interface RunnerDoneOptions {
@@ -677,8 +678,9 @@ class TaskRunner implements Runner {
 
   /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
   private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
-    if (this.botTools === undefined || !chatId.startsWith("bot-")) return undefined;
-    const bot = this.botOf(chatId.slice("bot-".length));
+    const botName = botOfChat(chatId);
+    if (this.botTools === undefined || botName === undefined) return undefined;
+    const bot = this.botOf(botName);
     if (bot === undefined) return undefined;
     if (!agentCapabilities(agent).mcp) {
       const key = `${bot.id}:${agent}`;
@@ -688,12 +690,13 @@ class TaskRunner implements Runner {
       }
       return undefined;
     }
-    return this.botTools(bot.id);
+    return this.botTools(bot.id, chatId);
   }
 
   /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */
   private botOfChat(chatId: string): Bot | undefined {
-    if (chatId.startsWith("bot-")) return this.botOf(chatId.slice("bot-".length));
+    const own = botOfChat(chatId);
+    if (own !== undefined) return this.botOf(own);
     const task = this.tasks.get(chatId);
     return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }

@@ -10,7 +10,7 @@ import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Tasks } from "../tasks/types.ts";
-import { botOfSession, botSessionId } from "./bot-session.ts";
+import { botOfSession, botSessionId, chatOfOpener, sessionOfOpener } from "./bot-session.ts";
 import { openFeed, type ChannelNotification, type Feed } from "./events.ts";
 import type { SessionGrant } from "./tokens.ts";
 import type { ServedProject } from "./tools.ts";
@@ -29,11 +29,6 @@ export interface BotFeeds {
   close(): void;
 }
 
-/** The chat of a bot. */
-function chatOf(bot: string): string {
-  return `bot-${bot}`;
-}
-
 /**
  * Tells a bot something as a message from the server: handed to its running
  * session, or else a new message that starts a reply. `about` names what it is
@@ -45,8 +40,8 @@ export async function tellBot(
   content: string,
   log: (message: string) => void,
   about: string,
+  chat: string = `bot-${bot}`,
 ): Promise<void> {
-  const chat = chatOf(bot);
   if ((await chats.get(chat)) === undefined) {
     log(`bot ${bot}: its chat is gone, so it is not told of ${about}`);
     return;
@@ -67,14 +62,16 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
   /** Messages go in order, one after another. */
   let sending: Promise<void> = Promise.resolve();
 
-  const deliver = (bot: string, notification: ChannelNotification): Promise<void> =>
-    tellBot(chats, bot, notification.content, log, `task ${notification.meta.id}`);
+  // The task is told in the chat that opened it: the chat a bot's session belongs to.
+  const deliver = (bot: string, session: string, notification: ChannelNotification): Promise<void> =>
+    tellBot(chats, bot, notification.content, log, `task ${notification.meta.id}`, chatOfOpener({ type: "session", id: session }, bot));
 
-  const open = (bot: string): void => {
-    if (closed || feeds.has(bot)) return;
-    const grant: SessionGrant = { session: botSessionId(bot), projects: [], createdAt: 0, bot };
+  const open = (session: string): void => {
+    const bot = botOfSession(session);
+    if (closed || bot === undefined || feeds.has(session)) return;
+    const grant: SessionGrant = { session, projects: [], createdAt: 0, bot };
     feeds.set(
-      bot,
+      session,
       openFeed({
         store,
         chats,
@@ -84,7 +81,7 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
         revoked: () => undefined,
         send: (notification) => {
           sending = sending
-            .then(() => deliver(bot, notification))
+            .then(() => deliver(bot, session, notification))
             .catch((error: unknown) => {
               log(`bot ${bot}: telling it of task ${notification.meta.id} failed: ${messageOf(error)}`);
             });
@@ -94,30 +91,32 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
     );
   };
 
-  const botOpening = (id: string): string | undefined => {
+  /** The session of a bot that opened this task, one per chat. */
+  const sessionOpening = (id: string): string | undefined => {
     const own = options.tasks?.get(id);
-    if (own !== undefined && own.owner.type === "bot") return own.owner.id;
+    if (own !== undefined && own.owner.type === "bot") {
+      return sessionOfOpener(own.opener, own.owner.id) ?? botSessionId(own.owner.id);
+    }
     for (const project of options.served) {
       const task = project.projects.tasks.get(id);
       if (task === undefined) continue;
-      return task.opener.type === "session" ? botOfSession(task.opener.id) : undefined;
+      return task.opener.type === "session" && botOfSession(task.opener.id) !== undefined ? task.opener.id : undefined;
     }
     return undefined;
   };
 
   for (const project of options.served) {
     for (const task of project.projects.tasks.list({ owner: { type: "project", id: project.id } })) {
-      const bot = task.opener.type === "session" ? botOfSession(task.opener.id) : undefined;
-      if (bot !== undefined) open(bot);
+      if (task.opener.type === "session") open(task.opener.id);
     }
   }
   for (const task of options.tasks?.list() ?? []) {
-    if (task.owner.type === "bot") open(task.owner.id);
+    if (task.owner.type === "bot") open(sessionOfOpener(task.opener, task.owner.id) ?? botSessionId(task.owner.id));
   }
   const stop = store.watch((fact) => {
     if (fact.object?.type !== TASK_OBJECT_TYPE) return;
-    const bot = botOpening(fact.object.id);
-    if (bot !== undefined) open(bot);
+    const session = sessionOpening(fact.object.id);
+    if (session !== undefined) open(session);
   });
 
   return {
