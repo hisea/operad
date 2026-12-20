@@ -73,6 +73,17 @@ describe("what a check ran", () => {
     expect(ranWhatIsAsked(again, task(), after)).toBe(false);
   });
 
+  test("the same command added in another queue is a check the project added", () => {
+    const own = task(["lint"]);
+    const kept = stored(checkPlanOf(own, settings(), undefined));
+    const after = settings({
+      queues: { q: { agents: ["fake"], places: 1 }, n: { places: 1 } },
+      checks: ["lint", { run: "unit", failed: { match: "^fail (.+)$", rerun: "unit {name}" } }, { run: "lint", queue: "n" }],
+    });
+    expect(checksAddedSince(kept, own, after)).toEqual([{ run: "lint", queue: "n" }]);
+    expect(ranWhatIsAsked(kept, own, after)).toBe(false);
+  });
+
   test("a task opened with checks of its own is not given the project's", () => {
     const own = task(["lint"]);
     const kept = stored(checkPlanOf(own, settings(), undefined));

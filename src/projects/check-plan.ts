@@ -20,8 +20,12 @@ export interface CheckPlan {
   readonly known: readonly string[];
 }
 
-function runOf(command: CheckCommand): string {
-  return typeof command === "string" ? command : command.run;
+/** An entry by its command and its queue: the same command in another queue is another check. */
+function keyOf(command: CheckCommand): string {
+  if (typeof command === "string" || command.queue === undefined) {
+    return typeof command === "string" ? command : command.run;
+  }
+  return `${command.run}\u0000${command.queue}`;
 }
 
 function ranBy(task: Task, settings: ResolvedProjectSettings): JsonObject {
@@ -42,7 +46,7 @@ export function checkPlanOf(
   settings: ResolvedProjectSettings,
   last: CheckPlan | undefined,
 ): CheckPlan {
-  return { ran: ranBy(task, settings), known: last?.known ?? settings.checks.map(runOf) };
+  return { ran: ranBy(task, settings), known: last?.known ?? settings.checks.map(keyOf) };
 }
 
 /** The project's check commands that were added after a task was first checked. */
@@ -52,8 +56,8 @@ export function checksAddedSince(
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
   if (plan === undefined) return [];
-  const known = new Set([...plan.known, ...task.rules.checks]);
-  return settings.checks.filter((command) => !known.has(runOf(command)));
+  const known = new Set([...plan.known, ...taskCheckDefinitions(task, settings).map(keyOf)]);
+  return settings.checks.filter((command) => !known.has(keyOf(command)));
 }
 
 /** Whether a check ran all that the settings ask for now; an older record does not say what it ran. */

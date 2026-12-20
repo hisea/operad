@@ -72,6 +72,45 @@ function checkListLoosening(
   return undefined;
 }
 
+function queueOfCheck(command: CheckCommand): string | undefined {
+  return typeof command === "string" ? undefined : command.queue;
+}
+
+/** The queues of a list's entries by command text, each command's entries in order, repeats kept. */
+function queuesByCommand(list: readonly CheckCommand[]): Map<string, (string | undefined)[]> {
+  const found = new Map<string, (string | undefined)[]>();
+  for (const command of list) {
+    const queues = found.get(runOf(command)) ?? [];
+    queues.push(queueOfCheck(command));
+    found.set(runOf(command), queues);
+  }
+  return found;
+}
+
+/** Whether an entry of one list names another queue than its counterpart did, or a new entry names one. */
+function listQueueChanged(
+  before: readonly CheckCommand[],
+  after: readonly CheckCommand[],
+): boolean {
+  const old = queuesByCommand(before);
+  for (const [run, queues] of queuesByCommand(after)) {
+    const was = old.get(run) ?? [];
+    const changed = queues.some((queue, index) =>
+      index < was.length ? was[index] !== queue : queue !== undefined,
+    );
+    if (changed) return true;
+  }
+  return false;
+}
+
+/** The checks and the merged check are compared each on its own. */
+function checkQueueChanged(before: ProjectSettings, after: ProjectSettings): boolean {
+  return (
+    listQueueChanged(before.checks ?? [], after.checks ?? []) ||
+    listQueueChanged(before.mergedCheck?.commands ?? [], after.mergedCheck?.commands ?? [])
+  );
+}
+
 function dropped(before: readonly string[], after: readonly string[]): boolean {
   return before.some((item) => !after.includes(item));
 }
@@ -187,6 +226,12 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
       }
       return false;
     },
+  },
+  {
+    id: "checkQueue",
+    setting: "checks",
+    rule: "a check names another queue to run in, or none",
+    loosens: checkQueueChanged,
   },
   {
     id: "workerNode",

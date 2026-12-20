@@ -248,6 +248,42 @@ export async function waitForGone(pid: number, timeoutMs = 5000): Promise<void> 
   }
 }
 
+/** The process group of a live pid, from `ps`; undefined when the pid is gone. */
+export function groupOf(pid: number): number | undefined {
+  const ps = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(checkedPid(pid, "groupOf"))], {
+    env: process.env,
+  });
+  const found = Number(ps.stdout.toString().trim());
+  return ps.exitCode === 0 && Number.isInteger(found) && found > 0 ? found : undefined;
+}
+
+/**
+ * Resolves when no process is left in the group, a zombie not yet reaped
+ * included. A run's sentinel and the helper beside it end a moment after the
+ * line they ran, so a test that leaves them for the check to find waits here.
+ * There is no event to wait on for the end of a group that is not this process's
+ * child (as for a pid, see `waitForGone`), so this looks on a short bound and
+ * throws when the group is still there.
+ */
+export async function waitForGroupGone(pgid: number, timeoutMs = 5000): Promise<void> {
+  const valid = checkedPid(pgid, "waitForGroupGone");
+  const present = (): boolean => {
+    try {
+      process.kill(-valid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const deadline = Date.now() + timeoutMs;
+  while (present()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`process group ${valid} still present after ${timeoutMs} ms`);
+    }
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 10));
+  }
+}
+
 /**
  * Kills every process whose environment holds `name=value` and resolves when
  * none is left. A test calls it before it removes a folder its children write

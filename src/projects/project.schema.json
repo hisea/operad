@@ -21,6 +21,11 @@
               "type": "string",
               "minLength": 1
             },
+            "queue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The queue this check runs in, one of the project's queues without agents. It decides the machine the check runs on (the queue's workerNode). Absent means the checks queue."
+            },
             "failed": {
               "type": "object",
               "additionalProperties": false,
@@ -88,7 +93,7 @@
             "changes": {
               "type": "boolean",
               "default": true,
-              "description": "False when the agent reads only; reviews true also makes it read-only."
+              "description": "False when the agent reads only; a review (reviews true) is told to change nothing and is not held to it by its access."
             },
             "reviews": {
               "type": "boolean",
@@ -334,7 +339,7 @@
     "checksQueue": {
       "type": "string",
       "minLength": 1,
-      "description": "The queue the project's check commands take a place in while they run. Absent means check runs take no place and are not bounded."
+      "description": "The queue the project's check commands that name no queue of their own take a place in while they run. Absent means those check runs take no place and are not bounded."
     },
     "openerMayAccept": {
       "type": "boolean",

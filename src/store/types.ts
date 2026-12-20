@@ -128,18 +128,23 @@ export interface Store {
 
   /** Store a new version of an object and append its fact in one transaction. */
   put(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
-  /** Insert a new object; fails when an object with this type and id exists. */
-  insert(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject;
+  /**
+   * Insert a new object; fails when an object with this type and id exists.
+   * `also` facts are stored in the same transaction, after the object's own.
+   */
+  insert(type: string, id: string, data: JsonObject, cause: FactCause, also?: readonly NewFact[]): StoredObject;
   /**
    * Change one object's data in one immediate transaction. `change` gets the
    * current data and returns the new data, or undefined to leave it unchanged.
-   * Returns true when the object existed and was changed.
+   * Returns true when the object existed and was changed. `also` facts are
+   * stored in the same transaction, and only when the object was changed.
    */
   update(
     type: string,
     id: string,
     change: (data: JsonObject) => JsonObject | undefined,
     cause: FactCause,
+    also?: readonly NewFact[],
   ): boolean;
   /** One object by type and id, or undefined when it is missing. */
   get(type: string, id: string): StoredObject | undefined;
