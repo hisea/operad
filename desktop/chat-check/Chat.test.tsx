@@ -3039,26 +3039,28 @@ for (const reducedMotion of [false, true]) {
     // A headless step waits until the app is quiet, which includes the end of a motion of nsh's animated values: the list is drawn in full
     // after the step and gone after the next. What is held is what the app started (`started`), and that it is gone in the end.
     expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in"]);
-    // Escape and, without waiting for it, a press on a command: the press goes in while the list goes (the harness's steps run on one
-    // manual clock and each waits for the app to be quiet, so the press is taken at the start of the exit, not 50 ms into it).
-    const escaped = app.keyboard.press("Escape");
-    const pressed = app.press("id:command:/model").then(
-      () => "pressed",
-      (error: { code?: string }) => String(error.code),
-    );
-    await escaped;
-    // No choice is made: a press that reached the command would have opened the model menu or taken the command into the draft.
-    expect(["ERR_NSH_TEST_COVERED", "ERR_NSH_TEST_NOT_FOUND"]).toContain(await pressed);
-    expect(app.shows("id:menu:model")).toBe(false);
-    expect(app.value("id:draft")).toBe("/");
-    await app.clock?.runFor(MOTION_MS.popupOut);
-    await app.waitFor("id:commands", { state: "gone" });
-    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in", "popup-out"]);
+    // The clock is paused, so the exit holds at its start: Escape begins it, and the list is still there to be pressed.
+    app.clock?.pause();
+    await app.keyboard.press("Escape");
     if (reducedMotion) {
       // With reduced motion the list is gone at once: the next press goes to the field.
+      expect(app.shows("id:commands")).toBe(false);
       await app.press("id:draft");
       expect(app.value("id:draft")).toBe("/");
+    } else {
+      expect(app.shows("id:commands")).toBe(true);
+      await expect(app.press("id:command:/model")).rejects.toMatchObject({ code: "ERR_NSH_TEST_COVERED" });
+      // No choice is made: a press that reached the command would have opened the model menu or taken the command into the draft.
+      expect(app.shows("id:menu:model")).toBe(false);
+      expect(app.value("id:draft")).toBe("/");
+      expect(app.shows("id:commands")).toBe(true);
+      // Past the exit the list is gone.
+      await app.clock?.runFor(MOTION_MS.popupOut + 50);
     }
+    app.clock?.resume();
+    await app.waitFor("id:commands", { state: "gone" });
+    expect(app.value("id:draft")).toBe("/");
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in", "popup-out"]);
     // Typed again, it comes again.
     await app.type("id:draft", "n");
     await app.waitFor("id:commands");
