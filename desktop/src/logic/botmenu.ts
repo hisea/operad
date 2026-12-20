@@ -3,6 +3,7 @@
 // What can be chosen comes from the server (`ChatSettings.options`); a server that sends none offers none of it.
 import type { BotAccess, ChatSettings, ChatSettingsChange, Message } from "../api/operad-api";
 import { ACCESS_LEVELS } from "./botform";
+import { entryScore, matchPositions } from "./fuzzy";
 import { shortModel } from "./steps";
 import { WORDS } from "./words";
 
@@ -88,6 +89,87 @@ export function reasonFor(settings: ChatSettings, agent: string | undefined, cho
   if (!choice.dimmed) return undefined;
   const only = settings.options.access.length === 1 && settings.options.access[0] === "full";
   return only && agent !== undefined ? WORDS.onlyFull(agent) : undefined;
+}
+
+/** One row of the model list. */
+export interface ModelRow {
+  /** What to send for it; null puts the bot's own back (the row Default). */
+  readonly value: string | null;
+  /** The name the row shows: the model's name without its provider, or Default. */
+  readonly label: string;
+  /** The model's full id, which the search reads too; undefined on Default. */
+  readonly id: string | undefined;
+  readonly chosen: boolean;
+  /** The positions in the label that the search matched, to mark; none without a search. */
+  readonly marked: readonly number[];
+}
+
+/** The rows of one provider, under its name; the rows that have none stand together with no name. */
+export interface ModelGroup {
+  readonly provider: string | undefined;
+  readonly rows: readonly ModelRow[];
+}
+
+/** The provider of a model: the part of its id before the first slash; a bare id has none. */
+export function providerOf(model: string): string | undefined {
+  const slash = model.indexOf("/");
+  return slash <= 0 ? undefined : model.slice(0, slash);
+}
+
+/**
+ * The model list as groups. Without a search: Default first on its own, then the models grouped by provider in the
+ * order each provider's first model is listed, the chosen model first in its group. With a search: the models that
+ * match (name, id or provider, fuzzy), the best match first and the groups in the order their best match comes;
+ * Default is not offered.
+ */
+export function modelGroups(settings: ChatSettings, query: string): readonly ModelGroup[] {
+  const now = settings.model;
+  const searching = query.trim() !== "";
+  const found = settings.options.models
+    .map((id, order) => {
+      const entry = { name: shortModel(id), group: providerOf(id) ?? "", title: id };
+      return { id, order, entry, score: searching ? entryScore(query, entry) : 0 };
+    })
+    .filter((model) => model.score !== undefined);
+  if (searching) found.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.order - b.order);
+  const groups = new Map<string, { provider: string | undefined; rows: ModelRow[] }>();
+  for (const model of found) {
+    const provider = providerOf(model.id);
+    const group = groups.get(provider ?? "") ?? { provider, rows: [] };
+    groups.set(provider ?? "", group);
+    const row: ModelRow = {
+      value: model.id,
+      label: model.entry.name,
+      id: model.id,
+      chosen: !now.isDefault && now.value === model.id,
+      marked: searching ? matchPositions(query, model.entry) : [],
+    };
+    // The chosen model stands first in its group when nothing is searched.
+    if (row.chosen && !searching) group.rows.unshift(row);
+    else group.rows.push(row);
+  }
+  const listed = [...groups.values()];
+  if (searching) return listed;
+  const own: ModelGroup = { provider: undefined, rows: [{ value: null, label: WORDS.defaultChoice, id: undefined, chosen: now.isDefault, marked: [] }] };
+  return [own, ...listed];
+}
+
+/** The rows of the groups in the order the arrows go through them. */
+export function modelRowsOf(groups: readonly ModelGroup[]): readonly ModelRow[] {
+  return groups.flatMap((group) => group.rows);
+}
+
+/** A row's label cut into runs, those the search matched marked (bold and underlined, as the old palette marked them, in the text's own colour). */
+export function markedRuns(label: string, marked: readonly number[]): readonly { readonly text: string; readonly marked: boolean }[] {
+  const at = new Set(marked);
+  const runs: { text: string; marked: boolean }[] = [];
+  [...label].forEach((char, index) => {
+    const on = at.has(index);
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.marked === on) last.text += char;
+    else runs.push({ text: char, marked: on });
+  });
+  return runs;
 }
 
 /** What a waiting message shows of itself on its line: its text, or the names of its files when it has none. */
