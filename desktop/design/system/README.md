@@ -39,7 +39,7 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 ## Layout
 
 - Sidebar `sidebar` (196px), then the frame: in the Inbox and a project the list, `list-column` (316px), and the open thing. Tasks, Terminal and a task opened from Tasks have no list.
-- The sheet's header is `toolbar` (56px): on the left where you are (the project, a slash in `faint`, the task's id in mono), on the right the actions. The id shows only there. The line under the title has the steps, the state, and at its right end the model. Text is centered in a column of `text-column`, or `chat-column` when there is no list.
+- The sheet's header is `toolbar` (56px): on the left where you are (the project, a slash in `faint`, the task's id in mono), on the right the actions. The id shows only there. The line under the title has the steps, the state, and at its right end the model. Text is centered in a column of `chat-column` (760px), the same beside a list and without one; where the sheet is narrower the column takes what there is.
 - **Way back.** A task opened from a page without a list fills the sheet. Its toolbar starts with a chevron and the name of the page it came from (Tasks, Inbox), before the project and id. That button, Escape, ⌘[ and the item in the sidebar all go back, to the same filter and the same place in the list.
 - **Actions.** From right to left: the solid button (Done), Run checks again, More. A working task has only More; a task that is done or closed has no actions. Once the title has scrolled away, the toolbar shows it after the back button, 13px, weight 500, cut with an ellipsis.
 - **Scrolling.** The list, the Tasks page and the chat scroll each on their own. The toolbar and the message field stay. A chat opens at its newest message.
@@ -60,7 +60,7 @@ Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-
 ## Iconography
 
 - Icons are inline SVG on a 24×24 grid: stroke 1.9, round caps and joins, large corners, as little detail as reads at 16px. They are shown at 16px in `currentColor`.
-- Each of the six sidebar icons (`inbox`, `tasks`, `term`, `folder`, `bot`, `gear`) has one stroke that takes `var(--mark, currentColor)`. On the current page's sidebar item `--mark` is `now`, so one stroke is colored; everywhere else the icon is one color. No other icon has a second color.
+- Each of the six sidebar icons (`inbox`, `tasks`, `term`, `stack`, `bot`, `gear`) has one stroke that takes `var(--mark, currentColor)`. On the current page's sidebar item `--mark` is `now`, so one stroke is colored; everywhere else the icon is one color. No other icon has a second color.
 - The drawn set, with the sidebar icons first, is in `assets/icons/`, one SVG file for each icon. An icon that is not there comes from Lucide (ISC license, keep its notice) with its stroke set to 1.9. A task row starts with a 16px state icon drawn on a 20×20 grid with a 1.5 stroke: an outline for not started, half or three-quarters filled for working, a solid disc with a mark cut out for a result (check, cross, exclamation mark, question mark).
 - No emoji, no icon font, no filled icons.
 - The product name is set in plain type: "operad".
