@@ -78,7 +78,7 @@ describe("making, changing and removing a bot over HTTP", () => {
       name: "写作助手",
       agent: "fake",
       model: "small",
-      folder: expect.stringContaining(join(a.home, "bot", "bot-")) as unknown as string,
+      folder: expect.stringContaining(join(a.home, "bots", "bot-")) as unknown as string,
       access: "plan",
       skillPaths: [],
       chat: expect.stringMatching(/^bot-bot-[0-9a-f]{6}$/) as unknown as string,
@@ -282,7 +282,7 @@ describe("what a form needs", () => {
         { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"] },
         { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [] },
       ],
-      folder: join(a.home, "bot"),
+      folder: join(a.home, "bots"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],
     });
     // The id `options` is not a bot's: its path answers the options, and a bot of that name is made as options-2.

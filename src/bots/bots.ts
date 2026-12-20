@@ -76,7 +76,7 @@ export interface CreateBotInput {
   /** What a person sees. */
   readonly name: string;
   readonly access?: AccessLevel | undefined;
-  /** The bot's folder; defaults to `<home>/bot/<name>`. */
+  /** The bot's folder; defaults to `<home>/bots/<name>`. */
   readonly folder?: string | undefined;
   readonly agent: string;
   readonly model?: string | undefined;
@@ -114,10 +114,27 @@ export function validateBotName(name: string): void {
   }
 }
 
-/** The default folder of a bot inside the home. */
+/** The folder that holds the bots of a home: `<home>/bots`. */
+export function botsFolder(home: string): string {
+  return join(home, "bots");
+}
+
+/** The default folder of a new bot inside the home. */
 export function botFolder(home: string, name: string): string {
   validateBotName(name);
-  return join(home, "bot", name);
+  return join(botsFolder(home), name);
+}
+
+/**
+ * The folder of a bot that `bots.json` lists without one. Bots used to default
+ * to `<home>/bot/<id>`; a bot already living there keeps that place, so nothing
+ * is moved, copied or deleted. Only when the old folder exists and the new one
+ * does not.
+ */
+export function listedBotFolder(home: string, name: string): string {
+  const current = botFolder(home, name);
+  const old = join(home, "bot", name);
+  return existsSync(old) && !existsSync(current) ? old : current;
 }
 
 function decodeBot(object: { readonly id: string; readonly data: Readonly<Record<string, unknown>> }): Bot {

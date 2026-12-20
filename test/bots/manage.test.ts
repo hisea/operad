@@ -184,8 +184,8 @@ describe("making a bot", () => {
         [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "plan" },
       },
     });
-    expect(made).toMatchObject({ folder: join(w.home, "bot", made.id), access: "plan", effort: "high" });
-    expect(existsSync(join(w.home, "bot", made.id, "memory"))).toBe(true);
+    expect(made).toMatchObject({ folder: join(w.home, "bots", made.id), access: "plan", effort: "high" });
+    expect(existsSync(join(w.home, "bots", made.id, "memory"))).toBe(true);
     expect(readdirSync(w.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     // What the watch reads is what the lists hold: the watch changes nothing.
     const read = await readHomeBots(w.home);
@@ -409,7 +409,7 @@ describe("changing a bot", () => {
     expect(moved).toMatchObject({ agent: "pi", folder: join(w.root, "moved") });
     expect(existsSync(join(w.root, "moved", "memory"))).toBe(true);
     // The folder the bot had stays on the disk.
-    expect(existsSync(join(w.home, "bot", "writer", "memory"))).toBe(true);
+    expect(existsSync(join(w.home, "bots", "writer", "memory"))).toBe(true);
     expect(w.applied.map((item) => item.before?.agent)).toEqual([undefined, "claude", "claude", "claude"]);
     expect(await refusal(changeBotInHome(w.ctx, "nobody", { name: "x" }))).toMatchObject({ message: 'there is no bot "nobody"' });
     w.close();
@@ -493,7 +493,7 @@ describe("what a form needs", () => {
       settings: { agents: { claude: { sessions: 1, wallTimeSecs: 1, stallSecs: 1, model: "opus" } } },
       userHome: w.userHome,
     });
-    expect(options.folder).toBe(join(w.home, "bot"));
+    expect(options.folder).toBe(join(w.home, "bots"));
     const byName = Object.fromEntries(options.agents.map((agent) => [agent.name, agent]));
     expect(byName["claude"]).toEqual({
       name: "claude",
