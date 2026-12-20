@@ -351,6 +351,8 @@ export class TailscaleRuntime {
   private followTimer: unknown;
   /** When the node was first seen not settled, since it last was. */
   private followSince: number | undefined;
+  /** The node a login link was asked of, until it runs. */
+  private loginAskedOf: TailscaleNodeHandle | undefined;
   private settings: TailscaleSettings;
   private node: TailscaleNodeHandle | undefined;
   private binding: TailscaleBinding | undefined;
@@ -686,29 +688,8 @@ export class TailscaleRuntime {
           void this.say(line);
         },
       });
-      await this.refresh(node);
-      if (this.status.state === "needs login" && this.status.authUrl === undefined) {
-        const afterLogin = async (): Promise<void> => {
-          if (this.closing || !this.settings.enabled || this.node !== node) return;
-          await this.refresh(node);
-        };
-        const loginFailed = async (error: unknown): Promise<void> => {
-          if (this.closing || !this.settings.enabled || this.node !== node) return;
-          await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
-        };
-        const ask = async (): Promise<void> => {
-          try {
-            await node.loginInteractive();
-            if (options.backgroundLogin === true) await this.queue(afterLogin);
-            else await afterLogin();
-          } catch (error) {
-            if (options.backgroundLogin === true) await this.queue(() => loginFailed(error));
-            else await loginFailed(error);
-          }
-        };
-        if (options.backgroundLogin === true) void ask();
-        else await ask();
-      }
+      const status = await this.refresh(node);
+      await this.askLoginIfNeeded(node, status, options.backgroundLogin === true);
       this.failedKey = undefined;
     } catch (error) {
       await this.stopNode();
@@ -717,16 +698,61 @@ export class TailscaleRuntime {
     }
   }
 
-  private async refresh(node: TailscaleNodeHandle): Promise<void> {
+  /**
+   * Asks the node for a login link when the status it just gave needs a login
+   * and has none: at start, or later when a node that was starting settles
+   * there. It is asked once per node until the node runs again, so a read
+   * every second does not ask every second, and an expired login asks anew.
+   * In the background the ask does not hold the queue; its answer is read on
+   * the queue afterwards.
+   */
+  private async askLoginIfNeeded(
+    node: TailscaleNodeHandle,
+    status: TailscaleStatus | undefined,
+    background: boolean,
+  ): Promise<void> {
+    if (status === undefined || stateOfStatus(status) !== "needs login" || status.authUrl !== undefined) return;
+    if (this.loginAskedOf === node) return;
+    this.loginAskedOf = node;
+    const afterLogin = async (): Promise<void> => {
+      if (this.closing || !this.settings.enabled || this.node !== node) return;
+      await this.refresh(node);
+    };
+    const loginFailed = async (error: unknown): Promise<void> => {
+      if (this.closing || !this.settings.enabled || this.node !== node) return;
+      await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
+    };
+    const ask = async (): Promise<void> => {
+      try {
+        await node.loginInteractive();
+        if (background) await this.queue(afterLogin);
+        else await afterLogin();
+      } catch (error) {
+        if (background) await this.queue(() => loginFailed(error));
+        else await loginFailed(error);
+      }
+    };
+    if (background) void ask();
+    else await ask();
+  }
+
+  /** Reads and publishes the node's status; undefined when the read failed. */
+  private async refresh(node: TailscaleNodeHandle): Promise<TailscaleStatus | undefined> {
     try {
       const status = await node.status();
       await this.publishStatus(status);
-      if (stateOfStatus(status) === "running") await this.configureServe(node, status);
+      if (stateOfStatus(status) === "running") {
+        // A login that expires later asks for a new link.
+        if (this.loginAskedOf === node) this.loginAskedOf = undefined;
+        await this.configureServe(node, status);
+      }
       this.follow(node, status);
+      return status;
     } catch (error) {
       await this.say(`tailscale: could not read the node's status: ${messageOf(error)}`);
       // A read that failed says nothing settled: read again later.
       this.follow(node, undefined);
+      return undefined;
     }
   }
 
@@ -748,7 +774,9 @@ export class TailscaleRuntime {
       this.followTimer = undefined;
       void this.queue(async () => {
         if (this.closing || this.node !== node) return;
-        await this.refresh(node);
+        const status = await this.refresh(node);
+        // A node that was starting may settle on a login with no link yet.
+        await this.askLoginIfNeeded(node, status, true);
       });
     }, wait);
   }
@@ -858,6 +886,7 @@ export class TailscaleRuntime {
     this.proxy = undefined;
     this.target = undefined;
     this.serveAttemptedFor = undefined;
+    this.loginAskedOf = undefined;
     this.stopFollowing();
     if (node !== undefined && this.serveConfigured) {
       try {

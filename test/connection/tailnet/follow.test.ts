@@ -212,3 +212,46 @@ test("a running node whose login expired is followed until it runs again, and se
   expect(w.node.serveConfigs).toHaveLength(2);
   expect(armed(w)).toEqual([]);
 });
+
+test("a node that was starting and settles on a login with no link asks for one", async () => {
+  const w = await world({ backend: "Starting" });
+  expect(w.node.loginCount).toBe(0);
+  w.node.currentStatus = { backend: "NeedsLogin" };
+  await readAgain(w);
+  await waitUntil(() => stored(w).authUrl === LINK);
+  expect(w.node.loginCount).toBe(1);
+  expect(stored(w).state).toBe("needs login");
+});
+
+test("a login link is asked for once while the node waits, not on every read", async () => {
+  const w = await world({ backend: "Starting" });
+  // A control server slow to give the link: the node still needs a login with none.
+  w.node.loginInteractive = async () => {
+    w.node.loginCount += 1;
+  };
+  w.node.currentStatus = { backend: "NeedsLogin" };
+  await readAgain(w);
+  await waitUntil(() => w.node.loginCount === 1);
+  await w.tailnet.status();
+  await readAgain(w);
+  await readAgain(w);
+  expect(w.node.loginCount).toBe(1);
+});
+
+test("a login that expires again after running asks for a new link", async () => {
+  const w = await world(RUNNING);
+  const on = { enabled: true, hostname: "operad-test", controlUrl: undefined, allowUsers: [] };
+  w.node.loginInteractive = async () => {
+    w.node.loginCount += 1;
+    w.node.currentStatus = { backend: "NeedsLogin", authUrl: LINK };
+  };
+  for (const count of [1, 2]) {
+    w.node.currentStatus = { backend: "NeedsLogin" };
+    await w.tailnet.runtime.sync(on);
+    await readAgain(w);
+    await waitUntil(() => w.node.loginCount === count && stored(w).authUrl === LINK);
+    w.node.currentStatus = RUNNING;
+    await readAgain(w);
+    expect(stored(w).state).toBe("running");
+  }
+});
