@@ -204,6 +204,24 @@ export function nextRepeatTime(
   return base + steps * start.everyMs;
 }
 
+/**
+ * The next time a task's start rule makes it start, from where its last run
+ * left off: the one function the scheduler fires by and the lists show. Once
+ * at a time, it is that time. An interval rule gives its first time before any
+ * run and the next one after `repeatAfter`; a calendar rule gives the first
+ * time after `repeatAfter`, or after the task was made.
+ */
+export function nextStartTime(
+  task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
+): number | undefined {
+  const start = task.rules.start;
+  if (start === undefined) return undefined;
+  if (start.kind === "at") return start.at;
+  if (start.kind === "calendar") return nextCalendarTime(start, task.repeatAfter ?? task.createdAt);
+  if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
+  return nextRepeatTime(task, task.repeatAfter);
+}
+
 /** True for an agent link that is not a review (rule 1). */
 function isAgentLink(link: ChainLink): boolean {
   return link.doer === "agent" && !link.reviews;

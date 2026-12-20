@@ -22,11 +22,53 @@ describe("the scheduled tasks over HTTP", () => {
   test("the latest runs carry their result", async () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
-    const run = f.alpha.tasks.tick(Date.now() + 2 * 86_400_000).opened[0];
+    const run = f.alpha.tasks.tick(2 * 86_400_000).opened[0];
     if (run === undefined) throw new Error("no run");
     f.alpha.tasks.finishWork(run.id, { result: "all clear" });
     const listed = (await f.api.listScheduled()).scheduled;
     expect(listed[0]).toMatchObject({ id, runCount: 1, runs: [{ id: run.id, result: "all clear" }] });
+    await f.stop();
+  });
+
+  test("an old interval rule gives its kind and milliseconds, and no words", async () => {
+    const f = await httpFixture();
+    f.alpha.tasks.open(
+      {
+        id: "old",
+        owner: { type: "project", id: "alpha" },
+        opener: { type: "chat", id: "c" },
+        message: "often",
+        rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "repeat", everyMs: 5_400_000, from: 2_000 } },
+      },
+      { confirmed: true },
+    );
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.start).toEqual({ kind: "repeat", everyMs: 5_400_000, from: 2_000 });
+    expect(listed?.rule).toBeUndefined();
+    expect(listed?.next).toBe(2_000);
+    await f.stop();
+  });
+
+  test("a calendar rule gives its fields and its words; a bot's own task is listed", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.id).toBe(id);
+    expect(listed?.start).toEqual({ kind: "calendar", ...RULE });
+    expect(listed?.rule).toBe("Weekdays at 18:30");
+    f.alpha.tasks.open(
+      {
+        id: "own",
+        owner: { type: "bot", id: "helper" },
+        opener: { type: "session", id: "bot:helper" },
+        message: "morning",
+        rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "calendar", days: [1], time: "09:00", zone: "UTC" } },
+      },
+      { confirmed: true },
+    );
+    const all = (await f.api.listScheduled()).scheduled;
+    expect(all.map((item) => item.id).sort()).toEqual([id, "own"].sort());
+    expect(all.find((item) => item.id === "own")?.owner).toEqual({ type: "bot", id: "helper" });
     await f.stop();
   });
 

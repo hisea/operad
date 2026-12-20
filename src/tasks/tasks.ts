@@ -86,7 +86,7 @@ import {
   assertStart,
   fullQueueReason,
   isStartDue,
-  nextRepeatTime,
+  nextStartTime,
   isRepeatingStart,
   normalizeAfter,
   normalizeTitle,
@@ -284,11 +284,7 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
 }
 
 function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
-  const start = task.rules.start;
-  if (start === undefined || start.kind === "at") return undefined;
-  if (start.kind === "calendar") return nextRepeatTime(task, task.repeatAfter ?? task.createdAt);
-  if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
-  return nextRepeatTime(task, task.repeatAfter);
+  return isRepeatingStart(task.rules.start) ? nextStartTime(task) : undefined;
 }
 
 function repeatTemplateReason(

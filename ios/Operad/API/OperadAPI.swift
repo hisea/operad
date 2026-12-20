@@ -591,8 +591,15 @@ public struct TaskList: Codable, Sendable, Equatable {
 /// When a task starts: once at a time (at), or by the calendar (days, time, zone), a new task
 /// each time. Times missed while the computer slept are made up with one run.
 public struct StartRule: Codable, Sendable, Equatable {
+    /// Said by the server: at, calendar or repeat (an old rule that repeats every everyMs
+    /// milliseconds, from the time from). Ignored in a request.
+    public var kind: String?
     /// Once, at this time in milliseconds.
     public var at: Int?
+    /// An old rule's interval in milliseconds. Said by the server; a request cannot set it.
+    public var everyMs: Int?
+    /// An old rule's first time in milliseconds. Said by the server.
+    public var from: Int?
     /// Days of the week, 1 (Monday) to 7 (Sunday).
     public var days: [Int]?
     /// The time of day, HH:MM, 24 hours.
@@ -600,8 +607,11 @@ public struct StartRule: Codable, Sendable, Equatable {
     /// An IANA time zone name; the computer's when absent.
     public var zone: String?
 
-    public init(at: Int? = nil, days: [Int]? = nil, time: String? = nil, zone: String? = nil) {
+    public init(kind: String? = nil, at: Int? = nil, everyMs: Int? = nil, from: Int? = nil, days: [Int]? = nil, time: String? = nil, zone: String? = nil) {
+        self.kind = kind
         self.at = at
+        self.everyMs = everyMs
+        self.from = from
         self.days = days
         self.time = time
         self.zone = zone
@@ -636,8 +646,9 @@ public struct Scheduled: Codable, Sendable, Equatable {
     public var title: String?
     public var owner: Owner
     public var start: StartRule
-    /// The rule in words, such as Every day at 09:00.
-    public var rule: String
+    /// A calendar rule in words, such as Every day at 09:00. Absent for the other rules: an app
+    /// words them from start.
+    public var rule: String?
     public var paused: Bool
     /// False while the task waits for a person to confirm it; it opens nothing until then.
     public var confirmed: Bool
@@ -649,7 +660,7 @@ public struct Scheduled: Codable, Sendable, Equatable {
     /// The latest five runs, newest first.
     public var runs: [ScheduledRun]
 
-    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, runs: [ScheduledRun]) {
+    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String? = nil, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, runs: [ScheduledRun]) {
         self.id = id
         self.title = title
         self.owner = owner

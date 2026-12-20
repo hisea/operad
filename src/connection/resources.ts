@@ -522,20 +522,22 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
 // --- handlers ------------------------------------------------------------
 
 function scheduledJson(view: ScheduledView): Json {
-  const { start, ...rest } = view;
+  const { start, rule, ...rest } = view;
   return {
     ...(rest as unknown as Record<string, Json>),
+    // Only a calendar rule has words here; an app words the others from `start`.
+    ...(start.kind === "calendar" ? { rule } : {}),
     start: startJson(start),
   };
 }
 
-/** A start rule as the interface names it; an interval rule has no name there and is shown by its words. */
+/** A start rule as the interface names it: its kind and the fields of it. */
 function startJson(start: TaskStart): Json {
-  if (start.kind === "at") return { at: start.at };
+  if (start.kind === "at") return { kind: "at", at: start.at };
   if (start.kind === "calendar") {
-    return { days: [...start.days], time: start.time, ...optional("zone", start.zone) };
+    return { kind: "calendar", days: [...start.days], time: start.time, ...optional("zone", start.zone) };
   }
-  return {};
+  return { kind: "repeat", everyMs: start.everyMs, ...optional("from", start.from) };
 }
 
 /** Runs a change on a scheduled task and answers with it as it stands. */

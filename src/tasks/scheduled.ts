@@ -4,7 +4,7 @@
  * over task records; nothing here deletes a run.
  */
 
-import { nextRepeatTime } from "./rules.ts";
+import { isRepeatingStart, nextStartTime } from "./rules.ts";
 import { calendarText } from "./schedule.ts";
 import type { Task, TaskStart } from "./types.ts";
 
@@ -39,35 +39,38 @@ export interface ScheduledView {
   readonly runs: readonly ScheduledRun[];
 }
 
-/** The rule in words; an interval rule says how long it waits. */
+/** The rule in plain English for an agent; an app words the rule itself from `start`. */
 export function startText(start: TaskStart): string {
   if (start.kind === "calendar") return calendarText(start);
-  if (start.kind === "repeat") return `Every ${start.everyMs} ms`;
-  return `Once at ${start.at}`;
+  if (start.kind === "repeat") {
+    const minutes = start.everyMs / 60_000;
+    if (Number.isInteger(minutes / 1440)) return `Every ${minutes / 1440} days`;
+    if (Number.isInteger(minutes / 60)) return `Every ${minutes / 60} hours`;
+    if (Number.isInteger(minutes)) return `Every ${minutes} minutes`;
+    return `Every ${start.everyMs / 1000} seconds`;
+  }
+  return `Once at ${new Date(start.at).toISOString()}`;
 }
 
-/** Whether a task is a scheduled one that still goes on. */
+/** Whether a task is a scheduled one that still goes on: a repeating one, or one that waits for its time. */
 export function isScheduled(task: Task): boolean {
-  return (
-    task.rules.start !== undefined &&
-    task.rules.start.kind !== "at" &&
-    task.seriesId === undefined &&
-    task.state !== "done" &&
-    task.state !== "closed"
-  );
+  const start = task.rules.start;
+  if (start === undefined || task.seriesId !== undefined) return false;
+  if (start.kind === "at") return task.state === "queued";
+  return task.state !== "done" && task.state !== "closed";
 }
 
 /** One scheduled task's view, with all the tasks to read its runs from. */
 export function scheduledView(task: Task, all: readonly Task[]): ScheduledView | undefined {
   const start = task.rules.start;
-  if (start === undefined || start.kind === "at") return undefined;
+  if (start === undefined) return undefined;
   const runs = all
     .filter((run) => run.seriesId === task.id)
     .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
   const paused = task.paused === true;
-  const confirmed = task.confirmed === true;
-  const next =
-    paused || !confirmed ? undefined : nextRepeatTime(task, task.repeatAfter ?? task.createdAt);
+  // A task that starts once has nothing to confirm.
+  const confirmed = isRepeatingStart(start) ? task.confirmed === true : true;
+  const next = paused || !confirmed ? undefined : nextStartTime(task);
   return {
     id: task.id,
     ...(task.title === undefined ? {} : { title: task.title }),

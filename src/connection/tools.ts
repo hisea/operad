@@ -26,7 +26,7 @@ import { TaskError } from "../tasks/errors.ts";
 import { onlyPersonEnds } from "../tasks/person-link.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { readStart } from "../tasks/schedule.ts";
-import { TASK_STATES, type Task } from "../tasks/types.ts";
+import { TASK_STATES, type Task, type Tasks } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
@@ -50,6 +50,8 @@ export interface ToolContext {
   readonly chats: Chats;
   readonly served: readonly ServedProject[];
   readonly grant: SessionGrant;
+  /** The home's tasks, where a bot's own tasks are; absent when the server has none. */
+  readonly tasks?: Tasks | undefined;
   readonly log: (message: string) => void;
 }
 
@@ -127,6 +129,14 @@ export function projectNamed(context: ToolContext, id: string): ServedProject {
 }
 
 /** A task of one of the token's projects; any other task does not exist for it. */
+/** A task that belongs to the bot of this session, or undefined: never another bot's. */
+export function ownBotTask(context: ToolContext, id: string): Task | undefined {
+  const bot = context.grant.bot;
+  if (bot === undefined || context.tasks === undefined) return undefined;
+  const task = context.tasks.get(id);
+  return task !== undefined && task.owner.type === "bot" && task.owner.id === bot ? task : undefined;
+}
+
 export function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
   for (const project of visible(context)) {
     const task = project.projects.tasks.get(id);
@@ -152,7 +162,7 @@ function sessionSender(context: ToolContext): { readonly type: "session"; readon
 }
 
 /** Where a task is now: its state, with the reason or the step a person sees. */
-function whereIs(task: Task): Record<string, string> {
+export function whereIs(task: Task): Record<string, string> {
   const reason =
     task.reason !== undefined &&
     (task.state === "queued" ||
@@ -348,7 +358,47 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   };
 }
 
+/** The arguments of a project's task that a bot's own task does not take. */
+const PROJECT_ONLY_ARGUMENTS = ["after", "checks", "queue", "kind", "then", "done"] as const;
+
+/** A task of the bot itself: it works in the bot's folder and ends without a merge. */
+function openOwnTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  const bot = context.grant.bot;
+  if (bot === undefined) throw new ToolRefused("name the project");
+  if (context.tasks === undefined) throw new ToolRefused("this server cannot open a task of your own");
+  for (const name of PROJECT_ONLY_ARGUMENTS) {
+    if (args[name] !== undefined) {
+      throw new ToolRefused(`a task of your own takes only title, text, start and model, not "${name}"`);
+    }
+  }
+  const start = args.start === undefined ? undefined : readStart(args.start);
+  const model = optionalText(args.model);
+  const task = context.tasks.open(
+    {
+      owner: { type: "bot", id: bot },
+      opener: { type: "session", id: context.grant.session },
+      title: text(args.title),
+      message: text(args.text),
+      sender: sessionSender(context),
+      ...(model === undefined ? {} : { model }),
+      rules: {
+        queue: "default",
+        checks: [],
+        doneBy: "accept",
+        openerAuthorised: false,
+        ...(start === undefined ? {} : { start }),
+      },
+    },
+    // A bot's chat is where the person asked for it.
+    start === undefined ? {} : { confirmed: true },
+  );
+  context.tasks.startQueued(undefined, { owner: { type: "bot", id: bot } });
+  const now = context.tasks.get(task.id) ?? task;
+  return { task: now.id, bot, ...whereIs(now) };
+}
+
 function openTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  if (args.project === undefined) return openOwnTask(args, context);
   const project = projectNamed(context, text(args.project));
   const settings = project.projects.settings();
   const done = optionalText(args.done) as "accept" | "checks" | undefined;
@@ -619,6 +669,12 @@ function dismissFindings(args: Record<string, unknown>, context: ToolContext): u
 }
 
 function close(args: Record<string, unknown>, context: ToolContext): unknown {
+  const own = ownBotTask(context, text(args.task));
+  if (own !== undefined) {
+    context.tasks?.close(own.id);
+    const now = context.tasks?.get(own.id) ?? own;
+    return { task: now.id, bot: context.grant.bot, ...whereIs(now) };
+  }
   const { task, project } = taskNamed(context, text(args.task));
   project.projects.tasks.close(task.id);
   startWaiting(context, project);
@@ -761,7 +817,9 @@ export const TOOLS: readonly ToolDefinition[] = [
       "Open a task in a project. You are recorded as its opener. Returns the task id and whether it is working or queued, and why.",
     inputSchema: schema(
       {
-        project: string("The project id."),
+        project: string(
+          "The project id. Omit it in a bot's chat to open a task of your own: it works in your folder and ends without a merge, and takes only title, text, start and model.",
+        ),
         title: string("A short title."),
         text: string("What to do: the task's first message."),
         after: strings("Ids of tasks that must be done before this one starts."),
@@ -788,7 +846,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             'When the task starts. Once: {"at": "2026-03-02T09:00:00Z"}. By the calendar, a new task each time: {"days": ["mon","tue","wed","thu","fri"], "time": "09:00", "zone": "Europe/Paris"} (days are mon to sun or 1 to 7; zone is an IANA name, by default the computer\'s). A time the clock skips on a daylight saving day runs once, shifted by the jump; a time it repeats runs once, the first time. Times missed while the computer slept are made up with one run. A run that has not ended makes the next time be skipped. A repeating task asked for outside a person\'s chat waits for the person to confirm it. Omit to start when it can.',
         },
       },
-      ["project", "title", "text"],
+      ["title", "text"],
     ),
     run: openTask,
   },

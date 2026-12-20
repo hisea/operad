@@ -365,8 +365,17 @@ export interface TaskList {
  * each time. Times missed while the computer slept are made up with one run.
  */
 export interface StartRule {
+  /**
+   * Said by the server: at, calendar or repeat (an old rule that repeats every everyMs
+   * milliseconds, from the time from). Ignored in a request.
+   */
+  readonly kind?: string;
   /** Once, at this time in milliseconds. */
   readonly at?: number;
+  /** An old rule's interval in milliseconds. Said by the server; a request cannot set it. */
+  readonly everyMs?: number;
+  /** An old rule's first time in milliseconds. Said by the server. */
+  readonly from?: number;
   /** Days of the week, 1 (Monday) to 7 (Sunday). */
   readonly days?: readonly number[];
   /** The time of day, HH:MM, 24 hours. */
@@ -392,8 +401,11 @@ export interface Scheduled {
   readonly title?: string;
   readonly owner: Owner;
   readonly start: StartRule;
-  /** The rule in words, such as Every day at 09:00. */
-  readonly rule: string;
+  /**
+   * A calendar rule in words, such as Every day at 09:00. Absent for the other rules: an app
+   * words them from start.
+   */
+  readonly rule?: string;
   readonly paused: boolean;
   /** False while the task waits for a person to confirm it; it opens nothing until then. */
   readonly confirmed: boolean;

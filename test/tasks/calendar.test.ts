@@ -346,6 +346,73 @@ describe("a scheduled task opens a run at each time of its rule", () => {
     }
   });
 
+  test("a new time later today, or in another zone, counts from now too", async () => {
+    const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
+    try {
+      openScheduled(tasks, DAILY);
+      now.value = iso("2026-03-02T15:00:00Z");
+      // 18:00 in New York is 23:00Z the same day.
+      tasks.reschedule("report", { kind: "calendar", days: EVERY_DAY, time: "18:00", zone: NY });
+      expect(listScheduled(tasks.list())[0]?.next).toBe(iso("2026-03-02T23:00:00Z"));
+      now.value = iso("2026-03-02T22:59:00Z");
+      expect(tasks.tick().opened).toEqual([]);
+      now.value = iso("2026-03-02T23:00:00Z");
+      expect(tasks.tick().opened).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+    const other = await setup("2026-03-02T12:00:00Z");
+    try {
+      openScheduled(other.tasks, DAILY);
+      other.now.value = iso("2026-03-02T15:00:00Z");
+      // 09:00 in Tokyo is 00:00Z the next day: later than now.
+      other.tasks.reschedule("report", { kind: "calendar", days: EVERY_DAY, time: "09:00", zone: "Asia/Tokyo" });
+      expect(listScheduled(other.tasks.list())[0]?.next).toBe(iso("2026-03-03T00:00:00Z"));
+      // 23:00 in Tokyo was 14:00Z today, already past: the next is tomorrow's, nothing runs for today's.
+      other.tasks.reschedule("report", { kind: "calendar", days: EVERY_DAY, time: "23:00", zone: "Asia/Tokyo" });
+      expect(listScheduled(other.tasks.list())[0]?.next).toBe(iso("2026-03-03T14:00:00Z"));
+      expect(other.tasks.tick().opened).toEqual([]);
+    } finally {
+      other.store.close();
+    }
+  });
+
+  test("the listed next time is the time the scheduler fires, for each kind of rule", async () => {
+    const starts = (from: number): readonly TaskStart[] => [
+      DAILY,
+      { kind: "at", at: from + 3 * 3_600_000 },
+      { kind: "repeat", everyMs: 5_400_000, from: from + 3_600_000 },
+    ];
+    for (const index of [0, 1, 2]) {
+      const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
+      try {
+        const start = starts(now.value)[index];
+        if (start === undefined) throw new Error("no rule");
+        openScheduled(tasks, start);
+        const fires = (): number => tasks.list().filter((task) => task.id !== "report").length;
+        const rounds = start.kind === "at" ? 1 : 3;
+        for (let round = 0; round < rounds; round += 1) {
+          const next = listScheduled(tasks.list())[0]?.next;
+          if (next === undefined) throw new Error("no next time");
+          now.value = next - 1;
+          tasks.tick();
+          const before = start.kind === "at" ? tasks.get("report")?.state : fires();
+          expect(before).toBe(start.kind === "at" ? "queued" : round);
+          now.value = next;
+          const fired = tasks.tick();
+          if (start.kind === "at") {
+            expect(tasks.get("report")?.state).toBe("working");
+          } else {
+            expect(fired.opened).toHaveLength(1);
+            for (const run of fired.opened) tasks.close(run.id);
+          }
+        }
+      } finally {
+        store.close();
+      }
+    }
+  });
+
   test("the latest runs carry the result they ended with", async () => {
     const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
     try {

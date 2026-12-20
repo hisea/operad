@@ -1007,7 +1007,10 @@
         "type": "object",
         "description": "When a task starts: once at a time (at), or by the calendar (days, time, zone), a new task each time. Times missed while the computer slept are made up with one run.",
         "properties": {
+          "kind": { "type": "string", "description": "Said by the server: at, calendar or repeat (an old rule that repeats every everyMs milliseconds, from the time from). Ignored in a request." },
           "at": { "type": "integer", "description": "Once, at this time in milliseconds." },
+          "everyMs": { "type": "integer", "description": "An old rule's interval in milliseconds. Said by the server; a request cannot set it." },
+          "from": { "type": "integer", "description": "An old rule's first time in milliseconds. Said by the server." },
           "days": { "type": "array", "items": { "type": "integer" }, "description": "Days of the week, 1 (Monday) to 7 (Sunday)." },
           "time": { "type": "string", "description": "The time of day, HH:MM, 24 hours." },
           "zone": { "type": "string", "description": "An IANA time zone name; the computer's when absent." }
@@ -1038,7 +1041,7 @@
           "title": { "type": "string" },
           "owner": { "$ref": "#/components/schemas/Owner" },
           "start": { "$ref": "#/components/schemas/StartRule" },
-          "rule": { "type": "string", "description": "The rule in words, such as Every day at 09:00." },
+          "rule": { "type": "string", "description": "A calendar rule in words, such as Every day at 09:00. Absent for the other rules: an app words them from start." },
           "paused": { "type": "boolean" },
           "confirmed": { "type": "boolean", "description": "False while the task waits for a person to confirm it; it opens nothing until then." },
           "next": { "type": "integer", "description": "The next time a run opens; absent while paused or not confirmed." },
@@ -1046,7 +1049,7 @@
           "runCount": { "type": "integer" },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" }, "description": "The latest five runs, newest first." }
         },
-        "required": ["id", "owner", "start", "rule", "paused", "confirmed", "runCount", "runs"],
+        "required": ["id", "owner", "start", "paused", "confirmed", "runCount", "runs"],
         "additionalProperties": false
       },
       "ScheduledList": {
