@@ -675,6 +675,7 @@ function MessageRow(props: {
     const label = senderLabel(message, labelView(props.view), props.ownerName) ?? "";
     const fold = foldLongText(split.text);
     const foldKey = `fold:${message.id}`;
+    let foldBox: ViewRef | undefined;
     return (
       <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
@@ -683,9 +684,18 @@ function MessageRow(props: {
             {label === "" ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{label}</Text>}
             <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
-          <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill pt-[calc(var(--u)*12)] pr-[calc(var(--u)*8)] pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
+          <View testID={`bubble:${message.id}`} ref={(el: ViewRef) => (foldBox = el)} class="w-full flex-row items-end gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill pt-[calc(var(--u)*12)] pr-[calc(var(--u)*8)] pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
             <View class="min-w-0 flex-1 gap-[calc(var(--u)*6)]">
-              {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} {...(props.env === undefined ? {} : { env: props.env })} />}
+              {() => {
+                // The text a person just opened fades in (the rules of motion); the swap itself is the content's.
+                const opened = props.open(foldKey);
+                const fade = opened ? revealed(foldKey)?.style : undefined;
+                return (
+                  <View style={fade}>
+                    <Markdown text={fold.foldable && !opened ? fold.preview : split.text} {...(props.env === undefined ? {} : { env: props.env })} />
+                  </View>
+                );
+              }}
               <SentFiles client={props.client} chat={props.chat} message={message} />
             </View>
             {fold.foldable ? (
@@ -693,7 +703,10 @@ function MessageRow(props: {
                 testID={foldKey}
                 expanded={props.open(foldKey)}
                 accessibilityLabel={WORDS.joined([label, formatMessageTime(message.time)])}
-                onPress={() => props.toggle(foldKey)}
+                onPress={() => {
+                  openClose(foldBox, foldKey, !props.open(foldKey));
+                  props.toggle(foldKey);
+                }}
                 style={FILL} class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               >
                 <Icon name={props.open(foldKey) ? "right" : "down"} color={token("weak")} />

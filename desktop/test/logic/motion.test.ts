@@ -317,6 +317,7 @@ describe("the views write no number of their own", () => {
       ["app/chat.tsx", "openClose(box, groupKey, !isOpen());\n          props.toggle(groupKey);"],
       ["app/chat.tsx", "openClose(box, thoughtKey, !isOpen());\n        props.toggle(thoughtKey);"],
       ["app/chat.tsx", "if (!(wasOpen && props.onFold !== undefined)) openClose(box, runKey, !wasOpen);\n          props.toggle(runKey);"],
+      ["app/chat.tsx", "openClose(foldBox, foldKey, !props.open(foldKey));\n                  props.toggle(foldKey);"],
     ] as const) {
       expect(text(file), `${file} ${call}`).toContain(call);
     }

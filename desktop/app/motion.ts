@@ -26,7 +26,7 @@ export const rules = (): MotionRules => current();
 /** The movements this app started, by name, for the tests to count (as `builds` counts what is drawn). */
 export const started: string[] = [];
 
-/** Hover and press fill: the colour only, the same with reduced motion. */
+/** Hover and press fill: the colour only. Views always pass this style; under reduced motion nsh ignores transitions, so the fill then changes at once (`motionRules(true).fill` is `undefined`). */
 export const FILL = FILL_STYLE;
 
 /** The styles of a menu or a popover that comes in and goes out, from the corner of its anchor, with the pop shadow. */
