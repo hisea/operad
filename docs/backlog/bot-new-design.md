@@ -24,7 +24,10 @@
 
 每一块都要浅色和深色;新建 Bot 那页另外要一张中文的。窄窗口(640px)要一张新建 Bot。
 
-不画:第三方 MCP 服务器和"用我自己的 agent 设置"(以后的一步,但请在设置页留出能再加两组的位置),手机,定时任务。
+6. **定时任务的一行。** 在 Tasks 页里,和普通任务放在一起但一眼能分开:标题、规则("每天 09:00""工作日 18:30")、下一次的时间、上一次的结果。点开是它以前每次的列表。暂停时的样子也要。板名 `TasksScheduled`、`TasksScheduledDark`。
+7. **聊天里的添加项目。** Bot 提议把一个文件夹加成项目时的卡片:文件夹、测试命令、谁来写代码,两个选择(添加、不添加)。用现有的问题卡片。板名 `BotAddProject`。
+
+不画:第三方 MCP 服务器和"用我自己的 agent 设置"(以后的一步,但请在设置页留出能再加两组的位置),手机。
 
 ## 权限的四档
 
@@ -34,6 +37,8 @@
 | `ask` | 读文件;每次写和每个命令都先问 | Ask first | 先问我 |
 | `edits` | 读写自己文件夹里的文件;命令先问 | Edit its folder | 可改自己的文件夹 |
 | `full` | 除了明确禁止的,都直接做 | Full access | 完全放开 |
+
+codex 和 grok 只能用 `full`:选了它们,另外几档不能选,旁边写一行原因(Codex works only with full access. / Codex 只能用"完全放开"。)。
 
 `plan` 和 `ask` 差别很小(只读的命令问不问)。如果画出来觉得人分不清,请提议合并成三档。
 
@@ -60,6 +65,13 @@
 | A bot with this name exists. | 已有同名的 Bot。 |
 | Another bot uses this folder. | 这个文件夹已被另一个 Bot 使用。 |
 | For this chat only | 仅对这个聊天有效 |
+| Every day at 09:00 | 每天 09:00 |
+| Weekdays at 18:30 | 工作日 18:30 |
+| Next: tomorrow at 09:00 | 下一次:明天 09:00 |
+| Paused | 已暂停 |
+| Add this project? | 添加这个项目? |
+| Add | 添加 |
+| Don't add | 不添加 |
 
 Agent、Bot 在中文里保留英文。
 
