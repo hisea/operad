@@ -321,6 +321,16 @@ describe("the agy adapter", () => {
     expect(resumeEnv.sent()).toEqual([]);
   });
 
+  test("the plan level without readOnly is the read-only run: its own agent and every write denied", async () => {
+    const env = await setup("done");
+    const { end } = await runSession(await env.adapter.start(request(env, { level: "plan" })));
+    expect(end.reason).toBe("done");
+    const start = env.sent().find((line) => line["type"] === "start");
+    expect(String(start?.["agent"])).toMatch(/^operad-read-only-[0-9a-f]{16}$/);
+    const permissions = start?.["permissions"] as { deny?: string[] };
+    expect(permissions.deny).toContain("write_file(/)");
+  });
+
   test("a read-only run starts its own agent, whose tools all read or ask, and denies every write", async () => {
     const env = await setup("done");
     const { end } = await runSession(

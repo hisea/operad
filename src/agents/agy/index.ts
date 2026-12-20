@@ -167,7 +167,8 @@ export class AgyAdapter implements AgentAdapter {
       });
       return;
     }
-    const profile = read.profile;
+    // The plan level is the read-only run: the profile says it either way.
+    const profile = read.profile.level === "plan" ? { ...read.profile, readOnly: true } : read.profile;
     const cwdProblem = directoryProblem(request.cwd);
     if (cwdProblem !== undefined) {
       runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
