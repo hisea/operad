@@ -8,6 +8,7 @@ import { ACCESS_LEVELS, type AccessLevel } from "./access/index.ts";
 import { ACCESS_LEVELS_CARRIED as AGY_ACCESS, EFFORT_LEVELS as AGY_EFFORTS } from "./agy/index.ts";
 import { EFFORT_LEVELS as CLAUDE_EFFORTS } from "./claude/index.ts";
 import { ACCESS_LEVELS_CARRIED as CODEX_ACCESS, EFFORT_LEVELS as CODEX_EFFORTS } from "./codex/index.ts";
+import { THINKING_LEVELS as PI_EFFORTS } from "./pi/index.ts";
 import { ACCESS_LEVELS_CARRIED as GROK_ACCESS, EFFORT_LEVELS as GROK_EFFORTS } from "./grok/index.ts";
 
 /** What one agent carries. */
@@ -26,7 +27,7 @@ const BY_AGENT: Readonly<Record<string, AgentCapabilities>> = {
   grok: { access: GROK_ACCESS, efforts: GROK_EFFORTS, skills: false },
   agy: { access: AGY_ACCESS, efforts: AGY_EFFORTS, skills: false },
   radian: { access: ACCESS_LEVELS, efforts: [], skills: false },
-  pi: { access: ACCESS_LEVELS, efforts: [], skills: true },
+  pi: { access: ACCESS_LEVELS, efforts: PI_EFFORTS, skills: true },
 };
 
 /** What an agent carries; an agent no adapter of ours names carries every level and has no efforts. */

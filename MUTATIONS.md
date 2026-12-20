@@ -2658,3 +2658,6 @@ merge.
 | 261220-u47b-M18 | src/agents/grok/index.ts | the request's effort did not win over the adapter's | grok adapter.test.ts > a request's effort wins over the adapter's own |
 | 261220-u47b-M19 | src/agents/agy/index.ts | the request's effort did not win over the adapter's | agy adapter.test.ts > a request's effort wins over the adapter's own |
 | 261220-u47b-M20 | src/agents/claude/index.ts | a request effort that is not a claude level was passed on | claude adapter.test.ts > an effort the adapter does not know is left to the adapter's own |
+| 261220-u47b-M21 | src/tasks/runner.ts | a bot task's driver kept the bot as it was when the driver started | session-settings.test.ts > a task that is already running > gets the bot's new level and effort when its work starts again |
+| 261220-u47b-M22 | src/agents/pi/index.ts | the request's effort did not become pi's thinking level | pi adapter.test.ts > a request's effort wins over the adapter's thinking level |
+| 261220-u47b-M23 | src/agents/capabilities.ts | pi was said to have no efforts | manage.test.ts and bot-admin.test.ts > what a form needs |

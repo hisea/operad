@@ -179,10 +179,10 @@ describe("refusals carry the field", () => {
       "agent",
       'this server does not run an agent named "claude"',
     ]);
-    expect(await refuse(f.api.makeBot({ name: "Two", agent: "pi", effort: "low" }))).toEqual([
+    expect(await refuse(f.api.makeBot({ name: "Two", agent: "fake", effort: "low" }))).toEqual([
       409,
       "effort",
-      "pi has no effort levels",
+      "fake has no effort levels",
     ]);
     const bare = join(a.userHome, "bare");
     mkdirSync(bare);
@@ -280,7 +280,7 @@ describe("what a form needs", () => {
     expect(options).toEqual({
       agents: [
         { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"] },
-        { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+        { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [] },
       ],
       folder: join(a.home, "bot"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],

@@ -1587,8 +1587,11 @@ class TaskRunner implements Runner {
     this.drivers.set(id, run);
   }
 
-  private async steps(id: string, site: Site): Promise<void> {
+  private async steps(id: string, driven: Site): Promise<void> {
     for (;;) {
+      // A bot changed meanwhile gives this round its new settings.
+      const site: Site =
+        driven.kind === "bot" ? { kind: "bot", bot: this.botOf(driven.bot.id) ?? driven.bot } : driven;
       const task = this.tasks.get(id);
       if (this.closed || task === undefined || task.state !== "working" || task.step === "review") return;
       if (task.step === "work" && site.kind === "project" && nextLinkToRun(task)?.ownTask === true) {

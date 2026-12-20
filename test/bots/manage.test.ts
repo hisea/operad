@@ -319,9 +319,9 @@ describe("refusals, each with the field it is about", () => {
       field: "effort",
       message: 'claude has no effort "huge"; it knows low, medium, high, xhigh, max',
     });
-    expect(await refusal(createBotInHome(w.ctx, { name: "E", agent: "pi", effort: "low" }))).toEqual({
+    expect(await refusal(createBotInHome(w.ctx, { name: "E", agent: "fake", effort: "low" }))).toEqual({
       field: "effort",
-      message: "pi has no effort levels",
+      message: "fake has no effort levels",
     });
     expect((await createBotInHome(w.ctx, { name: "E", agent: "codex", effort: "minimal", access: "full" })).effort).toBe("minimal");
     expect(await refusal(createBotInHome(w.ctx, { name: "F", agent: "claude", effort: "minimal" }))).toMatchObject({ field: "effort" });
@@ -510,7 +510,7 @@ describe("what a form needs", () => {
       models: [],
     });
     expect(byName["grok"]).toMatchObject({ access: ["full"], efforts: ["low", "medium", "high", "xhigh"] });
-    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] });
+    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [] });
     expect(options.agents.map((agent) => agent.name)).toEqual(AGENTS);
     w.close();
   });

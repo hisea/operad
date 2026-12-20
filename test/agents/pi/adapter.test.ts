@@ -451,6 +451,20 @@ describe("the pi adapter session", () => {
     expect(h.provider.modelIds.at(-1)).toBe("fake/task-model");
   });
 
+  test("a request's effort wins over the adapter's thinking level", async () => {
+    const h = setup([{ text: "ok" }], { adapter: { thinkingLevel: "low" } });
+    const { end } = await runSession(await h.adapter.start({ ...request(h), effort: "high" }));
+    expect(end.reason).toBe("done");
+    expect(h.provider.reasonings.at(-1)).toBe("high");
+  });
+
+  test("an effort pi does not know leaves the adapter's thinking level", async () => {
+    const h = setup([{ text: "ok" }], { adapter: { thinkingLevel: "low" } });
+    const { end } = await runSession(await h.adapter.start({ ...request(h), effort: "ludicrous" }));
+    expect(end.reason).toBe("done");
+    expect(h.provider.reasonings.at(-1)).toBe("low");
+  });
+
   test("a request's skills win over the adapter's own", async () => {
     const folders = tempDir();
     const own = join(folders, "own");

@@ -303,6 +303,27 @@ describe("a bot's access level", () => {
   });
 });
 
+describe("a task that is already running", () => {
+  test("gets the bot's new level and effort when its work starts again", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Longrun", agent: "claude", access: "plan", effort: "low" });
+    const task = h.runner.tasks.open({
+      owner: { type: "bot", id: made.id },
+      opener: { type: "chat", id: `bot-${made.id}` },
+      message: "work",
+      rules: { checks: ["false"] },
+    });
+    await until(h.store, () => h.runner.tasks.get(task.id), (t) => t.state === "working");
+    const first = await h.adapters["claude"]?.session();
+    expect(first?.request.access.level).toBe("plan");
+    await changeBotInHome(h.ctx, made.id, { access: "full", effort: "max" });
+    first?.end("done");
+    const second = await h.adapters["claude"]?.session();
+    expect(second?.request.access.level).toBe("full");
+    expect(second?.request.effort).toBe("max");
+  });
+});
+
 describe("a bot's skill folders", () => {
   const LEVELS: readonly AccessLevel[] = ["plan", "edits", "full"];
   const bot = (access: AccessLevel, skillPath: string): Bot => ({
