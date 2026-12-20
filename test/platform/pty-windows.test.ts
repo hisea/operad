@@ -164,7 +164,8 @@ describe("a terminal on Windows", () => {
     expect(job?.closed).toBe(true);
   });
 
-  test("an older macOS Bun starts the Windows launcher behind the start gate", async () => {
+  // The gate is only for a macOS Bun, and its shell is /bin/sh, which Windows lacks.
+  test.skipIf(process.platform === "win32")("an older macOS Bun starts the Windows launcher behind the start gate", async () => {
     const kernel = new PtyJobKernel();
     const spawn = spyOn(Bun, "spawn");
     try {
