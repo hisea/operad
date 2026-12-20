@@ -217,7 +217,7 @@ class ChatService implements Chats {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
-  private serverQuestions: ServerQuestions | undefined;
+  private readonly serverQuestions: ServerQuestions[] = [];
   private readonly ready: Promise<void>;
   private readonly stopping = new Set<string>();
   /** Waiting messages being handed to a running reply now, by chat and message id; none of them can be changed or withdrawn. */
@@ -851,8 +851,8 @@ class ChatService implements Chats {
     return true;
   }
 
-  setServerQuestions(handler: ServerQuestions): void {
-    this.serverQuestions = handler;
+  addServerQuestions(handler: ServerQuestions): void {
+    this.serverQuestions.push(handler);
   }
 
   async ask(id: string, question: AgentQuestion): Promise<PendingQuestion> {
@@ -861,7 +861,7 @@ class ChatService implements Chats {
     if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) {
       throw new ChatNotFoundError(chatId);
     }
-    if (this.serverQuestions === undefined) {
+    if (this.serverQuestions.length === 0) {
       throw new ChatError("nothing answers the server's questions");
     }
     const pending = this.appendQuestion(chatId, question);
@@ -884,10 +884,11 @@ class ChatService implements Chats {
     if (relayedBy !== undefined && relayedBy.trim().length === 0) {
       throw new ChatInputError("relayedBy must be a non-empty string");
     }
-    if (this.serverQuestions?.owns(chatId, questionId) === true) {
+    const server = this.serverQuestions.find((handler) => handler.owns(chatId, questionId));
+    if (server !== undefined) {
       // Only the person's own answer: a session never relays one of these.
       if (relayedBy !== undefined) return false;
-      return this.answerServerQuestion(this.serverQuestions, chatId, questionId, answer);
+      return this.answerServerQuestion(server, chatId, questionId, answer);
     }
     if (this.isQuestionClaimed(chatId, questionId)) return false;
     const active = this.active.get(chatId);

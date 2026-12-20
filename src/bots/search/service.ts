@@ -472,7 +472,14 @@ export class MemorySearch {
 
   /** Reads one document, or the requested line range of it. */
   read(request: ReadRequest): ReadResult {
-    const document = this.backend.get(request.id);
+    const found = this.backend.get(request.id);
+    // Another owner's document, and the wiki for a bot, do not exist for the reader.
+    const document =
+      found !== undefined &&
+      request.owner !== undefined &&
+      (found.scope === "wiki" || found.owner !== resolve(request.owner))
+        ? undefined
+        : found;
     if (document === undefined) {
       throw new SearchError(
         `no document "${request.id}" in the index; search first, or check that the wiki and memory directory still exist`,

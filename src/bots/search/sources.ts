@@ -5,8 +5,8 @@
  * depend on the module that writes chats.
  */
 
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 
@@ -18,6 +18,15 @@ export function botMemoryDirectory(cwd: string): string {
 function directoryExists(path: string): boolean {
   try {
     return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function insideFolder(folder: string, path: string): boolean {
+  try {
+    const inside = relative(realpathSync(folder), realpathSync(path));
+    return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside);
   } catch {
     return false;
   }
@@ -37,14 +46,15 @@ export function botMemoryDirectories(
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const memory = join(root, entry.name, "memory");
-      if (directoryExists(memory)) found.add(resolve(memory));
+      if (directoryExists(memory) && insideFolder(join(root, entry.name), memory)) found.add(resolve(memory));
     }
   }
   const oldDefault = join(root, "memory");
   if (directoryExists(oldDefault)) found.add(resolve(oldDefault));
   for (const folder of botFolders) {
     const memory = botMemoryDirectory(folder);
-    if (directoryExists(memory)) found.add(resolve(memory));
+    // A memory folder that is a link leading out of the bot folder is not the bot's own.
+    if (directoryExists(memory) && insideFolder(folder, memory)) found.add(resolve(memory));
   }
   return [...found].sort();
 }
@@ -98,12 +108,15 @@ const MESSAGE_CHANGE_FACT = "chat.message_change";
 function messageOfPayload(payload: unknown): IndexedChatMessage | undefined {
   if (!isRecord(payload)) return undefined;
   if (typeof payload["id"] !== "string" || typeof payload["text"] !== "string") return undefined;
-  if (payload["role"] !== "user" && payload["role"] !== "assistant") return undefined;
+  // The chats module writes `person` and `agent`; a note is a line of the server, not something said.
+  const written = payload["role"];
+  const role = written === "user" || written === "person" ? "user" : written === "assistant" || written === "agent" ? "assistant" : undefined;
+  if (role === undefined) return undefined;
   // A message of a stretch that is not remembered stays out of the index (ADR 0038 D10).
   if (payload["private"] === true) return undefined;
   // A hidden message is not the person's.
   if (payload["hidden"] === true) return undefined;
-  return { id: payload["id"], role: payload["role"], text: payload["text"] };
+  return { id: payload["id"], role, text: payload["text"] };
 }
 
 function messagesOfChatData(data: Readonly<Record<string, unknown>>): readonly IndexedChatMessage[] {
@@ -203,10 +216,10 @@ export function chatTitle(id: string, data: Readonly<Record<string, unknown>>): 
   return typeof title === "string" && title.length > 0 ? title : id;
 }
 
-/** A chat's working directory, path-resolved to the owner a bot search compares. */
+/** A chat's folder (`cwd` in an older record), path-resolved to the owner a bot search compares. */
 export function chatOwner(data: Readonly<Record<string, unknown>>): string | undefined {
-  const cwd = data["cwd"];
-  return typeof cwd === "string" && cwd.length > 0 ? resolve(cwd) : undefined;
+  const folder = data["folder"] ?? data["cwd"];
+  return typeof folder === "string" && folder.length > 0 ? resolve(folder) : undefined;
 }
 
 /** The path a file document is shown under: relative to its root. */

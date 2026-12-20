@@ -27,10 +27,14 @@ const BOT_TOOLS = [
   "list_tasks",
   "open_task",
   "pause_scheduled",
+  "propose_memory_change",
+  "propose_skill_change",
+  "read_memory_result",
   "read_task",
   "rename_task",
   "reply_to_task",
   "resume_scheduled",
+  "search_memory",
 ];
 
 /** Waits, on the store's own facts, until a chat has this many messages. */
@@ -63,7 +67,7 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
 }
 
 describe("the tools of a bot's session", () => {
-  test("are exactly the twelve that read and open tasks, talk to them, close them and keep their schedules", async () => {
+  test("are exactly the sixteen: the twelve that read and open tasks, talk to them, close them and keep their schedules, and the four that search its own memory and propose changes to it", async () => {
     const f = await fixture();
     expect(await toolNames(f, botToken(f))).toEqual(BOT_TOOLS);
     await f.stop();

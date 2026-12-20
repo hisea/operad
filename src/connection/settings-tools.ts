@@ -249,7 +249,7 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
       if (record.state === "approved") options.chats.note(chat, NOTES[finishSettingsChange(deps, record)]);
     },
   };
-  options.chats.setServerQuestions(handler);
+  options.chats.addServerQuestions(handler);
   return {
     recover() {
       try {

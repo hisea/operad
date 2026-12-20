@@ -20,6 +20,7 @@ import {
   taskReviewRange,
   type Projects,
 } from "../projects/index.ts";
+import type { OwnSearch } from "../bots/index.ts";
 import type { Store } from "../store/index.ts";
 import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
@@ -54,6 +55,9 @@ export interface ToolContext {
   /** The home's tasks, where a bot's own tasks are; absent when the server has none. */
   readonly tasks?: Tasks | undefined;
   readonly log: (message: string) => void;
+  /** What a bot's search reads; absent when the server keeps no index. */
+  readonly ownSearch?: OwnSearch | undefined;
+  readonly clock?: (() => number) | undefined;
 }
 
 /** A call the server refuses, with the reason the agent reads. */

@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
-import type { JsonObject, JsonValue, Store } from "../store/index.ts";
+import type { JsonObject, JsonValue, NewFact, Store } from "../store/index.ts";
 import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
@@ -22,8 +22,19 @@ export const PROPOSAL_OBJECT_TYPE = "bot-proposal";
 /** What a proposal changes. */
 export type ProposalKind = "memory" | "skill";
 
-/** Where a proposal is in its life. */
-export type ProposalState = "pending" | "applied" | "rejected";
+/**
+ * Where a proposal is in its life: `approved` is the person's answer stored
+ * before the files are written; `out-of-date` is an answered proposal whose
+ * files changed after it was made, so nothing was written; `expired` is one
+ * nobody answered before the server started again.
+ */
+export type ProposalState = "pending" | "approved" | "applied" | "rejected" | "out-of-date" | "expired";
+
+const PROPOSAL_STATES: readonly string[] = ["pending", "approved", "applied", "rejected", "out-of-date", "expired"];
+
+function isProposalState(value: unknown): value is ProposalState {
+  return typeof value === "string" && PROPOSAL_STATES.includes(value);
+}
 
 /** One file a proposal adds, changes or removes. */
 export interface ProposedFileChange {
@@ -101,7 +112,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
     typeof bot !== "string" ||
     (kind !== "memory" && kind !== "skill") ||
     typeof title !== "string" ||
-    (state !== "pending" && state !== "applied" && state !== "rejected")
+    !isProposalState(state)
   ) {
     throw new ProposalError(`proposal ${id} has an unusable shape`);
   }
@@ -149,15 +160,15 @@ function relativeToRoot(root: string, full: string): string {
 
 function memoryInputTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
   const root = memoryDirectory(bot.folder);
-  const normalized = relativeToRoot(root, safeChildPath(root, path));
+  const normalized = relativeToRoot(root, safeChildPath(root, path, bot.folder));
   const withoutPrefix = normalized.startsWith("memory/") ? normalized.slice("memory/".length) : normalized;
-  const full = safeChildPath(root, withoutPrefix);
+  const full = safeChildPath(root, withoutPrefix, bot.folder);
   return { full, relative: relativeToRoot(root, full) };
 }
 
 function memoryStoredTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
   const root = memoryDirectory(bot.folder);
-  const full = safeChildPath(root, path);
+  const full = safeChildPath(root, path, bot.folder);
   return { full, relative: relativeToRoot(root, full) };
 }
 
@@ -167,7 +178,7 @@ function skillTarget(bot: Bot, skill: string, path: string): { readonly full: st
     throw new ProposalError("a skill file needs a path");
   }
   const root = join(skillsDirectory(bot.folder), skill);
-  const full = safeChildPath(root, path);
+  const full = safeChildPath(root, path, bot.folder);
   return { full, relative: relativeToRoot(root, full) };
 }
 
@@ -350,6 +361,38 @@ function applyChange(full: string, after: string | null): void {
   writeFileAtomicSync(full, after);
 }
 
+/** The files of a proposal are not as they were when it was made: nothing is written. */
+export class StaleProposalError extends ProposalError {}
+
+/**
+ * Writes the files of a proposal. Every path is resolved and every file read
+ * before any file is written, so an unsafe or stale proposal writes nothing,
+ * and changes the person never reviewed are neither overwritten nor deleted.
+ * A file that already holds the proposal's after text counts as applied, so a
+ * half-applied approval can be completed.
+ */
+function writeProposalFiles(store: Store, proposal: BotProposal): void {
+  const bot = getBot(store, proposal.bot);
+  const resolved = proposal.changes.map((change) => ({
+    full: targetPath(bot, proposal.kind, proposal.skill, change.path),
+    path: change.path,
+    before: change.before,
+    after: change.after,
+  }));
+  const toApply: typeof resolved = [];
+  for (const change of resolved) {
+    const current = readIfFile(change.full);
+    if (current === change.after) continue;
+    if (current !== change.before) {
+      throw new StaleProposalError(
+        `proposal "${proposal.id}" is stale: ${change.path} changed since it was proposed`,
+      );
+    }
+    toApply.push(change);
+  }
+  for (const { full, after } of toApply) applyChange(full, after);
+}
+
 /**
  * Accepts a proposal as the person: applies its file changes and marks it
  * applied. Only a pending proposal can be accepted.
@@ -366,30 +409,7 @@ export function approveProposal(
   if (proposal.state !== "pending") {
     throw new ProposalError(`proposal "${id}" was already ${proposal.state}`);
   }
-  const bot = getBot(store, proposal.bot);
-  // Resolve every path before writing any file, so an unsafe proposal applies nothing.
-  const resolved = proposal.changes.map((change) => ({
-    full: targetPath(bot, proposal.kind, proposal.skill, change.path),
-    path: change.path,
-    before: change.before,
-    after: change.after,
-  }));
-  // Refuse a stale proposal before writing any file, so changes the person
-  // never reviewed are neither overwritten nor deleted. A file that already
-  // holds the proposal's after text counts as applied, so a half-applied
-  // approval can be completed.
-  const toApply: typeof resolved = [];
-  for (const change of resolved) {
-    const current = readIfFile(change.full);
-    if (current === change.after) continue;
-    if (current !== change.before) {
-      throw new ProposalError(
-        `proposal "${id}" is stale: ${change.path} changed since it was proposed`,
-      );
-    }
-    toApply.push(change);
-  }
-  for (const { full, after } of toApply) applyChange(full, after);
+  writeProposalFiles(store, proposal);
   const applied: BotProposal = {
     ...proposal,
     state: "applied",
@@ -397,6 +417,99 @@ export function approveProposal(
   };
   store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(applied), `bot.proposal.approve:${id}`);
   return applied;
+}
+
+/** The proposal a question of a chat asks about, while it waits for the person. */
+export function pendingProposalOf(store: Store, chat: string, id: string): BotProposal | undefined {
+  const stored = store.get(PROPOSAL_OBJECT_TYPE, id);
+  if (stored === undefined) return undefined;
+  try {
+    const proposal = decodeProposal(stored.id, stored.data);
+    return proposal.state === "pending" && proposal.chat === chat ? proposal : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function moveProposal(
+  store: Store,
+  id: string,
+  from: ProposalState,
+  to: ProposalState,
+  clock: () => number,
+  alongside: readonly NewFact[] = [],
+): boolean {
+  return store.update(
+    PROPOSAL_OBJECT_TYPE,
+    id,
+    (data) => (data["state"] === from ? { ...data, state: to, decidedAt: clock() } : undefined),
+    `bot.proposal.${to}:${id}`,
+    alongside,
+  );
+}
+
+/**
+ * Stores the person's answer to a waiting proposal and writes no file: `approved`
+ * before anything is written, so a server killed after it still writes the
+ * files when it starts again. `alongside` are the facts that record the answer
+ * in the chat, stored in the same write. False when the proposal was no longer
+ * waiting.
+ */
+export function answerProposalWith(
+  store: Store,
+  proposal: BotProposal,
+  apply: boolean,
+  alongside: readonly NewFact[],
+  clock: () => number = Date.now,
+): boolean {
+  return moveProposal(store, proposal.id, "pending", apply ? "approved" : "rejected", clock, alongside);
+}
+
+/** What writing an approved proposal came to; `reason` says why nothing was written. */
+export interface FinishedProposal {
+  readonly proposal: BotProposal;
+  readonly outcome: "applied" | "out-of-date";
+  readonly reason?: string | undefined;
+}
+
+/**
+ * Writes an approved proposal's files, unless a file is no longer as it was
+ * when the proposal was made: then nothing is written and the proposal is
+ * `out-of-date`.
+ */
+export function finishProposal(store: Store, id: string, options: ProposeOptions = {}): FinishedProposal {
+  const clock = options.clock ?? Date.now;
+  const proposal = getProposal(store, id);
+  if (proposal.state !== "approved") {
+    throw new ProposalError(`proposal "${id}" was not approved, it is ${proposal.state}`);
+  }
+  try {
+    writeProposalFiles(store, proposal);
+  } catch (error) {
+    if (!(error instanceof BotError)) throw error;
+    moveProposal(store, id, "approved", "out-of-date", clock);
+    return { proposal: getProposal(store, id), outcome: "out-of-date", reason: error.message };
+  }
+  moveProposal(store, id, "approved", "applied", clock);
+  return { proposal: getProposal(store, id), outcome: "applied" };
+}
+
+/**
+ * Run when the server starts: ends every proposal still waiting for a person,
+ * as `expired`, whether it was made in a chat or not, so none waits for ever.
+ */
+export function expireProposals(store: Store, options: ProposeOptions = {}): readonly BotProposal[] {
+  const clock = options.clock ?? Date.now;
+  const expired: BotProposal[] = [];
+  for (const proposal of listProposals(store, { state: "pending" })) {
+    if (moveProposal(store, proposal.id, "pending", "expired", clock)) expired.push(getProposal(store, proposal.id));
+  }
+  return expired;
+}
+
+/** Run when the server starts: finishes every approved proposal the server was killed before it wrote. */
+export function recoverProposals(store: Store, options: ProposeOptions = {}): readonly FinishedProposal[] {
+  return listProposals(store, { state: "approved" }).map((proposal) => finishProposal(store, proposal.id, options));
 }
 
 /** Rejects a pending proposal, leaving every file as it was. */

@@ -1,0 +1,61 @@
+# How a bot's memory and skills are kept to proposals
+
+A bot changes its memory and its skills only through a proposal the person
+accepts (ADR 0001 D6, ADR 0002 D12). Three things hold this, and only the first
+two can stop a write:
+
+1. **The access profile.** `botAccessProfile` (`src/bots/chat.ts`) puts the
+   folder's `memory/`, its own `skills/` and each skill folder the bot was given
+   in `denyPaths` (a write there is refused) and in `readPaths` (the agent still
+   reads them), in the chat and in the bot's tasks.
+2. **The proposal's own paths.** A path a bot gives a proposal stays inside the
+   bot's folder, symbolic links included: a link that leads out, a file that is
+   a link, and a `memory/` or skill folder that is a link out of the bot folder
+   are refused when the proposal is made and again when it is written. A
+   proposal writes only when every file is still as it was when the proposal was
+   made; otherwise nothing is written and the bot is told.
+3. **The check after a round** (`src/connection/bot-files.ts`), which stops
+   nothing: when a round of a bot ends and a file of its memory or skills
+   differs from what was accepted, one line in the chat says which files. It
+   changes nothing back. "Accepted" is the state when the server first saw the
+   bot's chat speak, and after each proposal the person accepted.
+
+## What the profile does, for each agent and level
+
+The levels a bot can have are `plan` (read only), `edits` (the default) and
+`full`. Each agent below either carries a level (and then judges calls) or
+refuses to start at it.
+
+| Agent | `plan` | `edits` | `full` |
+|---|---|---|---|
+| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool in neither the judged nor the inert list (an MCP tool, a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
+| pi | enforced, in pi's own `tool_call` hook; a tool it cannot check is refused while the profile has rules | enforced, same | enforced, same |
+| radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
+| codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
+| grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
+| agy | the whole folder is read only | does not start | `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile (an artifact `write_file` may not ask, and agy's own write deny stops it); `read_file` does not ask and is held by agy's own deny rules only; `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged |
+
+- **codex at `full`.** Codex runs in its own `workspace-write` sandbox over the
+  bot's folder and its write approvals are asked only for what leaves that
+  workspace. `memory/` and `skills/` are inside it, so codex writes them with no
+  question and the profile is never asked. A skill folder the bot was *given*
+  outside its own folder is outside the workspace and is protected. This is not
+  fixed: codex 0.177 has permission profiles with a `deny` or `read` mode for a
+  path (`FileSystemSandboxEntry` in its app-server protocol) that might make a
+  folder inside the workspace read only, but they are chosen through codex's
+  configuration, this needs a real codex session to try, and nothing here has
+  run one. Until it is tried, the check after a round is the only guard for
+  codex.
+- **grok at `full`.** Every call grok asks about, a shell command too, is mapped to the profile's own `bash` and path tools and judged like claude's. Its read-only tools do not ask; the profile's denies reach them as grok's own `--deny` rules (`Read`, `Edit`, `Grep`). A deny path that holds `(` or `)` is left out of grok's own rules, so for such a path only the judging of the asked calls holds.
+- **agy at `full`.** Read from `src/agents/agy/agy-tools.json` and `refusal.ts`, call by call:
+  - `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile. A `write_file` that makes an artifact does not ask; agy's own write deny, which operad writes into the run's temporary settings, stops it.
+  - `read_file` does not ask operad. Only agy's own read deny rules hold it, and memory and skills are readable anyway.
+  - `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged: agy runs them without asking, and no deny rule, plan mode or sandbox stops them. Only the check after a round shows what they changed.
+  - `search_web`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
+  - Whether a deny rule on a folder covers a file made below it later has not been tried here.
+  So for the five unasked tools the check after a round is the only guard.
+- **Every agent.** The profile reads a call, not what a program does: a script
+  or interpreter one-liner that writes a file itself is not seen at `full`. At
+  `edits` a command not known to only read asks the person first. A symbolic
+  link the agent makes inside its folder that leads to `memory/` or `skills/` is
+  not followed by the matcher. The check after a round names what these leave.
