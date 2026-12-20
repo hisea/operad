@@ -11,6 +11,7 @@ import { applyEvent, chatView, followChat, type ChatView, type FollowState } fro
 import { messageOf, type ServerState } from "../../desktop/src/logic/host";
 import { Session } from "../../desktop/src/logic/session";
 import { taskNote } from "../../desktop/src/logic/tasks";
+import { questionHeading } from "../../desktop/src/logic/serverquestion";
 import { STATE_WORDS, TAILNET_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { clearSavedPairing, openLoginLink, sessionPorts, startPlatformObservers, tailnetManager } from "./ports";
 
@@ -148,7 +149,7 @@ function itemSummary(item: InboxItem): { readonly title: string; readonly detail
   }
   return {
     title: item.task?.title ?? WORDS.chat,
-    detail: item.question.text,
+    detail: questionHeading(item.question),
     chat: item.chat,
   };
 }

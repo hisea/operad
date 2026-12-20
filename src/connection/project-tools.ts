@@ -26,6 +26,7 @@ import {
   recoverProjectRequests,
   type AddPlan,
   type ProjectRequest,
+  type RemovePlan,
   type ProjectRequestOutcome,
   type ProjectRequestWorld,
 } from "../projects/index.ts";
@@ -92,13 +93,24 @@ function folderOf(value: string): string {
   return resolve(named);
 }
 
-function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown">): readonly QuestionDetail[] {
+function planDetails(
+  plan: Pick<AddPlan, "path" | "testCommands" | "agent">,
+  settings: string | undefined,
+): readonly QuestionDetail[] {
   return [
     { label: FOLDER, value: plan.path },
     ...(plan.testCommands.length === 0 ? [] : [{ label: TEST_COMMAND, value: plan.testCommands.join("\n") }]),
     ...(plan.agent === undefined ? [] : [{ label: AGENT, value: plan.agent }]),
-    ...(plan.shown.length === 0 ? [] : [{ label: PROJECT_SETTINGS_FILE, value: plan.shown.trimEnd() }]),
+    ...(settings === undefined ? [] : [{ label: PROJECT_SETTINGS_FILE, value: settings.trimEnd() }]),
   ];
+}
+
+function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown">): readonly QuestionDetail[] {
+  return planDetails(plan, plan.shown.length === 0 ? undefined : plan.shown);
+}
+
+function removeDetails(plan: Pick<RemovePlan, "path" | "testCommands" | "agent" | "shown" | "hasSettings">): readonly QuestionDetail[] {
+  return planDetails(plan, plan.hasSettings ? plan.shown : undefined);
 }
 
 /** What the question says in words, for a client that shows no rows: the title, then each row. */
@@ -201,7 +213,7 @@ async function removeProject(args: Record<string, unknown>, context: ToolContext
     { id: randomUUID(), kind: "remove", chat, bot, project: plan.id, path: plan.path, settings: null, settingsHash: "", identity: "" },
     context.clock,
   );
-  await ask(context, record, REMOVE_QUESTION, addDetails(plan), REMOVE_CHOICE, KEEP_CHOICE);
+  await ask(context, record, REMOVE_QUESTION, removeDetails(plan), REMOVE_CHOICE, KEEP_CHOICE);
   return { question: record.id, asked: true, waits_for: "person", project: plan.id, folder: plan.path };
 }
 
