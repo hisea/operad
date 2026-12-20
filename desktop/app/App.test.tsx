@@ -5509,7 +5509,7 @@ async function spacing(scale: number) {
   const chat = w.chats.get("chat-t-one") as { messages: unknown[] };
   chat.messages.push(
     { id: "m2", from: "person", text: "Ship it", attachments: [], time: 1_100_000 },
-    { id: "m3", from: "person", text: "Now", attachments: [{ name: "plan.md" }], time: 1_200_000 },
+    { id: "m3", from: "person", text: "Now", attachments: [{ name: "plan.md", type: "text/markdown", size: 12 }], time: 1_200_000 },
   );
   const opened = await openApp(w);
   await opened.press("id:nav:tasks");

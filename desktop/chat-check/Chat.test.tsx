@@ -24,6 +24,9 @@ const task = (state: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+// A person's message and the reply to it: nothing runs, so the field's button is Send.
+const answered = [message("m1", "Fix the login page", { from: "person" }), message("m0", "Done.")];
+
 const chat = (extra: Record<string, unknown> = {}) => ({
   id: "chat-task-aaaa",
   kind: "bot",
@@ -63,7 +66,15 @@ interface Drawing {
 async function openChat(
   w: World,
   drawing?: Drawing,
-  viewport?: { readonly width?: number; readonly height?: number; readonly time?: number; readonly reducedMotion?: boolean; readonly clipboardFails?: boolean },
+  viewport?: {
+    readonly width?: number;
+    readonly height?: number;
+    readonly time?: number;
+    readonly reducedMotion?: boolean;
+    readonly clipboardFails?: boolean;
+    /** The files of this computer by path, as the app's file system reads them. */
+    readonly files?: Readonly<Record<string, Uint8Array>>;
+  },
 ) {
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -71,10 +82,22 @@ async function openChat(
     ...(viewport?.height === undefined ? {} : { height: viewport.height }),
     ...(viewport?.reducedMotion === undefined ? {} : { reducedMotion: viewport.reducedMotion }),
     clock: viewport?.time === undefined ? {} : { time: viewport.time },
-    ...(drawing === undefined && viewport?.clipboardFails !== true
+    ...(drawing === undefined && viewport?.clipboardFails !== true && viewport?.files === undefined
       ? {}
       : {
           modules: {
+            ...(viewport?.files === undefined
+              ? {}
+              : {
+                  "fs/promises": {
+                    stat: async (path: string) => ({ size: (viewport.files?.[path] ?? new Uint8Array()).length }),
+                    readFile: async (path: string) => {
+                      const bytes = viewport.files?.[path];
+                      if (bytes === undefined) throw new Error("no such file");
+                      return bytes;
+                    },
+                  },
+                }),
             ...(drawing === undefined
               ? {}
               : {
@@ -546,6 +569,7 @@ test("speakers: session and server messages show sender name and fold after 6 li
 test("while a question is open it docks at the chat's foot in place of the message field, and the field returns once answered", async () => {
   const w = world(
     chat({
+      messages: answered,
       questions: [
         { id: "q1", text: "Which port?", askedAt: 1, choices: [{ label: "8766" }, { label: "9000" }], freeText: true },
       ],
@@ -1393,7 +1417,7 @@ test("busy chat: the last event of a burst is shown, and events that arrive toge
 });
 
 test("the message field shows the model's name and a ring that says how much context is used", async () => {
-  const w = world(chat({ model: "anthropic/opus", context: { used: 38_000, window: 100_000 } }));
+  const w = world(chat({ messages: answered, model: "anthropic/opus", context: { used: 38_000, window: 100_000 } }));
   const { app, push } = await openChat(w);
   await app.waitFor("id:message-field");
   expect(app.texts()).toContain("opus");
@@ -1408,8 +1432,7 @@ test("the message field shows the model's name and a ring that says how much con
     expect(name.x + name.width).toBeLessThanOrEqual(ring.x);
     expect(ring.x + ring.width).toBeLessThanOrEqual(send.x);
   }
-  // Nothing of the bot chat's field is drawn: no file, no menu, no waiting strip.
-  expect(app.shows("id:attach")).toBe(false);
+  // The model's menu and the strip of waiting messages are other steps: not drawn here.
   expect(app.shows("id:model-menu")).toBe(false);
 
   // A reply that comes with new numbers moves the ring; one with none takes it away, never to 0%.
@@ -1846,4 +1869,387 @@ test("a task's event draws the steps of that task's chips and nothing else of th
   await app.host.send("known", [held(A, "done", { updatedAt: 3 }), held(A, "done", { updatedAt: 3, model: "other" }), held(B, "working", { step: "check", updatedAt: 1 })]);
   expect(work(app).ops).toBe(quiet.ops);
   expect((await built(app, w))["steps"]).toBe(after["steps"]);
+});
+
+// --- the message field of a bot's chat: files and Stop --------------------------------------------------------------------
+
+type Opened = Awaited<ReturnType<typeof openChat>>["app"];
+
+// The 1 by 1 picture of fixtures/dot.png: a picture the app can draw.
+const DOT = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15, 0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+
+/** A bot's chat whose last message is answered, and a server that keeps each upload under the next id: u1, u2. */
+function botWorld(extra: Record<string, unknown> = {}): World {
+  const w = world(chat({ messages: answered, ...extra }));
+  let made = 0;
+  w.answers["uploadFile"] = (args) => {
+    made += 1;
+    const name = (args[2] as { name: string }).name;
+    const blob = (args[1] as { blob: { size: number; type: string } }).blob;
+    return { value: { id: `u${made}`, name, type: blob.type === "" ? "application/octet-stream" : blob.type, size: blob.size, picture: name.endsWith(".png") } };
+  };
+  w.answers["removeUpload"] = (args) => ({ value: { id: args[1], name: "x", type: "x", size: 1, picture: false } });
+  return w;
+}
+
+const bytes = (size: number, first = 7): Uint8Array => new Uint8Array(size).fill(first);
+
+/** Whether a control has the keyboard focus: the ring in `now`. */
+const ringed = (app: Opened, id: string): boolean => (app.viewStyle(`id:${id}`)?.boxShadow ?? []).some((shadow) => shadow.color.startsWith("#35569e"));
+
+test("Add a file opens the system's dialog; each file picked is kept at once and its chip says its name and size", async () => {
+  const w = botWorld();
+  const { app, named } = await openChat(w);
+  app.onPick(() => [
+    { name: "narrow-window.png", type: "image/png", data: bytes(482 * 1024) },
+    { name: "steps.log", data: bytes(1200, 1) },
+  ]);
+  await app.waitFor("id:add-file");
+  expect(app.accessibility("id:add-file")?.label).toBe("Add a file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("482 KB") && app.texts().includes("1 KB"));
+  expect(app.texts()).toContain("narrow-window.png");
+  expect(app.texts()).toContain("steps.log");
+  const pick = app.picks()[0];
+  expect(pick?.kind).toBe("files");
+  expect(pick?.multiple).toBe(true);
+  expect(pick?.maxSize).toBe(25 * 1024 * 1024);
+  expect(named("uploadFile").map((call) => [call.args[0], call.args[2]])).toEqual([
+    ["chat-task-aaaa", { name: "narrow-window.png" }],
+    ["chat-task-aaaa", { name: "steps.log" }],
+  ]);
+  expect(named("uploadFile").map((call) => (call.args[1] as { blob: { size: number; first: number } }).blob)).toMatchObject([{ size: 482 * 1024, first: 7 }, { size: 1200, first: 1 }]);
+});
+
+test("a file says it uploads, and Send is off until it is kept; then the message carries it", async () => {
+  const w = botWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "see this", { from: "person", attachments: [{ name: "steps.log", type: "text/plain", size: 1200 }] }) } });
+  const { app, named } = await openChat(w);
+  // The server is slow to answer: what the page shows meanwhile is seen from inside the answer.
+  const seen = { line: "", role: "", disabled: false, sent: -1, draft: "" };
+  w.answers["uploadFile"] = async () => {
+    await app.waitUntil(() => app.texts().includes("uploading…"));
+    seen.line = app.texts().includes("uploading…") ? "uploading…" : "";
+    seen.role = app.accessibility("id:chip-line:file-1")?.role ?? "";
+    await app.type("id:draft", "see this");
+    seen.disabled = app.accessibility("id:send")?.disabled === true;
+    // A button that is off takes no press: the step says so.
+    await app.press("id:send").catch(() => undefined);
+    await app.submit("id:draft");
+    seen.sent = named("sendMessage").length;
+    seen.draft = app.value("id:draft") ?? "";
+    return { value: { id: "u1", name: "steps.log", type: "text/plain", size: 1200, picture: false } };
+  };
+  app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("1 KB") && !app.texts().includes("uploading…"));
+  expect(seen).toEqual({ line: "uploading…", role: "status", disabled: true, sent: 0, draft: "see this" });
+  expect(app.accessibility("id:send")?.disabled).toBe(false);
+  await app.press("id:send");
+  await app.waitFor("id:message:m-sent");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "see this", uploads: ["u1"] }]]);
+  // What was sent leaves the field: the text and the chip.
+  expect(app.value("id:draft")).toBe("");
+  expect(app.shows("id:chips")).toBe(false);
+});
+
+test("a message may be only files; the chip of a file that failed stays after the others are sent", async () => {
+  const w = botWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "", { from: "person" }) } });
+  const { app, named } = await openChat(w);
+  app.onPick(() => [
+    { name: "a.txt", data: bytes(10) },
+    { name: "trace.zip", data: bytes(26 * 1024 * 1024) },
+  ]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("10 B") && app.texts().includes("Too large, 25 MB at most"));
+  await app.press("id:send");
+  await app.waitFor("id:message:m-sent");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { uploads: ["u1"] }]]);
+  expect(app.shows("id:chip:file-1")).toBe(false);
+  expect(app.shows("id:chip:file-2")).toBe(true);
+});
+
+test("a file over 25 MB is not uploaded and says why; a server that refuses the size says the same, any other refusal in its own words", async () => {
+  const w = botWorld();
+  const { app, named } = await openChat(w);
+  app.onPick(() => [{ name: "trace.zip", data: bytes(25 * 1024 * 1024 + 1) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("Too large, 25 MB at most"));
+  expect(named("uploadFile")).toHaveLength(0);
+  // The line is the error's; the chip has a Remove button all the same.
+  expect(app.shows("id:remove:file-1")).toBe(true);
+
+  w.answers["uploadFile"] = () => ({ refusal: { status: 413, message: "the file is too large" } });
+  app.onPick(() => [{ name: "again.zip", data: bytes(100) }]);
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.count("text:Too large, 25 MB at most") === 2);
+  w.answers["uploadFile"] = () => ({ refusal: { status: 409, message: "a message may carry at most 10 files" } });
+  app.onPick(() => [{ name: "eleven.txt", data: bytes(100) }]);
+  await app.press("id:add-file");
+  await app.waitFor("text:a message may carry at most 10 files");
+});
+
+test("a chip is taken back: what the server kept is deleted, and an upload still on its way is deleted when it ends", async () => {
+  const w = botWorld();
+  const { app, named } = await openChat(w);
+  app.onPick(() => [{ name: "narrow-window.png", type: "image/png", data: bytes(482 * 1024) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("482 KB"));
+  expect(app.accessibility("id:remove:file-1")?.label).toBe("Remove, narrow-window.png");
+  await app.press("id:remove:file-1");
+  await app.waitUntil(() => !app.shows("id:chip:file-1"));
+  expect(named("removeUpload").map((call) => call.args)).toEqual([["chat-task-aaaa", "u1"]]);
+
+  // The chip is taken back while the server still keeps the file: from inside the answer.
+  w.answers["uploadFile"] = async () => {
+    await app.waitUntil(() => app.texts().includes("uploading…"));
+    await app.press("id:remove:file-2");
+    return { value: { id: "u9", name: "slow.bin", type: "application/octet-stream", size: 50, picture: false } };
+  };
+  app.onPick(() => [{ name: "slow.bin", data: bytes(50) }]);
+  await app.press("id:add-file");
+  await app.waitUntil(() => !app.shows("id:chip:file-2"));
+  await app.waitUntil(() => named("removeUpload").length === 2);
+  expect(named("removeUpload")[1]?.args).toEqual(["chat-task-aaaa", "u9"]);
+  expect(app.shows("id:chip:file-2")).toBe(false);
+});
+
+test("when a chip is removed the focus goes to the next chip's Remove, else the one before, else the text", async () => {
+  const w = botWorld();
+  const { app } = await openChat(w);
+  app.onPick(() => [
+    { name: "a.txt", data: bytes(10) },
+    { name: "b.txt", data: bytes(11) },
+    { name: "c.txt", data: bytes(12) },
+  ]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("12 B"));
+  await app.press("id:remove:file-2");
+  // The focus is on the Remove of c.txt: Return takes that file back.
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:chip:file-3"));
+  expect(app.shows("id:chip:file-1")).toBe(true);
+  // And on the one before it, when the last was taken back.
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:chip:file-1"));
+  // With no chip left the text has it: what is typed goes in.
+  await app.keyboard.press("x");
+  await app.waitUntil(() => app.value("id:draft") === "x");
+});
+
+test("the text and the files stay when the page is left and come back; one whose reply is sent while it is away is gone", async () => {
+  const w = botWorld();
+  const { app, left, named } = await openChat(w);
+  app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
+  await app.waitFor("id:add-file");
+  await app.type("id:draft", "half a thought");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("1 KB"));
+  await app.host.send("leave", null);
+  await left;
+  expect(app.shows("id:draft")).toBe(false);
+  await app.host.send("return", null);
+  await app.waitFor("id:draft");
+  expect(app.value("id:draft")).toBe("half a thought");
+  expect(app.texts()).toContain("steps.log");
+  expect(app.texts()).toContain("1 KB");
+  // The file is kept on the server once: coming back does not upload it again.
+  expect(named("uploadFile")).toHaveLength(1);
+});
+
+test("a send that ends after the page was left empties the field", async () => {
+  const w = botWorld();
+  const { app, left } = await openChat(w);
+  // The page is left before the server answers.
+  w.answers["sendMessage"] = async () => {
+    await app.host.send("leave", null);
+    await left;
+    return { value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "on my way", { from: "person" }) } };
+  };
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "on my way");
+  await app.press("id:send");
+  await app.waitFor("id:draft", { state: "gone" });
+  await app.host.send("return", null);
+  await app.waitFor("id:draft");
+  expect(app.value("id:draft")).toBe("");
+});
+
+test("a failed send keeps the text and the files, and sends them as they were once it can", async () => {
+  const w = botWorld();
+  w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: "the chat is stopped" } });
+  const { app, named } = await openChat(w);
+  app.onPick(() => [{ name: "narrow-window.png", type: "image/png", data: bytes(482 * 1024) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("482 KB"));
+  await app.type("id:draft", "look at this");
+  await app.press("id:send");
+  await app.waitFor("text:the chat is stopped");
+  expect(app.value("id:draft")).toBe("look at this");
+  expect(app.shows("id:chip:file-1")).toBe(true);
+  expect(app.texts()).toContain("482 KB");
+  expect(named("removeUpload")).toHaveLength(0);
+
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "look at this", { from: "person" }) } });
+  await app.press("id:send");
+  await app.waitFor("id:message:m-sent");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([
+    ["chat-task-aaaa", { text: "look at this", uploads: ["u1"] }],
+    ["chat-task-aaaa", { text: "look at this", uploads: ["u1"] }],
+  ]);
+  expect(app.shows("id:chips")).toBe(false);
+});
+
+test("files dropped on the chat are kept as picked ones are; one too large or unreadable says so, and a task's chat takes none", async () => {
+  const w = botWorld();
+  const files = { "/home/me/notes.txt": bytes(2048, 3), "/home/me/big.bin": bytes(26 * 1024 * 1024), "/home/me/shot one.png": bytes(500, 5) };
+  const { app, named } = await openChat(w, undefined, { files });
+  await app.waitFor("id:message-field");
+  await app.dropFiles("id:messages", ["file:///home/me/notes.txt", "file:///home/me/big.bin", "file:///home/me/shot%20one.png", "file:///elsewhere/secret.txt", "https://example.com/a.png"]);
+  await app.waitUntil(() => app.count("id:chip:file-1") + app.count("id:chip:file-2") + app.count("id:chip:file-3") + app.count("id:chip:file-4") === 4);
+  expect(app.texts()).toContain("notes.txt");
+  expect(app.texts()).toContain("2 KB");
+  expect(app.texts()).toContain("shot one.png");
+  expect(app.texts()).toContain("Too large, 25 MB at most");
+  expect(app.texts()).toContain("secret.txt");
+  expect(app.texts()).toContain("failed");
+  expect(named("uploadFile").map((call) => call.args[2])).toEqual([{ name: "notes.txt" }, { name: "shot one.png" }]);
+
+  const taskWorld = botWorld({ kind: "task", owner: "261217-aaaa", task: task("working") });
+  const other = await openChat(taskWorld, undefined, { files });
+  await other.app.waitFor("id:draft");
+  await other.app.dropFiles("id:messages", ["file:///home/me/notes.txt"]);
+  expect(other.app.shows("id:chips")).toBe(false);
+  expect(other.named("uploadFile")).toHaveLength(0);
+});
+
+test("a picture pasted into the field is kept with a small picture of it; text pasted with it goes in", async () => {
+  const w = botWorld();
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.paste("id:draft", { text: "this one", files: ["fixtures/dot.png"] });
+  await app.waitUntil(() => app.shows("id:chip:file-1") && app.texts().includes("70 B"));
+  expect(app.texts()).toContain("dot.png");
+  await app.waitFor("id:preview:file-1");
+  expect(app.value("id:draft")).toBe("this one");
+  expect(named("uploadFile").map((call) => [call.args[2], (call.args[1] as { blob: { size: number; type: string } }).blob])).toMatchObject([[{ name: "dot.png" }, { size: 70, type: "image/png" }]]);
+});
+
+test("while a reply runs and the field is empty the button is Stop; two presses make one stop, and then it is Send again", async () => {
+  const w = world(chat());
+  const { app, named } = await openChat(w);
+  // A second press while the stop is asked for: from inside the answer.
+  const seen = { stops: -1, stillStop: false };
+  w.answers["stopChat"] = async () => {
+    await app.press("id:stop");
+    seen.stops = named("stopChat").length;
+    seen.stillStop = app.shows("id:stop");
+    return { value: { chat: "chat-task-aaaa", stopped: true } };
+  };
+  await app.waitFor("id:stop");
+  expect(app.accessibility("id:stop")?.label).toBe("Stop");
+  expect(app.shows("id:send")).toBe(false);
+  // Text typed is a message to send, to wait for the reply: the button is Send.
+  await app.type("id:draft", "and also");
+  await app.waitFor("id:send");
+  expect(app.shows("id:stop")).toBe(false);
+  await app.clear("id:draft");
+  await app.waitFor("id:stop");
+  await app.press("id:stop");
+  await app.waitFor("id:send");
+  expect(seen).toEqual({ stops: 1, stillStop: true });
+  expect(app.shows("id:stop")).toBe(false);
+  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(named("stopChat").map((call) => call.args)).toEqual([["chat-task-aaaa"]]);
+});
+
+test("the button is Stop while the stream brings the reply and Send when it is written; a stop that is refused says why and stays", async () => {
+  const w = botWorld();
+  w.answers["stopChat"] = () => ({ refusal: { status: 500, message: "the agent did not stop" } });
+  const { app, push, named } = await openChat(w);
+  await app.waitFor("id:send");
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "output", from: 0, text: "Reading the" });
+  await app.waitFor("id:stop");
+  await app.press("id:stop");
+  await app.waitFor("text:the agent did not stop");
+  expect(app.shows("id:stop")).toBe(true);
+  await push(1, { type: "message", message: message("m2", "Reading the login form.") }, "6");
+  await app.waitFor("id:send");
+  expect(app.shows("id:stop")).toBe(false);
+});
+
+test("the files of a message show in it: a picture as a small one that opens and shrinks again, any other file by its name and size", async () => {
+  const attachments = [
+    { name: "narrow-window.png", type: "image/png", size: 70, picture: true },
+    { name: "trace.zip", type: "application/zip", size: 3000 },
+  ];
+  const w = botWorld({ messages: [message("m2", "Here they are.", { from: "person", attachments }), message("m3", "Thanks.")] });
+  w.answers["readMessageFile"] = () => ({ value: { bytes: DOT } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:picture:m2:0");
+  expect(named("readMessageFile").map((call) => call.args)).toEqual([["chat-task-aaaa", "m2", "0"]]);
+  expect(app.accessibility("id:picture:m2:0")).toMatchObject({ label: "narrow-window.png", expanded: false });
+  expect(app.layout("id:picture:m2:0")).toMatchObject({ width: 162, height: 98 });
+  expect(app.shows("id:file:m2:1")).toBe(true);
+  expect(app.texts()).toContain("trace.zip");
+  expect(app.texts()).toContain("3 KB");
+  await app.press("id:picture:m2:0");
+  await app.waitUntil(() => app.accessibility("id:picture:m2:0")?.expanded === true);
+  await app.press("id:picture:m2:0");
+  await app.waitUntil(() => app.accessibility("id:picture:m2:0")?.expanded === false);
+  expect(app.layout("id:picture:m2:0")).toMatchObject({ width: 162, height: 98 });
+  // The server's bytes were read once.
+  expect(named("readMessageFile")).toHaveLength(1);
+});
+
+test("a picture that cannot be read stays a file with its name and size", async () => {
+  const attachments = [{ name: "gone.png", type: "image/png", size: 2048, picture: true }];
+  const w = botWorld({ messages: [message("m2", "Look.", { from: "person", attachments }), message("m3", "Thanks.")] });
+  w.answers["readMessageFile"] = () => ({ refusal: { status: 404, message: "no such file" } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:file:m2:0");
+  expect(app.texts()).toContain("gone.png");
+  expect(app.texts()).toContain("2 KB");
+  expect(app.shows("id:picture:m2:0")).toBe(false);
+});
+
+test("the field is the board's: the add button 32px, a chip 40px high with a 28px picture and a 24px Remove, the model's name after the add button", async () => {
+  const w = botWorld({ model: "anthropic/opus" });
+  const { app } = await openChat(w);
+  app.onPick(() => [{ name: "narrow-window.png", type: "image/png", data: bytes(482 * 1024) }]);
+  await app.waitFor("id:add-file");
+  expect(app.layout("id:add-file")).toMatchObject({ width: 32, height: 32 });
+  expect(app.viewStyle("id:add-file")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+  await app.press("id:add-file");
+  await app.waitUntil(() => app.texts().includes("482 KB"));
+  expect(app.layout("id:chip:file-1")?.height).toBe(40);
+  expect(app.layout("id:remove:file-1")).toMatchObject({ width: 24, height: 24 });
+  expect(app.viewStyle("id:chip:file-1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+  const chip = app.layout("id:chip:file-1");
+  const input = app.layout("id:draft");
+  expect(chip !== null && input !== null && chip.y + chip.height <= input.y).toBe(true);
+  const add = app.layout("id:add-file");
+  const name = app.layout("id:model-name");
+  expect(add !== null && name !== null && add.x + add.width <= name.x).toBe(true);
+});
+
+test("a picture of a message is read once: the page opened again, or the row drawn again, shows it without reading it again", async () => {
+  const attachments = [{ name: "narrow-window.png", type: "image/png", size: 70, picture: true }];
+  const w = botWorld({ messages: [message("m2", "Here.", { from: "person", attachments }), message("m3", "Thanks.")] });
+  w.answers["readMessageFile"] = () => ({ value: { bytes: DOT } });
+  const { app, named, left } = await openChat(w);
+  await app.waitFor("id:picture:m2:0");
+  await app.host.send("leave", null);
+  await left;
+  await app.host.send("return", null);
+  await app.waitFor("id:picture:m2:0");
+  expect(named("readMessageFile")).toHaveLength(1);
 });
