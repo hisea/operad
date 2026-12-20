@@ -12,6 +12,7 @@ import { rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   AgentSessions,
+  withAccessLevel,
   agentCapabilities,
   agentPlaceClaimed,
   defaultAccess,
@@ -23,6 +24,8 @@ import {
   type AgentSession,
   type AgentsSettings,
   type AgentUsage,
+  type AccessProfile,
+  type AccessLevel,
 } from "../agents/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
@@ -63,6 +66,8 @@ import {
   type AnswerQuestionOptions,
   type Attachment,
   type Chat,
+  type ChatChoice,
+  type ChatChoiceChange,
   type ChatEvent,
   type ChatEventStream,
   type ChatLiveItem,
@@ -344,6 +349,7 @@ class ChatService implements Chats {
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
+    const fresh = sender.type === "person" && this.takeFresh(id, input);
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -351,7 +357,7 @@ class ChatService implements Chats {
       attachments,
       sender,
       ...(appended === undefined ? {} : { appended }),
-      ...(input.newSession === true ? { newSession: true } : {}),
+      ...(fresh ? { newSession: true } : {}),
     });
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
@@ -373,7 +379,7 @@ class ChatService implements Chats {
       attachments,
       sender,
       ...(appended === undefined ? {} : { appended }),
-      ...(input.newSession === true ? { newSession: true } : {}),
+      ...(fresh ? { newSession: true } : {}),
       time: fact.time,
       seq: fact.seq,
     };
@@ -468,6 +474,7 @@ class ChatService implements Chats {
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = { type: "person" };
+    const fresh = this.takeFresh(id, input);
     const result = this.store.append([
       {
         kind: WAITING_FACT,
@@ -477,7 +484,7 @@ class ChatService implements Chats {
           text,
           attachments,
           sender,
-          ...(input.newSession === true ? { newSession: true } : {}),
+          ...(fresh ? { newSession: true } : {}),
         }),
         cause: "chats:waiting",
         object: { type: CHAT_OBJECT_TYPE, id },
@@ -493,7 +500,7 @@ class ChatService implements Chats {
       text,
       attachments,
       sender,
-      ...(input.newSession === true ? { newSession: true } : {}),
+      ...(fresh ? { newSession: true } : {}),
       time: fact.time,
       seq: fact.seq,
     };
@@ -766,6 +773,8 @@ class ChatService implements Chats {
     if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
     const model = input.model === undefined ? undefined : requireText(input.model, "model");
     const meta = decodeChatMeta(stored);
+    // What was chosen for one agent is not carried to another.
+    const chosen = agent === meta.agent ? meta.chosen : undefined;
     const next: ChatMeta = {
       agent,
       ...(model === undefined ? {} : { model }),
@@ -774,6 +783,8 @@ class ChatService implements Chats {
       // Another agent cannot resume this one's session.
       ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
       ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
+      ...(chosen === undefined ? {} : { chosen }),
+      ...(meta.fresh === true ? { fresh: true } : {}),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };
@@ -782,6 +793,59 @@ class ChatService implements Chats {
       return;
     }
     this.store.put(CHAT_OBJECT_TYPE, id, data, "chats:configure");
+  }
+
+  async chosen(id: string): Promise<ChatChoice> {
+    await this.requireChat(id);
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    return decodeChatMeta(stored).chosen ?? {};
+  }
+
+  choose(id: string, change: ChatChoiceChange): ChatChoice {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    const meta = decodeChatMeta(stored);
+    const before = meta.chosen ?? {};
+    const pick = <T>(given: T | null | undefined, kept: T | undefined): T | undefined =>
+      given === undefined ? kept : given === null ? undefined : given;
+    const model = pick(change.model, before.model);
+    const effort = pick(change.effort, before.effort);
+    const access = pick(change.access, before.access);
+    const chosen: ChatChoice = {
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+      ...(access === undefined ? {} : { access }),
+    };
+    if (JSON.stringify(chosen) === JSON.stringify(before)) return chosen;
+    const { chosen: _dropped, ...rest } = meta;
+    const next: ChatMeta = {
+      ...rest,
+      ...(Object.keys(chosen).length === 0 ? {} : { chosen }),
+      updatedAt: this.clock(),
+    };
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(next), "chats:choose");
+    return chosen;
+  }
+
+  startNewSession(id: string): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    const meta = decodeChatMeta(stored);
+    if (meta.fresh === true) return;
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
+  }
+
+  /** Whether the next message of a person starts a new session; asking takes the request. */
+  private takeFresh(id: string, input: SendMessageInput): boolean {
+    if (input.newSession === true) return true;
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) return false;
+    const meta = decodeChatMeta(stored);
+    if (meta.fresh !== true) return false;
+    const { fresh: _taken, ...rest } = meta;
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(rest), "chats:new-session-taken");
+    return true;
   }
 
   setServerQuestions(handler: ServerQuestions): void {
@@ -1150,8 +1214,9 @@ class ChatService implements Chats {
       const meta = decodeChatMeta(stored);
       const adapter = this.adapters.get(meta.agent);
       if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+      const access = accessChosen(meta.access, meta.chosen?.access);
       builder = new MessageItemBuilder({
-        profile: meta.access,
+        profile: access,
         cwd: meta.folder,
         ...(this.secrets.length === 0 ? {} : { secrets: this.secrets }),
         at: () => replyText.length,
@@ -1166,6 +1231,8 @@ class ChatService implements Chats {
         (earlier !== undefined && !sessionFits(sessionStartOf(meta, true), adapter.name, skills))
           ? undefined
           : earlier;
+      const model = meta.chosen?.model ?? meta.model;
+      const effort = meta.chosen?.effort ?? given?.effort;
       const inputPrompt = promptFor(pending);
       const memory =
         sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
@@ -1173,9 +1240,9 @@ class ChatService implements Chats {
         cwd: meta.folder,
         prompt:
           memory === undefined || memory.length === 0 ? inputPrompt : `${memory}\n\n${inputPrompt}`,
-        access: meta.access,
-        ...(meta.model === undefined ? {} : { model: meta.model }),
-        ...(given?.effort === undefined ? {} : { effort: given.effort }),
+        access,
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
         ...(skills.length === 0 ? {} : { skills }),
       };
       const held = this.placeFor?.(chatId);
@@ -1519,6 +1586,15 @@ function requireText(value: unknown, label: string): string {
  * What the chat's latest session was started with. A chat stored before this
  * was kept had its agent as it is stored and no skills, since none were sent.
  */
+/** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
+function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
+  if (level === undefined) return profile;
+  // The plan level made the profile read only; another level does not keep that.
+  const copy: { [key: string]: unknown } = { ...profile };
+  delete copy["readOnly"];
+  return withAccessLevel(copy as unknown as AccessProfile, level);
+}
+
 function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
   return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };

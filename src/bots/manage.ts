@@ -546,6 +546,22 @@ export function listSkills(root: string): SkillOption[] {
   return skills;
 }
 
+/** What one agent carries and what a model may be chosen from: its settings' model and the one a bot of it has. */
+export interface AgentChoices {
+  readonly access: readonly AccessLevel[];
+  readonly efforts: readonly string[];
+  readonly models: readonly string[];
+}
+
+/** What can be chosen on an agent: the levels and efforts it carries, and its models. */
+export function agentChoices(agent: string, settings: AgentsSettings, own?: string | undefined): AgentChoices {
+  const carries = agentCapabilities(agent);
+  const models = [settings.agents[agent]?.model, own].filter(
+    (model, at, all): model is string => model !== undefined && all.indexOf(model) === at,
+  );
+  return { access: carries.access.filter(isBotAccess), efforts: [...carries.efforts], models };
+}
+
 /** What a form needs: the agents with what each carries, the default folder and the skills. Starts no agent. */
 export function botOptions(input: {
   readonly home: string;
@@ -555,15 +571,8 @@ export function botOptions(input: {
 }): BotOptions {
   return {
     agents: input.agentNames.map((name) => {
-      const carries = agentCapabilities(name);
-      const model = input.settings.agents[name]?.model;
-      return {
-        name,
-        access: carries.access.filter(isBotAccess),
-        efforts: [...carries.efforts],
-        skills: carries.skills,
-        models: model === undefined ? [] : [model],
-      };
+      const choices = agentChoices(name, input.settings);
+      return { name, ...choices, skills: agentCapabilities(name).skills };
     }),
     folder: join(input.home, "bot"),
     skills: listSkills(join(input.userHome ?? homedir(), SKILLS_FOLDER)),

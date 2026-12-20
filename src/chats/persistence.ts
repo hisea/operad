@@ -1,5 +1,6 @@
 /** Encoding chats, messages and questions as store facts and objects. */
 
+import { isAccessLevel } from "../agents/index.ts";
 import type {
   AccessProfile,
   AgentAnswer,
@@ -20,6 +21,7 @@ import {
   WAITING_FACT,
   type AnsweredQuestion,
   type Chat,
+  type ChatChoice,
   type ChatEvent,
   type ChatContext,
   type ChatMessage,
@@ -40,6 +42,10 @@ export interface ChatMeta {
   readonly sessionId?: string | undefined;
   /** What the chat's latest session was started with; absent for a chat from before it was kept. */
   readonly session?: SessionStart | undefined;
+  /** What a person chose for this chat over its defaults; absent when nothing is chosen. */
+  readonly chosen?: ChatChoice | undefined;
+  /** The next message starts a new session. */
+  readonly fresh?: boolean | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -95,6 +101,8 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   };
   if (meta.model !== undefined) data.model = meta.model;
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
+  if (meta.chosen !== undefined && Object.keys(meta.chosen).length > 0) data.chosen = { ...meta.chosen } as JsonObject;
+  if (meta.fresh === true) data.fresh = true;
   if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
   return data;
 }
@@ -106,6 +114,17 @@ function decodeSessionStart(value: unknown): SessionStart | undefined {
   return { agent: value["agent"], skills: skills.filter((item): item is string => typeof item === "string") };
 }
 
+function decodeChosen(value: unknown): ChatChoice | undefined {
+  if (!isRecord(value)) return undefined;
+  const { model, effort, access } = value;
+  const chosen: ChatChoice = {
+    ...(typeof model === "string" && model.length > 0 ? { model } : {}),
+    ...(typeof effort === "string" && effort.length > 0 ? { effort } : {}),
+    ...(isAccessLevel(access) ? { access } : {}),
+  };
+  return Object.keys(chosen).length === 0 ? undefined : chosen;
+}
+
 /** Reads the fields of a chat object row. */
 export function decodeChatMeta(stored: StoredObject): ChatMeta {
   if (stored.type !== CHAT_OBJECT_TYPE) {
@@ -115,6 +134,7 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
   const model = optionalModel(data.model, "model");
   const session = decodeSessionStart(data.session);
+  const chosen = decodeChosen(data.chosen);
   return {
     agent: nonEmpty(data.agent, "agent"),
     ...(model === undefined ? {} : { model }),
@@ -122,6 +142,8 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
     access: decodeAccess(data.access),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(session === undefined ? {} : { session }),
+    ...(chosen === undefined ? {} : { chosen }),
+    ...(data.fresh === true ? { fresh: true } : {}),
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
   };
@@ -502,6 +524,8 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     folder: meta.folder,
     access: meta.access,
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
+    ...(meta.chosen === undefined ? {} : { chosen: meta.chosen }),
+    ...(meta.fresh === true ? { fresh: true } : {}),
     messages: read.messages,
     pending: read.pending,
     answered: read.answered,
