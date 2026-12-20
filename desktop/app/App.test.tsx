@@ -6,6 +6,7 @@ import { expect, open, test, type StubRequest, type StubResponse } from "nsh/tes
 import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import { builds } from "./pages";
+import { framed, indicatorOf } from "./indicator";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -2623,12 +2624,12 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     // Buttons: 30px tall, radius 15, 14px type; the chosen one is lift with its shadow and ink weight 500; the others transparent and weak.
     expect(app.layout("id:filter:active")?.height).toBe(30);
     // The raised look is one pill under the chosen button (it slides to the one pressed): the same frame, lift with its shadow.
-    const mark = "id:tasks-filter >> id:pill-mark";
+    // (nsh's indicator of the tab list: a headless run shows its frame only; its look is `pillClass` and `pillStyle`, held in test/logic/motion.test.ts.
+    // The chosen button draws no lift of its own, so only one is drawn.)
     expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([15, 15, 15, 15]);
-    expect(app.viewStyle(mark)?.cornerRadii).toEqual([15, 15, 15, 15]);
-    expect(app.viewStyle(mark)?.backgroundColor).toBe(theme.lift);
-    expect(app.viewStyle(mark)?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
-    expect(app.layout(mark)).toEqual(app.layout("id:filter:active"));
+    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBeUndefined();
+    expect(app.viewStyle("id:filter:active")?.boxShadow).toBeUndefined();
+    expect(indicatorOf(app, "tasks-filter")).toEqual(framed(app.layout("id:filter:active")));
     expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
     expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
     expect(app.spanStyle("id:filter:active >> text:Active").fontSize).toBe(14);
@@ -2894,7 +2895,7 @@ test("a task opened from Tasks is the raised row when the page comes back; a new
   expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
 });
 
-test("a person's theme file sets lift and its shadow: the chosen filter pill takes both", async () => {
+test("a person's theme file sets lift and its shadow: the chosen filter pill is nsh's indicator, drawn by pillClass and pillStyle, and no tab draws a lift of its own", async () => {
   const w = running();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "soft" } }));
   w.files.set(
@@ -2906,8 +2907,10 @@ test("a person's theme file sets lift and its shadow: the chosen filter pill tak
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("id:filter:active");
-  await app.waitUntil(() => app.viewStyle("id:tasks-filter >> id:pill-mark")?.backgroundColor === "#fafafaff");
-  expect(app.viewStyle("id:tasks-filter >> id:pill-mark")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
+  // A headless run shows the indicator's frame only (its style is held by test/logic/motion.test.ts): it stands on the chosen tab, which draws nothing of its own.
+  await app.waitUntil(() => indicatorOf(app, "tasks-filter")?.x === app.layout("id:filter:active")?.x);
+  expect(app.viewStyle("id:filter:active")?.backgroundColor).toBeUndefined();
+  expect(app.viewStyle("id:filter:active")?.boxShadow).toBeUndefined();
   expect(app.viewStyle("id:more:t1")?.boxShadow).toBeUndefined();
 });
 
@@ -5461,7 +5464,9 @@ test("a question of a chain's reviewer, opened from the Inbox, is asked under th
   await app.press("id:title");
   await app.waitFor("id:link-panel:review");
   await app.waitFor("id:question-dock >> id:question-card:q1");
-  expect(app.viewStyle("id:link:3")?.boxShadow?.length).toBeGreaterThan(0);
+  // The raised pill is nsh's indicator under the selected tab: the pill itself is marked selected and draws no lift of its own.
+  expect(app.accessibility("id:link:3")?.selected).toBe(true);
+  expect(app.viewStyle("id:link:3")?.boxShadow).toBeUndefined();
   expect(app.count("id:chat-header")).toBe(1);
   expect(app.count("id:message-field")).toBe(0);
   // The review itself stays in place of its chat.
@@ -5606,8 +5611,9 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     await app.press("id:open:t1");
     await app.waitUntil(() => says(app, "link-log", "line 79"));
     expect(app.layout("id:link:1")?.height).toBe(28);
-    expect(app.viewStyle("id:link:2")?.boxShadow?.length).toBeGreaterThan(0);
-    expect(app.viewStyle("id:link:1")?.boxShadow).toBeUndefined();
+    expect(app.accessibility("id:link:2")?.selected).toBe(true);
+    expect(app.accessibility("id:link:1")?.selected).toBe(false);
+    expect(app.viewStyle("id:link:2")?.boxShadow).toBeUndefined();
     expect(app.layout("id:links")?.height).toBe(34);
     // The log opens at its end.
     const box = app.layout("id:link-log-scroll");
@@ -8279,7 +8285,7 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     expect([scale, rows.size]).toEqual([scale, 1]);
     expect(near(strip.height, (6 + 34 + 6) * (scale / 100) + 1)).toBe(true);
     // The shown link (the last one, the chain being done) is in view in the strip, and the first is beyond its left edge or in view.
-    expect((app.viewStyle("id:link-strip >> id:link:8")?.boxShadow?.length ?? 0) > 0).toBe(true);
+    expect(app.accessibility("id:link-strip >> id:link:8")?.selected).toBe(true);
     const shown = app.layout("id:link-strip >> id:link:8");
     expect(shown !== null && !shown.clipped && shown.x + shown.width <= strip.x + strip.width + 0.5).toBe(true);
     expect(near(strip.y, (app.layout("id:toolbar")?.y ?? -1) + (app.layout("id:toolbar")?.height ?? 0))).toBe(true);
@@ -8333,8 +8339,8 @@ test("the strip is reached by Tab right after the toolbar's own stops, before th
   // The arrows go to the pills as they go to the header's, which are the same component: the shown link stays when nothing is pressed.
   await app.keyboard.press("right");
   expect(app.count("id:link-strip >> id:link:1")).toBe(1);
-  expect((app.viewStyle("id:link-strip >> id:link:1")?.boxShadow?.length ?? 0) > 0).toBe(true);
-  expect((app.viewStyle("id:link-strip >> id:link:2")?.boxShadow?.length ?? 0) > 0).toBe(false);
+  expect(app.accessibility("id:link-strip >> id:link:1")?.selected).toBe(true);
+  expect(app.accessibility("id:link-strip >> id:link:2")?.selected).toBe(false);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   // The next stop is not in the strip: the page of the task went on.
@@ -9068,7 +9074,23 @@ for (const reducedMotion of [false, true]) {
     await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "Newsreader" } }));
     // Reduced motion: nsh runs no transition, so the list is gone as it is chosen; else it stays for its fade.
     expect(app.shows("role:option[Newsreader]")).toBe(!reducedMotion);
-    await app.clock?.runFor(MOTION_MS.popupOut);
-    expect(app.shows("role:option[Newsreader]")).toBe(false);
+    if (!reducedMotion) {
+      // During the fade the list takes no press: a press on an option (or on the row behind it) is refused, no choice is made, and the
+      // control behind it opens nothing and takes no focus. (The headless harness has no `focused` for a view: what a press that reached it would do is read instead.)
+      await expect(app.press("role:option[Geist]")).rejects.toMatchObject({ code: "ERR_NSH_TEST_COVERED" });
+      expect(saved(w).fonts).toEqual({ reading: { family: "Newsreader" } });
+      expect(app.accessibility("id:family:code")?.expanded).toBe(false);
+      expect(app.accessibility("id:family:reading")?.expanded).toBe(false);
+      await app.clock?.runFor(MOTION_MS.popupOut);
+    } else {
+      // Reduced motion: the list is gone at once, so the next control takes a press at once.
+      await app.press("id:family:code");
+      expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+    }
+    if (!reducedMotion) expect(app.shows("role:option[Newsreader]")).toBe(false);
+    if (!reducedMotion) {
+      await app.press("id:family:code");
+      expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+    }
   });
 }

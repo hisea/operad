@@ -11,7 +11,7 @@
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { FILL, fadeIn, openClose, revealed, rules, slide } from "./motion";
+import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";

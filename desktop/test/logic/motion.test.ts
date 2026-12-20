@@ -8,11 +8,11 @@ import {
   FILL_STYLE,
   MOTION_MS,
   OPEN_CURVE,
-  PILL_DAMPING,
   POPUP_SCALE,
   PULSE_LOW,
   motionRules,
   movesHeight,
+  popupFrames,
   popupOrigin,
   popupStyles,
   startsMovement,
@@ -77,9 +77,16 @@ describe("the table, with reduced motion off", () => {
     expect(rules.fill).toBe(FILL_STYLE);
   });
 
-  test("the chosen pill: a 260 ms spring of damping ratio 0.85", () => {
-    expect(rules.pill).toEqual({ type: "spring", duration: 260, springDamping: 0.85 });
-    expect(PILL_DAMPING).toBe(0.85);
+  test("the chosen pill is nsh's own indicator of Tabs (its spring: 280 ms, damping 0.85, not settable; at once with reduced motion), in both lists of pills, and nothing of the app moves it", () => {
+    expect(text("app/ui.tsx")).toContain("indicatorClass={pillClass(\"rounded-[15px]\"");
+    expect(text("app/ui.tsx")).toContain("indicatorStyle={pillStyle()}");
+    expect(text("app/chain.tsx")).toContain("indicatorClass={pillClass(\"rounded-(--radius-16)\"");
+    expect(text("app/chain.tsx")).toContain("indicatorStyle={pillStyle()}");
+    expect(text("app/ui.tsx")).toContain("({ boxShadow: shadow(\"lift\") })");
+    expect(text("app/ui.tsx")).toContain("`bg-lift ${radius} ${across}`");
+    for (const file of views()) {
+      expect(text(file), file).not.toMatch(/PillMark|pill-mark|slide\(/);
+    }
   });
 
   test("open and close: the height 220 ms on cubic-bezier(.2,.8,.2,1), the content fades in 120 ms", () => {
@@ -105,7 +112,7 @@ describe("the table, with reduced motion off", () => {
   });
 
   test("the check after a copy comes in in 120 ms and stays a second", () => {
-    expect(rules.copy).toEqual({ inMs: 120, staysMs: 1000 });
+    expect(rules.copy).toEqual({ inMs: 120, staysMs: 1000, outMs: 100 });
     expect(COPIED_MS).toBe(1000);
   });
 
@@ -124,10 +131,6 @@ describe("the table, with reduced motion on", () => {
 
   test("the fill is the same", () => {
     expect(rules.fill).toEqual(motionRules(false).fill);
-  });
-
-  test("the chosen pill jumps", () => {
-    expect(rules.pill).toBeUndefined();
   });
 
   test("open and close come at once", () => {
@@ -162,8 +165,8 @@ describe("the table, with reduced motion on", () => {
   test("the rules follow the setting each time they are asked: a change while the app runs is a new answer", () => {
     expect(motionRules(false).reduced).toBe(false);
     expect(motionRules(true).reduced).toBe(true);
-    expect(motionRules(true).pill).toBeUndefined();
-    expect(motionRules(false).pill).toBeDefined();
+    expect(motionRules(true).open).toBeUndefined();
+    expect(motionRules(false).open).toBeDefined();
   });
 });
 
@@ -231,7 +234,7 @@ describe("the views write no number of their own", () => {
 
   test("the fades take their curve from the rules, and no curve is named in app/motion.ts", () => {
     expect(text("app/motion.ts")).not.toMatch(/easing: "/);
-    expect(text("app/motion.ts").match(/easing: rules\(\)\.fadeEasing/g)?.length).toBe(2);
+    expect(text("app/motion.ts").match(/easing: rules\(\)\.fadeEasing/g)?.length).toBe(3);
   });
 
   test("no timer and no frame loop in the rules or their views' side", () => {
@@ -273,12 +276,37 @@ describe("the views write no number of their own", () => {
     }
   });
 
+  test("a menu's surface that is not an nsh popup (no popupClass) has the popup motion too, but the tray panel, a window the system's tray opens", () => {
+    const found: string[] = [];
+    for (const file of views()) {
+      if (!file.endsWith(".tsx")) continue;
+      for (const tag of tagsOf(text(file))) {
+        if (!/bg-menu/.test(tag.text) || /popupClass=/.test(tag.text)) continue;
+        // The list of commands over the message field is a view of its own: it comes and goes by `popupPresence`.
+        if (tag.text.includes("presence.style()")) continue;
+        found.push(file);
+      }
+    }
+    // The tray panel is the content of a window the tray icon opens (nsh's popup window), not a menu or a popover of the board's table: the system shows it.
+    expect(found).toEqual(["app/panel.tsx"]);
+    expect(text("app/botmenu.tsx")).toContain("const presence = popupPresence(() => props.commands().length > 0);");
+    expect(text("app/motion.ts")).toContain('...(going() ? { pointerEvents: "none" } : {})');
+  });
+
+  test("a popup that is a view of its own comes in as a menu does and goes out in the menu's out time, from the same scale", () => {
+    const menu = motionRules(false).menu;
+    expect(popupFrames(menu)).toEqual({
+      enter: { keyframes: { opacity: [0, 1], scale: [0.97, 1] }, duration: 140, easing: "easeOut" },
+      leave: { keyframes: { opacity: [1, 0], scale: [1, 0.97] }, duration: 100, easing: "easeOut" },
+    });
+    // With reduced motion the fade alone.
+    expect(popupFrames(motionRules(true).menu)).toEqual({
+      enter: { keyframes: { opacity: [0, 1] }, duration: 140, easing: "easeOut" },
+      leave: { keyframes: { opacity: [1, 0] }, duration: 100, easing: "easeOut" },
+    });
+  });
+
   test("a movement is started in a person's press only, never in an effect, an event or a scroll handler", () => {
-    // The pill: the press of a tab (ui.tsx), and the shown pill that a press chose (chain.tsx, `chose` is set in the press only).
-    expect(text("app/ui.tsx")).toContain("if (option !== props.chosen()) slide(mark);");
-    expect(text("app/chain.tsx")).toContain("if (chose) slide(mark);");
-    expect(text("app/chain.tsx")).toContain("chose = !on;");
-    expect(text("app/chain.tsx").match(/chose = /g)?.length).toBe(3);
     // Open and close: each call stands in the handler of a press, before the change it moves.
     for (const [file, call] of [
       ["app/pages.tsx", "openClose(box, `chain:${task.id}`, next);\n    openChains.update"],
@@ -293,21 +321,23 @@ describe("the views write no number of their own", () => {
     }
     // The rules' own functions are the only callers of the native movement, and they are asked for a cause that is a person by default.
     expect(text("app/motion.ts")).toContain("cause: Cause = \"person\"");
-    expect(text("app/motion.ts").match(/!startsMovement\(cause\)/g)?.length).toBe(2);
+    expect(text("app/motion.ts").match(/!startsMovement\(cause\)/g)?.length).toBe(1);
     // Nothing starts a movement from an effect or from the change stream.
     for (const file of views()) {
       if (file === "app/motion.ts") continue;
-      expect(text(file), file).not.toMatch(/effect\(\(\) => \{[^}]*(openClose|slide)\(/);
-      expect(text(file), file).not.toMatch(/changes\.[a-z]+\([^)]*(openClose|slide)\(/);
+      expect(text(file), file).not.toMatch(/effect\(\(\) => \{[^}]*(openClose)\(/);
+      expect(text(file), file).not.toMatch(/changes\.[a-z]+\([^)]*(openClose)\(/);
     }
   });
 });
 
 describe("the check after a copy", () => {
   test("both places that show it fade it in by the rule's time (the headless harness shows only the end of the fade)", () => {
-    expect(text("app/taskid.tsx")).toContain('fadeWhen("check", rules().copy.inMs, copied)');
+    expect(text("app/taskid.tsx")).toContain('fadeWhen("check", rules().copy.inMs, copied, rules().copy.outMs)');
+    expect(text("app/taskid.tsx")).toContain("if (!checkFade.present()) return null;");
     expect(text("app/taskid.tsx")).toContain("style={checkFade.style()}");
-    expect(text("app/taskchip.tsx")).toContain('fadeWhen("check", rules().copy.inMs, () => face() === "check")');
+    expect(text("app/taskchip.tsx")).toContain('fadeWhen("check", rules().copy.inMs, () => face() === "check", rules().copy.outMs)');
+    expect(text("app/taskchip.tsx")).toContain('now === "check" || checkFade.present()');
     expect(text("app/taskchip.tsx")).toContain("style={checkFade.style()}");
   });
 });

@@ -4,7 +4,7 @@
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
 import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
-import { FILL, openClose, popupMotion, revealed, slide } from "./motion";
+import { FILL, openClose, popupMotion, revealed } from "./motion";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";

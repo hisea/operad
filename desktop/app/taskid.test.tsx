@@ -1,6 +1,7 @@
 // `nsh test`: the task id pill alone (the pages' own use of it is in App.test.tsx).
 // The clock is the test's: a second passes when the test waits it.
 import { expect, open, test } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 
 const options = { platform: "macos", width: 600, height: 700, clock: {}, colorScheme: "light" } as const;
 const BAR = "id:bar-id";
@@ -56,9 +57,14 @@ test("a click copies the full id; the check mark and Copied stand a second in pl
   expect(app.count(`id:copied:${ID}`)).toBe(1);
   expect(app.count(`id:copied-word:${ID}`)).toBe(1);
   await app.wait(400);
+  // The second is over: the id is back and the check goes out in its fade (100 ms), then it is gone.
+  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#4d4d56ff");
+  // It is still there for a moment (the fade lasts 100 ms), and gone when the fade has ended.
+  expect(app.count(`id:copied:${ID}`)).toBe(1);
+  await app.clock?.runFor(MOTION_MS.copyOut);
+  await app.waitFor(`id:copied:${ID}`, { state: "gone" });
   expect(app.count(`id:copied:${ID}`)).toBe(0);
   expect(app.count(`id:copied-word:${ID}`)).toBe(0);
-  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#4d4d56ff");
   expect(app.layout(BAR)).toEqual(rest);
 });
 

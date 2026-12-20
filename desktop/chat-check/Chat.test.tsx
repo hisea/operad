@@ -2,6 +2,7 @@
 // The test plays the server: it answers each request and sends each chat
 // stream's events. The app's clock is manual: only `app.wait` moves it.
 import { expect, open, test } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 
 interface Call {
   readonly name: string;
@@ -1756,7 +1757,10 @@ test("a click on the steps copies the id and opens nothing; the check mark stand
   await app.wait(600);
   expect(app.count(`id:chip-copied:${A}`)).toBe(1);
   await app.wait(400);
-  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+  // The check goes out in its fade (100 ms) before it is gone.
+  expect(app.count(`id:chip-copied:${A}`)).toBe(1);
+  await app.clock?.runFor(100);
+  await app.waitFor(`id:chip-copied:${A}`, { state: "gone" });
   // With the pointer on the steps: the copy mark, then the steps once it leaves.
   await app.hover(stepsOf(A));
   expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
@@ -2956,5 +2960,28 @@ for (const reducedMotion of [false, true]) {
     await push(1, { type: "message", message: message("m4", "A new message.") }, "6");
     await app.waitFor("id:message:m4");
     expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+  });
+}
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, the list of commands (reduced motion ${reducedMotion ? "on" : "off"}): it comes in with the menu's motion and goes out in 100 ms; with reduced motion it comes and goes at once`, async () => {
+    const w = menuWorld();
+    const { app } = await openChat(w, undefined, { reducedMotion });
+    await app.waitFor("id:draft");
+    await app.type("id:draft", "/");
+    await app.waitFor("id:commands");
+    expect(app.shows("id:command:/new")).toBe(true);
+    // A headless step waits until the app is quiet, which includes the end of a motion of nsh's animated values: the list is drawn in full
+    // after the step and gone after the next. What is held is what the app started (`started`), and that it is gone in the end.
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in"]);
+    await app.keyboard.press("Escape");
+    await app.waitFor("id:commands", { state: "gone" });
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in", "popup-out"]);
+    // It was not a press that sent anything, and the text is kept.
+    expect(app.value("id:draft")).toBe("/");
+    // Typed again, it comes again.
+    await app.type("id:draft", "n");
+    await app.waitFor("id:commands");
+    expect(app.shows("id:command:/new")).toBe(true);
   });
 }

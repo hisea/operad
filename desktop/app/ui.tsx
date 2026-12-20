@@ -3,8 +3,8 @@
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
 import { Image, signal, Text, token, untracked, View } from "nsh";
-import { FILL, slide } from "./motion";
-import { Button as BaseButton, Input } from "nsh/base";
+import { FILL } from "./motion";
+import { Button as BaseButton, Input, Tab, Tabs as BaseTabs } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
@@ -295,32 +295,14 @@ export function SidebarItem(props: {
   );
 }
 
-/** Where a pill stands in its well: the frame the raised pill takes. */
-export interface PillFrame {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 /**
- * The raised pill under the chosen one of a row of pills: one view that takes the chosen pill's frame, so a press on another slides it
- * there (`slide`, on a spring; with reduced motion it jumps). Until the pill is measured it is not drawn and the pill draws its own.
+ * The raised pill under the chosen one of a row of pills: nsh's own indicator of `Tabs` (`indicatorClass` and `indicatorStyle`), a view
+ * behind the tabs that the core places on the selected tab and moves to the next one natively, on a spring (a response of 280 ms and a
+ * damping ratio of 0.85 that the app cannot set), at once with reduced motion. No JS runs for it, so only one lift is drawn.
  */
-export function PillMark(props: { readonly frame: () => PillFrame | undefined; readonly radius: string; readonly onRef: (el: ViewRef) => void }) {
-  return (
-    <View
-      testID="pill-mark"
-      ref={(el: ViewRef) => props.onRef(el)}
-      style={
-        props.frame() === undefined
-          ? { display: "none" }
-          : { position: "absolute", left: props.frame()?.x ?? 0, top: props.frame()?.y ?? 0, width: props.frame()?.width ?? 0, height: props.frame()?.height ?? 0, boxShadow: shadow("lift") }
-      }
-      class={`bg-lift ${props.radius}`}
-    />
-  );
-}
+export const pillClass = (radius: string, across: string): string => `bg-lift ${radius} ${across}`;
+/** The indicator's shadow: the theme's `lift`, read where the prop is, so a change of theme draws it again. */
+export const pillStyle = (): { readonly boxShadow: string } => ({ boxShadow: shadow("lift") });
 
 /** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type) that slides to the one pressed. */
 export function Tabs<T extends string>(props: {
@@ -331,35 +313,25 @@ export function Tabs<T extends string>(props: {
   readonly testID: (option: T) => string;
   readonly trackTestID?: string;
 }) {
-  const frames = signal<ReadonlyMap<T, PillFrame>>(new Map());
-  let mark: ViewRef | undefined;
-  const seen = (option: T): PillFrame | undefined => frames().get(option);
-  const measured = (): boolean => seen(props.chosen()) !== undefined;
   return (
-    <View testID={props.trackTestID} role="tablist" class="relative flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]">
-      <PillMark frame={() => seen(props.chosen())} radius="rounded-[15px]" onRef={(el) => (mark = el)} />
+    <BaseTabs
+      testID={props.trackTestID}
+      orientation="horizontal"
+      indicatorClass={pillClass("rounded-[15px]", "top-[calc(var(--u)*3)] h-[30px]")}
+      indicatorStyle={pillStyle()}
+      class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]"
+    >
       {props.options.map((option) => (
-        <BaseButton
-          role="tab"
+        <Tab
           testID={props.testID(option)}
           selected={props.chosen() === option}
-          onLayout={({ bounds }) => {
-            const frame = { x: bounds.origin.x, y: bounds.origin.y, width: bounds.size.width, height: bounds.size.height };
-            const before = untracked(frames).get(option);
-            if (before?.x === frame.x && before.y === frame.y && before.width === frame.width && before.height === frame.height) return;
-            frames.update((now) => new Map(now).set(option, frame));
-          }}
-          onPress={() => {
-            if (option !== props.chosen()) slide(mark);
-            props.onChoose(option);
-          }}
-          style={props.chosen() === option && !measured() ? { boxShadow: shadow("lift") } : undefined}
-          class={`h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option && !measured() ? "bg-lift" : ""}`}
+          onPress={() => props.onChoose(option)}
+          class="h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
         >
           <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
-        </BaseButton>
+        </Tab>
       ))}
-    </View>
+    </BaseTabs>
   );
 }
 

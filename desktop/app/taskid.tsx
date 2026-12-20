@@ -54,7 +54,7 @@ export function TaskId(props: {
   if (key === undefined) cleanup(() => mark.hide());
   const idWidth = signal(0);
   // The check and the word fade in when a copy shows them (the rules of motion: the same with reduced motion).
-  const checkFade = fadeWhen("check", rules().copy.inMs, copied);
+  const checkFade = fadeWhen("check", rules().copy.inMs, copied, rules().copy.outMs);
   const fullWidth = signal<{ readonly key: string; readonly width: number } | undefined>(undefined);
   const copy = (): void => {
     // A mark dropped when an earlier second ended is stood again for this copy, so a list read again keeps it.
@@ -87,7 +87,7 @@ export function TaskId(props: {
         )}
         <View style={checkFade.style()} class="absolute top-0 right-0 bottom-0 left-0 flex-row items-center justify-center">
           {() => {
-            if (!copied()) return null;
+            if (!checkFade.present()) return null;
             const word = WORDS.copied;
             const key = `${props.id}|${word}`;
             const stored = fullWidth();

@@ -4,7 +4,7 @@
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
 import { cleanup, computed, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { FILL, openClose, revealed, slide } from "./motion";
+import { FILL, openClose, revealed } from "./motion";
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
 import type { ScrollRef, StyleProp, ViewRef, ViewStyle } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
@@ -20,7 +20,7 @@ import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { TaskId } from "./taskid";
 import type { ChipEnv } from "./taskchip";
-import { Icon, LoadFailed, PillMark, StateMark, type PillFrame } from "./ui";
+import { Icon, LoadFailed, pillClass, pillStyle, StateMark } from "./ui";
 
 /** How often the output of running commands is read again. */
 const OUTPUT_READ_MS = 1_000;
@@ -82,10 +82,8 @@ export function LinkPills(props: {
   // The shown pill stays in view: where it stands in the well, how wide the view is, how far it is scrolled.
   let scrollRef: ScrollRef | undefined;
   let offsetX = 0;
-  const shownAt = signal<PillFrame | undefined>(undefined);
-  // The raised pill under the shown one slides to it when a person chose another (`slide`); a pill shown again for any other cause moves it at once.
-  let mark: ViewRef | undefined;
-  let chose = false;
+  // Where the shown pill stands in the well (to keep it in view). The raised pill under it is nsh's indicator of the tab list, which follows the shown pill natively.
+  const shownAt = signal<{ readonly x: number; readonly width: number } | undefined>(undefined);
   const viewWidth = signal(0);
   effect(() => {
     const at = shownAt();
@@ -98,16 +96,16 @@ export function LinkPills(props: {
   // The edge fades where pills are hidden: when the pills are wider than the strip.
   const fade = computed(() => stripFade(wellWidth(), viewWidth()));
   const makeWell = (): JSX.Element => (
-    <View class="relative shrink-0 self-start rounded-[calc(var(--u)*18)] bg-well">
-    <PillMark frame={shownAt} radius="rounded-(--radius-16)" onRef={(el) => (mark = el)} />
     <Tabs
       testID={strip ? "links:strip" : "links"}
       orientation="horizontal"
+      indicatorClass={pillClass("rounded-(--radius-16)", "top-[calc(var(--u)*3)] h-[calc(var(--u)*28)]")}
+      indicatorStyle={pillStyle()}
       onLayout={({ bounds }) => {
         wellWidth.set(bounds.size.width);
         props.onSize?.({ width: bounds.size.width, height: bounds.size.height });
       }}
-      class="shrink-0 flex-row items-center self-start p-[calc(var(--u)*2)]"
+      class="shrink-0 flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]"
     >
       {() => {
         const shown = props.shown();
@@ -127,8 +125,6 @@ export function LinkPills(props: {
             );
           }
           const on = shown === pill.kind;
-          // Before the shown pill was ever measured it draws its own raised look; after, the one under it does (read once: a measure must not make the pills again).
-          const drawsOwn = untracked(shownAt) === undefined;
           return (
             <Tab
               testID={`link:${number}`}
@@ -139,9 +135,7 @@ export function LinkPills(props: {
                 if (on) {
                   void el.measure().then((found) => {
                     if (found === null) return;
-                    if (chose) slide(mark);
-                    chose = false;
-                    shownAt.set({ x: found.bounds.origin.x, y: found.bounds.origin.y, width: found.bounds.size.width, height: found.bounds.size.height });
+                    shownAt.set({ x: found.bounds.origin.x, width: found.bounds.size.width });
                   });
                 }
                 if (wantFocus && on) {
@@ -151,11 +145,10 @@ export function LinkPills(props: {
               }}
               onPress={() => {
                 wantFocus = true;
-                chose = !on;
                 props.onChoose(number);
               }}
-              style={[FILL, on && drawsOwn ? { boxShadow: shadow("lift") } : undefined]}
-              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? (drawsOwn ? "bg-lift" : "") : "hover:bg-ink/3"}`}
+              style={FILL}
+              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
             >
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{kindName(pill.kind)}</Text>
               {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}
@@ -166,7 +159,6 @@ export function LinkPills(props: {
         });
       }}
     </Tabs>
-    </View>
   );
   return (
     <>

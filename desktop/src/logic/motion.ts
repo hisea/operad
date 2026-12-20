@@ -3,8 +3,8 @@
 // `motionRules` gives and writes no number of its own. The same function decides what reduced motion gives, from the
 // system's setting as nsh tells it (`reduceMotion()` in app/motion.ts reads it, also when it changes while the app runs).
 //
-// What nsh runs natively takes these: `transition*` styles (the fill, the popups), `View.animateLayout` (the chosen pill,
-// open and close), `createMotion` (the fades), `Animated.keyframes` (the pulse). Nothing here is a timer or a frame loop.
+// What nsh runs natively takes these: `transition*` styles (the fill, the popups), `View.animateLayout` (open and
+// close), the indicator of `Tabs` (the chosen pill: its own spring, 280 ms and damping 0.85, at once with reduced motion; the app cannot set it), `createMotion` (the fades), `Animated.keyframes` (the pulse). Nothing here is a timer or a frame loop.
 
 /** A cubic curve as CSS writes it. */
 export type Bezier = readonly [number, number, number, number];
@@ -13,8 +13,6 @@ export type Bezier = readonly [number, number, number, number];
 export const MOTION_MS = {
   /** Hover and press fill, colour only. */
   fill: 120,
-  /** The chosen pill to its new place: a spring fitted into this time. */
-  pill: 260,
   /** Open and close: the height. */
   open: 220,
   /** Open and close: the content fades in. */
@@ -30,12 +28,12 @@ export const MOTION_MS = {
   /** The check after a copy comes in, and stays. */
   copyIn: 120,
   copyStays: 1000,
+  /** The check after a copy goes out. */
+  copyOut: 100,
   /** A running step and the working dot: a round. */
   pulse: 1600,
 } as const;
 
-/** The pill's spring: the ratio of damping, "about 0.85". */
-export const PILL_DAMPING = 0.85;
 /** The height's curve: cubic-bezier(.2,.8,.2,1). */
 export const OPEN_CURVE: Bezier = [0.2, 0.8, 0.2, 1];
 /** A menu or a popover starts this large (scale 0.97 to 1). */
@@ -100,13 +98,25 @@ export function popupStyles(rule: PopupRule, origin: string): PopupStyles {
   };
 }
 
+/** The frames of a popup that is a view of its own (the list of commands): in and out as a menu's, from the same scale. */
+export interface PopupFrames {
+  readonly enter: { readonly keyframes: { readonly opacity: readonly number[]; readonly scale?: readonly number[] }; readonly duration: number; readonly easing: "easeOut" };
+  readonly leave: { readonly keyframes: { readonly opacity: readonly number[]; readonly scale?: readonly number[] }; readonly duration: number; readonly easing: "easeOut" };
+}
+
+export function popupFrames(rule: PopupRule): PopupFrames {
+  const grows = rule.scale !== 1;
+  return {
+    enter: { keyframes: grows ? { opacity: [0, 1], scale: [rule.scale, 1] } : { opacity: [0, 1] }, duration: rule.inMs, easing: "easeOut" },
+    leave: { keyframes: grows ? { opacity: [1, 0], scale: [1, rule.scale] } : { opacity: [1, 0] }, duration: rule.outMs, easing: "easeOut" },
+  };
+}
+
 export interface MotionRules {
   /** The system asks for less motion. */
   readonly reduced: boolean;
   /** Hover and press fill: the same with reduced motion. */
   readonly fill: FillStyle;
-  /** The chosen pill slides on a spring; `undefined`: it jumps. */
-  readonly pill: LayoutPhase | undefined;
   /** Open and close: the height, and the fade of the content; `undefined`: at once. */
   readonly open: { readonly layout: LayoutPhase; readonly fadeMs: number } | undefined;
   /** A menu and a popover: with reduced motion the fade alone. */
@@ -118,7 +128,7 @@ export interface MotionRules {
   /** The strip under the toolbar fades in; 0: at once. */
   readonly strip: { readonly fadeMs: number };
   /** The check after a copy: the same with reduced motion. */
-  readonly copy: { readonly inMs: number; readonly staysMs: number };
+  readonly copy: { readonly inMs: number; readonly staysMs: number; readonly outMs: number };
   /** The running pulse; `undefined`: still. */
   readonly pulse: { readonly ms: number; readonly keyframes: [number, number, number]; readonly easing: "easeInOut" } | undefined;
   /** A change of page has no movement, with reduced motion too. */
@@ -133,13 +143,12 @@ export function motionRules(reduced: boolean): MotionRules {
   return {
     reduced,
     fill: FILL_STYLE,
-    pill: reduced ? undefined : { type: "spring", duration: MOTION_MS.pill, springDamping: PILL_DAMPING },
     open: reduced ? undefined : { layout: { type: "bezier", duration: MOTION_MS.open, bezier: [OPEN_CURVE[0], OPEN_CURVE[1], OPEN_CURVE[2], OPEN_CURVE[3]] }, fadeMs: MOTION_MS.openFade },
     menu: { inMs: MOTION_MS.popupIn, outMs: MOTION_MS.popupOut, scale: reduced ? 1 : POPUP_SCALE },
     dialog: { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: reduced ? 1 : POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
     fadeEasing: "easeOut",
     strip: { fadeMs: reduced ? 0 : MOTION_MS.strip },
-    copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays },
+    copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays, outMs: MOTION_MS.copyOut },
     pulse: reduced ? undefined : { ms: MOTION_MS.pulse, keyframes: [1, PULSE_LOW, 1], easing: "easeInOut" },
     page: "none",
   };

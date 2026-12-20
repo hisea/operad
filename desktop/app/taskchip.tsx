@@ -56,7 +56,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
   cleanup(() => mark.hide());
   const face = computed(() => chipFace({ over: over(), copied: copied() }));
   // The check after a copy fades in (the rules of motion: the same with reduced motion).
-  const checkFade = fadeWhen("check", rules().copy.inMs, () => face() === "check");
+  const checkFade = fadeWhen("check", rules().copy.inMs, () => face() === "check", rules().copy.outMs);
   const copy = (): void => void copyId(id, (text) => Clipboard.writeText(text), mark);
   const open = (): void => {
     const held = untracked(() => heldTask(id));
@@ -83,7 +83,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
           {() => {
             const now = face();
-            if (now === "check") return <Image testID={`chip-copied:${id}`} style={checkFade.style()} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" />;
+            if (now === "check" || checkFade.present()) return <Image testID={`chip-copied:${id}`} style={checkFade.style()} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" />;
             if (now === "copy") return <Image testID={`chip-copy-mark:${id}`} src={copyMarkSource(token("ink"))} class="size-[calc(var(--u)*12)]" />;
             return <ChipSteps id={id} env={props.env} />;
           }}

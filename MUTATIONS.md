@@ -3579,3 +3579,9 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-p3c2-M14 | desktop/app/scheduled.tsx | a run line of a scheduled task had no fill transition | desktop/test/logic/motion.test.ts: every fill that follows the pointer carries the fill's style |
 | 261220-p3c2-M15 | desktop/app/motion.ts | a fade named its own curve, outside the rules | desktop/test/logic/motion.test.ts: the fades take their curve from the rules |
 | 261220-p3c2-M16 | desktop/src/logic/motion.ts | the fade curve of the rules was not ease-out | desktop/test/logic/motion.test.ts: the table, with reduced motion off and on (fadeEasing) |
+| 261220-p3c2-M17 | desktop/app/ui.tsx | the filter's tab list had no indicator style: no raised pill under the chosen tab | desktop/test/logic/motion.test.ts: the chosen pill is nsh's own indicator of Tabs ... |
+| 261220-p3c2-M18 | desktop/app/chain.tsx | the link pills' indicator had no lift shadow | desktop/test/logic/motion.test.ts: the chosen pill is nsh's own indicator of Tabs ... |
+| 261220-p3c2-M19 | desktop/app/settings.tsx | the closing font menu had no ending style, so it did not stay for its fade (and in nsh a popup that stays takes no press) | desktop/app/App.test.tsx: motion, a menu that closes (reduced motion off) ... |
+| 261220-p3c2-M20 | desktop/app/taskid.tsx | the check after a copy was taken away with the copy, with no fade out | desktop/app/taskid.test.tsx: a click copies the full id; the check mark and Copied stand a second ... |
+| 261220-p3c2-M21 | desktop/app/motion.ts | the list of commands that goes out took presses | desktop/test/logic/motion.test.ts: a menu's surface that is not an nsh popup ... |
+| 261220-p3c2-M22 | desktop/app/botmenu.tsx | the list of commands was taken away at once, without its going | desktop/chat-check/Chat.test.tsx: the slash at the start of the line lists /model, /effort and /new only ...; the arrows move the mark and Return confirms it ... |

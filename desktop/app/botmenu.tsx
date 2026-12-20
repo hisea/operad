@@ -2,7 +2,7 @@
 import { computed, effect, keymap, linkedSignal, Scroll, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem, Submenu } from "nsh/base";
 import type { ViewRef } from "nsh/types";
-import { FILL, popupMotion } from "./motion";
+import { FILL, popupMotion, popupPresence } from "./motion";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
 import { contextColumns, contextRing } from "../src/logic/context";
@@ -270,17 +270,22 @@ export function ModelMenu(props: {
 
 /** The commands "/" at the start of the line lists, the chosen one marked; arrows, Return and Esc are the field's. */
 export function CommandList(props: { readonly commands: () => readonly Command[]; readonly selected: () => number; readonly onChoose: (index: number) => void }) {
+  // The list comes in and goes out as a menu does (a view of its own, not an nsh popup): it keeps the commands it showed while it goes.
+  const presence = popupPresence(() => props.commands().length > 0);
+  let last: readonly Command[] = [];
   return (
     <>
       {() => {
-        const commands = props.commands();
-        if (commands.length === 0) return null;
+        const now = props.commands();
+        if (now.length > 0) last = now;
+        const commands = now.length > 0 ? now : last;
+        if (!presence.present() || commands.length === 0) return null;
         return (
           <View
             testID="commands"
             role="listbox"
             accessibilityLabel={WORDS.commands}
-            style={{ boxShadow: shadow("pop") }}
+            style={[{ boxShadow: shadow("pop") }, presence.style()]}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
             {commands.map((command, index) => (

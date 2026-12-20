@@ -3,6 +3,7 @@
 // started is read from `started` (app/motion.ts) through `ctl:moves`, as `builds` counts what is drawn. The numbers and the curves
 // are the logic's own tests (test/logic/motion.test.ts). The app's clock is manual: no test waits in real time.
 import { expect, open, test } from "nsh/test";
+import { framed, indicatorOf } from "./indicator";
 import { COPIED_MS } from "../src/logic/taskid";
 
 async function opened(reducedMotion: boolean) {
@@ -24,23 +25,23 @@ async function opened(reducedMotion: boolean) {
 for (const reducedMotion of [false, true]) {
   const mode = `reduced motion ${reducedMotion ? "on" : "off"}`;
 
-  test(`the chosen pill (${mode}): a press on a filter is one movement to its place, a second press goes on from there, and the mark stands on the chosen pill at once`, async () => {
+  test(`the chosen pill (${mode}): nsh's indicator follows each press, a second press goes on from there, nothing waits for it, and only one lift is drawn after a change of tab`, async () => {
     const { app, moves } = await opened(reducedMotion);
-    const mark = "id:tasks-filter >> id:pill-mark";
-    await app.waitUntil(() => app.layout(mark)?.x === app.layout("id:filter:active")?.x);
-    expect(await moves()).toEqual([]);
+    const track = "tasks-filter";
+    await app.waitUntil(() => indicatorOf(app, track)?.x === app.layout("id:filter:active")?.x);
+    const lifted = (id: string): boolean => app.viewStyle(`id:filter:${id}`)?.backgroundColor !== undefined || app.viewStyle(`id:filter:${id}`)?.boxShadow !== undefined;
+    for (const id of ["active", "done", "closed"]) expect(lifted(id)).toBe(false);
     await app.press("id:filter:done");
-    // Nothing waits for the movement: the filter is chosen, its rows are shown, and the mark is on the pressed pill.
+    // Nothing waits for the movement: the filter is chosen, its rows are shown, and the indicator is on the pressed pill; no tab draws a lift of its own.
     expect(app.accessibility("id:filter:done")?.selected).toBe(true);
-    expect(app.layout(mark)).toEqual(app.layout("id:filter:done"));
+    expect(indicatorOf(app, track)).toEqual(framed(app.layout("id:filter:done")));
+    for (const id of ["active", "done", "closed"]) expect(lifted(id)).toBe(false);
     await app.press("id:filter:closed");
     expect(app.accessibility("id:filter:closed")?.selected).toBe(true);
-    expect(app.layout(mark)).toEqual(app.layout("id:filter:closed"));
-    // One movement for each press (the second goes on from where the first is); with reduced motion the mark jumps.
-    expect(await moves()).toEqual(reducedMotion ? [] : ["pill", "pill"]);
-    // The chosen pill pressed again moves nothing.
-    await app.press("id:filter:closed");
-    expect(await moves()).toEqual(reducedMotion ? [] : ["pill", "pill"]);
+    expect(indicatorOf(app, track)).toEqual(framed(app.layout("id:filter:closed")));
+    for (const id of ["active", "done", "closed"]) expect(lifted(id)).toBe(false);
+    // The app starts no movement of its own for the pill: nsh runs it, with its spring (at once with reduced motion).
+    expect(await moves()).toEqual([]);
     // Idle: no timer and no frame runs of its own.
     const idle = app.workCounts();
     await app.clock?.runFor(5_000);
