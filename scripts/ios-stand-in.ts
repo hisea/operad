@@ -3,7 +3,7 @@
 // pair with the address and token it prints). It is never the real server: it
 // holds a few made-up tasks (a long chat that goes on live, a question, a
 // pending task with findings, a task with steps) and answers the calls the
-// task page makes. The token is a made-up word.
+// task page makes, and the lists of Tasks, Projects and Bots (450 done tasks). The token is a made-up word.
 const TOKEN = "stand-in-token";
 const PORT = Number(process.env["PORT"] ?? 8766);
 const MINUTE = 60_000;
@@ -32,6 +32,16 @@ const askTask = summary("261219-ask", { title: "Phone: pair again after a token 
 const pendTask = summary("261219-pend", { title: "Desktop on nsh: the native module", state: "pending", step: undefined, model: "anthropic/opus" });
 const stepsTask = summary("261219-steps", { title: "Review of Desktop on nsh: the new design", state: "done", step: undefined, model: "pi" });
 const queuedTask = summary("261219-next", { title: "Desktop on nsh: shell, pairing, pages, inbox", state: "queued", step: undefined, reason: "waiting for 261219-pend" });
+
+// The Tasks lists: a few of each active state, 450 done tasks and some closed ones, of the project p1 and the bot b1.
+const listed: Json[] = [
+  summary("261219-l1", { title: "Telegram: send a long report as one message", owner: { type: "bot", id: "b1" }, state: "pending", step: undefined, reason: "checks failed", model: "deepseek/deepseek-v4.1-flash" }),
+  summary("261219-l2", { title: "Review of Desktop on nsh: the native module", state: "working", step: "review", reviewOf: "261219-pend", model: "deepseek/deepseek-v4.1-flash" }),
+  summary("261219-l3", { title: "Desktop on nsh: the chat page", state: "queued", step: undefined, reason: "waiting for 261219-next", model: "anthropic/opus" }),
+  ...Array.from({ length: 450 }, (_, at) => summary(`261219-d${at}`, { title: `Done task ${at}: the change that finished at step ${at}`, state: "done", step: undefined, updatedAt: start - (at + 1) * 7 * MINUTE })),
+  ...Array.from({ length: 12 }, (_, at) => summary(`261219-c${at}`, { title: `Closed task ${at}`, state: "closed", step: undefined, updatedAt: start - (at + 1) * 90 * MINUTE })),
+];
+const allTasks = (): Json[] => [longTask, askTask, pendTask, stepsTask, queuedTask, ...listed];
 
 const question: Json = {
   id: "q1",
@@ -67,6 +77,14 @@ const longMessages: Json[] = Array.from({ length: 600 }, (_, index) =>
 );
 
 const chats = new Map<string, Json>([
+  [
+    "chat-p1",
+    { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [person("pm1", "桌面端改用 nsh，拆成几个任务，按顺序来。", 40), agent("pm2", "Four tasks, each waiting for the one it needs.", 38, { tookMs: 72_000, tokens: 31_000 })], questions: [], answered: [], lastEventId: "1" },
+  ],
+  [
+    "chat-b1",
+    { id: "chat-b1", kind: "bot", owner: "b1", agent: "claude", messages: [person("bm1", "明天上午有什么安排？", 60), agent("bm2", "上午十点有一个评审会，十一点半之前要把 nsh 的检查跑完。", 59, { tookMs: 6_000, tokens: 3_000 })], questions: [], answered: [], lastEventId: "1" },
+  ],
   [
     "chat-261219-long",
     { id: "chat-261219-long", kind: "task", owner: "261219-long", agent: "claude", task: longTask, messages: longMessages, questions: [], answered: [], lastEventId: "1" },
@@ -222,17 +240,35 @@ const server = Bun.serve({
     const method = request.method;
     if (method === "GET") {
       if (path === "/v1/inbox") return json(inbox);
-      if (path === "/v1/projects") return json({ projects: [{ id: "p1", name: "operad-next", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "person" }] });
-      if (path === "/v1/bots") return json({ bots: [] });
+      if (path === "/v1/projects") {
+        return json({
+          projects: [
+            { id: "p1", name: "operad-next", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "person" },
+            { id: "p2", name: "comonad", chat: "chat-p2", queues: ["default"], defaultQueue: "default", doneBy: "person" },
+          ],
+        });
+      }
+      if (path === "/v1/bots") return json({ bots: [{ id: "b1", name: "Assistant", agent: "claude", chat: "chat-b1" }] });
       if (path === "/v1/events") return stream(() => undefined, request);
       if (path === "/v1/tasks") {
         const states = url.searchParams.getAll("state");
-        return json({ tasks: states.includes("queued") ? [queuedTask] : [] });
+        const project = url.searchParams.get("project");
+        const bot = url.searchParams.get("bot");
+        const tasks = allTasks().filter((task) => {
+          const owner = task["owner"] as { type: string; id: string };
+          if (states.length > 0 && !states.includes(String(task["state"]))) return false;
+          if (project !== null && !(owner.type === "project" && owner.id === project)) return false;
+          return bot === null || (owner.type === "bot" && owner.id === bot);
+        });
+        return json({ tasks });
       }
       const taskMatch = /^\/v1\/tasks\/([^/]+)$/.exec(path);
       if (taskMatch !== null) {
-        const found = details.get(taskMatch[1] ?? "");
-        return found === undefined ? refuse("no such task", 404) : json(found);
+        const id = taskMatch[1] ?? "";
+        const found = details.get(id);
+        if (found !== undefined) return json(found);
+        const listedTask = allTasks().find((task) => task["id"] === id);
+        return listedTask === undefined ? refuse("no such task", 404) : json(detail(listedTask, listedTask["id"] === "261219-l1" ? { check: { passed: false, current: true, reason: "2 tests failed" } } : {}));
       }
       const eventsMatch = /^\/v1\/chats\/([^/]+)\/events$/.exec(path);
       if (eventsMatch !== null) {
@@ -240,8 +276,12 @@ const server = Bun.serve({
       }
       const chatMatch = /^\/v1\/chats\/([^/]+)$/.exec(path);
       if (chatMatch !== null) {
-        const found = chats.get(chatMatch[1] ?? "");
-        return found === undefined ? refuse("no such chat", 404) : json(found);
+        const id = chatMatch[1] ?? "";
+        const found = chats.get(id);
+        if (found !== undefined) return json(found);
+        const listedTask = allTasks().find((task) => `chat-${String(task["id"])}` === id);
+        if (listedTask === undefined) return refuse("no such chat", 404);
+        return json({ id, kind: "task", owner: listedTask["id"], agent: "claude", task: listedTask, messages: [person("lm1", "Do the work.", 90)], questions: [], answered: [], lastEventId: "1" });
       }
     }
     if (method === "POST") {

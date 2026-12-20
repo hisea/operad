@@ -122,7 +122,7 @@ test("reads the chat, follows from its last event id and applies the events in o
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:message:m1");
   await app.waitUntil(() => named("chatEvents").length === 1);
-  expect(named("chatEvents")[0]?.args).toEqual(["chat-task-aaaa", "5"]);
+  expect(named("chatEvents")[0]?.args).toEqual(["chat-task-aaaa", "5", null]);
 
   await push(1, { type: "output", from: 0, text: "Reading the" });
   await app.waitFor("text:Reading the");
@@ -183,7 +183,7 @@ test("after the stream ends it reconnects with the last id it saw and applies wh
   await app.waitFor("text:Reconnecting…");
   await app.wait(500);
   await app.waitUntil(() => named("chatEvents").length === 2);
-  expect(named("chatEvents")[1]?.args).toEqual(["chat-task-aaaa", "6"]);
+  expect(named("chatEvents")[1]?.args).toEqual(["chat-task-aaaa", "6", null]);
   // The reply so far is sent again from its start on each connect.
   await push(2, { type: "output", from: 0, text: "Second part" });
   await app.waitFor("text:Second part");

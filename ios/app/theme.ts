@@ -8,6 +8,7 @@ import { builtInThemes } from "../../desktop/src/logic/builtin-themes";
 import { applyFonts, fontTokens } from "../../desktop/src/logic/fonts";
 import { BUILT_IN_IDS, loadThemes, nshTokens, type BuiltInId, type ResolvedTheme } from "../../desktop/src/logic/theme";
 import { schemeOfTheme } from "../../desktop/src/logic/phonetheme";
+import { swatchesOf, type Swatch } from "../../desktop/src/logic/settingspage";
 import { showTheme } from "../../desktop/app/raised";
 import { showFonts } from "../../desktop/app/typeface";
 import { THEME_KEY } from "./ports";
@@ -56,6 +57,22 @@ export async function loadTheme(): Promise<void> {
   const saved = await Storage.getItem(THEME_KEY);
   if (!isBuiltIn(saved)) return;
   chooseTheme(saved);
+}
+
+/** The theme in use. */
+export function chosenTheme(): BuiltInId {
+  return choice();
+}
+
+/** A swatch for each of the four themes, in their own colors, with their names in the language in use. */
+export function themeSwatches(): readonly Swatch[] {
+  return swatchesOf(themes);
+}
+
+/** Chooses a theme and keeps the choice on the phone: it is drawn at once, and written after. */
+export async function keepTheme(id: BuiltInId): Promise<void> {
+  chooseTheme(id);
+  await Storage.setItem(THEME_KEY, id);
 }
 
 /** Makes the chosen theme nsh's, again whenever the choice changes. */

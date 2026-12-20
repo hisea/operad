@@ -27,7 +27,7 @@ import {
   type Bots,
   type NewBot,
 } from "../bots/index.ts";
-import { chatContext, isPicture, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
+import { chatContext, isPicture, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -495,6 +495,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
     ...optional("model", chat?.model ?? unopenedModel(options, target)),
     messages: (chat?.messages ?? []).map(messageJson),
+    waiting: (chat?.waiting ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
@@ -563,10 +564,9 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after) };
   }
   await ensureOwnChat(options, id, target);
-  // Files go with a message of their own, which waits for the next reply when one runs.
-  if (uploads.length === 0 && text.trim().length > 0 && (await options.chats.deliver(id, text))) {
-    return { chat: id, delivered: true };
-  }
+  // A message sent while a reply runs waits for it to end, with its files.
+  const waiting = await options.chats.enqueue(id, { text, uploads });
+  if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
   const message = await options.chats.post(id, { text, uploads });
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
@@ -594,6 +594,30 @@ async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise
   return { chat: id, stopped };
 }
 
+/** The refusal of a waiting message's change, withdrawal or sending, in words of the person. */
+function waitingRefusal(id: string, message: string, why: Exclude<WaitingRefusal, "refused">): HttpRefusal {
+  if (why === "unknown") return new HttpRefusal(404, `there is no message "${message}" to change in chat "${id}"`);
+  if (why === "sent") return new HttpRefusal(409, "the message was sent already");
+  if (why === "withdrawn") return new HttpRefusal(409, "the message was withdrawn already");
+  return new HttpRefusal(409, "the message is being sent now");
+}
+
+async function waitingAction(
+  input: HandlerInput,
+  options: ResourcesOptions,
+  act: (id: string, message: string) => Promise<WaitingOutcome>,
+): Promise<{ readonly id: string; readonly outcome: WaitingOutcome }> {
+  const id = await ownChat(input, options, "a task's chat has no waiting messages");
+  const message = param(input, "message");
+  const outcome = await act(id, message);
+  if (!outcome.ok && outcome.why !== "refused") throw waitingRefusal(id, message, outcome.why);
+  return { id, outcome };
+}
+
+function waitingMessageJson(outcome: WaitingOutcome): Json {
+  return outcome.ok ? messageJson(outcome.message) : {};
+}
+
 function uploadJson(upload: ChatUpload): Json {
   return { id: upload.id, name: upload.name, type: upload.type, size: upload.size, picture: upload.picture };
 }
@@ -615,6 +639,28 @@ async function uploadFile(input: HandlerInput, options: ResourcesOptions): Promi
     // One place gives the room back, whatever ended the upload.
     claim.release();
   }
+}
+
+async function changeWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const text = body(input).text;
+  if (typeof text !== "string") throw new HttpRefusal(400, 'the body needs "text"', "text");
+  const { outcome } = await waitingAction(input, options, (id, message) => options.chats.changeWaiting(id, message, text));
+  return waitingMessageJson(outcome);
+}
+
+async function withdrawWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { outcome } = await waitingAction(input, options, (id, message) => options.chats.withdrawWaiting(id, message));
+  return waitingMessageJson(outcome);
+}
+
+async function sendWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const message = param(input, "message");
+  const { id, outcome } = await waitingAction(input, options, (chat, found) => options.chats.sendWaitingNow(chat, found));
+  if (outcome.ok) return { chat: id, sent: true, message: messageJson(outcome.message) };
+  // The agent could not take it: it still waits, and the answer says so.
+  const kept = (await options.chats.waiting(id)).find((item) => item.id === message);
+  if (kept === undefined) throw waitingRefusal(id, message, "unknown");
+  return { chat: id, sent: false, message: messageJson(kept) };
 }
 
 async function removeUpload(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -1012,6 +1058,9 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readChat,
   sendMessage,
   stopChat,
+  changeWaiting,
+  withdrawWaiting,
+  sendWaiting,
   uploadFile,
   removeUpload,
   readMessageFile,
