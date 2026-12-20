@@ -22,7 +22,7 @@ import { computerOf } from "../src/logic/tailnetpage";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
-import { Answers, CoalescedRead, touchesInbox } from "../src/logic/changes";
+import { Answers, CoalescedRead, touchesInbox, touchesProjects } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { startMenuBar } from "./menubar";
@@ -160,6 +160,14 @@ async function readProjects(): Promise<void> {
   if (projectAnswers.accept(ticket)) projects.set(list.projects);
 }
 
+const projectsRead = new CoalescedRead(async () => {
+  try {
+    await readProjects();
+  } catch {
+    // A read that fails keeps what is shown.
+  }
+}, readClock);
+
 const botsRead = new CoalescedRead(async () => {
   try {
     await readBots();
@@ -186,6 +194,7 @@ changes.subscribe((change) => {
   }
   if (touchesInbox(change)) heldRead.request();
   if (change.reconnected || change.events.some((event) => event.type === "bot")) botsRead.request();
+  if (touchesProjects(change)) projectsRead.request();
 });
 changes.onLive = (live) => menuBar.setLive(live);
 

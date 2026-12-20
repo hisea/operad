@@ -198,6 +198,13 @@ and `BotNewNarrow` (640px).
 - `BotAddProject`: the question card a bot shows before a folder becomes a
   project.
 
+Differences from the boards (the code differs on purpose):
+
+- `BotAddProject` draws no row with the text of `.operad/project.json`. The
+  card in the app has that row, for a new file and for one that is
+  already in the folder, so the person sees exactly what is written before
+  they agree. This is a decision of the lead against the board.
+
 The owner decided on 2026-12-20: three access levels; the boards drew
 four at first and show three since canvas version 1797748837-2d9b
 (`plan` is "Ask first", `edits` "Edit its folder", `full` "Full access"), and
@@ -229,3 +236,24 @@ this sidebar and these icons.
 - The corners of inbox, bot, side, copy, file and stack are 2.5 on the 24 grid.
 - When the current page is in a closed group, its heading takes the `hov`
   fill, `ink` and weight 500. The 72px sidebar has no lines.
+
+## The steps of a task, 2026-12-20
+
+`ChainScroll`, `ChainRuns` (each with a Dark twin), `ChainRunsClosed` and
+`ChainNarrow` (640px), copied from canvas version 1797778230-b7ad; approved by
+the owner. They replace the pills of `ChainTask` and the small bars and state
+word in the toolbar of `TaskScroll`, for a task with a chain.
+
+- The pills stay in reach: when those of the header have scrolled away, the
+  same pills stand in a strip under the toolbar, over the chat. Nothing above
+  them, 12px below, then the hairline; both edges on the text column. The
+  state icon and word stand at the strip's right end; when there is no room
+  the word goes.
+- One pill for each step, not for each run. A step that ran more than once has
+  its count after the name ("Review 4"), in `weak`. A failed step has a 10px
+  cross in `err`.
+- The runs of the shown step are rows under the pills, newest first: closed at
+  first, with only the shown run; a chevron opens them. A press on a row shows
+  that run below, on the same page. One run: no chevron.
+- Pills that do not fit scroll sideways in one line; the edge that hides some
+  fades over 28px.

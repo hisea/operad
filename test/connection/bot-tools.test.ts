@@ -19,6 +19,7 @@ import { fixture, listen, ok, post, refused, type Fixture } from "./support.ts";
 afterAll(cleanupTempRoots);
 
 const BOT_TOOLS = [
+  "add_project",
   "change_schedule",
   "close_task",
   "list_inbox",
@@ -32,6 +33,7 @@ const BOT_TOOLS = [
   "propose_skill_change",
   "read_memory_result",
   "read_task",
+  "remove_project",
   "rename_task",
   "reply_to_task",
   "resume_scheduled",

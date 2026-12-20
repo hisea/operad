@@ -88,3 +88,17 @@ words (no new word):
   phone's field is one row of 52 with no second row for the name, the board does not draw them, and the plan's step
   for the phone lists files, Stop and waiting messages only.
 
+## The steps of a task, 2026-12-20
+
+`TaskChain`, `TaskChainCheck`, `TaskChainReview` and `TaskChainMany`, copied
+from canvas version 1797778296-1e90; approved by the owner.
+
+- A task with a chain has its steps as a row of text tabs fixed under the bar,
+  the same tabs as a project's Chat and Tasks: 44px high, 15px, 24px between
+  them, a hairline below. A tap changes what is below. The code step is the
+  chat, which keeps its place.
+- A step that ran more than once has its count after the name. The earlier runs
+  are rows at the end of the step's content.
+- Many tabs scroll sideways in one line, with the shown one in view and a fade
+  of 28px at an edge that hides some. A name is cut with an ellipsis at 132px;
+  the whole name heads the step's content.

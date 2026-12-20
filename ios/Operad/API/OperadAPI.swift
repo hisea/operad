@@ -1020,17 +1020,30 @@ public struct Choice: Codable, Sendable, Equatable {
     }
 }
 
+public struct QuestionDetail: Codable, Sendable, Equatable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
 public struct Question: Codable, Sendable, Equatable {
     public var id: String
     public var text: String
+    /// The facts a question of the server is about, one row each; text says the same in words.
+    public var details: [QuestionDetail]?
     public var choices: [Choice]?
     public var multiple: Bool?
     public var freeText: Bool?
     public var askedAt: Int
 
-    public init(id: String, text: String, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, askedAt: Int) {
+    public init(id: String, text: String, details: [QuestionDetail]? = nil, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, askedAt: Int) {
         self.id = id
         self.text = text
+        self.details = details
         self.choices = choices
         self.multiple = multiple
         self.freeText = freeText
@@ -1582,6 +1595,15 @@ public struct BotChange: Codable, Sendable, Equatable {
     }
 }
 
+/// The list of projects the server serves changed: read the projects again.
+public struct ProjectsChange: Codable, Sendable, Equatable {
+    public var type: String
+
+    public init(type: String = "projects") {
+        self.type = type
+    }
+}
+
 /// The tailnet login link appeared or went away: read the inbox.
 public struct LoginChange: Codable, Sendable, Equatable {
     public var type: String
@@ -1591,13 +1613,14 @@ public struct LoginChange: Codable, Sendable, Equatable {
     }
 }
 
-/// One event of the change stream, by type: task, question, bot and login. It names what
-/// changed and carries no content.
+/// One event of the change stream, by type: task, question, bot, login and projects. It names
+/// what changed and carries no content.
 public enum ChangeEvent: Codable, Sendable, Equatable {
     case task(TaskChange)
     case question(QuestionChange)
     case bot(BotChange)
     case login(LoginChange)
+    case projects(ProjectsChange)
 
     private enum Tag: String, CodingKey {
         case type = "type"
@@ -1611,6 +1634,7 @@ public enum ChangeEvent: Codable, Sendable, Equatable {
         case "question": self = .question(try QuestionChange(from: decoder))
         case "bot": self = .bot(try BotChange(from: decoder))
         case "login": self = .login(try LoginChange(from: decoder))
+        case "projects": self = .projects(try ProjectsChange(from: decoder))
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown type \(tag)")
         }
@@ -1622,6 +1646,7 @@ public enum ChangeEvent: Codable, Sendable, Equatable {
         case .question(let value): try value.encode(to: encoder)
         case .bot(let value): try value.encode(to: encoder)
         case .login(let value): try value.encode(to: encoder)
+        case .projects(let value): try value.encode(to: encoder)
         }
     }
 }

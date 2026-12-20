@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeEvent, OperadClient } from "../../src/api/operad-api";
-import { Answers, ChangeHub, CoalescedRead, keepSame, READ_GAP_MS, touchesInbox, touchesTasks, type Change, type ReadClock } from "../../src/logic/changes";
+import { Answers, ChangeHub, CoalescedRead, keepSame, READ_GAP_MS, touchesInbox, touchesProjects, touchesTasks, type Change, type ReadClock } from "../../src/logic/changes";
 import { INBOX_READ_MS, MenuBar, type MenuClock } from "../../src/logic/tray";
 import { fakeClient, fakeStream, task } from "../fake";
 
@@ -75,6 +75,16 @@ describe("what a change touches", () => {
     }
     expect(touchesInbox({ events: [], reconnected: true })).toBe(true);
     expect(touchesInbox(change())).toBe(false);
+  });
+
+  test("the projects are read again when the server says its list changed, and after a reconnect, not for another event", () => {
+    expect(touchesProjects(change({ type: "projects" }))).toBe(true);
+    expect(touchesProjects({ events: [], reconnected: true })).toBe(true);
+    for (const event of [taskChange("t1"), { type: "question", chat: "c" }, { type: "bot", bot: "b" }, { type: "login" }] satisfies ChangeEvent[]) {
+      expect(touchesProjects(change(event))).toBe(false);
+    }
+    // An older server sends no such event: nothing is read for what it does send.
+    expect(touchesProjects(change())).toBe(false);
   });
 });
 

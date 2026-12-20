@@ -108,6 +108,7 @@ export async function httpFixture(
     store,
     chats,
     projects,
+    home: root,
     log,
     alsoListenOn,
     ...(listen === undefined ? {} : { listen }),

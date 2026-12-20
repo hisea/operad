@@ -32,6 +32,7 @@ import type { Task, Tasks } from "../tasks/types.ts";
 import { NODE_ID, NODE_TYPE } from "./tailnet/status.ts";
 import { tailnetLoginItem } from "./tailnet/inbox.ts";
 import { BOT_OBJECT_TYPE } from "../bots/bots.ts";
+import { SERVED_PROJECTS_OBJECT_TYPE } from "../projects/home-projects.ts";
 import {
   allTasks,
   chatOwner,
@@ -343,7 +344,7 @@ export interface ChangeStreamInput {
 /**
  * The stream of changes in what the lists show (`changeEvents`). An event names
  * what changed and carries no content: a task by its id and owner, a chat whose
- * question opened or ended, a bot, the tailnet login. Only a change a person
+ * question opened or ended, a bot, the tailnet login, the list of served projects. Only a change a person
  * sees is sent: a task is sent when its summary changed, not on every stored
  * change. Without `Last-Event-ID` it starts at the present.
  */
@@ -395,6 +396,10 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         if (seenBots.has(object.id) && seenBots.get(object.id) === shown) return;
         seenBots.set(object.id, shown);
         stream.send({ type: "bot", bot: object.id }, fact.seq);
+        return;
+      }
+      if (object.type === SERVED_PROJECTS_OBJECT_TYPE) {
+        stream.send({ type: "projects" }, fact.seq);
         return;
       }
       if (object.type === NODE_TYPE && object.id === NODE_ID) {

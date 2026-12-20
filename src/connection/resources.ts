@@ -510,6 +510,9 @@ export function questionJson(question: PendingQuestion): Json {
   return {
     id: question.id,
     text: question.prompt,
+    ...(question.details === undefined
+      ? {}
+      : { details: question.details.map((detail) => ({ label: detail.label, value: detail.value })) }),
     ...(question.choices === undefined
       ? {}
       : {

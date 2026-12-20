@@ -50,6 +50,7 @@ import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
 import { resolveRemote } from "../projects/worktree.ts";
 import {
   homeProjectsPath,
+  servedProjectsFact,
   readHomeProjects,
   type HomeProject,
 } from "../projects/home-projects.ts";
@@ -989,6 +990,8 @@ class TaskRunner implements Runner {
       this.served.push(served);
       this.watchProject(served);
     }
+    // The apps read the projects again: a change made by hand is told as well as one made by a question.
+    this.store.append([servedProjectsFact()]);
     this.log(`settings changed: ${path}`);
     this.schedule();
   }

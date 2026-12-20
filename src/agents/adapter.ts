@@ -14,10 +14,18 @@ export interface AgentQuestionChoice {
   readonly description?: string | undefined;
 }
 
+/** One labelled line of a question the server asks, shown as a row under the question. */
+export interface QuestionDetail {
+  readonly label: string;
+  readonly value: string;
+}
+
 /** A question a session asks a person while it runs. */
 export interface AgentQuestion {
   readonly id: string;
   readonly prompt: string;
+  /** The facts the question is about, one row each; the prompt says the same in words for a client that shows no rows. */
+  readonly details?: readonly QuestionDetail[] | undefined;
   readonly choices?: readonly AgentQuestionChoice[] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;

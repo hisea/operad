@@ -72,6 +72,11 @@ export function touchesTasks(change: Change, owner?: { readonly project?: string
   });
 }
 
+/** True when the change may change the list of projects: the server says so, or the stream began again. An older server never says so. */
+export function touchesProjects(change: Change): boolean {
+  return change.reconnected || change.events.some((event) => event.type === "projects");
+}
+
 /** True when the change may change the inbox: a task, a question, a login or a bot. */
 export function touchesInbox(change: Change): boolean {
   return change.reconnected || change.events.length > 0;

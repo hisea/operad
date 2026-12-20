@@ -32,6 +32,7 @@ import { shadow } from "./raised";
 import { isHeld } from "./taskbook";
 import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
+import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
@@ -924,8 +925,18 @@ export function QuestionCard(props: {
       class="gap-[calc(var(--u)*8)] rounded-(--radius-20) bg-lift px-[calc(var(--u)*10)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*10)]"
     >
       <View class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*2)]">
-        <QuestionText text={question.text} />
+        <QuestionText text={questionHeading(question)} />
       </View>
+      {questionRows(question).length === 0 ? null : (
+        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*14)] py-[calc(var(--u)*2)]">
+          {questionRows(question).map((row, at) => (
+            <View testID={`question-row:${question.id}:${at}`} class={`min-h-[calc(var(--u)*38)] flex-row items-center gap-[calc(var(--u)*16)] py-[calc(var(--u)*6)] ${at === 0 ? "" : CARD_HAIRLINE}`}>
+              <Text class="w-[calc(var(--u)*112)] shrink-0 text-sm text-weak">{row.label}</Text>
+              <Text style={codeStyle()} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-5 text-ink">{row.value}</Text>
+            </View>
+          ))}
+        </View>
+      )}
       {yesNo ? (
         <View class="flex-row gap-[calc(var(--u)*6)] px-[calc(var(--u)*10)]">
           <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
@@ -952,7 +963,7 @@ export function QuestionCard(props: {
               >
                 <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
-                  <Text class="text-sm leading-5 font-medium text-ink">{choice.label}</Text>
+                  <Text class="text-sm leading-5 font-medium text-ink">{serverWord(choice.label)}</Text>
                   {choice.description === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid">{choice.description}</Text>}
                 </View>
                 {on() ? <Icon name="check" color={token("now")} /> : null}
@@ -1009,7 +1020,7 @@ function itemTitle(item: InboxItem): string {
 function itemLine(item: InboxItem, now: number): string | undefined {
   if (item.kind === "login") return undefined;
   if (item.kind === "task") return item.task.state === "queued" && item.task.progress === undefined ? undefined : taskNote(item.task, now);
-  return item.question.text;
+  return questionHeading(item.question);
 }
 
 /** The middle line of an Inbox row: its text, or for a queued task what it waits for. */
