@@ -27,6 +27,15 @@ export const QUESTION_FACT = "chat.question";
 /** The fact kind of a question that was answered or closed. */
 export const QUESTION_END_FACT = "chat.question-end";
 
+/** The fact kind of a message that waits for the running reply to end; it carries a message's payload. */
+export const WAITING_FACT = "chat.waiting";
+
+/** The fact kind of a new text for a waiting message. */
+export const WAITING_EDIT_FACT = "chat.waiting-edit";
+
+/** The fact kind that ends a waiting message: withdrawn, or sent as a message. */
+export const WAITING_END_FACT = "chat.waiting-end";
+
 /** Who wrote a message; a note is a line the server adds, which no agent answers. */
 export type ChatMessageRole = "person" | "agent" | "note";
 
@@ -171,6 +180,8 @@ export interface Chat {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  /** Messages sent while a reply ran, which wait to be sent, in their order. */
+  readonly waiting: readonly ChatMessage[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -230,6 +241,15 @@ export type ChatEvent =
       readonly item: ChatMessageItem;
     }
   | { readonly type: "question"; readonly seq: number; readonly question: PendingQuestion }
+  | { readonly type: "waiting"; readonly seq: number; readonly message: ChatMessage }
+  | { readonly type: "waiting-edit"; readonly seq: number; readonly messageId: string; readonly text: string }
+  | {
+      readonly type: "waiting-end";
+      readonly seq: number;
+      readonly messageId: string;
+      /** `sent`: the message is stored as a message of the chat, with the same id. */
+      readonly reason: WaitingEnd;
+    }
   | {
       readonly type: "question-end";
       readonly seq: number;
@@ -239,6 +259,27 @@ export type ChatEvent =
       /** The opener session that relayed a person's answer, when one did. */
       readonly relayedBy?: string | undefined;
     };
+
+/** How a waiting message ended. */
+export type WaitingEnd = "withdrawn" | "sent";
+
+/** Why a waiting message could not be changed, withdrawn or sent. */
+export type WaitingRefusal =
+  /** The chat has no such message. */
+  | "unknown"
+  /** It was sent already. */
+  | "sent"
+  /** It was withdrawn already. */
+  | "withdrawn"
+  /** It is being sent at this moment. */
+  | "sending"
+  /** The agent could not take it now; it still waits. */
+  | "refused";
+
+/** The result of changing, withdrawing or sending a waiting message. */
+export type WaitingOutcome =
+  | { readonly ok: true; readonly message: ChatMessage }
+  | { readonly ok: false; readonly why: WaitingRefusal };
 
 /** A piece of the running reply's text: `text` goes at character `from` of the reply so far. */
 export interface ChatOutput {
@@ -360,6 +401,25 @@ export interface Chats {
   post(id: string, input: SendMessageInput, options?: PostOptions): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
+  /** The messages waiting to be sent, in their order. */
+  waiting(id: string): Promise<readonly ChatMessage[]>;
+  /**
+   * Stores a person's message to wait while a reply runs. Undefined, storing
+   * nothing, when no reply runs: the message is then sent as usual. The waiting
+   * messages are sent in their order, as one turn, when the reply ends; a stop
+   * leaves them waiting.
+   */
+  enqueue(id: string, input: SendMessageInput): Promise<ChatMessage | undefined>;
+  /** Gives a waiting message a new text. */
+  changeWaiting(id: string, messageId: string, text: string): Promise<WaitingOutcome>;
+  /** Withdraws a waiting message and deletes its files. */
+  withdrawWaiting(id: string, messageId: string): Promise<WaitingOutcome>;
+  /**
+   * Hands a waiting message to the running reply. When the agent cannot take it
+   * it stays waiting and the outcome says `refused`. With no reply running the
+   * message is sent as a turn of its own.
+   */
+  sendWaitingNow(id: string, messageId: string): Promise<WaitingOutcome>;
   /** Stops the running reply, if any, and resolves when its round has ended. What it wrote so far stays. */
   stop(id: string): Promise<void>;
   /** Whether a reply is running in the chat, or about to start for a message waiting for one. */

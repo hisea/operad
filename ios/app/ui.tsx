@@ -161,3 +161,27 @@ export function ActionButton(props: {
     </BaseButton>
   );
 }
+
+/** Text tabs under a page's top bar (Chat and Tasks of a project): 44 tall and at least 44 wide, the chosen one 600 `ink` with a 2px line under it. */
+export function TextTabs<T extends string>(props: {
+  readonly tabs: readonly { readonly id: T; readonly label: string }[];
+  readonly chosen: () => T;
+  readonly onChoose: (id: T) => void;
+}) {
+  return (
+    <View role="tablist" class="mx-0 mt-[2px] shrink-0 flex-row gap-6 border-b border-edge px-5">
+      {props.tabs.map((tab) => (
+        <BaseButton
+          testID={`tab:${tab.id}`}
+          role="tab"
+          accessibilityState={{ selected: props.chosen() === tab.id }}
+          onPress={() => props.onChoose(tab.id)}
+          class="h-11 min-w-11 justify-center focus-visible:ring-2 focus-visible:ring-now"
+        >
+          <Text class={`text-base ${props.chosen() === tab.id ? "font-semibold text-ink" : "text-mid"}`}>{tab.label}</Text>
+          {() => (props.chosen() === tab.id ? <View testID={`line:${tab.id}`} class="absolute inset-x-0 bottom-0 h-[2px] bg-ink" /> : null)}
+        </BaseButton>
+      ))}
+    </View>
+  );
+}

@@ -120,7 +120,8 @@ final class ChatModel {
             questions.removeAll { $0.id == event.question }
         case let .task(event):
             task = event.task
-        case .item:
+        case .item, .waiting, .waitingEdit, .waitingEnd:
+            // Only a client that asks for them gets the waiting events; this page shows none yet.
             break
         case let .output(event):
             // `from` counts UTF-16 units, as the server's strings do.
