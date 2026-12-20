@@ -32,7 +32,8 @@ export function showWindow(): void {
 export function startMenuBar(options: {
   readonly client: () => OperadClient | undefined;
   readonly open: (target: OpenTarget) => void;
-  readonly onInbox?: (inbox: Inbox) => void;
+  // Reads the inbox for the menu bar; the app's one owner of the held inbox answers.
+  readonly readInbox: () => Promise<Inbox | undefined>;
 }): MenuBar {
   let title = "";
   let menu: NativeMenuItem[] = [];
@@ -58,8 +59,7 @@ export function startMenuBar(options: {
       },
       setPanel: (model) => panel.set(model),
     },
-    readInbox: () => options.client()?.readInbox(),
-    ...(options.onInbox === undefined ? {} : { onInbox: options.onInbox }),
+    readInbox: options.readInbox,
     readUsage: () => options.client()?.readAgentUsage(),
     open: (target) => {
       options.open(target);

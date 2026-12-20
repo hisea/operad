@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ListWidthLoad,
   clampListWidth,
   draggedWidth,
   keyedWidth,
@@ -68,5 +69,15 @@ describe("the saved width", () => {
     const next: unknown = JSON.parse(withListWidth(text, 340));
     expect(next).toEqual({ address: "http://x", sidebarClosed: true, theme: { light: "paper" }, listWidth: 340 });
     expect(JSON.parse(withListWidth(undefined, 340))).toEqual({ listWidth: 340 });
+  });
+});
+
+describe("the saved width read late", () => {
+  test("is applied when the person chose nothing, and never after a chosen width", () => {
+    const early = new ListWidthLoad();
+    expect(early.loaded(340)).toBe(340);
+    const late = new ListWidthLoad();
+    late.choose();
+    expect(late.loaded(340)).toBeUndefined();
   });
 });
