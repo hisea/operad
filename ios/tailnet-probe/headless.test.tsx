@@ -359,7 +359,11 @@ test("inbox shows error, reloads to empty, renders task/question/login items, an
           kind: "question",
           chat: "chat-q1",
           task: { id: "t-q1", title: "Confirm deploy" },
-          question: { id: "q1", text: "Deploy to production?" },
+          question: {
+            id: "q1",
+            text: "Deploy to production?\n\nFolder: /work/app",
+            details: [{ label: "Folder", value: "/work/app" }],
+          },
         },
         {
           kind: "question",
@@ -379,6 +383,7 @@ test("inbox shows error, reloads to empty, renders task/question/login items, an
   expect(texts).toContain("Working");
   expect(texts).toContain("Confirm deploy");
   expect(texts).toContain("Deploy to production?");
+  expect(texts).not.toContain("Folder: /work/app");
   expect(texts).toContain("Chat");
   expect(texts).toContain("Pick a branch");
   expect(texts).toContain("Log in");
