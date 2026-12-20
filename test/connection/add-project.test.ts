@@ -194,6 +194,20 @@ describe("proposing a project", () => {
     expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toContain("bun test --key ***");
   });
 
+  test("a secret in the person's answer is masked in the fact that ends the question", async () => {
+    const mask = new SecretMask();
+    const secret = "s3cret-value-9f2c";
+    mask.begin("a session of some bot", [secret]);
+    const f = await world(mask);
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE], text: `with ${secret}` })).toBe(true);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("applied");
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(secret);
+    expect(JSON.stringify(await f.chats.get("bot-ada"))).not.toContain(secret);
+  });
+
   test("Don't add writes nothing, and the bot is told", async () => {
     const f = await world();
     const folder = repository(f, "tkrs");

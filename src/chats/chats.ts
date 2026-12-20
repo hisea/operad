@@ -1583,12 +1583,13 @@ class ChatService implements Chats {
     if (claim === undefined) return false;
     try {
       if (!(await this.pending(chatId)).some((item) => item.id === questionId)) return false;
-      const end: NewFact = {
+      // The fact is masked here, once, before any handler is given it: no handler stores the person's answer as it was typed.
+      const end: NewFact = this.maskedFact({
         kind: QUESTION_END_FACT,
         payload: questionEndFactPayload(questionId, "answered", answer),
         cause: "chats:answer",
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
-      };
+      });
       if (!(await handler.answer(chatId, questionId, answer, end))) this.appendFacts([end]);
       await handler.settle(chatId, questionId);
       return true;

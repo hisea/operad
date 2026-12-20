@@ -28,7 +28,7 @@ import {
   type McpServerGiven,
   type ToolPin,
 } from "../bots/index.ts";
-import { maskedFactPayload, type ChatMcp, type Chats, type SecretMask, type ServerQuestions } from "../chats/index.ts";
+import type { ChatMcp, Chats, SecretMask, ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
@@ -166,7 +166,7 @@ function saveQuestion(store: Store, what: Question | QuestionChange, cause: stri
       return next === undefined ? undefined : questionData(next, mask);
     },
     `bot.mcp.${cause}:${what.bot}`,
-    what.also.map((fact) => maskedFactPayload(fact, (text) => mask.text(text))),
+    what.also,
   );
 }
 
