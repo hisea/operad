@@ -1088,6 +1088,7 @@ describe("claude background runs", () => {
           cwd: h.work,
           prompt: "hello",
           access: item.access,
+          operad: { command: "/bin/operad", args: ["mcp"], tools: ["list"] },
         });
         await runSessionWith(session, []);
         expect(hookDecision(h.lines()).decision === "deny").toBe(item.denied);

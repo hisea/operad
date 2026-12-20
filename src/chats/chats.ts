@@ -75,6 +75,7 @@ import {
   type ChatMessageItem,
   type ChatOutput,
   type ChatMessageSender,
+  type ChatSessionTools,
   type ChatStreamOptions,
   type Chats,
   type ChatsOptions,
@@ -224,6 +225,7 @@ class ChatService implements Chats {
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
+  private readonly toolsFor: ChatsOptions["toolsFor"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
@@ -251,6 +253,7 @@ class ChatService implements Chats {
     this.placeFor = options.placeFor;
     this.memoryFor = options.memoryFor;
     this.settingsFor = options.settingsFor;
+    this.toolsFor = options.toolsFor;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
@@ -1208,6 +1211,7 @@ class ChatService implements Chats {
     let endUsage: AgentUsage | undefined;
     let lastUsage: AgentUsage | undefined;
     let builder: MessageItemBuilder | undefined;
+    let tools: ChatSessionTools | undefined;
     try {
       const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
       if (stored === undefined) throw new ChatNotFoundError(chatId);
@@ -1236,6 +1240,7 @@ class ChatService implements Chats {
       const inputPrompt = promptFor(pending);
       const memory =
         sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
+      tools = this.toolsFor?.(chatId, adapter.name);
       const request = {
         cwd: meta.folder,
         prompt:
@@ -1244,6 +1249,7 @@ class ChatService implements Chats {
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
         ...(skills.length === 0 ? {} : { skills }),
+        ...(tools === undefined ? {} : { operad: tools.operad }),
       };
       const held = this.placeFor?.(chatId);
       const options = {
@@ -1420,6 +1426,11 @@ class ChatService implements Chats {
       this.rejectMessageWaiters(chatId, [...active.taken], error);
       throw error;
     } finally {
+      try {
+        tools?.end();
+      } catch {
+        // A credential that cannot be taken away now is taken away when the server starts again.
+      }
       active.ended = true;
       active.resolveSession(undefined);
       this.outputs.delete(chatId);

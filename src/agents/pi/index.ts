@@ -8,11 +8,14 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type {
   AgentAdapter,
+  AgentMcpServer,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
 } from "../adapter.ts";
 import type { AccessProfile } from "../access/index.ts";
+import { messageOf } from "../../platform/support.ts";
+import { mcpServersOf } from "../runtime/mcp.ts";
 import { createLocalSession, createRefusedSession } from "../worker/local.ts";
 import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
@@ -141,10 +144,13 @@ export class PiAdapter implements AgentAdapter {
   }
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
-    // pi has no MCP client: running without the named servers would leave the
-    // agent without tools its caller counts on.
-    if (Object.keys(request.mcpServers ?? {}).length > 0) {
-      return createRefusedSession("the pi agent cannot use MCP servers", resumeSession ?? null);
+    // The servers the caller names are the only ones pi connects; its own
+    // `mcp.json` is never read (see the worker).
+    let mcpServers: readonly AgentMcpServer[];
+    try {
+      mcpServers = mcpServersOf(request);
+    } catch (error) {
+      return createRefusedSession(messageOf(error), resumeSession ?? null);
     }
     const options = this.options;
     const home = options.home;
@@ -163,6 +169,7 @@ export class PiAdapter implements AgentAdapter {
       agentDir,
       sessionDir,
       access: request.access,
+      ...(mcpServers.length === 0 ? {} : { mcpServers }),
       ...(options.piCommand === undefined ? {} : { piCommand: options.piCommand }),
       piHome: home,
       ...(resumeSession === undefined ? {} : { resumeSession }),

@@ -28,7 +28,7 @@ import { isFullQueueReason } from "../tasks/rules.ts";
 import { TASK_STATES, type Task } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
-import type { SessionGrant } from "./tokens.ts";
+import { grantSees, type SessionGrant } from "./tokens.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
 export interface ServedProject {
@@ -108,7 +108,7 @@ export function clipEvent(
 }
 
 export function visible(context: ToolContext): readonly ServedProject[] {
-  return context.served.filter((project) => context.grant.projects.includes(project.id));
+  return context.served.filter((project) => grantSees(context.grant, project.id));
 }
 
 export function projectNamed(context: ToolContext, id: string): ServedProject {

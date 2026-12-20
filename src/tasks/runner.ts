@@ -39,7 +39,7 @@ import {
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
-import type { ChatMessage, Chats } from "../chats/types.ts";
+import type { ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
@@ -168,6 +168,11 @@ export interface RunnerOptions {
   readonly timeStep?: (<T>(name: string, run: () => T) => T) | undefined;
   /** Replaces ssh, so a test can use a fake worker node. */
   readonly nodes?: WorkerNodeHost | undefined;
+  /**
+   * The server's own tools for one session of a bot's chat, by bot id: they end
+   * with the session. Unset, or undefined for a bot, leaves its session without.
+   */
+  readonly botTools?: ((bot: string) => ChatSessionTools | undefined) | undefined;
 }
 
 export interface RunnerDoneOptions {
@@ -380,6 +385,8 @@ class TaskRunner implements Runner {
   readonly served: Served[] = [];
   private readonly store: Store;
   private readonly skillsNoted = new Set<string>();
+  private readonly toolsNoted = new Set<string>();
+  private readonly botTools: RunnerOptions["botTools"];
   private readonly home: string;
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
@@ -438,6 +445,7 @@ class TaskRunner implements Runner {
     this.timers = isClock(options.clock) ? options.clock : systemClock;
     this.adaptersFor = options.adaptersFor;
     this.botsSource = options.bots;
+    this.botTools = options.botTools;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
     const time = <T>(name: string, run: () => T): T =>
@@ -533,6 +541,7 @@ class TaskRunner implements Runner {
         this.noteSkillsUnused(bot);
         return botSessionSettings(bot);
       },
+      toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.clock === undefined || typeof options.clock === "function" ? {} : { timers: options.clock }),
@@ -648,6 +657,22 @@ class TaskRunner implements Runner {
     if (this.skillsNoted.has(key)) return;
     this.skillsNoted.add(key);
     this.log(`bot ${bot.id}: ${bot.agent} cannot take skills, so the skills of this bot are not used`);
+  }
+
+  /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
+  private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
+    if (this.botTools === undefined || !chatId.startsWith("bot-")) return undefined;
+    const bot = this.botOf(chatId.slice("bot-".length));
+    if (bot === undefined) return undefined;
+    if (!agentCapabilities(agent).mcp) {
+      const key = `${bot.id}:${agent}`;
+      if (!this.toolsNoted.has(key)) {
+        this.toolsNoted.add(key);
+        this.log(`bot ${bot.id}: ${agent} cannot take tools, so this bot works without the tools for tasks`);
+      }
+      return undefined;
+    }
+    return this.botTools(bot.id);
   }
 
   /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */

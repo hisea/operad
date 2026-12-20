@@ -58,6 +58,7 @@ const SHOWN_LINES = 40;
 
 /** True for a session of a bot's chat or a project's own chat: the only ones that get these tools. */
 export function offersSettingsTools(grant: SessionGrant): boolean {
+  if (grant.bot !== undefined) return false;
   const session = grant.session;
   if (session.startsWith(PROJECT_CHAT_PREFIX)) {
     return grant.projects.includes(session.slice(PROJECT_CHAT_PREFIX.length));

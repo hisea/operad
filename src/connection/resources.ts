@@ -1196,6 +1196,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return clientTokenJson(grant);
   },
   listSessionTokens: (_input, options) => ({
+    // A bot's token is listed like a task's and a project chat's: its name is its session, `bot:<id>`.
     sessions: listSessionTokens(options.store).map(sessionTokenJson),
   }),
   revokeSessionToken: (input, options) => {

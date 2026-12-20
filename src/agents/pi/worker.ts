@@ -8,17 +8,20 @@
 import { messageOf } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
 import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   findGrant,
   firstErrorLine,
   REFUSED_IN_LOG,
   liveAccess,
+  judgeMcpTool,
   match,
   messageSummary,
   readProfile,
   summarizeCall,
   type AccessProfile,
+  type ToolCall,
   type Verdict,
 } from "../access/index.ts";
 import type {
@@ -281,6 +284,7 @@ async function signedInModel(
  * is a cancel. `pending` and `deferred` are not ends. Only `stop` is a done
  * turn; `length` is handled by compacting once and going on, else it fails.
  */
+/** The prefix pi gives the tools of the server named `operad`: the server's own, which no other server may take. */
 const CONTEXT_FULL = "the context is full";
 const CONTINUE_AFTER_COMPACTION =
   "Your last answer was cut off because there was no room left. The session is smaller now. Go on from where you stopped.";
@@ -427,11 +431,28 @@ export async function runWorker(
     (candidate.askPaths ?? []).length > 0 ||
     candidate.readOnly === true ||
     (candidate.level !== undefined && candidate.level !== "full");
-  const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
-    if (operadToolNames.has(name)) return { allow: true };
+  const ownMcpTools = (): readonly string[] =>
+    (input.mcpServers ?? []).find((server) => server.name === "operad")?.tools ?? [];
+  // The verdict on one call and the call it was given on: a grant is looked up for that call, not for the raw name.
+  interface Judged {
+    readonly verdict: Verdict;
+    readonly call: ToolCall;
+  }
+  const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Judged => {
+    const raw: ToolCall = { tool: name, input: toolInput, cwd: input.cwd };
+    if (operadToolNames.has(name)) return { verdict: { allow: true }, call: raw };
+    // An MCP tool is read and judged by the function claude uses too.
+    const mcp = judgeMcpTool(profile, name, ownMcpTools(), input.cwd);
+    if (mcp.kind === "allow") return { verdict: { allow: true }, call: raw };
+    if (mcp.kind === "refuse") return { verdict: { allow: false, reason: mcp.reason }, call: raw };
+    if (mcp.kind === "judged") return { verdict: mcp.verdict, call: mcp.call };
+    return { verdict: judgeOwn(profile, name, toolInput), call: raw };
+  };
+  const judgeOwn = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
     const row = TOOL_FIELDS[name];
     if (row === undefined) {
-      return ownSettings && hasProfileRules(profile)
+      // A tool of an extension cannot be placed with the person's settings on.
+      return hasProfileRules(profile) && ownSettings
         ? {
             allow: false,
             reason: `tool "${name}" is not one the access profile can check; it is refused while the profile has rules`,
@@ -456,7 +477,32 @@ export async function runWorker(
   // session holds (a resumed session).
   let lastModelCallAt: number | undefined;
   const clock = hooks.pruneNow ?? Date.now;
+  // The servers this run gives pi, and the one extension that connects them. Its
+  // configuration is empty, so pi's own `mcp.json` is never read: the servers
+  // below are all there are. A pi without MCP runs on without them.
+  const givenServers = input.mcpServers ?? [];
+  const mcpFactory =
+    givenServers.length === 0 || typeof pi.createMcpExtension !== "function"
+      ? undefined
+      : pi.createMcpExtension({
+          loadConfig: () => ({ servers: [], errors: [] }),
+          logPath: join(input.agentDir, "mcp.log"),
+        });
+  if (givenServers.length > 0 && mcpFactory === undefined) {
+    note("this pi has no MCP support, so the tools of the servers given are not offered");
+  }
   const operadExtension: ExtensionFactory = (pi) => {
+    if (mcpFactory !== undefined) {
+      for (const server of givenServers) {
+        pi.registerMcpServer(server.name, {
+          command: server.command,
+          args: [...server.args],
+          ...(server.env === undefined ? {} : { env: { ...server.env } }),
+          // Declared to the model like its own tools, so a bot sees them without a search.
+          exposure: "direct",
+        });
+      }
+    }
     pi.on("context", (event, ctx) => {
       const promptCache = ctx.model?.promptCache;
       const declared = process.env["PI_CACHE_RETENTION"] === "long" ? promptCache?.long : promptCache?.short;
@@ -480,12 +526,11 @@ export async function runWorker(
         if (bounded !== undefined) Reflect.set(event.input, "timeout", bounded);
       }
       const profile = currentProfile();
-      const verdict = judge(profile, event.toolName, event.input);
+      const { verdict, call } = judge(profile, event.toolName, event.input);
       if (verdict.allow) return undefined;
       // A one-time permission covers one exact call that would be refused. The
       // host writes the fact before it answers, so a crash after it cannot
       // give the permission twice.
-      const call = { tool: event.toolName, input: event.input, cwd: input.cwd };
       const grant = findGrant(profile, call);
       if (grant !== undefined && io.useGrant !== undefined) {
         let used = false;
@@ -556,7 +601,10 @@ export async function runWorker(
           skillPaths: given.skills.map((skill) => skill.path),
           includeDefaults: false,
         });
-  const extensionFactories = [{ name: "operad", factory: operadExtension, hidden: true }];
+  const extensionFactories = [
+    { name: "operad", factory: operadExtension, hidden: true },
+    ...(mcpFactory === undefined ? [] : [{ name: "operad-mcp", factory: mcpFactory, hidden: true }]),
+  ];
   type LoaderOptions = ConstructorParameters<typeof PiResourceLoader>[0];
   const loaderOptions: LoaderOptions =
     ownerAgentDir === undefined
@@ -696,6 +744,8 @@ export async function runWorker(
     ...(input.thinkingLevel !== undefined ? { thinkingLevel: input.thinkingLevel } : {}),
   });
 
+  // The MCP extension connects its servers when the session starts.
+  if (mcpFactory !== undefined) await session.bindExtensions({ mode: "json" });
   sessionFile = session.sessionFile ?? null;
   // A run told no model says which one it runs with: the one chosen here, or the
   // one pi took from the session or from its own settings.
