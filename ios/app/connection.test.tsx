@@ -16,7 +16,7 @@ test("a pairing waits for the forget that a 401 started", async () => {
     release = resolve;
   });
   const connection = new Connection({
-    readChoice: () => Promise.resolve(storage === undefined ? { kind: "none" } : { kind: "remote", address: storage }),
+    readChoice: () => Promise.resolve(storage === undefined ? { kind: "local" } : { kind: "remote", address: storage }),
     writeChoice: (choice) => {
       storage = choice.kind === "remote" ? choice.address : undefined;
       return Promise.resolve();
