@@ -4,7 +4,7 @@
 // the page made (`ctl:count`); each request is written in `calls`.
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { ChangeEvent, OperadClient, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { ChangeEvent, Inbox, OperadClient, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
 import { changes } from "./changes";
 import { builds, TasksPage, type Route } from "./pages";
 
@@ -26,12 +26,15 @@ const tasks: { -readonly [K in keyof TaskSummary]: TaskSummary[K] }[] = [
   ...Array.from({ length: 443 }, (_, i) => make(`d${String(i).padStart(3, "0")}`, "done", 5_000 - i)),
   ...Array.from({ length: 89 }, (_, i) => make(`c${String(i).padStart(3, "0")}`, "closed", 2_000 - i)),
 ];
+tasks.push({ ...make("r001", "working", 9_500), step: "work", reviewOf: "p000" });
+const reviewTask = (): (typeof tasks)[number] | undefined => tasks.find((task) => task.id === "r001");
 
 /** The states each read asked for, in order. */
 const log: string[] = [];
 const counted = signal("rows 0 list 0");
 const calls = signal("calls");
 const went = signal<readonly string[]>([]);
+const inbox = signal<Inbox>({ items: [] });
 /** Whether the page is open: `ctl:leave` goes away from it, as a task opened does, and `ctl:return` comes back. */
 const present = signal(true);
 let holding = false;
@@ -63,12 +66,13 @@ const control = (testID: string, label: string, onPress: () => void) => (
 );
 
 const changed: ChangeEvent = { type: "task", task: "d001", owner: { type: "project", id: "p1" } };
+const reviewChanged: ChangeEvent = { type: "task", task: "r001", owner: { type: "project", id: "p1" } };
 
 mount(() => (
   <Window id="main" title="tasks">
     {() => (
       <View class="flex-1 flex-col bg-ground">
-        <View class="shrink-0 flex-row gap-2">
+        <View class="shrink-0 flex-row flex-wrap gap-2">
           {control("ctl:hold", "hold", () => void (holding = true))}
           {control("ctl:release", "release", () => {
             holding = false;
@@ -79,6 +83,75 @@ mount(() => (
             if (target !== undefined) target.title = "d001 renamed";
           })}
           {control("ctl:emit", "emit", () => changes.emit({ reconnected: false, events: [changed] }))}
+          {control("ctl:emit-review", "emit review", () => changes.emit({ reconnected: false, events: [reviewChanged] }))}
+          {control("ctl:review-pending", "review pending", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "pending";
+            target.reason = "waiting for acceptance";
+            delete target.step;
+          })}
+          {control("ctl:review-working", "review working", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "working";
+            target.step = "work";
+            delete target.reason;
+          })}
+          {control("ctl:review-ask", "review asks", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "working";
+            target.step = "work";
+            delete target.reason;
+            inbox.set({
+              items: [
+                {
+                  kind: "question",
+                  chat: target.chat,
+                  question: { id: "q-r001", text: "Which change?", askedAt: 1 },
+                  task: { ...target },
+                },
+              ],
+            });
+          })}
+          {control("ctl:review-unask", "review unasks", () => inbox.set({ items: [] }))}
+          {control("ctl:review-unknown", "review unknown", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "working";
+            target.step = "work";
+            target.reviewOf = "missing-parent";
+            delete target.reason;
+            inbox.set({ items: [] });
+          })}
+          {control("ctl:review-old", "review old server", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "working";
+            target.step = "work";
+            delete target.reviewOf;
+            delete target.reason;
+            inbox.set({ items: [] });
+          })}
+          {control("ctl:review-done", "rdone", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "done";
+            target.reviewOf = "d001";
+            delete target.step;
+            delete target.reason;
+            inbox.set({ items: [] });
+          })}
+          {control("ctl:review-closed", "rclosed", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "closed";
+            target.reviewOf = "c001";
+            delete target.step;
+            delete target.reason;
+            inbox.set({ items: [] });
+          })}
           {control("ctl:count", "count", () => {
             counted.set(`rows ${builds.rows} list ${builds.list} waits ${builds.waits}`);
             calls.set(`calls ${log.join(" ")}`);
@@ -97,7 +170,7 @@ mount(() => (
         <Text testID="calls">{() => calls()}</Text>
         <Text testID="went">{() => `went ${went().join(" ")}`}</Text>
         <View class="flex-1 min-h-0">
-          {() => (present() ? <TasksPage client={client} go={(route: Route) => went.update((all) => [...all, route.page === "chat" ? route.chat : route.page])} /> : null)}
+          {() => (present() ? <TasksPage client={client} inbox={() => inbox()} go={(route: Route) => went.update((all) => [...all, route.page === "chat" ? route.chat : route.page])} /> : null)}
         </View>
       </View>
     )}

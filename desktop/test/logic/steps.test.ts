@@ -28,6 +28,15 @@ test("the four bars follow the state, the step, and check.passed (never reason w
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
 });
 
+test("a review has one bar, following its state", () => {
+  expect(stepBars(task("r", "working", { reviewOf: "t1", step: "work" }))).toEqual(["now"]);
+  expect(stepBars(task("r", "pending", { reviewOf: "t1" }))).toEqual(["now"]);
+  expect(stepBars(task("r", "pending", { reviewOf: "t1" }), { passed: false, current: true })).toEqual(["bad"]);
+  expect(stepBars(task("r", "done", { reviewOf: "t1" }))).toEqual(["done"]);
+  expect(stepBars(task("r", "queued", { reviewOf: "t1" }))).toEqual(["todo"]);
+  expect(stepBars(task("r", "closed", { reviewOf: "t1" }))).toEqual(["todo"]);
+});
+
 test("the current bar pulses only while the task is working and not waiting for a person's answer", () => {
   const steps = ["prepare", "work", "check", "merge", "review"] as const;
   for (const step of steps) {

@@ -202,3 +202,84 @@ test("the focus stays on its row while the rows around it are not drawn, and Tab
   expect(after).toBe("d006");
   expect(app.shows(`id:open:${after}`)).toBe(true);
 });
+
+test("a review is left out of the rows and counts until it needs the person or its reviewed task is unknown", async () => {
+  const { app } = await opened();
+  // r001 works and reviews p000, which is in the list: no row, and pending still counts 5.
+  expect(app.shows("id:task:p000")).toBe(true);
+  expect(app.shows("id:task:r001")).toBe(false);
+  expect(app.shows("id:group:pending >> text:5")).toBe(true);
+
+  await app.press("id:ctl:review-pending");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  expect(app.shows("id:group:pending >> text:6")).toBe(true);
+  expect(app.count("id:task:r001 >> id:bar:now")).toBe(1);
+  expect(app.count("id:task:r001 >> id:bar:done")).toBe(0);
+
+  await app.press("id:ctl:review-working");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001", { state: "gone" });
+  expect(app.shows("id:group:pending >> text:5")).toBe(true);
+
+  await app.press("id:ctl:review-ask");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  expect(app.shows("id:group:working >> text:6")).toBe(true);
+  await app.press("id:ctl:review-unask");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001", { state: "gone" });
+
+  await app.press("id:ctl:review-unknown");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  expect(app.shows("id:group:working >> text:6")).toBe(true);
+});
+
+test("a server without reviewOf keeps the review row and its four steps as before", async () => {
+  const { app } = await opened();
+  expect(app.shows("id:task:r001")).toBe(false);
+  await app.press("id:ctl:review-old");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  expect(app.count("id:task:r001 >> id:bar:done")).toBe(1);
+  expect(app.count("id:task:r001 >> id:bar:now")).toBe(1);
+  expect(app.count("id:task:r001 >> id:bar:todo")).toBe(2);
+});
+
+test("a review row comes and goes with the change stream without drawing the other rows again", async () => {
+  const { app, counts } = await opened();
+  await app.press("id:ctl:review-pending");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+
+  await app.press("id:ctl:zero");
+  await app.press("id:ctl:review-working");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001", { state: "gone" });
+  const gone = await counts();
+  // At most the changed review row was drawn once before it went; no other row was made again.
+  expect(gone.rows).toBeLessThanOrEqual(1);
+
+  await app.press("id:ctl:zero");
+  await app.press("id:ctl:review-pending");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  const came = await counts();
+  expect(came.rows).toBe(1);
+});
+
+test("a review is left out of the Done and Closed filters too, and not counted", async () => {
+  const { app } = await opened();
+  await app.press("id:ctl:review-done");
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:d000");
+  expect(app.shows("id:task:r001")).toBe(false);
+  expect(app.shows("id:group:done >> text:443")).toBe(true);
+
+  await app.press("id:ctl:review-closed");
+  await app.press("id:filter:closed");
+  await app.waitFor("id:task:c000");
+  expect(app.shows("id:task:r001")).toBe(false);
+  expect(app.shows("id:group:closed >> text:89")).toBe(true);
+});

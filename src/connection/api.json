@@ -631,6 +631,7 @@
           "queue": { "type": "string" },
           "model": { "type": "string" },
           "chat": { "type": "string", "description": "The id of the task's chat." },
+          "reviewOf": { "type": "string", "description": "The id of the task this task reviews, when this task is a review." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" }
@@ -806,6 +807,7 @@
           "chat": { "type": "string" },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" },
+          "reviewOf": { "type": "string", "description": "The id of the task this task reviews, when this task is a review." },
           "after": { "type": "array", "items": { "type": "string" } },
           "checks": { "type": "array", "items": { "type": "string" } },
           "doneBy": { "$ref": "#/components/schemas/DoneRule" },

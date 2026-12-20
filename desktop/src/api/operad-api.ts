@@ -130,6 +130,8 @@ export interface TaskSummary {
   readonly model?: string;
   /** The id of the task's chat. */
   readonly chat: string;
+  /** The id of the task this task reviews, when this task is a review. */
+  readonly reviewOf?: string;
   /**
    * The links of the task's chain in order and how each stands. Absent for a task with no
    * chain.
@@ -311,6 +313,8 @@ export interface TaskDetail {
   readonly chat: string;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** The id of the task this task reviews, when this task is a review. */
+  readonly reviewOf?: string;
   readonly after: readonly string[];
   readonly checks: readonly string[];
   readonly doneBy: DoneRule;
