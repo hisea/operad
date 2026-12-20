@@ -220,12 +220,14 @@ describe("a skills change", () => {
 });
 
 /** The chat as an earlier version stored it: no record of what its session was started with. */
-function forgetSessionStart(h: Home, chat: string): void {
+function forgetSessionStart(h: Home, chat: string, alsoSessionId = false): void {
   const stored = h.store.get(CHAT_OBJECT_TYPE, chat);
   if (stored === undefined) throw new Error("no chat");
-  const { session: _kept, ...data } = stored.data;
-  h.store.put(CHAT_OBJECT_TYPE, chat, data, "chats:configure");
+  const { session: _session, sessionId: _id, ...data } = stored.data;
+  const kept = alsoSessionId ? data : { ...data, ...(stored.data["sessionId"] === undefined ? {} : { sessionId: stored.data["sessionId"] }) };
+  h.store.put(CHAT_OBJECT_TYPE, chat, kept, "chats:configure");
   expect(h.store.get(CHAT_OBJECT_TYPE, chat)?.data["session"]).toBeUndefined();
+  if (alsoSessionId) expect(h.store.get(CHAT_OBJECT_TYPE, chat)?.data["sessionId"]).toBeUndefined();
 }
 
 describe("a chat stored without a session start", () => {
@@ -251,6 +253,29 @@ describe("a chat stored without a session start", () => {
     expect(h.adapters["pi"]?.resumes).toHaveLength(0);
     expect(h.adapters["pi"]?.starts).toHaveLength(1);
     expect(h.adapters["pi"]?.starts[0]?.prompt).toContain("OLD_MEMORY_MARK");
+  });
+
+  test("with its session only in its messages, goes on when nothing changed and starts a new one when the agent changed", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Historic", agent: "claude" });
+    await say(h, made, "claude", "one");
+    forgetSessionStart(h, `bot-${made.id}`, true);
+    await say(h, made, "claude", "two");
+    expect(h.adapters["claude"]?.resumes).toHaveLength(1);
+    expect(h.adapters["claude"]?.starts).toHaveLength(1);
+    forgetSessionStart(h, `bot-${made.id}`, true);
+    const changed = await changeBotInHome(h.ctx, made.id, { agent: "pi" });
+    await say(h, changed, "pi", "three");
+    expect(h.adapters["pi"]?.resumes).toHaveLength(0);
+    expect(h.adapters["pi"]?.starts).toHaveLength(1);
+    // The same for skills: a chat of history only, and a skill the chat never had.
+    const other = await createBotInHome(h.ctx, { name: "Historic two", agent: "claude" });
+    await say(h, other, "claude", "one");
+    forgetSessionStart(h, `bot-${other.id}`, true);
+    ownSkill(other, "later");
+    await say(h, other, "claude", "two");
+    expect(h.adapters["claude"]?.resumes).toHaveLength(1);
+    expect(h.adapters["claude"]?.starts).toHaveLength(3);
   });
 
   test("starts a new session when the bot's skills differ from the none the chat had", async () => {

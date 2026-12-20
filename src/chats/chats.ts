@@ -483,7 +483,7 @@ class ChatService implements Chats {
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
       ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
-      ...(sessionStartOf(meta) === undefined ? {} : { session: sessionStartOf(meta) }),
+      ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };
@@ -865,7 +865,7 @@ class ChatService implements Chats {
       const earlier = currentSessionId(meta, messages);
       const sessionId =
         pending.some((message) => message.newSession === true) ||
-        (earlier !== undefined && !sessionFits(sessionStartOf(meta), adapter.name, skills))
+        (earlier !== undefined && !sessionFits(sessionStartOf(meta, true), adapter.name, skills))
           ? undefined
           : earlier;
       const inputPrompt = promptFor(pending);
@@ -1221,9 +1221,9 @@ function requireText(value: unknown, label: string): string {
  * What the chat's latest session was started with. A chat stored before this
  * was kept had its agent as it is stored and no skills, since none were sent.
  */
-function sessionStartOf(meta: ChatMeta): SessionStart | undefined {
+function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
-  return meta.sessionId === undefined ? undefined : { agent: meta.agent, skills: [] };
+  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };
 }
 
 /**
