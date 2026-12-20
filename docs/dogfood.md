@@ -19,8 +19,8 @@ the old system, until the switch is complete. The old system keeps its home in
   `openerMayAccept: true` so a lead may accept after a clean review. `remote:
   null` keeps merges on the local `main`. A project may set `checksQueue` to a
   queue (one with no agents is valid, for example `"checks": { "places": 1 }`)
-  to bound how many of its check commands run at once; this repository does not
-  set it yet. A queue may also name a `workerNode`. The name is one the home
+  to bound how many of its check commands that name no queue of their own run at
+  once; this repository does not set it yet. A queue may also name a `workerNode`. The name is one the home
   knows in `worker-nodes.json` (schema: `src/projects/worker-nodes.schema.json`),
   which holds the ssh destination, the folder the node may use, and the path of
   bun there when bun is not on the PATH. A queue that names one runs the
@@ -223,8 +223,9 @@ checks and the merged check, the queue a check names, a person or review link in
    server with `open_task`: use project `operad-next`, copy the title and the
    full brief into `text`, and give any tasks it must wait for in `after`.
    Omit `queue` for the default queue; use `"review"` for a review. A project
-   whose settings set `checksQueue` runs each check in that queue's places and
-   shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run that entry on the server's machine; the other entries of the check go on.
+   whose settings set `checksQueue` runs each check entry that names no queue of
+   its own in that queue's places (an entry that names a queue runs in that
+   queue's) and shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run that entry on the server's machine; the other entries of the check go on.
 3. Note the new task id and whether the receipt says it is working or queued.
    If the task needed to keep a dependency in the old system, finish that
    dependency first or open it too and put its new id in `after`.

@@ -339,7 +339,7 @@
     "checksQueue": {
       "type": "string",
       "minLength": 1,
-      "description": "The queue the project's check commands take a place in while they run. Absent means check runs take no place and are not bounded."
+      "description": "The queue the project's check commands that name no queue of their own take a place in while they run. Absent means those check runs take no place and are not bounded."
     },
     "openerMayAccept": {
       "type": "boolean",

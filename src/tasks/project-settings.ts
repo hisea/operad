@@ -175,7 +175,7 @@ export interface ProjectSettings {
   readonly prepare?: readonly string[] | undefined;
   /** The default checks a task gets when it names none. */
   readonly checks?: readonly CheckCommand[] | undefined;
-  /** The queue the project's check runs take a place in; absent means no bound. */
+  /** The queue the check runs that name no queue of their own take a place in; absent means no bound. */
   readonly checksQueue?: string | undefined;
   /** The check of the merged main branch and how many tasks it covers at once. */
   readonly mergedCheck?: MergedCheckSettings | undefined;
