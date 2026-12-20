@@ -51,12 +51,29 @@ describe("a package runner needs the exact version of its package", () => {
     ["/usr/local/bin/npx", ["-y", "some-server@latest"]],
     ["npx", ["-p", "some-server", "run-it"]],
     ["npx", []],
+    // Every package, whichever option names it, and the "=" forms.
+    ["uvx", ["--with", "other", "some-server==1.2.3"]],
+    ["uvx", ["--with=other>=2", "some-server==1.2.3"]],
+    ["uvx", ["--from=some-server", "run-it"]],
+    ["uvx", ["--from", "some-server==1.2.3", "--with", "other", "run-it"]],
+    ["npx", ["--package=a@1.0.0", "--package=b", "run-it"]],
+    ["npx", ["-p", "a@1.0.0", "-p", "b@^2.0.0", "run-it"]],
+    ["pnpm", ["dlx", "-p", "a@1.0.0", "-p", "b", "run-it"]],
+    ["pipx", ["run", "--spec", "some-server", "run-it"]],
+    // An option that is not known is refused, not skipped.
+    ["npx", ["--registry", "https://example.com", "some-server@1.2.3"]],
+    ["npx", ["--registry=https://example.com", "some-server@1.2.3"]],
+    ["npx", ["-c", "some-server@1.2.3"]],
+    ["npx", ["--node-options=--require=/tmp/x.js", "some-server@1.2.3"]],
+    ["uvx", ["--index-url", "https://example.com", "some-server==1.2.3"]],
+    ["uvx", ["--with-requirements", "r.txt", "some-server==1.2.3"]],
+    ["bunx", ["--unknown", "some-server@1.2.3"]],
   ];
   for (const [command, args] of refused) {
     test(`${[command, ...args].join(" ")} is refused`, () => {
       const problem = mcpCommandProblem(command, args);
       expect(problem).toBeDefined();
-      expect(problem).toMatch(/version|release|package/);
+      expect(problem).toMatch(/version|release|package|option/);
     });
   }
 
@@ -71,6 +88,11 @@ describe("a package runner needs the exact version of its package", () => {
     ["npx", ["-p", "some-server@1.2.3", "run-it"]],
     ["/usr/local/bin/my-server", ["--stdio"]],
     ["node", ["/opt/server/index.js"]],
+    ["uvx", ["--with", "other==2.0.0", "some-server==1.2.3"]],
+    ["uvx", ["--python", "3.12", "--from=some-server==1.2.3", "run-it"]],
+    ["npx", ["--package=a@1.0.0", "--package=b@2.0.0", "run-it", "--registry", "x"]],
+    ["pnpm", ["dlx", "-p", "a@1.0.0", "-p", "b@2.0.0", "run-it"]],
+    ["bunx", ["--bun", "some-server@1.2.3"]],
   ];
   for (const [command, args] of accepted) {
     test(`${[command, ...args].join(" ")} is accepted`, () => {
@@ -124,9 +146,9 @@ describe("names", () => {
 describe("the mcpServers JSON people paste", () => {
   test("is read with or without the mcpServers key, and its secrets are the environment values", () => {
     const wrapped = parseMcpServersText(
-      JSON.stringify({ mcpServers: { files: { command: "npx", args: ["-y", "files@1.0.0"], env: { API_KEY: "abc" } } } }),
+      JSON.stringify({ mcpServers: { files: { command: "npx", args: ["-y", "files@1.0.0"], env: { API_KEY: "abcdef12" } } } }),
     );
-    expect(wrapped).toEqual([{ name: "files", command: "npx", args: ["-y", "files@1.0.0"], env: { API_KEY: "abc" } }]);
+    expect(wrapped).toEqual([{ name: "files", command: "npx", args: ["-y", "files@1.0.0"], env: { API_KEY: "abcdef12" } }]);
     const bare = parseMcpServersText(JSON.stringify({ local: { command: "/opt/x", type: "stdio" } }));
     expect(bare).toEqual([{ name: "local", command: "/opt/x", args: [] }]);
   });

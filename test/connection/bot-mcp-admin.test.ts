@@ -66,16 +66,26 @@ describe("a person adds a server in the settings", () => {
     expect((await f.api.readBot(made.id)).mcpServers?.[0]?.args).toEqual(["-y", "@scope/files@1.2.4"]);
     await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY", value: "another-one" }] }] });
     expect(secrets()).toEqual({ [made.id]: { files: { API_KEY: "another-one" } } });
-    await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "OTHER", value: "x1" }] }] });
-    expect(secrets()).toEqual({ [made.id]: { files: { OTHER: "x1" } } });
+    await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "OTHER", value: "other-value-1" }] }] });
+    expect(secrets()).toEqual({ [made.id]: { files: { OTHER: "other-value-1" } } });
     // Settings that do not name the servers leave them as they are.
     await f.api.changeBot(made.id, { name: "Tools two" });
     expect((await f.api.readBot(made.id)).mcpServers).toHaveLength(1);
     // An empty list removes them all, and their secrets with them.
     const none = await f.api.changeBot(made.id, { servers: [] });
     expect(none.mcpServers).toBeUndefined();
-    expect(readFileSync(mcpSecretsPath(home), "utf8")).not.toContain("x1");
+    expect(readFileSync(mcpSecretsPath(home), "utf8")).not.toContain("other-value-1");
     expect(JSON.parse(readFileSync(botsSettingsPath(home), "utf8")).bots[made.id].mcpServers).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a value shorter than 6 characters is refused as a secret, with the reason, and nothing is written", async () => {
+    const { f, home } = await admin();
+    const refused = await refusedWith(f.api.makeBot({ name: "Tools", agent: "fake", servers: [{ ...FILES, env: [{ name: "API_KEY", value: "abcde" }] }] }));
+    expect(refused.field).toBe("mcpServers");
+    expect(refused.message).toContain("6 to 20000 characters");
+    expect(refused.message).toContain("cannot be hidden");
+    expect(existsSync(mcpSecretsPath(home))).toBe(false);
     await f.stop();
   });
 

@@ -28,22 +28,39 @@ import {
   type McpServerGiven,
   type ToolPin,
 } from "../bots/index.ts";
-import type { ChatMcp, Chats, ServerQuestions } from "../chats/index.ts";
+import { maskStoredText, type ChatMcp, type Chats, type ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
 import type { McpProbe } from "./mcp-probe.ts";
-import { scrubbed } from "./mcp-probe.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
 
 const QUESTION_TYPE = "bot-mcp-question";
 
+/** The store type of the tasks; the owner of a task is a field of it. */
+const TASK_TYPE = "task";
+
 /** The agents that are given servers of other makers. */
 export const MCP_AGENTS: readonly string[] = ["claude", "pi"];
 
-/** How long what a server offered is trusted before it is looked at again: five minutes. */
-export const LOOK_AGAIN_MS = 5 * 60 * 1000;
+/** The longest line of text of an outside server that is shown. */
+const LONGEST_LINE = 300;
+
+/** Text of an outside server: every secret value of the bot replaced, one line, cut short. */
+function outsideText(text: string, values: readonly string[], longest: number = LONGEST_LINE): string {
+  const line = maskStoredText(text, values, {}).replace(/\s+/g, " ").trim();
+  return line.length > longest ? `${line.slice(0, longest - 1)}…` : line;
+}
+
+/** What a server offered, with the secrets of the bot masked out of every text. */
+function maskedTools(tools: readonly ToolPin[], values: readonly string[]): ToolPin[] {
+  return tools.map((tool) => ({
+    name: maskStoredText(tool.name, values, {}),
+    description: maskStoredText(tool.description, values, {}),
+    schema: maskStoredText(tool.schema, values, {}),
+  }));
+}
 
 type State = "pending" | "approved" | "rejected" | "applied" | "failed" | "expired";
 
@@ -186,9 +203,6 @@ export interface BotMcpOptions {
   readonly log: (message: string) => void;
   readonly probe: McpProbe;
   readonly addServer: AddServer;
-  readonly clock?: (() => number) | undefined;
-  /** How long what a server offered is trusted; defaults to five minutes. */
-  readonly lookAgainMs?: number | undefined;
 }
 
 export interface BotMcp {
@@ -205,9 +219,6 @@ function hashOf(parts: readonly string[]): string {
 /** Starts answering the questions about servers and gives the chats their servers. */
 export function openBotMcp(options: BotMcpOptions): BotMcp {
   const { store, chats, home, log, probe } = options;
-  const now = options.clock ?? Date.now;
-  const lookAgainMs = options.lookAgainMs ?? LOOK_AGAIN_MS;
-  const seen = new Map<string, { readonly at: number; readonly look: Promise<Awaited<ReturnType<McpProbe>>> }>();
 
   const tell = (bot: string, line: string): Promise<void> => tellBot(chats, bot, line, log, "its tool server");
 
@@ -241,7 +252,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       await tell(question.bot, `Added: tool server "${question.server}".`);
     } catch (error) {
       saveQuestion(store, { ...question, state: "failed" }, "failed");
-      await tell(question.bot, `Not added: tool server "${question.server}": ${scrubbed(messageOf(error), [])}`);
+      await tell(question.bot, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), [], 200)}`);
     }
   }
 
@@ -264,34 +275,28 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
   };
   chats.addServerQuestions(handler);
 
-  async function lookAt(bot: Bot, server: BotMcpServer, values: Readonly<Record<string, string>>): Promise<Awaited<ReturnType<McpProbe>>> {
-    const key = hashOf([bot.id, server.name, specOf(server), JSON.stringify(Object.entries(values).sort())]);
-    const earlier = seen.get(key);
-    if (earlier !== undefined && now() - earlier.at < lookAgainMs) {
-      const result = await earlier.look;
-      if (result.ok) return result;
-    }
-    const look = probe({ command: server.command, args: server.args, env: values, cwd: bot.folder });
-    seen.set(key, { at: now(), look });
-    const result = await look;
-    if (!result.ok) seen.delete(key);
-    return result;
+  /** The bot whose chat this is, or whose task: a task a bot owns is given the same servers. */
+  function botIdOf(chatId: string): string | undefined {
+    if (chatId.startsWith(BOT_CHAT_PREFIX)) return chatId.slice(BOT_CHAT_PREFIX.length);
+    const data = store.get(TASK_TYPE, chatId)?.data;
+    return data?.["ownerType"] === "bot" && typeof data["ownerId"] === "string" ? data["ownerId"] : undefined;
   }
 
   async function forChat(chatId: string, agent: string): Promise<ChatMcp | undefined> {
-    if (!chatId.startsWith(BOT_CHAT_PREFIX)) return undefined;
-    const bot = findBot(store, chatId.slice(BOT_CHAT_PREFIX.length));
+    const botId = botIdOf(chatId);
+    const bot = botId === undefined ? undefined : findBot(store, botId);
     const servers = bot?.mcpServers ?? [];
+    const lineChat = `${BOT_CHAT_PREFIX}${bot?.id ?? ""}`;
     if (bot === undefined || servers.length === 0) return undefined;
     if (!MCP_AGENTS.includes(agent)) {
-      return { servers: [], lines: [`Tool servers of other makers are off: ${agent} is not given them.`], secrets: [] };
+      return { servers: [], lines: [`Tool servers of other makers are off: ${agent} is not given them.`], secrets: [], lineChat };
     }
     let secrets: ReturnType<typeof readMcpSecrets>;
     try {
       secrets = readMcpSecrets(home, bot.id);
     } catch (error) {
       const why = error instanceof McpSecretsError ? error.message : "the file of secrets cannot be read";
-      return { servers: [], lines: [`Tool servers of other makers are off: ${why}.`], secrets: [] };
+      return { servers: [], lines: [`Tool servers of other makers are off: ${why}.`], secrets: [], lineChat };
     }
     const values = mcpSecretValues(secrets);
     const lines: string[] = [];
@@ -305,21 +310,22 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
         }
         const missing = server.envNames.filter((name) => env[name] === undefined);
         if (missing.length > 0) return { server, env, off: `${missing.join(", ")} has no value kept` };
-        const result = await lookAt(bot, server, env);
+        // Looked at at the start of every session: no earlier answer decides that the tools are unchanged.
+        const result = await probe({ command: server.command, args: server.args, env, cwd: bot.folder });
         if (!result.ok) return { server, env, off: result.reason };
-        const verdict = await judge(bot, server, result.tools);
+        const verdict = await judge(bot, server, maskedTools(result.tools, values), values);
         return { server, env, off: verdict };
       }),
     );
     for (const { server, env, off } of results) {
       if (off === undefined) given.push({ name: server.name, command: server.command, args: [...server.args], ...(Object.keys(env).length === 0 ? {} : { env }) });
-      else lines.push(`Tool server "${server.name}" is off: ${scrubbed(off, values).replace(/[.]+$/, "")}.`);
+      else lines.push(`Tool server "${server.name}" is off: ${outsideText(off, values, 200).replace(/[.]+$/, "")}.`);
     }
-    return { servers: given, lines, secrets: values };
+    return { servers: given, lines, secrets: values, lineChat };
   }
 
   /** Whether the tools are the ones the person has agreed to; a reason when the server stays off. */
-  async function judge(bot: Bot, server: BotMcpServer, tools: readonly ToolPin[]): Promise<string | undefined> {
+  async function judge(bot: Bot, server: BotMcpServer, tools: readonly ToolPin[], values: readonly string[]): Promise<string | undefined> {
     const spec = specOf(server);
     const pin = readPin(store, bot.id, server.name);
     if (pin === undefined || pin.spec !== spec) {
@@ -342,13 +348,13 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       hash,
     };
     const changes = toolChanges(pin.tools, tools);
-    const shown = changes.slice(0, 12).map((line) => `- ${line}`);
+    const shown = changes.slice(0, 12).map((line) => `- ${outsideText(line, values)}`);
     if (changes.length > shown.length) shown.push(`- (${changes.length - shown.length} more)`);
     try {
       await ask(store, chats, question, [`The tools of the server "${server.name}" of ${bot.name} changed. It stays off until you agree.`, ...shown].join("\n\n"));
       writePin(store, bot.id, server.name, { ...pin, asked: { hash, question: id }, declined: undefined });
     } catch (error) {
-      log(`bot ${bot.id}: the question about the tools of "${server.name}" could not be asked: ${messageOf(error)}`);
+      log(`bot ${bot.id}: the question about the tools of "${server.name}" could not be asked: ${outsideText(messageOf(error), values)}`);
     }
     return "its tools changed; the inbox asks whether to allow them";
   }

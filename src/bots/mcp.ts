@@ -41,6 +41,8 @@ const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 /** The longest secret value, in characters. */
 const MOST_VALUE = 20_000;
+/** The shortest secret: a shorter value cannot be taken out of a text without breaking ordinary words. */
+export const LEAST_SECRET = 6;
 
 /** A version that names one release: `1.2.3`, with a pre-release or build part allowed. */
 const NODE_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
@@ -86,33 +88,65 @@ function runnerOf(command: string, args: readonly string[]): { readonly runner: 
   return undefined;
 }
 
-/** Flags of the runners that take their value as the next argument, and so are not the package. */
-const FLAGS_WITH_VALUE = new Set(["--registry", "--cache", "--userconfig", "--python", "--index", "--index-url", "--with", "-c", "--call", "--prefix", "--node-options"]);
-/** Flags whose value is a package to fetch. */
-const PACKAGE_FLAGS = new Set(["-p", "--package", "--from"]);
+// What a runner is allowed to be given before its program: a list of what is allowed, and anything else is refused.
+interface RunnerOptions {
+  /** Options with no value. */
+  readonly plain: ReadonlySet<string>;
+  /** Options whose value is a package to fetch; each is checked. */
+  readonly packages: ReadonlySet<string>;
+  /** Options whose value is something else that cannot fetch a package. */
+  readonly values: ReadonlySet<string>;
+}
 
-/** The packages a runner is told to fetch: the values of `-p` and `--from`, or else the first argument that is not a flag. */
-function packagesOf(rest: readonly string[]): string[] {
-  const named: string[] = [];
+const NODE_OPTIONS: RunnerOptions = {
+  plain: new Set(["-y", "--yes", "-q", "--quiet", "--silent", "--no", "--no-install", "--prefer-offline", "--bun"]),
+  packages: new Set(["-p", "--package"]),
+  values: new Set(),
+};
+const PYTHON_OPTIONS: RunnerOptions = {
+  plain: new Set(["-q", "--quiet", "--isolated", "--no-progress"]),
+  packages: new Set(["--from", "--with", "--spec"]),
+  values: new Set(["--python", "-p"]),
+};
+
+/**
+ * Every package a runner is told to fetch: the values of its package options
+ * (also written with "="), and, when none of them names the program's own
+ * package, the first argument that is not an option. What comes after that
+ * argument is the program's own. An option not in the allowed list is refused.
+ */
+function scanRunner(program: string, kind: Runner["kind"], rest: readonly string[]): { readonly packages: string[]; readonly problem?: string } {
+  const rules = kind === "node" ? NODE_OPTIONS : PYTHON_OPTIONS;
+  const packages: string[] = [];
+  let named = false;
   let positional: string | undefined;
-  for (let index = 0; index < rest.length; index += 1) {
+  for (let index = 0; index < rest.length && positional === undefined; index += 1) {
     const item = rest[index] ?? "";
     if (item === "--") {
-      positional ??= rest[index + 1];
+      positional = rest[index + 1] ?? "";
       break;
     }
-    const equals = item.indexOf("=");
-    const flag = item.startsWith("--") && equals > 0 ? item.slice(0, equals) : item;
-    if (PACKAGE_FLAGS.has(flag)) {
-      const value = equals > 0 && item.startsWith("--") ? item.slice(equals + 1) : rest[(index += 1)];
-      if (value !== undefined) named.push(value);
-    } else if (FLAGS_WITH_VALUE.has(flag)) {
-      if (equals < 0) index += 1;
-    } else if (!item.startsWith("-")) {
-      positional ??= item;
+    if (!item.startsWith("-")) {
+      positional = item;
+      break;
     }
+    const equals = item.startsWith("--") ? item.indexOf("=") : -1;
+    const flag = equals > 0 ? item.slice(0, equals) : item;
+    const inline = equals > 0 ? item.slice(equals + 1) : undefined;
+    if (rules.plain.has(flag) && inline === undefined) continue;
+    if (rules.packages.has(flag) || rules.values.has(flag)) {
+      const value = inline ?? rest[(index += 1)];
+      if (value === undefined || value.length === 0) return { packages, problem: `${flag} of ${program} needs a value` };
+      if (rules.packages.has(flag)) {
+        packages.push(value);
+        if (flag !== "--with") named = true;
+      }
+      continue;
+    }
+    return { packages, problem: `the option ${flag} of ${program} is not supported: the packages it fetches cannot be checked` };
   }
-  return named.length > 0 ? named : positional === undefined ? [] : [positional];
+  if (!named && positional !== undefined) packages.push(positional);
+  return { packages };
 }
 
 /** Why one package of a runner has no fixed version, or undefined when it has one. */
@@ -147,7 +181,9 @@ export function mcpCommandProblem(command: unknown, args: readonly string[]): st
   if (baseName(command) === "mcp-remote") return remote;
   const found = runnerOf(command, args);
   if (found === undefined) return undefined;
-  const packages = packagesOf(found.rest);
+  const scanned = scanRunner(baseName(command), found.runner.kind, found.rest);
+  if (scanned.problem !== undefined) return scanned.problem;
+  const packages = scanned.packages;
   if (packages.length === 0) return `${baseName(command)} is given no package: name it with its version`;
   for (const spec of packages) {
     if (/^mcp-remote(?:@|$)/.test(spec)) return remote;
@@ -190,8 +226,8 @@ export function checkMcpServers(given: unknown): McpServerGiven[] {
       if (!isRecord(given)) return fail(`${label}: env is a list of names with their values`);
       for (const [variable, value] of Object.entries(given)) {
         if (!ENV_NAME_PATTERN.test(variable)) return fail(`${label}: "${variable}" is not a name of an environment value`);
-        if (value !== null && (typeof value !== "string" || value.length === 0 || value.length > MOST_VALUE || value.includes("\0"))) {
-          return fail(`${label}: the value of ${variable} is a text of 1 to ${MOST_VALUE} characters`);
+        if (value !== null && (typeof value !== "string" || value.length < LEAST_SECRET || value.length > MOST_VALUE || value.includes("\0"))) {
+          return fail(`${label}: the value of ${variable} is ${LEAST_SECRET} to ${MOST_VALUE} characters: a shorter one cannot be hidden from what is shown`);
         }
         env[variable] = value === null ? null : String(value);
       }

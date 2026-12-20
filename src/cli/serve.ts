@@ -376,7 +376,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       home,
       log,
       probe: realProbe(),
-      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
       addServer: async (botId, server) => {
         const current = (bots.get(botId).mcpServers ?? []).map((one) => ({
           name: one.name,

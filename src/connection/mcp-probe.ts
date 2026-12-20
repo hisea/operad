@@ -5,6 +5,7 @@
  * never shown whole: a reason is one short line with every secret value cut out.
  */
 
+import { maskStoredText } from "../chats/items.ts";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +41,7 @@ export interface RealProbeOptions {
 /** A line of a reason with each secret value replaced and cut short. */
 export function scrubbed(text: string, secrets: readonly string[]): string {
   let line = text.split("\n")[0] ?? "";
-  for (const secret of secrets) if (secret.length > 0) line = line.split(secret).join("…");
+  line = maskStoredText(line, secrets, {});
   return line.length > 200 ? `${line.slice(0, 200)}…` : line;
 }
 

@@ -326,6 +326,8 @@ export interface ChatMcp {
   readonly servers: readonly AgentMcpServer[];
   readonly lines: readonly string[];
   readonly secrets: readonly string[];
+  // Where the lines are said when it is not this chat: a task of a bot says them in the bot's own chat.
+  readonly lineChat?: string | undefined;
 }
 
 /** What a chat's agent session is given besides the chat's own fields, read again for each round. */

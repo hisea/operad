@@ -31,7 +31,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
-import { MessageItemBuilder } from "./items.ts";
+import { maskStoredText, MessageItemBuilder } from "./items.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -230,6 +230,10 @@ class ChatService implements Chats {
   private readonly mcpFor: ChatsOptions["mcpFor"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
+  // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
+  private readonly liveRaw = new Map<string, string>();
+  // The secret values of a chat's servers of other makers, from the first round that had them on.
+  private readonly chatSecrets = new Map<string, readonly string[]>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -367,7 +371,7 @@ class ChatService implements Chats {
     });
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
-    const result = this.store.append([
+    const result = this.appendFacts([
       ...released,
       {
         kind: MESSAGE_FACT,
@@ -438,7 +442,7 @@ class ChatService implements Chats {
       const messageId = this.newMessageId();
       // Taken before the append, so no drain sees it as unanswered.
       active.taken.add(messageId);
-      this.store.append([
+      this.appendFacts([
         {
           kind: MESSAGE_FACT,
           payload: messageFactPayload({
@@ -481,7 +485,7 @@ class ChatService implements Chats {
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = { type: "person" };
     const fresh = this.freshWanted(id, input);
-    const result = this.store.append([
+    const result = this.appendFacts([
       {
         kind: WAITING_FACT,
         payload: messageFactPayload({
@@ -521,7 +525,7 @@ class ChatService implements Chats {
       throw new ChatInputError("a message needs text or an attachment");
     }
     // Nothing is awaited between the check and the write, so a send cannot come between them.
-    this.store.append([
+    this.appendFacts([
       {
         kind: WAITING_EDIT_FACT,
         payload: { id: messageId, text },
@@ -536,7 +540,7 @@ class ChatService implements Chats {
     await this.requireChat(id);
     const found = this.findWaiting(id, messageId);
     if (!found.ok) return found;
-    this.store.append([this.waitingEnd(id, messageId, "withdrawn")]);
+    this.appendFacts([this.waitingEnd(id, messageId, "withdrawn")]);
     await removeMessageFiles(found.message.attachments);
     return found;
   }
@@ -553,7 +557,7 @@ class ChatService implements Chats {
       if (active === undefined || active.ended) {
         // Nothing runs to take it: it goes as a turn of its own, unless a round is about to start or to end.
         if (this.busy(id)) return { ok: false, why: "refused" };
-        this.store.append(this.releasedFacts(id, [message]));
+        this.appendFacts(this.releasedFacts(id, [message]));
         void this.ensureDrain(id).catch(() => undefined);
         return found;
       }
@@ -570,7 +574,7 @@ class ChatService implements Chats {
         }
         // Taken before the write, so no round sees it as unanswered.
         active.taken.add(message.id);
-        this.store.append(this.releasedFacts(id, [message]));
+        this.appendFacts(this.releasedFacts(id, [message]));
         return true;
       })();
       // The round waits for this before it writes its reply.
@@ -748,7 +752,7 @@ class ChatService implements Chats {
     options?: { readonly sender?: ChatMessageSender | undefined },
   ): void {
     if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) throw new ChatNotFoundError(id);
-    this.store.append([
+    this.appendFacts([
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload({
@@ -954,6 +958,60 @@ class ChatService implements Chats {
     };
   }
 
+  private secretsOf(chatId: string): readonly string[] {
+    return [...this.secrets, ...(this.chatSecrets.get(chatId) ?? [])];
+  }
+
+  // The one place a secret value is taken out of what a session says: everything of a chat that is stored or sent passes here.
+  private maskFor(chatId: string, text: string): string {
+    const secrets = this.secretsOf(chatId);
+    return secrets.length === 0 ? text : maskStoredText(text, secrets, {});
+  }
+
+  private maskedFact(fact: NewFact): NewFact {
+    const chat = fact.object?.type === CHAT_OBJECT_TYPE ? fact.object.id : undefined;
+    const secrets = chat === undefined ? [] : this.secretsOf(chat);
+    if (secrets.length === 0) return fact;
+    const walk = (value: unknown): unknown => {
+      if (typeof value === "string") return maskStoredText(value, secrets, {});
+      if (Array.isArray(value)) return value.map(walk);
+      if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item)]));
+      return value;
+    };
+    return { ...fact, payload: walk(fact.payload) as NewFact["payload"] };
+  }
+
+  private appendFacts(facts: readonly NewFact[]): ReturnType<Store["append"]> {
+    return this.store.append(facts.map((fact) => this.maskedFact(fact)));
+  }
+
+  // An error as the person and the senders see it: its message and stack without a secret value.
+  private maskedError(chatId: string, error: unknown): unknown {
+    if (!(error instanceof Error) || this.secretsOf(chatId).length === 0) return error;
+    const message = this.maskFor(chatId, error.message);
+    if (message === error.message) return error;
+    const copy = new Error(message);
+    copy.name = error.name;
+    if (error.stack !== undefined) copy.stack = this.maskFor(chatId, error.stack);
+    return copy;
+  }
+
+  // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
+  private pushOutput(chatId: string, piece: string): void {
+    const secrets = this.secretsOf(chatId);
+    if (secrets.length === 0) {
+      this.addOutput(chatId, piece);
+      return;
+    }
+    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
+    this.liveRaw.set(chatId, raw);
+    const masked = maskStoredText(raw, secrets, {});
+    const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
+    const upto = masked.length - hold;
+    const sent = this.outputs.get(chatId)?.length ?? 0;
+    if (upto > sent) this.addOutput(chatId, masked.slice(sent, upto));
+  }
+
   private addOutput(chatId: string, text: string): void {
     const before = this.outputs.get(chatId) ?? "";
     this.outputs.set(chatId, before + text);
@@ -1084,7 +1142,7 @@ class ChatService implements Chats {
       // The reply ended: what waited goes now, as one turn. A stop keeps it waiting.
       if (released && !this.stopping.has(chatId)) {
         const facts = this.releaseFacts(chatId);
-        if (facts.length > 0) this.store.append(facts);
+        if (facts.length > 0) this.appendFacts(facts);
       }
       const facts = await this.readFacts(chatId);
       const read = readChatFacts(facts);
@@ -1207,6 +1265,7 @@ class ChatService implements Chats {
     this.active.set(chatId, active);
     // A new reply starts from no live words or steps.
     this.outputs.delete(chatId);
+    this.liveRaw.delete(chatId);
     this.liveItems.delete(chatId);
     if (this.stopping.has(chatId)) active.abort.abort();
     let replyText = "";
@@ -1237,7 +1296,10 @@ class ChatService implements Chats {
       } catch {
         this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
       }
-      for (const line of mcp?.lines ?? []) this.note(chatId, line);
+      if (mcp !== undefined && mcp.secrets.length > 0) {
+        this.chatSecrets.set(chatId, [...new Set([...(this.chatSecrets.get(chatId) ?? []), ...mcp.secrets])]);
+      }
+      for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       const hidden = [...this.secrets, ...(mcp?.secrets ?? [])];
       builder = new MessageItemBuilder({
         profile: access,
@@ -1314,7 +1376,7 @@ class ChatService implements Chats {
             if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
             replyText += piece;
             lastPiece = this.clock();
-            this.addOutput(chatId, piece);
+            this.pushOutput(chatId, piece);
             afterTool = false;
           }
         } else if (event.type === "thinking") {
@@ -1339,7 +1401,7 @@ class ChatService implements Chats {
           active.ended = true;
           reason = event.reason;
           endSessionId = event.sessionId ?? undefined;
-          endMessage = event.message;
+          endMessage = event.message === undefined ? undefined : this.maskFor(chatId, event.message);
           endRetryable = event.retryable === true;
           endUsage = event.usage;
           lastPiece ??= this.clock();
@@ -1351,7 +1413,7 @@ class ChatService implements Chats {
         await Promise.allSettled([...active.delivering]);
       }
       this.closeQuestions(chatId, active);
-      const finalText = replyText.trim();
+      const finalText = this.maskFor(chatId, replyText.trim());
       const failed = reason !== "done";
       const replyId = this.newMessageId();
       const tookMs =
@@ -1384,8 +1446,9 @@ class ChatService implements Chats {
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
+    this.liveRaw.delete(chatId);
       this.liveItems.delete(chatId);
-      const appended = this.store.append([
+      const appended = this.appendFacts([
         {
           kind: MESSAGE_FACT,
           payload: replyPayload,
@@ -1423,7 +1486,8 @@ class ChatService implements Chats {
       }
       this.settleMessageOutcome(chatId, reply);
       settled = true;
-    } catch (error) {
+    } catch (caught) {
+      const error = this.maskedError(chatId, caught);
       active.ended = true;
       active.resolveSession(undefined);
       while (active.delivering.size > 0) {
@@ -1465,6 +1529,7 @@ class ChatService implements Chats {
       active.ended = true;
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
+    this.liveRaw.delete(chatId);
       this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }
@@ -1491,7 +1556,7 @@ class ChatService implements Chats {
       ...(built === undefined || built.items.length === 0 ? {} : { items: built.items }),
       ...(built === undefined || built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
     });
-    this.store.append([
+    this.appendFacts([
       {
         kind: MESSAGE_FACT,
         payload,
@@ -1531,7 +1596,7 @@ class ChatService implements Chats {
         cause: "chats:answer",
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
       };
-      if (!(await handler.answer(chatId, questionId, answer, end))) this.store.append([end]);
+      if (!(await handler.answer(chatId, questionId, answer, end))) this.appendFacts([end]);
       await handler.settle(chatId, questionId);
       return true;
     } finally {
@@ -1551,7 +1616,7 @@ class ChatService implements Chats {
   }
 
   private appendQuestion(chatId: string, question: AgentQuestion): PendingQuestion | undefined {
-    const result = this.store.append([
+    const result = this.appendFacts([
       {
         kind: QUESTION_FACT,
         payload: questionFactPayload(question),
@@ -1588,7 +1653,7 @@ class ChatService implements Chats {
   ): boolean {
     if (!active.questions.has(questionId)) return false;
     active.questions.delete(questionId);
-    this.store.append([
+    this.appendFacts([
       {
         kind: QUESTION_END_FACT,
         payload: questionEndFactPayload(questionId, reason, answer, relayedBy),
