@@ -1347,3 +1347,27 @@ test("640px: Create opens the new bot's chat, not its list of tasks, and Back go
   await app.press("id:back");
   await app.waitFor("id:open-owner:scout");
 });
+
+// The text of a row of a choice's menu is centred in its row, measured: every row, both languages, every text size.
+for (const [name, languages] of [["English", undefined], ["Chinese", ["zh-Hans"]]] as const) {
+  for (const scale of [90, 100, 110, 125]) {
+    test(`${name} at ${scale}%: the text of every row of the Model menu is centred in its row`, async () => {
+      const w = world();
+      w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+      const app = await launch(w, languages === undefined ? {} : { languages: [...languages] });
+      await app.waitFor("id:new-bot");
+      await app.press("id:new-bot");
+      await app.press("id:model");
+      const rows = app.count("role:option");
+      expect(rows).toBe(3);
+      const titles = app.texts().slice(-rows);
+      for (let at = 0; at < rows; at += 1) {
+        const row = frame(app, `role:option >> nth=${at}`);
+        const title = titles[at] ?? "";
+        const text = frame(app, `text:${title} >> nth=${app.count(`text:${title}`) - 1}`);
+        expect(text.height).toBeLessThan(row.height);
+        expect(Math.abs(text.y + text.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(0.5);
+      }
+    });
+  }
+}

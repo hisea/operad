@@ -1162,7 +1162,8 @@ test("the Inbox with nothing waiting has no list column and shows working tasks 
   const app = await openApp(w);
   await app.waitFor("id:inbox-empty");
   expect(app.shows("id:list")).toBe(false);
-  expect(app.shows("text:Nothing here")).toBe(true);
+  expect(app.shows("id:inbox-empty >> text:Nothing waits for you")).toBe(true);
+  expect(app.shows("text:Nothing here")).toBe(false);
   await app.waitFor("id:inbox-working");
   expect(app.shows("id:task:t3")).toBe(true);
   // Opening a working task from empty Inbox gives a back control to Inbox.
@@ -1177,8 +1178,24 @@ test("the Inbox with nothing waiting has no list column and shows working tasks 
   quiet.tasks = [];
   const emptyApp = await openApp(quiet);
   await emptyApp.waitFor("id:inbox-empty");
-  expect(emptyApp.shows("text:Nothing here")).toBe(true);
+  expect(emptyApp.shows("id:inbox-empty >> text:Nothing waits for you")).toBe(true);
+  expect(emptyApp.shows("text:Nothing here")).toBe(false);
   expect(emptyApp.shows("id:inbox-working")).toBe(false);
+  // The Inbox's line is its own: the Tasks page's empty list keeps "Nothing here".
+  await emptyApp.press("id:nav:tasks");
+  await emptyApp.waitFor("text:Nothing here");
+  expect(emptyApp.shows("text:Nothing waits for you")).toBe(false);
+});
+
+test("the empty Inbox says its line in Chinese, with and without working tasks", async () => {
+  for (const working of [true, false]) {
+    const w = running();
+    if (!working) w.tasks = [];
+    const app = await openApp(w, { languages: ["zh-CN"] });
+    await app.waitFor("id:inbox-empty");
+    expect(app.shows("id:inbox-empty >> text:没有等你处理的事")).toBe(true);
+    expect(app.shows("text:这里没有内容")).toBe(false);
+  }
 });
 
 test("the narrow window: icons only, the list alone, back from Inbox and from Project/Bot sheet", async () => {

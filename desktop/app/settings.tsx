@@ -29,6 +29,7 @@ import { WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
 import { BackButton, isNarrow } from "./pages";
+import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
 import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
@@ -283,7 +284,7 @@ function Picker(props: {
       }}
       popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
       popupStyle={{ boxShadow: shadow("lift") }}
-      itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
+      itemClass={CHOICE_ITEM_CLASS}
       trigger={<PickerPill testID={props.testID} value={shown()} width={props.width} />}
     />
   );

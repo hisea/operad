@@ -30,6 +30,7 @@ import {
 import { svgColor } from "../src/logic/icons";
 import { WORDS } from "../src/logic/words";
 import { BackButton } from "./pages";
+import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { Button, Icon, LoadFailed, Sheet, Toolbar } from "./ui";
@@ -151,7 +152,7 @@ function Choice(props: {
       }}
       popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
       popupStyle={{ boxShadow: shadow("lift") }}
-      itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
+      itemClass={CHOICE_ITEM_CLASS}
       trigger={<Pill testID={props.testID} value={shown()} />}
     />
   );

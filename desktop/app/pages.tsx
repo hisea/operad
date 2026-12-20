@@ -1669,7 +1669,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
-                  <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.empty}</Text>
+                  <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.inboxEmpty}</Text>
                   {() => {
                     const current = statusBanner();
                     return current === undefined ? null : (

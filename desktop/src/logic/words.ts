@@ -83,6 +83,7 @@ const en = {
   restartToUpdate: "Restart to update",
   reconnecting: "Reconnecting…",
   empty: "Nothing here",
+  inboxEmpty: "Nothing waits for you",
   active: "Active",
   you: "You",
 
@@ -389,6 +390,7 @@ const zhHans: Words = {
   restartToUpdate: "重启以更新",
   reconnecting: "正在重新连接…",
   empty: "这里没有内容",
+  inboxEmpty: "没有等你处理的事",
   active: "进行中",
   you: "你",
 

@@ -224,7 +224,7 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
         {() =>
           empty() ? (
             <Text testID="inbox-empty" class="mx-2 text-base leading-6 text-mid">
-              {WORDS.empty}
+              {WORDS.inboxEmpty}
             </Text>
           ) : null
         }

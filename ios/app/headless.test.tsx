@@ -140,7 +140,8 @@ test("with nothing waiting the Inbox says so and lists the working tasks", async
   ];
   const app = await openApp(w, paired());
   await app.waitFor("id:inbox-empty");
-  expect(app.texts()).toContain("Nothing here");
+  expect(app.texts()).toContain("Nothing waits for you");
+  expect(app.texts()).not.toContain("Nothing here");
   await app.waitFor("id:group:working");
   expect(startsWith(app, "Working")).toBe(true);
   expect(app.texts()).toContain("sonnet, Working");
@@ -348,7 +349,16 @@ test("the Inbox in Chinese follows the phone's language", async () => {
   const app = await openApp(w, { ...paired(), languages: ["zh-Hans-CN"] });
   await app.waitFor("id:inbox-empty");
   expect(app.texts()).toContain("收件箱");
-  expect(app.texts()).toContain("这里没有内容");
+  expect(app.texts()).toContain("没有等你处理的事");
+  expect(app.texts()).not.toContain("这里没有内容");
+});
+
+test("the empty Inbox says its line with no working task too", async () => {
+  const w = makeStandIn();
+  const app = await openApp(w, paired());
+  await app.waitFor("id:inbox-empty");
+  expect(app.texts()).toContain("Nothing waits for you");
+  expect(app.texts()).not.toContain("Nothing here");
 });
 
 test("Pair in Chinese", async () => {

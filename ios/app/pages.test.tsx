@@ -496,3 +496,13 @@ test("a pending chain that stopped at a failed link has the failed icon", async 
   expect(app.count("id:icon:state-failed")).toBe(1);
   expect(app.count("id:icon:state-pending")).toBe(1);
 });
+
+test("the empty Tasks list keeps Nothing here: only the Inbox says Nothing waits for you", async () => {
+  const w = makeStandIn();
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  expect(app.texts()).toContain("Nothing waits for you");
+  await goTo(app, "tasks");
+  await app.waitFor("id:tasks-empty");
+  expect(app.texts()).toContain("Nothing here");
+});
