@@ -214,21 +214,16 @@ describe("proposing a project", () => {
     expect(listed(f)).toEqual({ kept: { path: folder } });
   });
 
-  test("a folder with an empty settings file keeps it and still shows its row", async () => {
+  test("a folder whose settings file is empty or only white space is refused before anything is asked", async () => {
     const f = await world();
-    const folder = repository(f, "empty-kept", { ".operad/project.json": "" });
-    const receipt = await ok(f, "add_project", { folder, ...OWN }, f.token);
-    expect(receipt.settings_file).toBe("kept");
-    const question = await asked(f);
-    expect(question.details?.[0]).toEqual({ label: "Folder", value: folder });
-    expect(question.details?.filter((detail) => detail.label === ".operad/project.json")).toEqual([
-      { label: ".operad/project.json", value: "" },
-    ]);
-    expect(question.prompt.endsWith(".operad/project.json: ")).toBe(true);
-    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
-    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("");
-    expect(listed(f)).toEqual({ "empty-kept": { path: folder } });
+    for (const [name, text] of [["empty-kept", ""], ["blank-kept", " \n\t"]] as const) {
+      const folder = repository(f, name, { ".operad/project.json": text });
+      const said = await refused(f, "add_project", { folder, ...OWN }, f.token);
+      expect(said).toContain(".operad/project.json in the folder is not valid JSON:");
+      expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
+      expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+      expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(text);
+    }
   });
 
   test("a link is resolved and the person sees the real path", async () => {
@@ -764,16 +759,21 @@ describe("taking a project out of the list", () => {
     expect(existsSync(join(f.root, "alpha", ".operad", "project.json"))).toBe(true);
   });
 
-  test("a project whose settings file is empty keeps it and still shows its row", async () => {
-    const f = await world();
-    const folder = repository(f, "empty-remove", { ".operad/project.json": "" });
-    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { "empty-remove": { path: folder } } }));
-    await ok(f, "remove_project", { project: "empty-remove" }, f.token);
-    const question = await asked(f);
-    expect(question.details).toContainEqual({ label: ".operad/project.json", value: "" });
-    await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("Removed: project empty-remove.");
-    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("");
+  test("a project whose settings file is empty or broken still can be removed, with its text in the row", async () => {
+    for (const [name, text] of [["empty-remove", ""], ["broken-remove", "{ nope"]] as const) {
+      const f = await world();
+      const folder = repository(f, name, { ".operad/project.json": text });
+      writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { [name]: { path: folder } } }));
+      await ok(f, "remove_project", { project: name }, f.token);
+      const question = await asked(f);
+      const rows = question.details?.filter((detail) => detail.label === ".operad/project.json") ?? [];
+      expect(rows).toEqual(text.length === 0 ? [] : [{ label: ".operad/project.json", value: text }]);
+      await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
+      expect((await sent(f, "bot-ada", 1))[0]).toContain(`Removed: project ${name}.`);
+      expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(text);
+      await f.stop();
+      open = undefined;
+    }
   });
 
   test("Cancel leaves the list as it is", async () => {

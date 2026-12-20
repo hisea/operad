@@ -92,12 +92,12 @@ function folderOf(value: string): string {
   return resolve(named);
 }
 
-function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown" | "kept">): readonly QuestionDetail[] {
+function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown">): readonly QuestionDetail[] {
   return [
     { label: FOLDER, value: plan.path },
     ...(plan.testCommands.length === 0 ? [] : [{ label: TEST_COMMAND, value: plan.testCommands.join("\n") }]),
     ...(plan.agent === undefined ? [] : [{ label: AGENT, value: plan.agent }]),
-    ...(plan.kept || plan.shown.length > 0 ? [{ label: PROJECT_SETTINGS_FILE, value: plan.shown.trimEnd() }] : []),
+    ...(plan.shown.length === 0 ? [] : [{ label: PROJECT_SETTINGS_FILE, value: plan.shown.trimEnd() }]),
   ];
 }
 
