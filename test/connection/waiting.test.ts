@@ -116,6 +116,34 @@ describe("messages that wait while a reply runs", () => {
     await f.stop();
   });
 
+  test("a waiting message that took the request for a new session says so, as the message that began it does once sent", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("bot-helper", { text: "begin" });
+    const session = await f.adapter.session();
+    await f.api.startNewSession("bot-helper");
+    const fresh = (await f.api.sendMessage("bot-helper", { text: "starts it" })).waiting;
+    const plain = (await f.api.sendMessage("bot-helper", { text: "does not" })).waiting;
+    if (fresh === undefined || plain === undefined) throw new Error("not waiting");
+    expect(fresh.newSession).toBe(true);
+    expect(plain.newSession).toBeUndefined();
+    // The request is taken: the chat no longer says the next message starts a session.
+    const chat = await f.api.readChat("bot-helper");
+    expect(chat.newSession).toBeUndefined();
+    expect(chat.waiting?.map((message) => [message.text, message.newSession])).toEqual([
+      ["starts it", true],
+      ["does not", undefined],
+    ]);
+    const sent = await f.api.sendWaiting("bot-helper", fresh.id);
+    expect(sent.message.newSession).toBe(true);
+    const after = await f.api.readChat("bot-helper");
+    expect(after.messages.map((message) => [message.text, message.newSession])).toEqual([
+      ["begin", undefined],
+      ["starts it", true],
+    ]);
+    session.end();
+    await f.stop();
+  });
+
   test("a client that does not ask for waiting messages sees its message once, when it is sent", async () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "begin" });

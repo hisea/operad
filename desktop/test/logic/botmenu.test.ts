@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatSettings } from "../../src/api/operad-api";
 import { choicesOf, commandsFor, moved, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
-import { applyEvent, chatView, followChat, withFresh, withMessage } from "../../src/logic/chatstate";
+import { applyEvent, chatView, followChat, withFresh, withMessage, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
 
@@ -146,6 +146,34 @@ describe("where a new session begins", () => {
   test("a chat the server says begins a new session on the next message shows the line from the start", () => {
     const view = chatView(chat({ kind: "bot", newSession: true }));
     expect(chatRows(view).map((row) => row.key)).toEqual(["begin:m1", "message:m1"]);
+  });
+
+  test("the line stays after the chat is opened again: the stored message says it began a session", () => {
+    const view = chatView(chat({ kind: "bot", messages: [person("m1"), message({ id: "m2" }), message({ id: "m3", from: "person", text: "m3", newSession: true }), message({ id: "m4" })] }));
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m4", "message:m3", "begin:m2", "message:m2", "message:m1"]);
+    // A first message that began one has the line above it.
+    const first = chatView(chat({ kind: "bot", messages: [message({ id: "m1", from: "person", text: "m1", newSession: true })] }));
+    expect(chatRows(first).map((row) => row.key)).toEqual(["message:m1", "begin:"]);
+  });
+
+  test("a message that arrives saying it began a session draws the line, with no guess from the request", () => {
+    const view = withMessage(chatView(chat({ kind: "bot", messages: [person("m1")] })), message({ id: "m2", from: "person", text: "m2", newSession: true }));
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m2", "begin:m1", "message:m1"]);
+  });
+
+  test("a waiting message that took the request has the line once it is sent, and none when it is withdrawn", () => {
+    const waiting = message({ id: "w1", from: "person", text: "w1", newSession: true });
+    const asked = withWaiting(withFresh(chatView(chat({ kind: "bot", waiting: [] }))), waiting);
+    // The request is taken: no line at the end while it waits.
+    expect(asked.fresh).toBeUndefined();
+    expect(chatRows(asked).some((row) => row.kind === "begin")).toBe(false);
+    // Sent: the line stands before it.
+    const sent = withMessage(asked, waiting);
+    expect(chatRows(sent).map((row) => row.key)).toEqual(["message:w1", "begin:m1", "message:m1"]);
+    // Withdrawn, here or by another client: the next message begins nothing.
+    const withdrawn = applyEvent(asked, { data: { type: "waiting-end", message: "w1", reason: "withdrawn" } });
+    const next = withMessage(withdrawn, person("m5"));
+    expect(chatRows(next).some((row) => row.kind === "begin")).toBe(false);
   });
 
   test("an agent's reply while the next message waits does not end the line", () => {

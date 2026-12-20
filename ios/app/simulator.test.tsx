@@ -93,6 +93,17 @@ const bottomOf = (app: App, selector: string): number => {
   return box === null ? 0 : box.y + box.height;
 };
 
+// The two tests below need the simulator's software keyboard. A simulator that has the Mac's keyboard connected
+// (Simulator > I/O > Keyboard > Connect Hardware Keyboard) shows none: the control then never lifts, and the app is
+// not at fault. This says so, instead of a timeout that looks like one.
+async function keyboardComesUp(app: App, selector: string, rest: number): Promise<void> {
+  try {
+    await app.waitUntil(() => bottomOf(app, selector) < rest, { timeout: 10000 });
+  } catch {
+    throw new Error("The software keyboard did not come up. The simulator's setting Connect Hardware Keyboard is probably on, or Shift-Command-K was pressed: switch it off (I/O > Keyboard) and run the test again.");
+  }
+}
+
 test("with the keyboard up, one press on an option of the question sends the answer", async () => {
   const now = Date.now();
   const question = { id: "q1", text: "Which one?", askedAt: now - 60_000, freeText: true, choices: [{ label: "First", description: "The first." }, { label: "Second", description: "The second." }] };
@@ -103,7 +114,7 @@ test("with the keyboard up, one press on an option of the question sends the ans
   await withPageOpen(w, "row:question:chat-t1:q1", "answer:q1", async (app) => {
     const rest = bottomOf(app, "id:answer:q1");
     await app.press("id:answer:q1");
-    await app.waitUntil(() => bottomOf(app, "id:answer:q1") < rest, { timeout: 10000 });
+    await keyboardComesUp(app, "id:answer:q1", rest);
     await app.press("id:choice:q1:1");
     await app.waitUntil(() => w.posts.length === 1, { timeout: 10000 });
     expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Second" });
@@ -117,7 +128,7 @@ test("a downward drag on a long chat puts the keyboard away: the message field c
   await withPageOpen(w, "row:task:t1", "draft", async (app) => {
     const rest = bottomOf(app, "id:message-field");
     await app.press("id:draft");
-    await app.waitUntil(() => bottomOf(app, "id:message-field") < rest, { timeout: 10000 });
+    await keyboardComesUp(app, "id:message-field", rest);
     await app.drag("id:messages", { y: 300 });
     await app.waitUntil(() => bottomOf(app, "id:message-field") >= rest, { timeout: 10000 });
   });

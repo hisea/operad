@@ -23,6 +23,7 @@ import { WORDS } from "../../desktop/src/logic/words";
 import { ChatSession, type DetailLoad } from "./chat";
 import { TaskControls } from "./controls";
 import type { Connection } from "./connection";
+import { BotMessageField, WaitingStrip } from "./botfield";
 import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
 import { hasCard, TaskCard } from "./taskcard";
@@ -292,6 +293,7 @@ function TaskBody(props: {
     return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
   };
 
+  const isBot = computed(() => view()?.kind === "bot");
   const foot = computed(() => {
     const now = view();
     return now === undefined ? undefined : now.questions.length > 0 ? ("question" as const) : ("message" as const);
@@ -415,14 +417,23 @@ function TaskBody(props: {
                   </Text>
                 );
               }}
-              <MessageField
-                agent={() => view()?.agent}
-                draft={draft}
-                onChange={(value) => draft.set(value)}
-                onComposition={(state) => composing.set(state)}
-                onSend={() => void send()}
-                quiet={() => controls.hasPrimary()}
-              />
+              {() =>
+                isBot() ? (
+                  <>
+                    <WaitingStrip session={session} />
+                    <BotMessageField session={session} agent={() => view()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
+                  </>
+                ) : (
+                  <MessageField
+                    agent={() => view()?.agent}
+                    draft={draft}
+                    onChange={(value) => draft.set(value)}
+                    onComposition={(state) => composing.set(state)}
+                    onSend={() => void send()}
+                    quiet={() => controls.hasPrimary()}
+                  />
+                )
+              }
             </View>
           );
         }}

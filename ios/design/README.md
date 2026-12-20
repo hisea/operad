@@ -63,3 +63,28 @@ Where the phone differs from the desktop:
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.
+
+## Added without a board (261220-6amv, 2026-12-20; the owner has not seen it)
+
+No board shows files, Stop or waiting messages on the phone: the board of the message field is the add button, the
+text and the send button only. The desktop's `Composer` is followed in the phone's own measures, with the desktop's
+words (no new word):
+
+- **Where.** A bot's chat only; a task's and a project's chat keep the field the boards draw. The foot of a bot's
+  chat is the strip of waiting messages, then the field.
+- **The field.** A raised pill 52 tall: Add a file (`plus`), Add a picture (`clip`), the text, and the send button
+  (44, round). While files are in it the field is a card of radius 20 with the chips above the row. A chip is 44
+  tall (`fill`, radius 12) with a 32px picture or file mark, the name (14/500), the second line (12: `uploading…`,
+  the size, or why it cannot be sent, in `err`) and a Remove button 44 across. Send is off while a file uploads.
+  Stop is the send button's place while a reply runs and nothing is written: round, 44, `pri`, with a 10px square.
+- **Waiting messages.** A strip 12px in on each side, radius 16 on its top corners, on `fill`: a line that counts
+  them (12) and says when they are sent, and a row 44 tall for each: its text (14, one line) and Edit, Withdraw and
+  Send, each 44 tall. Edit turns the row into a field with Save and Cancel; Return and Save do nothing while an input
+  method composes.
+- **Pictures.** The system's photo picker (`Picker.pickImages`) and its document picker (`Picker.pickFiles`, up to
+  25 MB each, ten at a time) are both there, so both are drawn. The design has no icon for a photo and no word
+  for "Add a picture": the second button uses the paperclip and the word "Add a file" until the owner gives both.
+- **Left out.** The menu on the model's name (model, effort and access) and `/new`, `/model` and `/effort`: the
+  phone's field is one row of 52 with no second row for the name, the board does not draw them, and the plan's step
+  for the phone lists files, Stop and waiting messages only.
+

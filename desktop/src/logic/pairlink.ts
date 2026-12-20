@@ -28,12 +28,16 @@ export function refusalLine(refusal: PairLinkRefusal): string {
 }
 
 const LINK = new RegExp("^([a-z][a-z0-9+.-]*):(?://([^/?#]*))?([^?#]*)(?:\\?([^#]*))?(?:#.*)?$", "i");
-const SERVER = new RegExp("^https?://([^/?#]*)", "i");
 
 /** Whether `text` is an http or https address with a host and no credentials. */
 function isServerAddress(text: string): boolean {
-  const authority = SERVER.exec(text)?.[1] ?? "";
-  return authority !== "" && !authority.includes("@") && !authority.startsWith(":");
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "" && url.username === "" && url.password === "";
 }
 
 /** Reads a scanned text: the pairing it holds, or why it is not one. */
