@@ -254,6 +254,17 @@
         }
       }
     },
+    "/v1/tasks/{task}/run-now": {
+      "post": {
+        "operationId": "runNowTask",
+        "summary": "Run a scheduled task now: it opens a new task from the same rules at once, as a run at its time does. The next time it is due does not move, and a paused task stays paused. Refused while the last run is still working.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }],
+        "responses": {
+          "200": { "description": "The scheduled task after the action.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Scheduled" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks/{task}/schedule": {
       "post": {
         "operationId": "changeSchedule",

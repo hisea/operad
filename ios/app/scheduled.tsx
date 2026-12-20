@@ -8,7 +8,7 @@ import type { OperadClient, Scheduled, ScheduledRun } from "../../desktop/src/ap
 import { Icon } from "../../desktop/app/ui";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { messageOf } from "../../desktop/src/logic/host";
-import { recentLine, ruleLine, runFailed, runIcon, runLength, runMark, runsByMonth, runTime, runWord, whenLine, withPage } from "../../desktop/src/logic/scheduled";
+import { hasRunNow, lastRunWorking, recentLine, ruleLine, runFailed, runIcon, runLength, runMark, runsByMonth, runTime, runWord, whenLine, withPage } from "../../desktop/src/logic/scheduled";
 import { shortModel } from "../../desktop/src/logic/steps";
 import { stateIcon } from "../../desktop/src/logic/stateicon";
 import { WORDS } from "../../desktop/src/logic/words";
@@ -89,8 +89,9 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
   const id = opened.task ?? opened.chat;
   const insets = safeAreaInsets();
   const server = (): unknown => props.connection.client();
-  const info = new Feed<Scheduled | undefined>(
-    () => client.listScheduled().then((list) => list.scheduled.find((item) => item.id === id)),
+  // The answer holds the task or, when the list no longer has it, none: a read that has not answered is no value at all.
+  const info = new Feed<{ readonly task: Scheduled | undefined }>(
+    () => client.listScheduled().then((list) => ({ task: list.scheduled.find((item) => item.id === id) })),
     server,
     (change) => touchesTasks(change),
     props.connection.changes,
@@ -104,6 +105,7 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
   const reading = signal(false);
   const problem = signal<string | undefined>(undefined);
   const pausing = signal(false);
+  const running = signal(false);
 
   /** The newest page, again: what ran since is added at the top, and the pages read stay. */
   const readFirst = async (quiet: boolean): Promise<void> => {
@@ -141,7 +143,7 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
     const read = info.value();
     untracked(() => {
       if (read === undefined) return;
-      task.set(read);
+      task.set(read.task);
       if (answered) void readFirst(true);
       answered = true;
     });
@@ -157,6 +159,21 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
       problem.set(messageOf(error));
     } finally {
       pausing.set(false);
+    }
+  };
+  /** Run now: one press opens a run; the page shows the task as the server answers, with that run as its last. */
+  const runNow = async (): Promise<void> => {
+    const current = untracked(task);
+    if (current === undefined || untracked(running)) return;
+    running.set(true);
+    problem.set(undefined);
+    try {
+      task.set(await client.runNowTask(current.id));
+      void readFirst(true);
+    } catch (error) {
+      problem.set(messageOf(error));
+    } finally {
+      running.set(false);
     }
   };
   const months = computed(() => runsByMonth(runs()));
@@ -181,7 +198,32 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
       >
         {() => {
           const now = task();
-          if (now === undefined) return null;
+          if (now === undefined) {
+            // The list has answered without it, the read failed (with its retry), or no read has answered yet.
+            if (info.value() !== undefined) {
+              return (
+                <Text testID="scheduled-gone" class="text-base leading-[22px] text-weak">
+                  {WORDS.empty}
+                </Text>
+              );
+            }
+            const failure = info.failure();
+            if (failure !== undefined) {
+              return (
+                <View testID="scheduled-error" class="flex-row flex-wrap items-center gap-3">
+                  <Text role="alert" class="text-sm text-err">
+                    {failure}
+                  </Text>
+                  <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-scheduled" onPress={() => info.reload()} />
+                </View>
+              );
+            }
+            return (
+              <Text testID="scheduled-loading" class="text-base leading-[22px] text-weak">
+                …
+              </Text>
+            );
+          }
           const when = whenLine(now, Date.now());
           const model = shortModel(now.model);
           return (
@@ -209,8 +251,16 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
           const now = task();
           if (now === undefined) return null;
           return (
-            <View class="flex-row">
-              <ActionButton testID="toggle" kind="fill" label={now.paused ? WORDS.resume : WORDS.pause} disabled={pausing()} onPress={() => void toggle()} />
+            <View class="gap-2">
+              <View class="flex-row gap-3">
+                <ActionButton testID="toggle" kind="fill" label={now.paused ? WORDS.resume : WORDS.pause} disabled={pausing()} onPress={() => void toggle()} />
+                {hasRunNow(now) ? <ActionButton testID="run-now" kind="fill" label={WORDS.runNow} disabled={lastRunWorking(now) || running()} onPress={() => void runNow()} /> : null}
+              </View>
+              {hasRunNow(now) && lastRunWorking(now) ? (
+                <Text testID="run-now-line" class="text-sm leading-[18px] text-weak">
+                  {WORDS.lastRunWorking}
+                </Text>
+              ) : null}
             </View>
           );
         }}

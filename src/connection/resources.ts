@@ -1273,6 +1273,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   pauseTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.pause(id)),
   resumeTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.resume(id)),
+  runNowTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.runNow(id)),
   changeSchedule: (input, options) => {
     const start = readStart(body(input).start);
     return scheduleAction(options, param(input, "task"), (tasks, id) => tasks.reschedule(id, start));

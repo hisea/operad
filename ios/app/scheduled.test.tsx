@@ -4,7 +4,7 @@
 // The server is a stand-in (./stand-in.ts) and the keychain a map. No time zone is fixed: what is expected is worked out
 // from the date with the same calls the phone's zone answers.
 import { expect, open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -202,4 +202,142 @@ test("a time in another line of a task is said as a time, not as a number", asyn
   const day = new Date(at).getDate();
   expect(app.texts()).toContain(`opus, starts at ${day} Dec, ${clockOf(at)}`);
   expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
+});
+
+async function toPage(app: App, id: string): Promise<void> {
+  await toTasks(app);
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor(`id:scheduled:${id}`);
+  await app.press(`id:scheduled:${id}`);
+  await app.waitFor("id:scheduled-page");
+}
+
+test("the page of a scheduled task says it is loading while the list has not answered", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  const app = await openApp(w);
+  await toTasks(app);
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s1");
+  const list = w.scheduled;
+  w.scheduledHook = () => ({ delay: 5_000, body: { scheduled: list } });
+  await app.press("id:scheduled:s1");
+  await app.waitFor("id:scheduled-loading");
+  expect(app.shows("id:toggle")).toBe(false);
+  if (app.clock === null) throw new Error("the test needs a clock");
+  await app.clock.runFor(5_000);
+  await app.waitFor("id:toggle");
+  expect(app.shows("id:scheduled-loading")).toBe(false);
+});
+
+test("a page whose task cannot be read says so in the server's words and reads again when asked", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  const app = await openApp(w);
+  await toTasks(app);
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s1");
+  w.scheduledHook = () => ({ status: 500, body: { message: "the list cannot be read" } });
+  await app.press("id:scheduled:s1");
+  await app.waitFor("id:scheduled-error");
+  expect(app.texts()).toContain("the list cannot be read");
+  expect(app.shows("id:toggle")).toBe(false);
+  w.scheduledHook = undefined;
+  await app.press("id:retry-scheduled");
+  await app.waitFor("id:toggle");
+  expect(app.shows("id:scheduled-error")).toBe(false);
+  expect(app.texts()).toContain("Every day at 09:00");
+});
+
+test("a task the list no longer has is cleared from its page, with its buttons", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "s1", owner: { type: "bot", id: "b1" } }), delay: 1_000 }] });
+  const app = await openApp(w);
+  await toPage(app, "s1");
+  await app.waitFor("id:toggle");
+  w.scheduled = (w.scheduled ?? []).filter((item) => item["id"] !== "s1");
+  if (app.clock === null) throw new Error("the test needs a clock");
+  await app.clock.runFor(2_000);
+  await app.waitFor("id:scheduled-gone");
+  expect(app.texts()).toContain("Nothing here");
+  expect(app.shows("id:toggle")).toBe(false);
+  expect(app.shows("id:run-now")).toBe(false);
+  expect(app.shows("text:每日 X AI 热点晨报")).toBe(false);
+});
+
+test("Run now is beside Pause, opens a run, and the page then shows the last run working with its line", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  const first = w.scheduled?.[0];
+  if (first === undefined) throw new Error("no scheduled task");
+  const opened = { id: "r3", state: "working", startedAt: NOW };
+  w.answers["/v1/tasks/s1/run-now"] = () => ({ body: { ...first, runCount: 3, runs: [opened, ...(first["runs"] as unknown[])] } });
+  const app = await openApp(w);
+  await toPage(app, "s1");
+  await app.waitFor("id:run-now");
+  expect(app.texts()).toContain("Run now");
+  // The last run ended, so it may run now and no line is shown.
+  expect(app.accessibility("id:run-now")?.disabled).toBeFalsy();
+  expect(app.shows("id:run-now-line")).toBe(false);
+  w.scheduledRuns["s1"] = [{ id: "r3", state: "working", startedAt: NOW }, ...(w.scheduledRuns["s1"] ?? [])];
+  await app.press("id:run-now");
+  await app.waitFor("id:run-now-line");
+  expect(w.posts.filter((post) => post.path === "/v1/tasks/s1/run-now")).toHaveLength(1);
+  expect(app.texts()).toContain("The last run is still working.");
+  expect(app.accessibility("id:run-now")?.disabled).toBe(true);
+  await app.waitFor("id:run:r3");
+});
+
+test("while the last run works Run now is disabled with its line and a press makes no call", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  const first = w.scheduled?.[0];
+  const runs = first?.["runs"] as Record<string, unknown>[] | undefined;
+  const latest = runs?.[0];
+  if (latest === undefined) throw new Error("no run");
+  latest["state"] = "working";
+  delete latest["endedAt"];
+  const app = await openApp(w);
+  await toPage(app, "s1");
+  await app.waitFor("id:run-now-line");
+  expect(app.accessibility("id:run-now")?.disabled).toBe(true);
+  expect(app.texts()).toContain("The last run is still working.");
+  await expect(app.press("id:run-now")).rejects.toThrow("disabled");
+  expect(w.posts.some((post) => post.path === "/v1/tasks/s1/run-now")).toBe(false);
+});
+
+test("a paused task has Run now enabled, and a refused press says why", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  w.answers["/v1/tasks/s2/run-now"] = () => ({ status: 409, body: { message: "The last run is still working." } });
+  const app = await openApp(w);
+  await toPage(app, "s2");
+  await app.waitFor("id:run-now");
+  expect(app.texts()).toContain("Resume");
+  expect(app.accessibility("id:run-now")?.disabled).toBeFalsy();
+  await app.press("id:run-now");
+  await app.waitFor("id:problem");
+  expect(app.texts()).toContain("The last run is still working.");
+});
+
+test("Run now and its line are in the app's language", async () => {
+  const w = makeStandIn();
+  withScheduled(w);
+  const runs = w.scheduled?.[0]?.["runs"] as Record<string, unknown>[] | undefined;
+  const latest = runs?.[0];
+  if (latest === undefined) throw new Error("no run");
+  latest["state"] = "working";
+  const app = await openApp(w, ["zh-Hans"]);
+  await toTasks(app);
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s1");
+  await app.press("id:scheduled:s1");
+  await app.waitFor("id:run-now-line");
+  expect(app.texts()).toContain("立即运行");
+  expect(app.texts()).toContain("上一次还在运行。");
 });

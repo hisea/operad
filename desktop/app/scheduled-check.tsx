@@ -70,6 +70,9 @@ const early: Scheduled = {
 };
 let scheduled: Scheduled[] = [early, packages, notes];
 let old = false;
+let refuseRun = false;
+/** The tasks Run now opened. */
+let opened: TaskSummary[] = [];
 
 const running: TaskSummary = { id: "run-going", title: "Check for outdated packages", owner: { type: "project", id: "p1" }, state: "working", step: "work", queue: "default", chat: "run-going", createdAt: 5, updatedAt: 6 };
 const template: TaskSummary = { id: "s-packages", title: "Check for outdated packages", owner: { type: "project", id: "p1" }, state: "queued", queue: "default", chat: "s-packages", createdAt: 1, updatedAt: 2 };
@@ -98,7 +101,7 @@ const change = (id: string, update: Partial<Scheduled>): Scheduled => {
 const overrides: Record<string, unknown> = {
   listTasks: async (): Promise<{ tasks: TaskSummary[] }> => {
     log.push("listTasks");
-    return { tasks: [template, running] };
+    return { tasks: [template, running, ...opened] };
   },
   listScheduled: async () => {
     log.push("listScheduled");
@@ -121,6 +124,14 @@ const overrides: Record<string, unknown> = {
   resumeTask: async (id: string) => {
     log.push(`resume ${id}`);
     return change(id, { paused: false, next: tomorrowAtNine() });
+  },
+  runNowTask: async (id: string) => {
+    log.push(`run-now ${id}`);
+    if (refuseRun) throw new OperadApiError(409, "The last run is still working.");
+    const run: ScheduledRun = { id: `run-of-${id}`, state: "working", startedAt: Date.UTC(2026, 11, 20, 12) };
+    opened = [{ id: run.id, title: "Run now", owner: { type: "project", id: "p1" }, state: "working", step: "work", queue: "default", chat: run.id, createdAt: 7, updatedAt: 8 }, ...opened];
+    const found = scheduled.find((item) => item.id === id);
+    return change(id, { runCount: (found?.runCount ?? 0) + 1, runs: [run, ...(found?.runs ?? [])] });
   },
   closeTask: async (id: string) => {
     log.push(`close ${id}`);
@@ -170,6 +181,14 @@ mount(() => (
         <View class="shrink-0 flex-row flex-wrap gap-2">
           {control("ctl:old", "old", () => void (old = true))}
           {control("ctl:remount", "remount", () => generation.update((count) => count + 1))}
+          {control("ctl:refuse", "refuse", () => void (refuseRun = true))}
+          {control("ctl:ended", "ended", () => {
+            const last = RUNS[0];
+            if (last === undefined) return;
+            const ended: ScheduledRun = { id: last.id, state: "done", startedAt: last.startedAt, endedAt: last.startedAt + 1_000 };
+            change("s-packages", { runs: [ended, ...RUNS.slice(1, 5)] });
+            changes.emit({ reconnected: false, events: [changed] });
+          })}
           {control("ctl:zh", "zh", () => setWordsLanguage("zh-Hans"))}
           {control("ctl:emit", "emit", () => changes.emit({ reconnected: false, events: [changed] }))}
           {control("ctl:another-run", "another run", () => {
