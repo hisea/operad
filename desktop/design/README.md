@@ -266,3 +266,23 @@ bars and the word. A bot's and a project's own chat have no strip. The
 runs of a step have a count in the pill but no number; their accessible name
 is the step's name and the count ("review 4"), as there is no word for "runs"
 in the list of words.
+
+## The kinds of raised things and their shadows, 2026-12-20
+
+The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`) for all four themes (owner,
+2026-12-20). The boards still show the old shadows and grounds until they are redrawn; these values replace them.
+
+`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,20,30 in light and 60,40,20 in paper.
+
+| Token | Used for | Dark and paper dark | Light and paper |
+|---|---|---|---|
+| `lift` (surface) | cards and controls, one opaque ground | dark `#212126`, paper dark `#28231D` | unchanged |
+| `menu` (surface, new) | menus, popovers, dialogs | dark `#27272D`, paper dark `#2F2922` | the same as `lift` |
+| `card` (shadow, new) | cards and raised blocks that hold other things | `0 0 0 1px rgba(w,.07),0 1px 3px rgba(0,0,0,.25)` | `0 0 0 1px rgba(k,.10),0 1px 2px rgba(k,.05)` |
+| `lift` (shadow) | controls: buttons, choices, icon buttons, the chosen part of a segmented control, the selected row | `0 0 0 1px rgba(w,.14)` | `0 0 0 1px rgba(k,.13),0 1px 2px rgba(k,.04)` |
+| `soft` | the message field, the question card | `0 0 0 1px rgba(w,.10),0 1px 3px rgba(0,0,0,.25)` | `0 0 0 1px rgba(k,.10),0 1px 3px rgba(k,.05)` |
+| `pop` | menus, popovers, dialogs, with the `menu` ground | `0 0 0 1px rgba(w,.12),0 8px 24px rgba(0,0,0,.30)` | `0 0 0 1px rgba(k,.08),0 8px 24px rgba(k,.10)` |
+
+`pri` is unchanged. A theme file may leave out `menu` and `card`: `menu` is then its `lift` surface and `card` its `lift`
+shadow. Every menu is on `menu` now, also the ones that were on `sheet` (the More menu, the model menu of a chat, the New
+terminal popover, the tray panel). An expanded row of a scheduled task is a card.

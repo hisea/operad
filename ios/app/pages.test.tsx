@@ -506,3 +506,23 @@ test("the empty Tasks list keeps Nothing here: only the Inbox says Nothing waits
   await app.waitFor("id:tasks-empty");
   expect(app.texts()).toContain("Nothing here");
 });
+
+// The control kind on the phone (owner, 2026-12-20): the chosen filter is on the lift ground with the lift ring, one hairline and nothing else in the dark themes.
+for (const [theme, ground, ring, layers] of [
+  ["dark", "#212126ff", "#ffffff24", 1],
+  ["paper-dark", "#28231dff", "#fff0dc24", 1],
+  ["light", "#ffffffff", "#14141e21", 2],
+] as const) {
+  test(`the chosen filter of Tasks is a control: the lift ground and the lift ring in the ${theme} theme`, async () => {
+    const w = makeStandIn();
+    withActive(w);
+    const app = await openApp(w, { theme });
+    await app.waitFor("id:inbox");
+    await goTo(app, "tasks");
+    await app.waitFor("id:filter:active");
+    const chosen = app.viewStyle("id:filter:active");
+    expect(chosen?.backgroundColor).toBe(ground);
+    expect(chosen?.boxShadow?.length).toBe(layers);
+    expect(chosen?.boxShadow?.[0]?.color).toBe(ring);
+  });
+}

@@ -151,7 +151,7 @@ function ThemeFilesSection() {
       {() => {
         const rows = themeFiles();
         return rows.length === 0 ? null : (
-          <View testID="theme-files" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+          <View testID="theme-files" style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
             {rows.map((row, at) => (
               <ThemeFileRow row={row} first={at === 0} />
             ))}
@@ -179,7 +179,7 @@ function ThemeSection() {
   return (
     <View testID="section:theme">
       <Heading text={WORDS.theme} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)]">
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)]">
         <ThemeRow scheme="light" label={WORDS.whenSystemLight} first />
         <ThemeRow scheme="dark" label={WORDS.whenSystemDark} first={false} />
       </View>
@@ -205,7 +205,7 @@ function LanguageSection() {
         role="radiogroup"
         accessibilityLabel={WORDS.language}
         testID="language-rows"
-        style={{ boxShadow: shadow("lift") }}
+        style={{ boxShadow: shadow("card") }}
         class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]"
       >
         {() =>
@@ -282,8 +282,8 @@ function Picker(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
-      popupStyle={{ boxShadow: shadow("lift") }}
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupStyle={{ boxShadow: shadow("pop") }}
       itemClass={CHOICE_ITEM_CLASS}
       trigger={<PickerPill testID={props.testID} value={shown()} width={props.width} />}
     />
@@ -407,7 +407,7 @@ function FontsSection() {
   return (
     <View testID="section:fonts">
       <Heading text={WORDS.fonts} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         {FONT_PARTS.map((part, at) => (
           <FontRow part={part} first={at === 0} />
         ))}
@@ -417,7 +417,7 @@ function FontsSection() {
       </View>
       <View class="pt-[calc(var(--u)*26)]">
         <Heading text={WORDS.interfaceScale} />
-        <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+        <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
           <ScaleRow />
         </View>
       </View>
@@ -480,7 +480,7 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
   return (
     <View testID="section:tailnet">
       <Heading text={WORDS.tailnet} />
-      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         <View class="min-h-16 flex-row items-center gap-[calc(var(--u)*12)]">
           <View class="min-w-0 flex-1">
             <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.tailnetNode}</Text>

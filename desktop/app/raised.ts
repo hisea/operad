@@ -14,8 +14,8 @@ export function showTheme(theme: ResolvedTheme): void {
   shown.set(theme);
 }
 
-/** A shadow of the theme shown, as CSS `box-shadow` text: `lift` for controls, the selected row and cards; `pri` for the primary button; `soft` only for the message field and the question card; `pop` for menus, popovers and dialogs. */
-export function shadow(name: "lift" | "pri" | "soft" | "pop"): string {
+/** A shadow of the theme shown, as CSS `box-shadow` text: `lift` for controls and the selected row, `card` for cards and raised blocks that hold other things; `pri` for the primary button; `soft` only for the message field and the question card; `pop` for menus, popovers and dialogs. */
+export function shadow(name: "lift" | "card" | "pri" | "soft" | "pop"): string {
   const theme = shown() ?? builtIns.themes.get(colorScheme());
   if (theme === undefined) throw new Error("no built-in theme");
   return theme.shadow[name];

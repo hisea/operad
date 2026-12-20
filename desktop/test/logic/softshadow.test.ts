@@ -1,5 +1,5 @@
 // The larger soft shadow of the message field and the question card (261219-drtm part 3):
-// its value is what the boards draw, it is in the four themes, and only those two views use it.
+// its value is the owner's (2026-12-20), it is in the four themes, and only those two views use it.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -10,20 +10,17 @@ const DESKTOP = join(import.meta.dir, "..", "..");
 const text = (path: string): string => readFileSync(join(DESKTOP, path), "utf8");
 const set = loadThemes(builtInThemes(), new Map());
 
-// The shadow of the message field and the question card in the boards' own markup.
-const BOARD_LAYER = "0 6px 20px rgba(20,20,30,.05)";
-
 describe("the soft shadow", () => {
-  test("the boards that draw the message field or the question card give the lift shadow and one more layer", () => {
-    for (const board of ["Chat", "Main", "InboxDark", "InboxPaper"]) {
-      expect(text(`design/boards/${board}.dc.html`)).toContain(`box-shadow:var(--liftsh),${BOARD_LAYER}`);
-    }
-  });
-
-  test("each of the four themes has it: its lift shadow and the boards' layer", () => {
-    for (const id of ["light", "dark", "paper", "paper-dark"]) {
-      const theme = set.themes.get(id);
-      expect(theme?.shadow.soft).toBe(`${theme?.shadow.lift},${BOARD_LAYER}`);
+  test("each of the four themes has it: a ring and one small layer, its own and not the control's shadow (owner, 2026-12-20; the boards draw the old one)", () => {
+    const wanted = {
+      light: "0 0 0 1px rgba(20,20,30,.10),0 1px 3px rgba(20,20,30,.05)",
+      dark: "0 0 0 1px rgba(255,255,255,.10),0 1px 3px rgba(0,0,0,.25)",
+      paper: "0 0 0 1px rgba(60,40,20,.10),0 1px 3px rgba(60,40,20,.05)",
+      "paper-dark": "0 0 0 1px rgba(255,240,220,.10),0 1px 3px rgba(0,0,0,.25)",
+    };
+    for (const [id, value] of Object.entries(wanted)) {
+      expect(set.themes.get(id)?.shadow.soft).toBe(value);
+      expect(set.themes.get(id)?.shadow.soft).not.toBe(set.themes.get(id)?.shadow.lift);
     }
   });
 

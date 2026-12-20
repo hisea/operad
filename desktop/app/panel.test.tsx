@@ -298,13 +298,15 @@ for (const scheme of ["light", "dark"] as const) {
     expect(app.viewStyle("id:bar:grok")?.backgroundColor).toBe(FAINT[scheme]);
   });
 
-  test(`${scheme}: the card is a sheet of radius 16 with the pop shadow, 392px wide`, async () => {
+  test(`${scheme}: the card is a menu ground of radius 16 with the pop shadow, 392px wide`, async () => {
     const app = await openPanel("full", { colorScheme: scheme });
     await app.waitFor("id:panel");
     const card = app.viewStyle("id:panel");
     expect(card?.cornerRadii).toEqual([16, 16, 16, 16]);
-    expect(card?.backgroundColor).toBe(scheme === "light" ? "#ffffffff" : "#1c1c21ff");
+    expect(card?.backgroundColor).toBe(scheme === "light" ? "#ffffffff" : "#27272dff");
     expect(card?.boxShadow?.length).toBe(2);
+    // The pop shadow's ring (owner, 2026-12-20): the menu kind, with its own ground.
+    expect(card?.boxShadow?.[0]?.color).toBe(scheme === "light" ? "#14141e14" : "#ffffff1f");
     expect(app.layout("id:panel")?.width).toBe(392);
   });
 }

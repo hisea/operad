@@ -197,7 +197,7 @@ async function newBotPage(w: World, options: Launch = {}): Promise<Opened> {
 
 const THEMES = [
   { scheme: "light", lift: "#ffffffff", pri: "#1a1a1eff", hov: "#dadae1ff", now: "#35569eff", errbg: "#fcefefff", err: "#c3242cff" },
-  { scheme: "dark", lift: "#34343cff", pri: "#ededf0ff", hov: "#222228ff", now: "#8faef0ff", errbg: "#3a2023ff", err: "#f58086ff" },
+  { scheme: "dark", lift: "#212126ff", pri: "#ededf0ff", hov: "#222228ff", now: "#8faef0ff", errbg: "#3a2023ff", err: "#f58086ff" },
 ] as const;
 
 // The name of the control that has the keyboard focus, found by its ring (`now`), among `ids`.

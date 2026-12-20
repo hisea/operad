@@ -68,7 +68,7 @@ function MoreMenu(props: { readonly controls: TaskControls }) {
             align="end"
             offset={4}
             margin={4}
-            popupClass="w-[220px] rounded-(--radius-16) bg-lift p-[6px]"
+            popupClass="w-[220px] rounded-(--radius-16) bg-menu p-[6px]"
             popupStyle={{ boxShadow: shadow("pop") }}
             trigger={
               <BaseButton testID="more" accessibilityLabel="…" class="size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now">

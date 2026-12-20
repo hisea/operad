@@ -21,6 +21,7 @@ import {
   themeChoiceOf,
   themeFor,
   type Group,
+  type ThemeSet,
 } from "../../src/logic/theme";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
@@ -81,29 +82,69 @@ describe("built-in themes", () => {
 });
 
 describe("the raised look's tokens", () => {
+  // The values the owner chose on 2026-12-20 ("a border, almost no shadow", the fourth way of the board DarkShadows).
   const BOARD = {
-    light: { lift: "#FFFFFF", well: "#F4F4F6", liftsh: "0 0 0 1px rgba(20,20,30,.09),0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)" },
-    dark: { lift: "#34343C", well: "#111114", liftsh: "inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.4)" },
-    paper: { lift: "#FFFDF9", well: "#F3ECE0", liftsh: "0 0 0 1px rgba(60,40,20,.11),0 1px 2px rgba(60,40,20,.08),0 3px 8px rgba(60,40,20,.05)", prish: "inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(60,30,10,.25)" },
-    "paper-dark": { lift: "#3D352D", well: "#15110E", liftsh: "inset 0 1px 0 rgba(255,240,220,.08),0 0 0 1px rgba(255,240,220,.07),0 2px 8px rgba(0,0,0,.5)", prish: "inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4)" },
+    light: {
+      lift: "#FFFFFF", menu: "#FFFFFF", well: "#F4F4F6", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
+      liftsh: "0 0 0 1px rgba(20,20,30,.13),0 1px 2px rgba(20,20,30,.04)",
+      card: "0 0 0 1px rgba(20,20,30,.10),0 1px 2px rgba(20,20,30,.05)",
+      soft: "0 0 0 1px rgba(20,20,30,.10),0 1px 3px rgba(20,20,30,.05)",
+      pop: "0 0 0 1px rgba(20,20,30,.08),0 8px 24px rgba(20,20,30,.10)",
+    },
+    dark: {
+      lift: "#212126", menu: "#27272D", well: "#111114", prish: "inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.4)",
+      liftsh: "0 0 0 1px rgba(255,255,255,.14)",
+      card: "0 0 0 1px rgba(255,255,255,.07),0 1px 3px rgba(0,0,0,.25)",
+      soft: "0 0 0 1px rgba(255,255,255,.10),0 1px 3px rgba(0,0,0,.25)",
+      pop: "0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.30)",
+    },
+    paper: {
+      lift: "#FFFDF9", menu: "#FFFDF9", well: "#F3ECE0", prish: "inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(60,30,10,.25)",
+      liftsh: "0 0 0 1px rgba(60,40,20,.13),0 1px 2px rgba(60,40,20,.04)",
+      card: "0 0 0 1px rgba(60,40,20,.10),0 1px 2px rgba(60,40,20,.05)",
+      soft: "0 0 0 1px rgba(60,40,20,.10),0 1px 3px rgba(60,40,20,.05)",
+      pop: "0 0 0 1px rgba(60,40,20,.08),0 8px 24px rgba(60,40,20,.10)",
+    },
+    "paper-dark": {
+      lift: "#28231D", menu: "#2F2922", well: "#15110E", prish: "inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4)",
+      liftsh: "0 0 0 1px rgba(255,240,220,.14)",
+      card: "0 0 0 1px rgba(255,240,220,.07),0 1px 3px rgba(0,0,0,.25)",
+      soft: "0 0 0 1px rgba(255,240,220,.10),0 1px 3px rgba(0,0,0,.25)",
+      pop: "0 0 0 1px rgba(255,240,220,.12),0 8px 24px rgba(0,0,0,.30)",
+    },
   } as const;
 
-  test("every theme has lift, well, all shadows and the 20 radius, with the boards' values", () => {
+  test("every theme has lift, menu, well, all shadows and the 20 radius, with the owner's values", () => {
     const { themes } = only({});
-    const design = read("design/system/tokens.json") as DesignTokens;
-    const pops = new Map(design.shadow.tokens.map((token) => [token.name, token]));
     for (const id of BUILT_IN_IDS) {
       const theme = themes.get(id);
-      expect(theme?.surface).toEqual({ lift: BOARD[id].lift, well: BOARD[id].well });
-      expect(theme?.shadow).toEqual({
-        lift: BOARD[id].liftsh,
-        pri: BOARD[id].prish,
-        soft: `${BOARD[id].liftsh},0 6px 20px rgba(20,20,30,.05)`,
-        pop: pops.get("pop")?.value[id] ?? "",
-      });
+      expect(theme?.surface).toEqual({ lift: BOARD[id].lift, well: BOARD[id].well, menu: BOARD[id].menu });
+      expect([theme?.color.lift, theme?.color.menu, theme?.color.well]).toEqual([BOARD[id].lift, BOARD[id].menu, BOARD[id].well]);
+      expect(theme?.shadow).toEqual({ lift: BOARD[id].liftsh, pri: BOARD[id].prish, soft: BOARD[id].soft, pop: BOARD[id].pop, card: BOARD[id].card });
       expect(theme?.radius["20"]).toBe(20);
       expect([theme?.radius["12"], theme?.radius["16"]]).toEqual([12, 16]);
     }
+  });
+
+  test("a theme file that has no menu or card token takes the lift surface and the lift shadow for them", () => {
+    const lacking = (extra: Record<string, unknown>): ThemeSet => {
+      const base = JSON.parse(readFileSync(join(DESKTOP, "themes", "dark.tokens.json"), "utf8")) as Record<string, Record<string, unknown>>;
+      delete base.color?.menu;
+      delete base.surface?.menu;
+      delete base.shadow?.card;
+      return only({ "plain.tokens": JSON.stringify({ ...base, ...extra }) });
+    };
+    const plain = lacking({}).themes.get("plain");
+    expect(plain?.color.menu).toBe("#212126");
+    expect(plain?.surface.menu).toBe("#212126");
+    expect(plain?.shadow.card).toBe(BOARD.dark.liftsh);
+    // A file that gives its own lift and no menu has the menu follow it.
+    const { menu: _menu, ...colors } = (JSON.parse(readFileSync(join(DESKTOP, "themes", "dark.tokens.json"), "utf8")) as { color: Record<string, unknown> }).color;
+    const own = lacking({ color: { ...colors, lift: { $value: "#303036" } } });
+    expect([own.themes.get("plain")?.color.menu, own.themes.get("plain")?.surface.menu]).toEqual(["#303036", "#303036"]);
+    // A built-in theme the file extends gives the menu and card it has.
+    const extended = only({ "ext.tokens": file({ $extensions: { "io.operad.desktop": { extends: "dark" } } }) }).themes.get("ext");
+    expect([extended?.surface.menu, extended?.shadow.card]).toEqual([BOARD.dark.menu, BOARD.dark.card]);
   });
 
   test("the shadows, radii and titles equal the design system's", () => {
@@ -118,7 +159,7 @@ describe("the raised look's tokens", () => {
         radius: Record<string, { $value: { value: number; unit: string }; $description: string }>;
         size: Record<string, { $value: { value: number; unit: string }; $description: string }>;
       };
-      for (const [app, designed] of [["lift", "lift-shadow"], ["pri", "pri-shadow"], ["soft", "soft-shadow"], ["pop", "pop"]] as const) {
+      for (const [app, designed] of [["lift", "lift-shadow"], ["pri", "pri-shadow"], ["soft", "soft-shadow"], ["pop", "pop"], ["card", "card-shadow"]] as const) {
         const token = shadows.get(designed);
         if (token === undefined) throw new Error(`no ${designed}`);
         const value = token.value[id];
@@ -175,8 +216,8 @@ describe("the raised look's tokens", () => {
     const dark = only({}).themes.get("dark");
     if (dark === undefined) throw new Error("no dark");
     const tokens = nshTokens(dark);
-    expect([tokens.lift, tokens.well]).toEqual(["#34343cff", "#111114ff"]);
-    expect([tokens["shadow-lift"], tokens["shadow-pri"]]).toEqual([BOARD.dark.liftsh, BOARD.dark.prish]);
+    expect([tokens.lift, tokens.menu, tokens.well]).toEqual(["#212126ff", "#27272dff", "#111114ff"]);
+    expect([tokens["shadow-lift"], tokens["shadow-pri"], tokens["shadow-card"]]).toEqual([BOARD.dark.liftsh, BOARD.dark.prish, BOARD.dark.card]);
     expect(tokens["shadow-pop"]).toBe((only({}).themes.get("dark")?.shadow.pop) ?? "");
     expect(tokens["radius-20"]).toBe("20px");
     expect(tokens["radius-pill"]).toBe("999px");

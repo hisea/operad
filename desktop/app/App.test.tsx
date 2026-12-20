@@ -586,7 +586,7 @@ test("a task in review shows Working, in review, last bar current and Done offer
   expect(app.shows("id:done:t5")).toBe(true);
   // Secondary is a raised pill: lift with the lift shadow.
   expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#ffffffff");
-  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(3);
+  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(2);
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
   // Close is in the More menu, as for every task.
   await app.press("id:more:t5");
@@ -600,7 +600,7 @@ test("a task in review shows Working, in review, last bar current and Done offer
   expect(app.shows("id:done:t5")).toBe(true);
   // Secondary is a raised pill: lift with the lift shadow.
   expect(app.viewStyle("id:done:t5")?.backgroundColor).toBe("#ffffffff");
-  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(3);
+  expect(app.viewStyle("id:done:t5")?.boxShadow?.length).toBe(2);
   await app.press("id:more:t5");
   await app.waitFor("id:close:t5");
   expect(app.shows("id:runChecksAgain:t5")).toBe(false);
@@ -955,10 +955,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", lift: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", lift: "#34343cff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", lift: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", lift: "#3d352dff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -1707,7 +1707,7 @@ test("Done on a task with check.passed === false is secondary, opens the risk no
   await app.waitFor("id:bar:bad");
   // Secondary button is a raised pill (lift), not pri.
   expect(app.viewStyle("id:done:t1")?.backgroundColor).toBe("#ffffffff");
-  expect(app.viewStyle("id:done:t1")?.boxShadow?.length).toBe(3);
+  expect(app.viewStyle("id:done:t1")?.boxShadow?.length).toBe(2);
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
   expect(app.shows("text:a test failed")).toBe(true);
@@ -2616,7 +2616,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.layout("id:filter:active")?.height).toBe(30);
     expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([15, 15, 15, 15]);
     expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.lift);
-    expect(app.viewStyle("id:filter:active")?.boxShadow?.length).toBe(3);
+    expect(app.viewStyle("id:filter:active")?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
     expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
     expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
     expect(app.spanStyle("id:filter:active >> text:Active").fontSize).toBe(14);
@@ -2786,9 +2786,9 @@ for (const theme of [FOUR[0], FOUR[1]] as const) {
     // The secondary button (Run checks again, in the toolbar) is lift with the lift shadow.
     const secondary = app.viewStyle("id:runChecksAgain:t1");
     expect(secondary?.cornerRadii).toEqual(pill);
-    expect(secondary?.backgroundColor).toBe(theme.scheme === "light" ? "#ffffffff" : "#34343cff");
-    expect(secondary?.boxShadow?.length).toBe(3);
-    expect(secondary?.boxShadow?.some((layer) => layer.inset)).toBe(theme.scheme === "dark");
+    expect(secondary?.backgroundColor).toBe(theme.lift);
+    expect(secondary?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
+    expect(secondary?.boxShadow?.some((layer) => layer.inset)).toBe(false);
   });
 }
 
@@ -2873,7 +2873,7 @@ test("a task opened from Tasks is the raised row when the page comes back; a new
   await app.press("id:back");
   await app.waitFor("id:task:a2");
   expect(app.viewStyle("id:task:a2")?.backgroundColor).toBe("#ffffffff");
-  expect(app.viewStyle("id:task:a2")?.boxShadow?.length).toBe(3);
+  expect(app.viewStyle("id:task:a2")?.boxShadow?.length).toBe(2);
   expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
   await app.press("id:filter:done");
   await app.waitFor("id:task:a2", { state: "gone" });
@@ -3568,7 +3568,7 @@ test("Escape, a click outside and Cancel close the popover without starting; foc
 
 // 261219-drtm part 3: the larger soft shadow, on the message field and the question card only.
 for (const theme of FOUR) {
-  test(`${theme.id}: the message field and the question card have the larger soft shadow; a card of facts and a button keep the lift shadow`, async () => {
+  test(`${theme.id}: the message field and the question card have the soft shadow; a card of facts has the card shadow`, async () => {
     const w = themed(theme.choice);
     const asked = task("t1", "pending", { title: "Asked", reason: "Waiting for acceptance" });
     w.inbox = [{ kind: "question", chat: "chat-t1", question: { id: "q1", text: "Deploy now?", askedAt: 1 }, task: asked }];
@@ -3578,10 +3578,24 @@ for (const theme of FOUR) {
     await app.waitFor("id:question-card:q1");
     const card = app.viewStyle("id:question-card:q1")?.boxShadow ?? [];
     const lifted = app.viewStyle("id:task-card")?.boxShadow ?? [];
-    // The soft shadow is the lift shadow's layers and the boards' 6px 20px layer.
-    expect(card.length).toBe(lifted.length + 1);
-    expect(card.at(-1)).toMatchObject({ x: 0, y: 6, blur: 20, spread: 0, inset: false });
-    expect(card.slice(0, lifted.length)).toEqual(lifted);
+    // The soft shadow is a hairline ring and one small layer; a card of facts has the card shadow, which is not it.
+    expect(card.length).toBe(2);
+    expect(card[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: false });
+    expect(card.at(-1)).toMatchObject({ x: 0, y: 1, blur: 3, spread: 0, inset: false });
+    expect(lifted.length).toBe(2);
+    expect(lifted).not.toEqual(card);
+    // Each kind has its own ring and ground (owner, 2026-12-20): a control `lift`, a card `card`, the field and the question card `soft`, all on the lift ground.
+    const ring = (layers: readonly { readonly color: string }[] | undefined): string | undefined => layers?.[0]?.color;
+    const RINGS = {
+      light: { lift: "#14141e21", card: "#14141e1a", soft: "#14141e1a" },
+      dark: { lift: "#ffffff24", card: "#ffffff12", soft: "#ffffff1a" },
+      paper: { lift: "#3c281421", card: "#3c28141a", soft: "#3c28141a" },
+      "paper-dark": { lift: "#fff0dc24", card: "#fff0dc12", soft: "#fff0dc1a" },
+    } as const;
+    expect(ring(app.viewStyle("id:runChecksAgain:t1")?.boxShadow)).toBe(RINGS[theme.id].lift);
+    expect(ring(lifted)).toBe(RINGS[theme.id].card);
+    expect(ring(card)).toBe(RINGS[theme.id].soft);
+    for (const id of ["id:runChecksAgain:t1", "id:task-card", "id:question-card:q1"]) expect(app.viewStyle(id)?.backgroundColor).toBe(theme.lift);
     // The message field of a project's chat has it too.
     await app.press("id:nav:project:p1");
     await app.waitFor("id:message-field");
