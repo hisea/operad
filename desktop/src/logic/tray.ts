@@ -170,7 +170,7 @@ function windowName(window: UsageWindow): string {
 export function staleLine(row: Usage, now: number): string | undefined {
   if (!row.stale && row.error === undefined) return undefined;
   if (row.error !== undefined) return WORDS.notCurrentLine(row.error);
-  return WORDS.notCurrentLine(row.checkedAt === undefined ? WORDS.noNumbers : WORDS.readAgo(span(now - row.checkedAt)));
+  return row.checkedAt === undefined ? WORDS.notCurrentLine(WORDS.noNumbers) : WORDS.notCurrentRead(span(now - row.checkedAt));
 }
 
 /** The title in the menu bar: how many things wait, and the share left in the tightest window of all. */

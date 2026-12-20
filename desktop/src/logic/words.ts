@@ -90,8 +90,8 @@ const en = {
     `${name} ${percent}% left${reset === undefined ? "" : ` · resets in ${reset}`}`,
   /** The heading row over the usage rows. */
   resetsIn: "resets in",
-  /** `read 5m ago`. */
-  readAgo: (span: string): string => `read ${span} ago`,
+  /** `Not current, read 5m ago`: a row whose numbers are old. */
+  notCurrentRead: (span: string): string => `Not current, read ${span} ago`,
   /** `5m ago`, in the Tasks list. */
   agoLine: (span: string): string => `${span} ago`,
   /** A short time span ahead or behind, as one text: `45m`, `2h 5m`, `3d 4h`. */
@@ -286,7 +286,7 @@ const zhHans: Words = {
 
   usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${reset}后重置`}`,
   resetsIn: "重置时间",
-  readAgo: (span) => `${span}前读取`,
+  notCurrentRead: (span) => `数据不是最新，${span}前读取`,
   agoLine: (span) => `${span}前`,
   spanText: (parts) =>
     [

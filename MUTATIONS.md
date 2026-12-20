@@ -2361,3 +2361,4 @@ merge.
 | 261219-cek7-M57 | desktop/app/App.tsx | give the menu bar the inbox as the server sends it | a question of a chain's reviewer, opened from the menu bar, is shown, also when the chain is open at another link |
 | 261219-cek7-M58 | desktop/app/pages.tsx | drop the approval a chain's sheet shows while the task's detail is read again | a chain's sheet stays when its item changes: the approval's picture is read once, and another approval takes its place |
 | 261219-cek7-M59 | desktop/app/pages.tsx | never take another approval into a chain's sheet | a chain's sheet stays when its item changes: the approval's picture is read once, and another approval takes its place |
+| 261219-cek7-M60 | desktop/src/logic/tray.ts | say the time of old numbers as a reason again ("Not current: …") | old numbers without a reason say when they were read |
