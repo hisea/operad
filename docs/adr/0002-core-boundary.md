@@ -284,12 +284,26 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | 12 B (12 bytes) | 12 B |
 | 482 KB (482 kilobytes) | 482 KB |
 | 1.2 MB (1.2 megabytes) | 1.2 MB |
+| Edit | 编辑 |
+| Withdraw | 撤回 |
+| Save | 保存 |
+| 1 queued (1) | 排队 1 条 |
+| 2 queued (2) | 排队 2 条 |
+| Sent when this reply ends | 回复结束后发送 |
+| Commands | 命令 |
+| Choose the model | 选择模型 |
+| Choose the effort | 选择思考强度 |
+| Start a new chat | 开始新对话 |
+| Select | 选择 |
+| Confirm | 确认 |
+| New chat | 新对话 |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 - The tailnet node's state and buttons in Chinese: "Log in" (登录), "Log out" (退出登录), "needs login" (需要登录), "running" (运行中) and "stopped" (已停止); owner, 2026-12-20. They are not the working line's "Running" (运行).
 - The words of the New bot page and a bot's settings: "New bot", "Effort", "Default", "Access", the three levels "Ask first", "Edit its folder" and "Full access" with their lines, "Folder", "Change…", "Skills", "Find a skill", "Add a folder…", "Create", the line about a new chat when the agent changes, the question before a bot is removed, and the refusals "A bot with this name exists.", "Another bot uses this folder.", "<agent> works only with full access." and "<agent> is not installed on this computer." (the agent's own name in the last two; any other refusal is shown in the server's words); owner, 2026-12-20. "Name", "Model", "Agent", "Cancel", "Remove" and "Settings" are the words above. "Add a folder…" means the folder of one skill, the one that holds its `SKILL.md`; a folder that holds several is refused by the server and its reason is shown under Skills in the server's words (the lead's decision, 2026-12-20).
-- The words of the message field of a bot's chat (files and Stop; not yet approved by the owner, who reads them before the change merges): "Add a file" (添加文件), the name of the button that picks files, "Stop" (停止), the name of the button that ends a running reply, "uploading…" (正在上传…) and "Too large, 25 MB at most" (文件太大，最大 25 MB) on a file's chip, and the unit of a file's size, B, KB or MB, after its number. The remove button of a chip is named with the existing "Remove" and the file's name, and "Send" is the button's name as before.
+- The words of the message field of a bot's chat (files and Stop; owner, 2026-12-20, approved in advance): "Add a file" (添加文件), the name of the button that picks files, "Stop" (停止), the name of the button that ends a running reply, "uploading…" (正在上传…) and "Too large, 25 MB at most" (文件太大，最大 25 MB) on a file's chip, and the unit of a file's size, B, KB or MB, after its number. The remove button of a chip is named with the existing "Remove" and the file's name, and "Send" is the button's name as before.
+- The words of the messages that wait, the menu on the model's name and "/" in a bot's chat (owner, 2026-12-20, approved in advance): "Edit", "Withdraw" and "Save" on a waiting message (its send-now button is the existing "Send"; "Cancel" leaves the edit), "2 queued" and "Sent when this reply ends" over them, "Commands" (the name of the list "/" opens), its lines "Choose the model", "Choose the effort" and "Start a new chat" and its keys "Select" and "Confirm" (with the existing "Close"), and "New chat" on the line where a new session of a bot's chat begins. The menu uses the existing "Model", "Effort", "Access", "Default", the three levels, "<agent> works only with full access." and "Context used"; the board's `/retry` and `/status` are not built and their lines are not words of the app.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.

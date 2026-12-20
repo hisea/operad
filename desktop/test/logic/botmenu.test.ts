@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import type { ChatSettings } from "../../src/api/operad-api";
+import { choicesOf, commandsFor, moved, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { applyEvent, chatView, followChat, withFresh, withMessage } from "../../src/logic/chatstate";
+import { chatRows } from "../../src/logic/chatpage";
+import { chat, fakeClient, fakeStream, message } from "../fake";
+
+const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({
+  model: { value: "anthropic/opus", isDefault: true },
+  effort: { isDefault: true },
+  access: { value: "plan", isDefault: true },
+  options: { models: ["anthropic/opus", "anthropic/sonnet"], efforts: ["low", "high"], access: ["plan", "edits"] },
+  ...over,
+});
+
+describe("the commands", () => {
+  test("a slash at the start of the line lists /model, /effort and /new, and not /retry or /status", () => {
+    expect(commandsFor("/", settings()).map((command) => command.name)).toEqual(["/model", "/effort", "/new"]);
+  });
+
+  test("the text after the slash narrows the list; a name no command starts, a space or a line before it lists nothing", () => {
+    expect(commandsFor("/ne", settings()).map((command) => command.name)).toEqual(["/new"]);
+    expect(commandsFor("/E", settings()).map((command) => command.name)).toEqual(["/effort"]);
+    expect(commandsFor("/zzz", settings())).toEqual([]);
+    expect(commandsFor("", settings())).toEqual([]);
+    expect(commandsFor("/new now", settings())).toEqual([]);
+    expect(commandsFor("see /new", settings())).toEqual([]);
+    expect(commandsFor("/new\n", settings())).toEqual([]);
+  });
+
+  test("a server without the menu offers none; an agent with no models or efforts is not offered them", () => {
+    expect(commandsFor("/", undefined)).toEqual([]);
+    const bare = settings({ options: { models: [], efforts: [], access: ["full"] } });
+    expect(commandsFor("/", bare).map((command) => command.name)).toEqual(["/new"]);
+  });
+
+  test("the mark wraps at both ends", () => {
+    expect(moved(0, 3, "up")).toBe(2);
+    expect(moved(2, 3, "down")).toBe(0);
+    expect(moved(1, 3, "down")).toBe(2);
+    expect(moved(0, 0, "down")).toBe(0);
+  });
+});
+
+describe("the menu's lists", () => {
+  test("Default comes first and is marked while the bot's own is in force; the others are what the server lists", () => {
+    const choices = choicesOf(settings(), "effort");
+    expect(choices.map((choice) => [choice.value, choice.label, choice.chosen])).toEqual([
+      [null, "Default", true],
+      ["low", "low", false],
+      ["high", "high", false],
+    ]);
+    const chosen = choicesOf(settings({ effort: { value: "high", isDefault: false } }), "effort");
+    expect(chosen.map((choice) => choice.chosen)).toEqual([false, false, true]);
+    expect(choicesOf(settings(), "model").map((choice) => choice.label)).toEqual(["Default", "opus", "sonnet"]);
+  });
+
+  test("access has the three levels in the words of the bot's settings, and what the agent cannot carry is dimmed", () => {
+    const choices = choicesOf(settings(), "access");
+    expect(choices.map((choice) => [choice.value, choice.label, choice.dimmed])).toEqual([
+      [null, "Default", false],
+      ["plan", "Ask first", false],
+      ["edits", "Edit its folder", false],
+      ["full", "Full access", true],
+    ]);
+  });
+
+  test("the row at the top says the value in force: the model's short name, Default for an agent's own effort, the level's words", () => {
+    expect(valueText(settings(), "model", undefined)).toBe("opus");
+    expect(valueText(settings({ model: { isDefault: true } }), "model", "anthropic/sonnet")).toBe("sonnet");
+    expect(valueText(settings(), "effort", undefined)).toBe("Default");
+    expect(valueText(settings({ effort: { value: "high", isDefault: false } }), "effort", undefined)).toBe("high");
+    expect(valueText(settings(), "access", undefined)).toBe("Ask first");
+  });
+
+  test("an agent that carries only full access says so for each level it cannot carry", () => {
+    const only = settings({ options: { models: [], efforts: [], access: ["full"] } });
+    const plan = choicesOf(only, "access").find((choice) => choice.value === "plan");
+    expect(plan !== undefined && reasonFor(only, "codex", plan)).toBe("codex works only with full access.");
+    const open = choicesOf(settings(), "access").find((choice) => choice.value === "plan");
+    expect(open !== undefined && reasonFor(settings(), "codex", open)).toBeUndefined();
+  });
+});
+
+describe("the waiting messages", () => {
+  const person = (id: string, text: string) => message({ id, from: "person", text });
+
+  test("the read brings them in order and the events add, change and end them; an older server's chat has none and keeps none", () => {
+    let view = chatView(chat({ kind: "bot", waiting: [person("w1", "one")] }));
+    view = applyEvent(view, { data: { type: "waiting", message: person("w2", "two") } });
+    view = applyEvent(view, { data: { type: "waiting", message: person("w2", "two") } });
+    expect(view.waiting?.map((one) => one.id)).toEqual(["w1", "w2"]);
+    view = applyEvent(view, { data: { type: "waiting-edit", message: "w2", text: "second" } });
+    expect(view.waiting?.map((one) => one.text)).toEqual(["one", "second"]);
+    view = applyEvent(view, { data: { type: "waiting-end", message: "w1", reason: "withdrawn" } });
+    expect(view.waiting?.map((one) => one.id)).toEqual(["w2"]);
+    // Sent: the message event puts it among the messages, and it waits no more.
+    view = applyEvent(view, { data: { type: "message", message: person("w2", "second") } });
+    expect(view.waiting).toEqual([]);
+    expect(view.messages.map((one) => one.id)).toEqual(["m1", "w2"]);
+
+    const old = applyEvent(chatView(chat({ kind: "bot" })), { data: { type: "waiting", message: person("w1", "one") } });
+    expect(old.waiting).toBeUndefined();
+  });
+
+  test("a line shows the text, or the names of the files when there is none", () => {
+    expect(waitingLine(message({ text: "hello" }))).toBe("hello");
+    expect(waitingLine(message({ text: " ", attachments: [{ name: "a.png", type: "image/png", size: 1 }, { name: "b.log", type: "text/plain", size: 2 }] }))).toBe("a.png, b.log");
+  });
+
+  test("the stream is asked for them only when asked to", async () => {
+    const fake = fakeClient({});
+    const stream = fakeStream();
+    const calls: unknown[][] = [];
+    const client = { ...fake.client, chatEvents: async (...args: unknown[]) => (calls.push(args), stream.response) };
+    const stop = new AbortController();
+    void followChat({ client: client as typeof fake.client, chat: "c1", from: "5", include: "waiting", onEvent: () => undefined, signal: stop.signal });
+    void followChat({ client: client as typeof fake.client, chat: "c2", from: "5", onEvent: () => undefined, signal: stop.signal });
+    await Promise.resolve();
+    stop.abort();
+    expect(calls.map((call) => call.slice(0, 3))).toEqual([
+      ["c1", "5", { include: "waiting" }],
+      ["c2", "5", undefined],
+    ]);
+  });
+});
+
+describe("where a new session begins", () => {
+  const person = (id: string) => message({ id, from: "person", text: id });
+
+  test("the line stands after the last message while the next one starts it, and stays between the old and the new once it is sent", () => {
+    let view = chatView(chat({ kind: "bot", messages: [person("m1"), message({ id: "m2" })] }));
+    expect(chatRows(view).some((row) => row.kind === "begin")).toBe(false);
+    view = withFresh(view);
+    // The rows are newest first.
+    expect(chatRows(view).map((row) => row.key)).toEqual(["begin:m2", "message:m2", "message:m1"]);
+    view = withMessage(view, person("m3"));
+    expect(view.fresh).toBeUndefined();
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m3", "begin:m2", "message:m2", "message:m1"]);
+    // An agent's reply does not take the line away, and the next /new is another line.
+    view = withMessage(view, message({ id: "m4" }));
+    view = withMessage(withFresh(view), person("m5"));
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m5", "begin:m4", "message:m4", "message:m3", "begin:m2", "message:m2", "message:m1"]);
+  });
+
+  test("a chat the server says begins a new session on the next message shows the line from the start", () => {
+    const view = chatView(chat({ kind: "bot", newSession: true }));
+    expect(chatRows(view).map((row) => row.key)).toEqual(["begin:m1", "message:m1"]);
+  });
+
+  test("an agent's reply while the next message waits does not end the line", () => {
+    const view = applyEvent(withFresh(chatView(chat({ kind: "bot" }))), { data: { type: "message", message: message({ id: "m2" }) } });
+    expect(view.fresh).toBe(true);
+    expect(chatRows(view).map((row) => row.key)).toEqual(["begin:m2", "message:m2", "message:m1"]);
+  });
+});

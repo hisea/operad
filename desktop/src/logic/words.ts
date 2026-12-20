@@ -319,6 +319,20 @@ const en = {
   tooLarge: "Too large, 25 MB at most",
   // The size of a file: its amount and its unit, B, KB or MB.
   fileSize: (amount: string, unit: "B" | "KB" | "MB"): string => `${amount} ${unit}`,
+
+  // ADR 0002 D2: the waiting messages, the menu on the model's name and "/" in a bot's chat (owner, 2026-12-20, approved in advance). "Send", "Cancel", "Close", "Model", "Effort", "Access", "Default" and "Context used" are the words above.
+  edit: "Edit",
+  withdraw: "Withdraw",
+  save: "Save",
+  queuedCount: (count: number): string => `${count} queued`,
+  sentWhenReplyEnds: "Sent when this reply ends",
+  commands: "Commands",
+  chooseModel: "Choose the model",
+  chooseEffort: "Choose the effort",
+  startNewChat: "Start a new chat",
+  select: "Select",
+  confirm: "Confirm",
+  newChat: "New chat",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -560,6 +574,18 @@ const zhHans: Words = {
   uploading: "正在上传…",
   tooLarge: "文件太大，最大 25 MB",
   fileSize: (amount, unit) => `${amount} ${unit}`,
+  edit: "编辑",
+  withdraw: "撤回",
+  save: "保存",
+  queuedCount: (count) => `排队 ${count} 条`,
+  sentWhenReplyEnds: "回复结束后发送",
+  commands: "命令",
+  chooseModel: "选择模型",
+  chooseEffort: "选择思考强度",
+  startNewChat: "开始新对话",
+  select: "选择",
+  confirm: "确认",
+  newChat: "新对话",
 };
 
 /** The words of each language, for a test or a table to read whole. */
