@@ -1966,6 +1966,39 @@ public struct SessionToken: Codable, Sendable, Equatable {
     }
 }
 
+public struct WorkerNode: Codable, Sendable, Equatable {
+    public var name: String
+    /// The fingerprint of the node's public key, SHA256:…
+    public var fingerprint: String
+    public var joinedAt: Int
+    /// Whether the node's daemon is connected now.
+    public var online: Bool
+    /// The commit the node's daemon runs; only while it is connected.
+    public var version: String?
+    /// Whether it is connected and runs the server's version, so it may be given work.
+    public var ready: Bool
+    /// When the server last heard from it; absent when it never connected.
+    public var lastSeenAt: Int?
+
+    public init(name: String, fingerprint: String, joinedAt: Int, online: Bool, version: String? = nil, ready: Bool, lastSeenAt: Int? = nil) {
+        self.name = name
+        self.fingerprint = fingerprint
+        self.joinedAt = joinedAt
+        self.online = online
+        self.version = version
+        self.ready = ready
+        self.lastSeenAt = lastSeenAt
+    }
+}
+
+public struct WorkerNodeList: Codable, Sendable, Equatable {
+    public var nodes: [WorkerNode]
+
+    public init(nodes: [WorkerNode]) {
+        self.nodes = nodes
+    }
+}
+
 public struct SessionTokenList: Codable, Sendable, Equatable {
     public var sessions: [SessionToken]
 
@@ -2131,6 +2164,12 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/terminals", query: [], body: Optional<NoBody>.none)
     }
 
+    /// The worker nodes that joined, by name: whether each is connected now, the version it runs
+    /// and when it was last seen; never a key.
+    public func listWorkerNodes() async throws -> WorkerNodeList {
+        try await send("GET", path: "/v1/worker-nodes", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Log the tailnet node out and forget its identity, then turn it off. A change that came
     /// through the tailnet is refused.
     public func logOutTailnet() async throws -> TailnetStatus {
@@ -2243,6 +2282,12 @@ public struct OperadAPI: Sendable {
         try await send("DELETE", path: "/v1/chats/\(Self.segment(chat))/uploads/\(Self.segment(upload))", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Remove a worker node: its key is deleted and its connection drops at once. It can join
+    /// again only with a new join code.
+    public func removeWorkerNode(node: String) async throws -> WorkerNode {
+        try await send("POST", path: "/v1/worker-nodes/\(Self.segment(node))/remove", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Rename an app's token; the token keeps working.
     public func renameClientToken(client: String, body: RenameToken) async throws -> ClientToken {
         try await send("POST", path: "/v1/clients/\(Self.segment(client))/rename", query: [], body: body)
@@ -2273,6 +2318,13 @@ public struct OperadAPI: Sendable {
     /// Run checks again on the task's latest work.
     public func runChecksAgain(task: String) async throws -> TaskSummary {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-checks-again", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Run a scheduled task now: it opens a new task from the same rules at once, as a run at its
+    /// time does. The next time it is due does not move, and a paused task stays paused. Refused
+    /// while the last run is still working.
+    public func runNowTask(task: String) async throws -> Scheduled {
+        try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-now", query: [], body: Optional<NoBody>.none)
     }
 
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a

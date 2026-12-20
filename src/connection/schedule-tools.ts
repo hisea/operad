@@ -1,6 +1,6 @@
 /**
  * The tools for scheduled tasks (ADR 0002 D7): list them with the rule, the
- * next time and the latest runs, pause and go on, change the time. Ending one
+ * next time and the latest runs, pause and go on, run now, change the time. Ending one
  * is `close_task`. Pausing stops no run that is going; going on makes up no
  * time missed while paused.
  */
@@ -110,6 +110,13 @@ function resumeScheduled(args: Record<string, unknown>, context: ToolContext): u
   return receiptOf(found);
 }
 
+function runScheduledNow(args: Record<string, unknown>, context: ToolContext): unknown {
+  const found = managed(context, text(args.task));
+  found.tasks.runNow(found.task.id);
+  startDue(context, found);
+  return receiptOf(found);
+}
+
 function changeSchedule(args: Record<string, unknown>, context: ToolContext): unknown {
   const found = managed(context, text(args.task));
   found.tasks.reschedule(found.task.id, readStart(args.start));
@@ -140,6 +147,13 @@ export const SCHEDULE_TOOLS: readonly ToolDefinition[] = [
       "Let a paused scheduled task go on. The times that came while it was paused are not made up.",
     inputSchema: schema(TASK, ["task"]),
     run: resumeScheduled,
+  },
+  {
+    name: "run_scheduled_now",
+    description:
+      "Run a scheduled task now: it opens a new task from the same rules at once, as a run at its time does. The next time it opens a run does not move, and a paused task stays paused. Refused while the last run is still working.",
+    inputSchema: schema(TASK, ["task"]),
+    run: runScheduledNow,
   },
   {
     name: "change_schedule",

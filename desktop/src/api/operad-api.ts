@@ -1142,6 +1142,25 @@ export interface SessionToken {
   readonly lastUsedAt?: number;
 }
 
+export interface WorkerNode {
+  readonly name: string;
+  /** The fingerprint of the node's public key, SHA256:… */
+  readonly fingerprint: string;
+  readonly joinedAt: number;
+  /** Whether the node's daemon is connected now. */
+  readonly online: boolean;
+  /** The commit the node's daemon runs; only while it is connected. */
+  readonly version?: string;
+  /** Whether it is connected and runs the server's version, so it may be given work. */
+  readonly ready: boolean;
+  /** When the server last heard from it; absent when it never connected. */
+  readonly lastSeenAt?: number;
+}
+
+export interface WorkerNodeList {
+  readonly nodes: readonly WorkerNode[];
+}
+
 export interface SessionTokenList {
   readonly sessions: readonly SessionToken[];
 }
@@ -1294,6 +1313,11 @@ export interface OperadClient {
    */
   listTerminals(signal?: AbortSignal): Promise<TerminalList>;
   /**
+   * The worker nodes that joined, by name: whether each is connected now, the version it runs
+   * and when it was last seen; never a key.
+   */
+  listWorkerNodes(signal?: AbortSignal): Promise<WorkerNodeList>;
+  /**
    * Log the tailnet node out and forget its identity, then turn it off. A change that came
    * through the tailnet is refused.
    */
@@ -1371,6 +1395,11 @@ export interface OperadClient {
   readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
   /** Delete a file uploaded to a chat that no message has taken. */
   removeUpload(chat: string, upload: string, signal?: AbortSignal): Promise<Upload>;
+  /**
+   * Remove a worker node: its key is deleted and its connection drops at once. It can join
+   * again only with a new join code.
+   */
+  removeWorkerNode(node: string, signal?: AbortSignal): Promise<WorkerNode>;
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
   /**
@@ -1389,6 +1418,12 @@ export interface OperadClient {
   revokeSessionToken(session: string, signal?: AbortSignal): Promise<SessionToken>;
   /** Run checks again on the task's latest work. */
   runChecksAgain(task: string, signal?: AbortSignal): Promise<TaskSummary>;
+  /**
+   * Run a scheduled task now: it opens a new task from the same rules at once, as a run at its
+   * time does. The next time it is due does not move, and a paused task stays paused. Refused
+   * while the last run is still working.
+   */
+  runNowTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
   /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
@@ -1545,6 +1580,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
     listTerminals: (signal) =>
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
+    listWorkerNodes: (signal) =>
+      json<WorkerNodeList>(send("GET", "/v1/worker-nodes", undefined, {}, signal)),
     logOutTailnet: (signal) =>
       json<TailnetStatus>(send("POST", "/v1/settings/tailnet/log-out", undefined, {}, signal)),
     makeBot: (body, signal) =>
@@ -1583,6 +1620,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
     removeUpload: (chat, upload, signal) =>
       json<Upload>(send("DELETE", `/v1/chats/${segment(chat)}/uploads/${segment(upload)}`, undefined, {}, signal)),
+    removeWorkerNode: (node, signal) =>
+      json<WorkerNode>(send("POST", `/v1/worker-nodes/${segment(node)}/remove`, undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
@@ -1595,6 +1634,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<SessionToken>(send("POST", `/v1/sessions/${segment(session)}/revoke`, undefined, {}, signal)),
     runChecksAgain: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
+    runNowTask: (task, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

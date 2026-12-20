@@ -302,6 +302,9 @@ const en = {
   pause: "Pause",
   /** *Going on after a pause. */
   resume: "Resume",
+  /** ADR 0002 D2 (owner, 2026-12-20): the button that opens a run now, and the line beside it while it is disabled. */
+  runNow: "Run now",
+  lastRunWorking: "The last run is still working.",
   earlierRuns: "Earlier runs",
   allRuns: (count: number): string => `All ${count} runs`,
   failedRuns: (count: number): string => `${count} failed`,
@@ -349,6 +352,12 @@ const en = {
   newChat: "New chat",
   // ADR 0002 D2 (owner, 2026-12-20): the placeholder and the screen-reader name of the search field of the model list.
   searchModels: "Search models",
+  // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
+  workerNodes: "Worker nodes",
+  online: "Online",
+  offline: "Offline",
+  /** `Last seen 5m ago`: a worker node that is not connected now. */
+  lastSeen: (span: string): string => `Last seen ${span} ago`,
 };
 
 /** The words of one language: the same keys in every language. */
@@ -576,6 +585,8 @@ const zhHans: Words = {
   paused: "已暂停",
   pause: "暂停",
   resume: "继续",
+  runNow: "立即运行",
+  lastRunWorking: "上一次还在运行。",
   earlierRuns: "以前的运行",
   allRuns: (count) => `全部 ${count} 次`,
   failedRuns: (count) => `${count} 次失败`,
@@ -614,6 +625,10 @@ const zhHans: Words = {
   confirm: "确认",
   newChat: "新对话",
   searchModels: "搜索模型",
+  workerNodes: "Worker 节点",
+  online: "在线",
+  offline: "离线",
+  lastSeen: (span) => `${span}前在线`,
 };
 
 /** The words of each language, for a test or a table to read whole. */

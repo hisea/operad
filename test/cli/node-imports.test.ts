@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "../..");
+
+/** Every file `entry` loads at run time, and every package it names. */
+function graph(entry: string): { readonly files: readonly string[]; readonly packages: readonly string[] } {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const visit = (file: string): void => {
+    if (files.has(file)) return;
+    files.add(file);
+    for (const item of transpiler.scanImports(readFileSync(file, "utf8"))) {
+      if (item.path.startsWith(".")) visit(resolve(dirname(file), item.path));
+      else packages.add(item.path);
+    }
+  };
+  visit(entry);
+  return { files: [...files].map((file) => file.slice(ROOT.length + 1)).sort(), packages: [...packages].sort() };
+}
+
+describe("the worker node's command", () => {
+  test("loads nothing but Bun's own modules and a few files of this repository, so a node needs no packages", () => {
+    const { files, packages } = graph(resolve(ROOT, "src/cli/node.ts"));
+    expect(packages.every((name) => name.startsWith("node:") || name.startsWith("bun:"))).toBe(true);
+    expect(files).toEqual([
+      "src/cli/node-daemon.ts",
+      "src/cli/node.ts",
+      "src/cli/service.ts",
+      "src/connection/node-crypto.ts",
+      "src/connection/node-version.ts",
+    ]);
+  });
+
+  test("bin/operad.ts loads it without the server's code", () => {
+    const text = readFileSync(resolve(ROOT, "bin/operad.ts"), "utf8").replace(/^#!.*\n/, "");
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    // Both are loaded only when asked for, so `node` never reads the server's files.
+    expect(transpiler.scanImports(text).map((item) => [item.path, item.kind])).toEqual([
+      ["../src/cli/node.ts", "dynamic-import"],
+      ["../src/cli/main.ts", "dynamic-import"],
+    ]);
+  });
+});

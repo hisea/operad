@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ScheduledRun, TaskSummary } from "../../src/api/operad-api";
 import {
   belongsTo,
+  hasRunNow,
+  lastRunWorking,
   nextLine,
   recentLine,
   ruleLine,
@@ -258,5 +260,26 @@ describe("a time inside the server's line", () => {
     const note = taskNote(task({ state: "queued", reason: `next at ${next}` }));
     expect(note).not.toContain(String(next));
     expect(note?.startsWith("next at ")).toBe(true);
+  });
+});
+
+describe("run now", () => {
+  const repeat = { kind: "repeat", everyMs: 3_600_000 } as const;
+  const run = (state: ScheduledRun["state"]): ScheduledRun => ({ id: "r", state, startedAt: 1 });
+
+  test("the last run works until it is done or closed; the runs are newest first", () => {
+    expect(lastRunWorking({ runs: [] })).toBe(false);
+    expect(lastRunWorking({ runs: [run("working")] })).toBe(true);
+    expect(lastRunWorking({ runs: [run("pending")] })).toBe(true);
+    expect(lastRunWorking({ runs: [run("queued")] })).toBe(true);
+    expect(lastRunWorking({ runs: [run("done"), run("working")] })).toBe(false);
+    expect(lastRunWorking({ runs: [run("closed"), run("working")] })).toBe(false);
+  });
+
+  test("a repeating task a person confirmed has it; one that starts once or waits for a yes has none", () => {
+    expect(hasRunNow({ start: repeat, confirmed: true })).toBe(true);
+    expect(hasRunNow({ start: { kind: "calendar", days: [1], time: "09:00" }, confirmed: true })).toBe(true);
+    expect(hasRunNow({ start: repeat, confirmed: false })).toBe(false);
+    expect(hasRunNow({ start: { kind: "at", at: 5 }, confirmed: true })).toBe(false);
   });
 });

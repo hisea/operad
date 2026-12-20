@@ -14,6 +14,8 @@ import {
   type OperadClient,
   type StreamEvent,
 } from "../../desktop/src/api/operad-api.ts";
+import type { NodeLink } from "../../src/connection/node-link.ts";
+import type { Store } from "../../src/store/index.ts";
 import { API, matchRoute, routesOf, schemaProblem, successOf } from "../../src/connection/api.ts";
 import {
   createClientToken,
@@ -69,6 +71,8 @@ export async function httpFixture(
   extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models">> = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
+  /** The worker node endpoint, made on the fixture's store. */
+  withNodeLink?: (store: Store, log: (line: string) => void) => NodeLink,
 ) {
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
@@ -92,6 +96,7 @@ export async function httpFixture(
   const logged: string[] = [];
   const projects = [{ id: "alpha", projects: alpha }];
   const log = (line: string): void => void logged.push(line);
+  const nodeLink = withNodeLink?.(store, log);
   let clockNow = Date.now();
   const now = (): number => clockNow;
   const given = {
@@ -101,6 +106,7 @@ export async function httpFixture(
     agentNames: ["fake", "pi"],
     readUsage: () => Promise.resolve(USAGE),
     ...extra,
+    ...(nodeLink === undefined ? {} : { workerNodes: () => nodeLink.nodes() }),
     clock: beats,
     now,
   };
@@ -112,6 +118,7 @@ export async function httpFixture(
     log,
     alsoListenOn,
     ...(listen === undefined ? {} : { listen }),
+    ...(nodeLink === undefined ? {} : { nodeLink }),
     resources: given,
   });
   /** What the server's resources run with, for a test that calls a part directly. */

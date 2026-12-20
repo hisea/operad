@@ -25,6 +25,7 @@ import {
 import type { ResourcesOptions } from "./resources.ts";
 import { originOf } from "./listen.ts";
 import { isLocalRequest } from "./terminals.ts";
+import { isNodePath, type NodeLink } from "./node-link.ts";
 import type { ServedProject } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
@@ -81,6 +82,8 @@ export interface McpServerOptions {
   readonly home?: string | undefined;
   /** The agents this server can run; defaults to the resources'. */
   readonly agentNames?: readonly string[] | undefined;
+  /** The worker node endpoint (`node-link.ts`); without it no node can connect. */
+  readonly nodeLink?: NodeLink | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -174,6 +177,10 @@ export function startMcpServer(options: McpServerOptions): McpServer {
   };
 
   const fetchOne = async (request: Request, self: McpListener): Promise<Response> => {
+    // A worker node proves itself with its key, never with a token, and reaches nothing else.
+    if (options.nodeLink !== undefined && isNodePath(new URL(request.url).pathname)) {
+      return await options.nodeLink.answer(request, () => self.timeout?.(request, 0));
+    }
     if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
       return resources.answer(
         request,
@@ -253,6 +260,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     origins,
     async stop() {
       for (const stream of [...streams.values()]) stream.close();
+      options.nodeLink?.stop();
       resources?.closeStreams();
       await stopServers();
     },
