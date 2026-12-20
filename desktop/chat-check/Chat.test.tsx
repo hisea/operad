@@ -487,6 +487,7 @@ test("a task's id in a finding's summary or fix is a chip; the file name is not"
   await app.waitUntil(() => app.count(`id:finding:0 >> ${chipOf(A)}`) === 1 && app.count(`id:finding:0 >> ${chipOf(B)}`) === 1);
   expect(app.shows(`id:finding:0 >> text:desktop/app/${A}.tsx:3`)).toBe(true);
   await app.press(`id:finding:0 >> ${idOf(A)}`);
+  await app.waitUntil(() => w.routes.length === 1);
   expect(w.routes).toHaveLength(1);
 });
 
@@ -1653,10 +1654,12 @@ test("the steps and their colors are the task's now, and follow it while the cha
 test("a click on the id opens the task with the way back to this chat; Return and Space do too, and the chip is one stop of the keyboard", async () => {
   const { app, w } = await openChips(`See ${A}.`, [held(A, "working", { step: "work" })]);
   await app.press(idOf(A));
+  await app.waitUntil(() => w.routes.length === 1);
   expect(w.routes).toHaveLength(1);
   expect(w.routes[0]).toMatchObject({ page: "chat", chat: `chat-${A}`, from: { page: "task", chat: "chat-task-aaaa" } });
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
+  await app.waitUntil(() => w.routes.length === 2);
   expect(w.routes).toHaveLength(2);
   expect(w.routes[1]).toEqual(w.routes[0]);
   await app.keyboard.press("tab");
@@ -1664,6 +1667,7 @@ test("a click on the id opens the task with the way back to this chat; Return an
   expect(w.routes).toHaveLength(2);
   await app.keyboard.press("shift+tab");
   await app.keyboard.press("space");
+  await app.waitUntil(() => w.routes.length === 3);
   expect(w.routes).toHaveLength(3);
   // The second stop is the reply's own Copy: the id was never copied.
   expect(app.clipboard()).not.toBe(A);
