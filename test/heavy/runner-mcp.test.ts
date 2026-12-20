@@ -40,7 +40,7 @@ describe("MCP over running tasks", () => {
     const review = await ok(client, "open_review", { task, text: "look" });
     const reader = await w.adapter.session();
     expect(reader.request.cwd).toBe(session.request.cwd);
-    expect(reader.request.access.readOnly).toBe(true);
+    expect(reader.request.access.readOnly).toBeUndefined();
     reader.text("Fine.");
     reader.end("done");
     await w.reach(String(review.task), (found) => found.state === "done");
