@@ -20,7 +20,7 @@
     "sonnet": { "agents": [{ "agent": "claude", "models": ["sonnet"] }], "places": 3 },
     "opus": { "agents": [{ "agent": "claude", "models": ["opus"] }], "places": 1 },
     "agy": { "agents": [{ "agent": "agy", "models": ["gemini-4-neon-high", "gemini-4-neon-medium", "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium"] }], "places": 2 },
-    "review": { "agents": [{ "agent": "pi", "models": ["opencode-go/deepseek-v4.1-flash", "xai/grok-4.6"] }], "places": 3 },
+    "review": { "agents": [{ "agent": "codex", "models": ["gpt-6.1-terra"] }], "places": 2 },
     "checks": { "places": 1 },
     "codex": { "agents": [{ "agent": "codex", "models": ["gpt-6.1-terra"] }], "places": 2 }
   },

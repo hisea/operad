@@ -2233,3 +2233,5 @@ merge.
 | 261219-cek7-M46 | desktop/src/logic/chain.ts | say that a chain that merges stands at the link that failed before Done | the bar and the opened row of a chain > a chain the person ended keeps how its links ended, and stands at none of them |
 | 261219-cek7-M47 | src/projects/link-files.ts | compare a link's end with the end of the link before it, not with the commit it began on | the files of a chain > are still the link's own when the chain went back to an earlier link, which committed again |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
+| 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
+| 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |

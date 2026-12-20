@@ -59,6 +59,9 @@ test("plan hands its result to work and the chain reaches review", async () => {
     work.text("Done.");
     work.end("done");
     const review = await w.adapter.session();
+    // A review is told to change nothing; its access does not hold it to that.
+    expect(review.request.access.readOnly).toBeUndefined();
+    expect(review.request.access.background).toBe(true);
     review.text("```findings\n[]\n```");
     review.end("done");
     const done = await w.reach(task.id, (found) => found.state === "done");
