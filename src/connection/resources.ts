@@ -544,7 +544,9 @@ function startJson(start: TaskStart): Json {
 function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: Tasks, id: string) => unknown): Json {
   const found = taskNamed(options, id);
   change(found.tasks, found.task.id);
+  // A task that starts once, let go on after its time, starts at once.
   if (found.project !== undefined) startWaiting(options, found.project);
+  else found.tasks.startQueued(undefined, { owner: found.task.owner });
   const all = found.tasks.list({ owner: found.task.owner });
   const task = found.tasks.get(found.task.id);
   const view = task === undefined ? undefined : scheduledView(task, all);

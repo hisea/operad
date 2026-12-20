@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { createSessionToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { httpFixture } from "./http-support.ts";
+import { httpFixture, type HttpFixture } from "./http-support.ts";
+import { post } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -90,6 +92,50 @@ describe("the scheduled tasks over HTTP", () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;
     await expect(f.api.pauseTask(id)).rejects.toThrow();
+    await f.stop();
+  });
+});
+
+/** A tool call from a bot's chat, over the server's HTTP. */
+async function botCall(f: HttpFixture, name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string; data: Record<string, unknown> }> {
+  const token = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+  const response = await post(f.server.url, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  const body = (await response.json()) as {
+    result?: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
+  };
+  return { isError: body.result?.isError === true, text: body.result?.content[0]?.text ?? "", data: body.result?.structuredContent ?? {} };
+}
+
+describe("a scheduled task a person opened over HTTP", () => {
+  test("a bot does not see it, and cannot pause, go on, change or end it", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    expect((await botCall(f, "list_scheduled", {})).data.scheduled).toEqual([]);
+    for (const [tool, args] of [
+      ["pause_scheduled", { task: id }],
+      ["resume_scheduled", { task: id }],
+      ["change_schedule", { task: id, start: { days: ["tue"], time: "08:00" } }],
+      ["close_task", { task: id }],
+    ] as const) {
+      const answer = await botCall(f, tool, args);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("no task");
+    }
+    const task = f.alpha.tasks.get(id);
+    expect(task?.paused).toBeUndefined();
+    expect(task?.state).toBe("queued");
+    expect(task?.rules.start).toEqual({ kind: "calendar", days: [1, 2, 3, 4, 5], time: "18:30", zone: "UTC" });
+    await f.stop();
+  });
+
+  test("a task that starts once is paused, gone on and given a new time, and the list says so", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Later", text: "later", start: { at: 90_000_000 } })).id;
+    expect((await f.api.listScheduled()).scheduled[0]).toMatchObject({ id, start: { kind: "at", at: 90_000_000 }, paused: false });
+    expect(await f.api.pauseTask(id)).toMatchObject({ paused: true });
+    expect((await f.api.listScheduled()).scheduled[0]?.next).toBeUndefined();
+    expect(await f.api.resumeTask(id)).toMatchObject({ paused: false, next: 90_000_000 });
+    expect(await f.api.changeSchedule(id, { start: { kind: "at", at: 99_000_000 } })).toMatchObject({ next: 99_000_000 });
     await f.stop();
   });
 });

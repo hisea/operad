@@ -307,6 +307,7 @@ function queuedReason(
   now: number,
 ): string {
   if (isRepeatTemplate(task)) return repeatTemplateReason(task, map);
+  if (task.paused === true) return "paused";
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   if (!isStartDue(task, now)) return `starts at ${startDueAt(task) ?? now}`;
@@ -967,51 +968,69 @@ class TaskService implements Tasks {
     return saveTask(this.store, next, "tasks:confirmed");
   }
 
-  private requireTemplate(id: string): Task {
+  /** A scheduled task that goes on: a repeating one, or one that waits for its single time. */
+  private requireScheduled(id: string): Task {
     const task = this.requireTask(id);
-    if (!isRepeatTemplate(task) || isEnded(task)) {
+    const once =
+      task.rules.start?.kind === "at" && task.seriesId === undefined && task.state === "queued";
+    if (!once && (!isRepeatTemplate(task) || isEnded(task))) {
       throw new TaskStateError(`task "${id}" is not a scheduled task that goes on`);
     }
     return task;
   }
 
+  /** Why a scheduled task waits, as it stands now. */
+  private scheduledReason(task: Task, now: number): string {
+    const map = taskMap(this.store);
+    return isRepeatTemplate(task) ? repeatTemplateReason(task, map) : queuedReason(task, map, now);
+  }
+
   pause(id: string): Task {
-    const task = this.requireTemplate(id);
+    const task = this.requireScheduled(id);
     if (task.paused === true) return task;
     const now = this.clock();
     const paused = changeTask(task, now, { paused: true });
     return saveTask(
       this.store,
-      changeTask(paused, now, { reason: repeatTemplateReason(paused, taskMap(this.store)) }),
+      changeTask(paused, now, { reason: this.scheduledReason(paused, now) }),
       "tasks:paused",
     );
   }
 
   resume(id: string): Task {
-    const task = this.requireTemplate(id);
+    const task = this.requireScheduled(id);
     if (task.paused !== true) return task;
     const now = this.clock();
-    // What came due while it was paused is not made up.
-    const resumed = changeTask(task, now, { paused: undefined, repeatAfter: now });
+    // What came due while a repeating task was paused is not made up. A task that
+    // starts once keeps its time: when that has passed, it starts at the next start.
+    const resumed = changeTask(task, now, {
+      paused: undefined,
+      ...(isRepeatTemplate(task) ? { repeatAfter: now } : {}),
+    });
     return saveTask(
       this.store,
-      changeTask(resumed, now, { reason: repeatTemplateReason(resumed, taskMap(this.store)) }),
+      changeTask(resumed, now, { reason: this.scheduledReason(resumed, now) }),
       "tasks:resumed",
     );
   }
 
   reschedule(id: string, start: TaskStart): Task {
-    this.requireTemplate(id);
-    if (!isRepeatingStart(start)) {
-      throw new TaskRuleError("a scheduled task needs a repeating start rule");
+    const current = this.requireScheduled(id);
+    const once = current.rules.start?.kind === "at";
+    if (once ? start.kind !== "at" : !isRepeatingStart(start)) {
+      throw new TaskRuleError(
+        once
+          ? "a task that starts once takes a new time, not a repeating rule"
+          : "a scheduled task needs a repeating start rule",
+      );
     }
     this.updateRules(id, { start });
     const now = this.clock();
     // The new rule counts from now: a time of day that has already passed today is not made up.
-    const task = changeTask(this.requireTask(id), now, { repeatAfter: now });
+    const task = changeTask(this.requireTask(id), now, once ? {} : { repeatAfter: now });
     return saveTask(
       this.store,
-      changeTask(task, now, { reason: repeatTemplateReason(task, taskMap(this.store)) }),
+      changeTask(task, now, { reason: this.scheduledReason(task, now) }),
       "tasks:rescheduled",
     );
   }
@@ -1405,6 +1424,9 @@ class TaskService implements Tasks {
         reason: repeatTemplateReason(task, map),
         blockedBy: "start",
       };
+    }
+    if (task.paused === true) {
+      return { ok: false, reason: "paused", blockedBy: "start" };
     }
     const closed = unwaivedClosedAfter(task, map);
     if (closed.length > 0) {
