@@ -9,6 +9,7 @@ export * from "./log.ts";
 export * from "./git.ts";
 export * from "./flaky.ts";
 export * from "./commands.ts";
+export * from "./check-groups.ts";
 export * from "./check-queue.ts";
 export * from "./notcode.ts";
 export * from "./worktree.ts";

@@ -174,14 +174,14 @@ export const SETTINGS_TOOLS: readonly ToolDefinition[] = [
   {
     name: "read_project_settings",
     description:
-      "Read a project's settings as they are in force: queues with their agents, models and places, checks, review and acceptance rules, and every kind with the chain it expands to (each link's doer, queue, brief or commands, and flags), or the generated default chain when the project has no kinds. Use it to answer how tasks of the project go.",
+      "Read a project's settings as they are in force: queues with their agents, models and places, checks (each with the queue it names, if any), review and acceptance rules, and every kind with the chain it expands to (each link's doer, queue, brief or commands, and flags), or the generated default chain when the project has no kinds. Use it to answer how tasks of the project go.",
     inputSchema: schema({ project: string("The project id. Omit in a project's own chat.") }),
     run: readSettings,
   },
   {
     name: "propose_settings_change",
     description:
-      'Propose one change to the project\'s .operad/project.json. Each change is a line "<JSON pointer> = <JSON value>" or "<JSON pointer> = remove", for example "/kinds/plan/then = \\"approve\\"", "/queues/pi/places = 2", "/checks/- = \\"bun test\\"" (- adds to the end of a list) or "/kinds/approve = {\\"person\\": true, \\"then\\": \\"code\\"}". Nothing is written: the person is asked, with the changed lines and, for a chain, the chain before and after, and only their answer applies it. A change that loosens a limit (acceptByPerson, access, openerMayAccept, checks, the merged check, a person or review link, rounds, doneBy, review, a queue\'s worker node) is refused: only the person changes that, by editing the file.',
+      'Propose one change to the project\'s .operad/project.json. Each change is a line "<JSON pointer> = <JSON value>" or "<JSON pointer> = remove", for example "/kinds/plan/then = \\"approve\\"", "/queues/pi/places = 2", "/checks/- = \\"bun test\\"" (- adds to the end of a list) or "/kinds/approve = {\\"person\\": true, \\"then\\": \\"code\\"}". Nothing is written: the person is asked, with the changed lines and, for a chain, the chain before and after, and only their answer applies it. A change that loosens a limit (acceptByPerson, access, openerMayAccept, checks, the queue a check names, the merged check, a person or review link, rounds, doneBy, review, a queue\'s worker node) is refused: only the person changes that, by editing the file.',
     inputSchema: schema(
       {
         project: string("The project id. Omit in a project's own chat."),
