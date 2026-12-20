@@ -358,6 +358,11 @@ describe("the merged check's entries", () => {
       "lint",
     ]);
     expect(distinctChecks([task, task])).toEqual([...task]);
+    // A task's plain command and the merged check's same command in a queue are two entries.
+    expect(distinctChecks([["bun test"], [{ run: "bun test", queue: "linux" }]])).toEqual([
+      "bun test",
+      { run: "bun test", queue: "linux" },
+    ]);
   });
 });
 
