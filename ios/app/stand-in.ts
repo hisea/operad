@@ -1,0 +1,95 @@
+// A stand-in for the server, for the app's tests: the answers of the few
+// requests the Inbox makes, by `"<METHOD> <URL>"` for `nsh/test`'s `network`.
+// It is never the real server, and the token it accepts is a made-up word.
+import type { StubRequest, StubResponse } from "nsh/test";
+
+export const SERVER = "http://stand-in.test:8766";
+/** A second stand-in, for a test that changes server. */
+export const OTHER_SERVER = "http://other-stand-in.test:8766";
+/** The made-up token the stand-in accepts. */
+export const TOKEN = "stand-in-token";
+
+type Answer = StubResponse | Promise<StubResponse>;
+
+export interface StandIn {
+  /** The items of the inbox, or a whole answer. */
+  inbox: () => Answer;
+  projects: { id: string; name: string; chat: string }[];
+  bots: { id: string; name: string; agent: string; chat: string }[];
+  working: unknown[];
+  queued: unknown[];
+  /** Details of tasks by id (for the check of a pending task). */
+  details: Record<string, unknown>;
+  /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
+  streams: { body: string; parts?: { body: string; delay: number }[]; end?: boolean }[];
+  /** The `Last-Event-ID` of each open of the stream. */
+  opened: string[];
+  inboxReads: number;
+  /** How long the answers to the list of projects take, in milliseconds, after the first (the one pairing makes). */
+  projectsDelay: number;
+  projectsReads: number;
+  /** Every request is refused with 401 while true. */
+  refuse: boolean;
+  /** The authorization headers seen, to check that the token goes only to this server. */
+  seen: string[];
+}
+
+export function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id, owner: { type: "project", id: "p1" }, state: "pending", queue: "default", chat: `chat-${id}`, createdAt: 1, updatedAt: 1, ...extra };
+}
+
+export function makeStandIn(): StandIn {
+  return {
+    inbox: () => ({ body: { items: [] } }),
+    projects: [{ id: "p1", name: "operad-next", chat: "chat-p1" }],
+    bots: [{ id: "b1", name: "Telegram", agent: "claude", chat: "chat-b1" }],
+    working: [],
+    queued: [],
+    details: {},
+    streams: [],
+    opened: [],
+    inboxReads: 0,
+    projectsDelay: 0,
+    projectsReads: 0,
+    refuse: false,
+    seen: [],
+  };
+}
+
+export function routes(w: StandIn, server: string = SERVER): Record<string, (request: StubRequest) => Answer> {
+  const guard = (answer: (request: StubRequest) => Answer) => (request: StubRequest): Answer => {
+    w.seen.push(request.headers["authorization"] ?? "");
+    if (w.refuse || request.headers["authorization"] !== `Bearer ${TOKEN}`) return { status: 401, body: { message: "the token is not known" } };
+    return answer(request);
+  };
+  return {
+    [`GET ${server}/v1/projects`]: guard(() => ({
+      delay: (w.projectsReads += 1) === 1 ? 0 : w.projectsDelay,
+      body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },
+    })),
+    [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
+    [`GET ${server}/v1/inbox`]: guard(() => {
+      w.inboxReads += 1;
+      return w.inbox();
+    }),
+    [`GET ${server}/v1/events`]: guard((request) => {
+      w.opened.push(request.headers["last-event-id"] ?? "");
+      const next = w.streams.shift();
+      return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
+    }),
+    [`GET ${server}/v1/tasks*`]: guard((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/v1/tasks") {
+        const state = url.searchParams.get("state");
+        return { body: { tasks: state === "working" ? w.working : state === "queued" ? w.queued : [] } };
+      }
+      const id = url.pathname.slice("/v1/tasks/".length);
+      return w.details[id] === undefined ? { status: 404, body: { message: "no such task" } } : { body: w.details[id] };
+    }),
+  };
+}
+
+/** One event of the change stream as the server writes it. */
+export function event(id: number, body: Record<string, unknown>): string {
+  return `id: ${id}\ndata: ${JSON.stringify(body)}\n\n`;
+}

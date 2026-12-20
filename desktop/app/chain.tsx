@@ -61,13 +61,13 @@ export function LinkPills(props: {
   readonly onChoose: (number: number) => void;
 }) {
   return (
-    <View testID="links" role="tablist" class="flex-row flex-wrap items-center gap-[calc(var(--u)*2)] self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*3)]">
+    <View testID="links" role="tablist" class="flex-row flex-wrap items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]">
       {() =>
         props.pills().map((pill) => {
           const { number } = pill;
           if (number === undefined) {
             return (
-              <View testID={`link-later:${pill.kind}`} class="h-[calc(var(--u)*28)] justify-center px-[calc(var(--u)*12)]">
+              <View testID={`link-later:${pill.kind}`} class="m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] justify-center px-[calc(var(--u)*12)]">
                 <Text class="text-(length:--fs-ui-13) font-medium text-faint">{pill.kind}</Text>
               </View>
             );
@@ -81,7 +81,7 @@ export function LinkPills(props: {
               selected={on}
               onPress={() => props.onChoose(number)}
               style={on ? { boxShadow: shadow("lift") } : undefined}
-              class={`h-[calc(var(--u)*28)] flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
+              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
             >
               <Text class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(number)}</Text>
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>

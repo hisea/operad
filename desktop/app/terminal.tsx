@@ -159,14 +159,14 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
           const list = load.state === "loaded" ? props.terminals().list() : [];
           const shown = shownOf(list, chosen());
           return (
-            <View role="tablist" class="min-w-0 flex-row flex-wrap items-center gap-[calc(var(--u)*2)]">
+            <View role="tablist" class="min-w-0 -m-[calc(var(--u)*1)] flex-row flex-wrap items-center">
               {list.map((terminal) => {
                 const name = terminalName(terminal);
                 const selected = shown !== undefined && terminal.id === shown.id;
                 return (
                   <View
                     testID={`tabcell:${terminal.id}`}
-                    class={selected ? "h-[30px] max-w-full flex-row items-center rounded-(--radius-8) bg-fill" : "h-[30px] max-w-full flex-row items-center rounded-(--radius-8)"}
+                    class={selected ? "m-[calc(var(--u)*1)] h-[30px] max-w-full flex-row items-center rounded-(--radius-8) bg-fill" : "m-[calc(var(--u)*1)] h-[30px] max-w-full flex-row items-center rounded-(--radius-8)"}
                   >
                     <View
                       role="tab"

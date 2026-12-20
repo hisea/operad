@@ -9,6 +9,7 @@ export const NSH_FOLDERS: readonly string[] = [
   "desktop/chat-check",
   "desktop/operad-path-check",
   "ios/tailnet-probe",
+  "ios/app",
 ];
 export const SERVER_LINT_PATHS: readonly string[] = [
   "src",
