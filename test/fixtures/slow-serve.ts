@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomicSync } from "../../src/platform/atomic-write.ts";
 import { withLockFile } from "../../src/platform/index.ts";
+import { writeMarker } from "../marker.ts";
 
 const [home, readyPath, stoppingPath] = process.argv.slice(2);
 if (home === undefined || readyPath === undefined || stoppingPath === undefined) {
@@ -33,7 +34,7 @@ await withLockFile(
       port: 0,
       url: "http://127.0.0.1:1/mcp",
     });
-    writeFileSync(readyPath, String(process.pid));
+    writeMarker(readyPath, String(process.pid));
     await release.promise;
     rmSync(join(home, "serve.json"), { force: true });
   },

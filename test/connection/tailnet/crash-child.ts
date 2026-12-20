@@ -1,8 +1,8 @@
 /** Starts the node runtime and leaves its loopback proxy listening until it is killed. */
 
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openStore, TailscaleRuntime } from "../../../src/index.ts";
+import { writeMarker } from "../../marker.ts";
 import { FakeBinding } from "./support.ts";
 
 const ready = process.argv[2];
@@ -23,5 +23,5 @@ const runtime = new TailscaleRuntime(
 await runtime.start();
 const proxy = runtime.proxyUrl();
 if (proxy === undefined) throw new Error("the crash child has no proxy");
-writeFileSync(ready, `${JSON.stringify({ pid: process.pid, proxy })}\n`);
+writeMarker(ready, `${JSON.stringify({ pid: process.pid, proxy })}\n`);
 setInterval(() => undefined, 1_000);
