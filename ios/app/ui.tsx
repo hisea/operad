@@ -101,6 +101,63 @@ export function BackButton(props: { readonly label: string; readonly accessibili
 }
 
 /** An icon of the design's set at 22. */
-function Glyph(props: { readonly name: IconName; readonly color: string }) {
+export function Glyph(props: { readonly name: IconName; readonly color: string }) {
   return <Image src={iconSource(props.name, props.color)} class="size-[22px]" />;
+}
+
+/** A round icon button, 44 across, its icon at 20; `box` is the classes of what is behind the icon (a fill, a shadow comes from `style`). */
+export function RoundButton(props: {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly color: string;
+  readonly testID?: string;
+  readonly box?: string;
+  readonly style?: { readonly boxShadow: string };
+  readonly disabled?: boolean;
+}) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      disabled={props.disabled === true}
+      style={props.style}
+      class={`size-11 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${props.box ?? ""}`}
+    >
+      <Image src={iconSource(props.icon, props.color)} class="size-5" />
+    </BaseButton>
+  );
+}
+
+export type ActionKind ="pri" | "fill" | "gho" | "dng";
+
+const ACTION: Readonly<Record<ActionKind, { readonly box: string; readonly text: string; readonly shadow?: "pri" | "lift" }>> = {
+  pri: { box: "bg-pri", text: "text-onpri", shadow: "pri" },
+  fill: { box: "bg-lift", text: "text-ink", shadow: "lift" },
+  gho: { box: "bg-fill", text: "text-ink" },
+  dng: { box: "bg-err", text: "text-onerr" },
+};
+
+/** A pill button: 52 tall and as wide as its row (44 in a notice, where `compact`); `pri` is the page's one filled button, `fill` the raised one. */
+export function ActionButton(props: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly kind: ActionKind;
+  readonly testID?: string;
+  readonly compact?: boolean;
+  readonly disabled?: boolean;
+}) {
+  const look = ACTION[props.kind];
+  return (
+    <BaseButton
+      testID={props.testID}
+      onPress={props.onPress}
+      disabled={props.disabled === true}
+      style={look.shadow === undefined ? undefined : { boxShadow: shadow(look.shadow) }}
+      class={`${props.compact === true ? "h-11 px-[18px]" : "h-[52px] flex-1"} items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${look.box} ${props.disabled === true ? "opacity-45" : ""}`}
+    >
+      <Text class={`text-base font-semibold ${look.text}`}>{props.label}</Text>
+    </BaseButton>
+  );
 }
