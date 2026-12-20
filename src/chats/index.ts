@@ -8,5 +8,7 @@ export * from "./types.ts";
 export * from "./attachments.ts";
 export { isPicture, MAX_UPLOAD_BYTES, MAX_UPLOADS, MAX_UPLOADS_TOTAL_BYTES, UPLOAD_TTL_MS, type ChatUpload, type UploadClaim } from "./uploads.ts";
 export * from "./items.ts";
+export { SecretMask, type SecretMaskOptions } from "./secret-mask.ts";
 export { chatContext, contextOfUsage } from "./context.ts";
 export { promptFor, openChats } from "./chats.ts";
+export { maskedFactPayload } from "./mask-fact.ts";

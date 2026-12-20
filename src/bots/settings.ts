@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolder, isBotAccess } from "./bots.ts";
+import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
 import { expandMemoryPath } from "./memory.ts";
 
 /** The file name of the bots settings under the operad home. */
@@ -31,6 +32,8 @@ export interface HomeBot {
   /** How far the bot may act without asking; absent is `edits`. */
   readonly access?: AccessLevel | undefined;
   readonly skillPaths: readonly string[];
+  /** The servers of other makers the bot is given; no secret value is in the file. */
+  readonly mcpServers?: readonly BotMcpServer[] | undefined;
 }
 
 /** The longest name a person gives a bot, in characters. */
@@ -98,6 +101,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "effort",
   "skillPaths",
   "skills",
+  "mcpServers",
 ]);
 
 /** Validates a bots settings value against the shipped schema, resolving folders. */
@@ -149,6 +153,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       listedSkills === undefined
         ? []
         : stringList(listedSkills, `bots.${name}.skillPaths`);
+    const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
     const folder =
       writtenFolder === undefined
         ? resolve(botFolder(home, name))
@@ -162,9 +167,39 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       ...(effort === undefined ? {} : { effort }),
       ...(isBotAccess(written) ? { access: written } : {}),
       skillPaths,
+      ...(mcpServers.length === 0 ? {} : { mcpServers }),
     });
   }
   return bots;
+}
+
+/** The servers of one entry of the file: an object by name, each with a command, its arguments and the names of its secrets. */
+function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return fail(field, "must be an object of servers by name");
+  const given: unknown[] = [];
+  for (const [serverName, server] of Object.entries(value)) {
+    if (!isRecord(server)) return fail(`${field}.${serverName}`, "must be an object");
+    for (const key of Object.keys(server)) {
+      if (key !== "command" && key !== "args" && key !== "envNames") fail(`${field}.${serverName}.${key}`, "is not a server setting");
+    }
+    const names = server["envNames"];
+    if (names !== undefined && (!Array.isArray(names) || names.some((item) => typeof item !== "string"))) {
+      fail(`${field}.${serverName}.envNames`, "must be a list of names");
+    }
+    given.push({
+      name: serverName,
+      command: server["command"],
+      args: server["args"],
+      env: Object.fromEntries((Array.isArray(names) ? names : []).map((item) => [String(item), null])),
+    });
+  }
+  try {
+    return checkMcpServers(given).map(mcpServerOf);
+  } catch (error) {
+    if (error instanceof McpSettingsError) return fail(field, error.message);
+    throw error;
+  }
 }
 
 /** Reads and validates the file; a missing file is no bots, a broken one is reported. */
