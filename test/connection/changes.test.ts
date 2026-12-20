@@ -107,6 +107,26 @@ describe("the change stream", () => {
     await f.stop();
   });
 
+  test("a tailnet node that comes up, with no login link before or after, is sent so an open settings page reads it", async () => {
+    const f = await httpFixture();
+    const node = { state: "stopped", enabled: true, hostname: "operad-test", checkedAt: 5 };
+    f.store.put(NODE_TYPE, NODE_ID, node, "test");
+    const stream = await followChanges(f);
+    // Read again with nothing a person sees changed: not sent.
+    f.store.put(NODE_TYPE, NODE_ID, { ...node, checkedAt: 6 }, "test");
+    f.store.put(
+      NODE_TYPE,
+      NODE_ID,
+      { ...node, state: "running", selfName: "operad-test.example.ts.net", selfAddress: "100.64.0.7", checkedAt: 7 },
+      "test",
+    );
+    expect((await stream.next()).data).toEqual({ type: "login" });
+    const task = await openTask(f, "after");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    stream.close();
+    await f.stop();
+  });
+
   test("a bot is sent when what the list shows of it changes, is created or is removed, and not for a stored change nobody sees", async () => {
     const f = await httpFixture();
     const bot = f.bots.create({ name: "first", agent: "fake", model: "small" });

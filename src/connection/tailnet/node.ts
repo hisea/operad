@@ -30,6 +30,8 @@ export interface TailnetStartOptions {
   readonly settings?: TailscaleSettings | undefined;
   readonly machine?: string | undefined;
   readonly clock?: (() => number) | undefined;
+  /** The timers a node that is not settled yet is read again on. */
+  readonly timers?: RuntimeOptions["timers"];
   readonly binding?: TailscaleBinding | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly library?: (() => string | undefined) | undefined;
@@ -77,6 +79,7 @@ export async function startTailnet(options: TailnetStartOptions): Promise<Runnin
       readAuthKey: options.readAuthKey ?? (async () => undefined),
       ...(options.machine === undefined ? {} : { machine: options.machine }),
       ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(options.timers === undefined ? {} : { timers: options.timers }),
       ...(options.binding === undefined ? {} : { binding: options.binding }),
       ...(options.onLog === undefined ? {} : { onLog: options.onLog }),
       ...(options.beforeMarkerRename === undefined

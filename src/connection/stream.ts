@@ -29,7 +29,7 @@ import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Fact } from "../store/index.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
-import { NODE_ID, NODE_TYPE } from "./tailnet/status.ts";
+import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
 import { tailnetLoginItem } from "./tailnet/inbox.ts";
 import { BOT_OBJECT_TYPE } from "../bots/bots.ts";
 import { SERVED_PROJECTS_OBJECT_TYPE } from "../projects/home-projects.ts";
@@ -335,6 +335,23 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   });
 }
 
+/** What the tailnet node shows a person: its login link, state, name and address, not when it was read. */
+function tailnetShown(options: ResourcesOptions): string {
+  const stored = options.store.get(NODE_TYPE, NODE_ID);
+  if (stored === undefined) return "";
+  const data = nodeDataOf(stored.data);
+  return JSON.stringify({
+    login: tailnetLoginItem(options.store)?.url ?? "",
+    state: data.state,
+    enabled: data.enabled,
+    hostname: data.hostname,
+    name: data.selfName,
+    address: data.selfAddress,
+    url: data.url,
+    note: data.note,
+  });
+}
+
 export interface ChangeStreamInput {
   readonly lastEventId: string | null;
   readonly authorised: () => boolean;
@@ -344,7 +361,7 @@ export interface ChangeStreamInput {
 /**
  * The stream of changes in what the lists show (`changeEvents`). An event names
  * what changed and carries no content: a task by its id and owner, a chat whose
- * question opened or ended, a bot, the tailnet login, the list of served projects. Only a change a person
+ * question opened or ended, a bot, the tailnet login or the node's state, the list of served projects. Only a change a person
  * sees is sent: a task is sent when its summary changed, not on every stored
  * change. Without `Last-Event-ID` it starts at the present.
  */
@@ -366,7 +383,9 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     };
     const seenBots = new Map<string, string | undefined>();
     if (!resumed) for (const bot of options.bots?.list() ?? []) seenBots.set(bot.id, botShown(bot.id));
-    let login: string | undefined = resumed ? undefined : (tailnetLoginItem(options.store)?.url ?? "");
+    // The tailnet login link and the node's state, name and address: a login finished in a browser, or a
+    // node that came up after a start, is sent as a login change so an open settings page reads it again.
+    let login: string | undefined = resumed ? undefined : tailnetShown(options);
     stream.watchFacts("changes", after, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
@@ -403,7 +422,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         return;
       }
       if (object.type === NODE_TYPE && object.id === NODE_ID) {
-        const now = tailnetLoginItem(options.store)?.url ?? "";
+        const now = tailnetShown(options);
         if (now === login) return;
         login = now;
         stream.send({ type: "login" }, fact.seq);
