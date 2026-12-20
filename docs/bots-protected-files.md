@@ -28,8 +28,8 @@ refuses to start at it.
 
 | Agent | `plan` | `edits` | `full` |
 |---|---|---|---|
-| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool in neither the judged nor the inert list (an MCP tool, a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
-| pi | enforced, in pi's own `tool_call` hook; a tool of another MCP server is refused while the profile has rules and no `allowMcp` list, and judged by the list when there is one; an unknown tool of an extension is refused only when the person's own settings are on | enforced, same | enforced, same |
+| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool of another MCP server is judged by the profile's `allowMcp` list (a bot given tool servers has an empty one: it asks first at `plan` and `edits` and goes at `full`; with no list it is refused while the profile has rules), and a tool in neither the judged nor the inert list (a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
+| pi | enforced, in pi's own `tool_call` hook; a tool of another MCP server is judged by the profile's `allowMcp` list (for a bot given tool servers, empty: it asks first at `plan` and `edits` and goes at `full`) and refused while the profile has rules and no list; an unknown tool of an extension is refused only when the person's own settings are on | enforced, same | enforced, same |
 | radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
 | codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
 | grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
@@ -59,3 +59,16 @@ refuses to start at it.
   `edits` a command not known to only read asks the person first. A symbolic
   link the agent makes inside its folder that leads to `memory/` or `skills/` is
   not followed by the matcher. The check after a round names what these leave.
+
+## The tool servers of other makers
+
+A bot's tool servers (owner, 2026-12-20) and the secrets they need are kept in
+`bots.json` and `mcp-secrets.json` in the operad home. No session of a bot, in
+its chat or in a task, writes either: `botAccessProfile` puts both in
+`denyPaths`, so a read or a write of them is refused at every level, for the
+agents that enforce the profile (the table above). For codex, which is not
+enforced at `full`, and for agy's five unasked tools, nothing but the person's
+own account's file mode (600 for the secrets) stands in the way, as for
+`memory/`. The list changes only through a person's client, which is the
+person's consent; a bot can only propose a server, and the proposal is a
+question in its chat that only the person's answer settles.

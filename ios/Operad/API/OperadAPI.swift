@@ -5,8 +5,8 @@ import Foundation
 /// Why a request was refused, in one line a person reads.
 public struct Refusal: Codable, Sendable, Equatable {
     public var message: String
-    /// The setting the refusal is about (name, agent, model, effort, folder, access or
-    /// skillPaths), so a form can show the line there.
+    /// The setting the refusal is about (name, agent, model, effort, folder, access, skillPaths
+    /// or mcpServers), so a form can show the line there.
     public var field: String?
 
     public init(message: String, field: String? = nil) {
@@ -26,10 +26,13 @@ public struct Bot: Codable, Sendable, Equatable {
     public var access: BotAccess?
     /// The skill folders given to the bot.
     public var skillPaths: [String]?
+    /// The tool servers of other makers given to the bot. Absent when it has none. No secret
+    /// value is ever given back: only the names.
+    public var mcpServers: [McpServer]?
     /// The id of the bot's chat.
     public var chat: String
 
-    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, chat: String) {
+    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServer]? = nil, chat: String) {
         self.id = id
         self.name = name
         self.agent = agent
@@ -38,7 +41,62 @@ public struct Bot: Codable, Sendable, Equatable {
         self.folder = folder
         self.access = access
         self.skillPaths = skillPaths
+        self.mcpServers = mcpServers
         self.chat = chat
+    }
+}
+
+/// A tool server of another maker: a program that runs on this computer.
+public struct McpServer: Codable, Sendable, Equatable {
+    public var name: String
+    /// The program, such as npx.
+    public var command: String
+    /// Its arguments. A package runner has the exact version of its package.
+    public var args: [String]
+    /// The names of the environment values the server is given. Their values are kept apart and
+    /// never given back.
+    public var envNames: [String]
+
+    public init(name: String, command: String, args: [String], envNames: [String]) {
+        self.name = name
+        self.command = command
+        self.args = args
+        self.envNames = envNames
+    }
+}
+
+/// A tool server as a person gives it: a person's client adding, changing or removing one is
+/// the consent to it.
+public struct McpServerInput: Codable, Sendable, Equatable {
+    /// Letters, digits, - and _, up to 40.
+    public var name: String
+    /// The program that runs on this computer. A package runner (npx, bunx, uvx, pnpm dlx and the
+    /// like) needs the exact version of its package; @latest, a range or none is refused with the
+    /// reason. A web address is refused.
+    public var command: String
+    public var args: [String]?
+    /// The environment values the server is given.
+    public var env: [McpEnvInput]?
+
+    public init(name: String, command: String, args: [String]? = nil, env: [McpEnvInput]? = nil) {
+        self.name = name
+        self.command = command
+        self.args = args
+        self.env = env
+    }
+}
+
+/// One environment value of a tool server. The value is kept in a file only the person's
+/// account reads, and is never given back.
+public struct McpEnvInput: Codable, Sendable, Equatable {
+    public var name: String
+    /// The value. Without it the value already kept for this name of this server is kept; it is
+    /// refused when none is.
+    public var value: String?
+
+    public init(name: String, value: String? = nil) {
+        self.name = name
+        self.value = value
     }
 }
 
@@ -62,8 +120,12 @@ public struct NewBot: Codable, Sendable, Equatable {
     public var access: BotAccess?
     /// Skill folders, each with a SKILL.md.
     public var skillPaths: [String]?
+    /// The tool servers the bot has.
+    public var mcpServers: [McpServerInput]?
+    /// The tool servers as the mcpServers JSON people paste, instead of mcpServers.
+    public var mcpServersText: String?
 
-    public init(name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil) {
+    public init(name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServerInput]? = nil, mcpServersText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -71,6 +133,8 @@ public struct NewBot: Codable, Sendable, Equatable {
         self.folder = folder
         self.access = access
         self.skillPaths = skillPaths
+        self.mcpServers = mcpServers
+        self.mcpServersText = mcpServersText
     }
 }
 
@@ -86,8 +150,15 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     public var access: BotAccess?
     /// All the skill folders the bot has from now on.
     public var skillPaths: [String]?
+    /// All the tool servers the bot has from now on; one left out is removed. A change of one is
+    /// its owner's consent: tools it later offers that differ from the first are asked about
+    /// again.
+    public var mcpServers: [McpServerInput]?
+    /// All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
+    /// of mcpServers.
+    public var mcpServersText: String?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServerInput]? = nil, mcpServersText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -95,6 +166,8 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.folder = folder
         self.access = access
         self.skillPaths = skillPaths
+        self.mcpServers = mcpServers
+        self.mcpServersText = mcpServersText
     }
 }
 

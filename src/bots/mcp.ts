@@ -1,0 +1,258 @@
+/**
+ * The MCP servers of other makers a bot is given (owner, 2026-12-20): a local
+ * command with its arguments, a fixed version, and the names of the secrets it
+ * needs. What is written here is only what a person may see: the values of the
+ * secrets are in `mcp-secrets.ts`, apart from `bots.json`.
+ */
+
+import { agentServerName } from "../agents/access/mcp.ts";
+import { isRecord } from "../platform/support.ts";
+
+/** One server as `bots.json` and the lists keep it: no secret value in it. */
+export interface BotMcpServer {
+  /** What the agents name its tools after: `mcp__<name>__<tool>`. */
+  readonly name: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  /** The names of the environment values the server is given; the values are stored apart. */
+  readonly envNames: readonly string[];
+}
+
+/** One server as a client gives it. A secret is a text; null keeps the value stored for that name. */
+export interface McpServerGiven {
+  readonly name: string;
+  readonly command: string;
+  readonly args?: readonly string[] | undefined;
+  readonly env?: Readonly<Record<string, string | null>> | undefined;
+}
+
+/** A server setting that is refused, with the line a person reads. */
+export class McpSettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpSettingsError";
+  }
+}
+
+/** Most servers one bot has. */
+export const MOST_MCP_SERVERS = 20;
+
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
+/** The longest secret value, in characters. */
+const MOST_VALUE = 20_000;
+
+/** A version that names one release: `1.2.3`, with a pre-release or build part allowed. */
+const NODE_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
+const PYTHON_VERSION = /^\d+(?:\.\d+)*(?:(?:a|b|rc|post|dev)\d+|\.post\d+|\.dev\d+)*$/;
+
+const fail = (message: string): never => {
+  throw new McpSettingsError(message);
+};
+
+/** Whether a server name can be used: letters, digits, "-" and "_", no "__", and not the server's own family. */
+export function mcpNameProblem(name: unknown): string | undefined {
+  if (typeof name !== "string" || !NAME_PATTERN.test(name)) {
+    return 'a server name is letters, digits, "-" and "_", up to 40, and starts with a letter or digit';
+  }
+  if (name.includes("__")) return 'a server name has no "__"';
+  if (agentServerName(name).startsWith("operad")) return `the server name "${name}" is reserved`;
+  return undefined;
+}
+
+/** What the program's name says of how it runs a package: the ecosystem, and the arguments before the package. */
+interface Runner {
+  readonly kind: "node" | "python";
+  /** The arguments that come before the package's own: `dlx`, `exec`. */
+  readonly prefix: readonly string[];
+}
+
+function baseName(command: string): string {
+  const last = command.split(/[\\/]/).pop() ?? command;
+  return last.replace(/\.(?:cmd|exe|ps1|bat)$/i, "").toLowerCase();
+}
+
+function runnerOf(command: string, args: readonly string[]): { readonly runner: Runner; readonly rest: readonly string[] } | undefined {
+  const program = baseName(command);
+  const first = args[0];
+  if (program === "npx" || program === "bunx" || program === "pnpx") return { runner: { kind: "node", prefix: [] }, rest: args };
+  if (program === "uvx") return { runner: { kind: "python", prefix: [] }, rest: args };
+  if (program === "bun" && first === "x") return { runner: { kind: "node", prefix: ["x"] }, rest: args.slice(1) };
+  if (program === "pnpm" && (first === "dlx" || first === "exec")) return { runner: { kind: "node", prefix: [first] }, rest: args.slice(1) };
+  if (program === "yarn" && first === "dlx") return { runner: { kind: "node", prefix: ["dlx"] }, rest: args.slice(1) };
+  if (program === "npm" && (first === "exec" || first === "x")) return { runner: { kind: "node", prefix: [first] }, rest: args.slice(1) };
+  if (program === "pipx" && first === "run") return { runner: { kind: "python", prefix: ["run"] }, rest: args.slice(1) };
+  if (program === "uv" && first === "tool" && args[1] === "run") return { runner: { kind: "python", prefix: ["tool", "run"] }, rest: args.slice(2) };
+  return undefined;
+}
+
+/** Flags of the runners that take their value as the next argument, and so are not the package. */
+const FLAGS_WITH_VALUE = new Set(["--registry", "--cache", "--userconfig", "--python", "--index", "--index-url", "--with", "-c", "--call", "--prefix", "--node-options"]);
+/** Flags whose value is a package to fetch. */
+const PACKAGE_FLAGS = new Set(["-p", "--package", "--from"]);
+
+/** The packages a runner is told to fetch: the values of `-p` and `--from`, or else the first argument that is not a flag. */
+function packagesOf(rest: readonly string[]): string[] {
+  const named: string[] = [];
+  let positional: string | undefined;
+  for (let index = 0; index < rest.length; index += 1) {
+    const item = rest[index] ?? "";
+    if (item === "--") {
+      positional ??= rest[index + 1];
+      break;
+    }
+    const equals = item.indexOf("=");
+    const flag = item.startsWith("--") && equals > 0 ? item.slice(0, equals) : item;
+    if (PACKAGE_FLAGS.has(flag)) {
+      const value = equals > 0 && item.startsWith("--") ? item.slice(equals + 1) : rest[(index += 1)];
+      if (value !== undefined) named.push(value);
+    } else if (FLAGS_WITH_VALUE.has(flag)) {
+      if (equals < 0) index += 1;
+    } else if (!item.startsWith("-")) {
+      positional ??= item;
+    }
+  }
+  return named.length > 0 ? named : positional === undefined ? [] : [positional];
+}
+
+/** Why one package of a runner has no fixed version, or undefined when it has one. */
+function versionProblem(kind: Runner["kind"], spec: string): string | undefined {
+  if (kind === "node") {
+    const at = spec.lastIndexOf("@");
+    // "@scope/name" alone has its "@" first: no version is written.
+    const version = at > 0 ? spec.slice(at + 1) : undefined;
+    if (version === undefined) return `"${spec}" has no version: write ${spec}@1.2.3`;
+    if (!NODE_VERSION.test(version)) {
+      return `"${spec}" is not a fixed version: "@${version}" can change; write the exact release, such as ${spec.slice(0, at)}@1.2.3`;
+    }
+    return undefined;
+  }
+  const exact = /^([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?)(?:==|@)(.+)$/.exec(spec);
+  if (exact === null) return `"${spec}" has no fixed version: write ${spec.replace(/[<>=!~@].*$/, "")}==1.2.3`;
+  const version = exact[2] ?? "";
+  if (!PYTHON_VERSION.test(version)) {
+    return `"${spec}" is not a fixed version: "${version}" can change; write the exact release, such as ${exact[1] ?? spec}==1.2.3`;
+  }
+  return undefined;
+}
+
+/** Why a command is refused, or undefined when it may run: a program on this computer, and a package runner only at a fixed version. */
+export function mcpCommandProblem(command: unknown, args: readonly string[]): string | undefined {
+  if (typeof command !== "string" || command.trim().length === 0) return "a server needs a command";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(command.trim())) {
+    return "a server at a web address is not supported: give a command that runs on this computer";
+  }
+  if (/\s/.test(command.trim())) return "the command is the program only: give its arguments as a list";
+  const remote = "a server at a web address is not supported: give a command that runs on this computer";
+  if (baseName(command) === "mcp-remote") return remote;
+  const found = runnerOf(command, args);
+  if (found === undefined) return undefined;
+  const packages = packagesOf(found.rest);
+  if (packages.length === 0) return `${baseName(command)} is given no package: name it with its version`;
+  for (const spec of packages) {
+    if (/^mcp-remote(?:@|$)/.test(spec)) return remote;
+    const problem = versionProblem(found.runner.kind, spec);
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+function textList(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    return fail(`${label} is a list of texts`);
+  }
+  return value.map(String);
+}
+
+/** The servers a list gives, checked: names, commands, versions, secrets' names. Throws `McpSettingsError`. */
+export function checkMcpServers(given: unknown): McpServerGiven[] {
+  if (!Array.isArray(given)) return fail("the servers are a list");
+  if (given.length > MOST_MCP_SERVERS) return fail(`a bot has at most ${MOST_MCP_SERVERS} servers`);
+  const made: McpServerGiven[] = [];
+  const seen = new Set<string>();
+  for (const entry of given) {
+    if (!isRecord(entry)) return fail("each server is an object with a name and a command");
+    const name = entry["name"];
+    const nameProblem = mcpNameProblem(name);
+    if (nameProblem !== undefined) return fail(nameProblem);
+    const label = `server "${String(name)}"`;
+    const key = agentServerName(String(name));
+    if (seen.has(key)) return fail(`${label}: another server has the same name`);
+    seen.add(key);
+    const args = textList(entry["args"], `${label}: the arguments`);
+    const command = entry["command"];
+    const problem = mcpCommandProblem(command, args);
+    if (problem !== undefined) return fail(`${label}: ${problem}`);
+    const env: Record<string, string | null> = {};
+    const given = entry["env"];
+    if (given !== undefined) {
+      if (!isRecord(given)) return fail(`${label}: env is a list of names with their values`);
+      for (const [variable, value] of Object.entries(given)) {
+        if (!ENV_NAME_PATTERN.test(variable)) return fail(`${label}: "${variable}" is not a name of an environment value`);
+        if (value !== null && (typeof value !== "string" || value.length === 0 || value.length > MOST_VALUE || value.includes("\0"))) {
+          return fail(`${label}: the value of ${variable} is a text of 1 to ${MOST_VALUE} characters`);
+        }
+        env[variable] = value === null ? null : String(value);
+      }
+    }
+    made.push({ name: String(name), command: String(command).trim(), args, ...(Object.keys(env).length === 0 ? {} : { env }) });
+  }
+  return made;
+}
+
+/** The keys one pasted entry may have. */
+const PASTED_KEYS = new Set(["command", "args", "env", "type"]);
+const REMOTE_TYPES = new Set(["http", "sse", "streamable-http", "streamableHttp", "ws", "websocket"]);
+
+/**
+ * The servers of pasted `mcpServers` JSON: `{"mcpServers": {...}}` or the inner
+ * object alone. A server at a web address is refused with the reason. Throws
+ * `McpSettingsError`.
+ */
+export function parseMcpServersText(text: string): McpServerGiven[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return fail("the servers text is not valid JSON");
+  }
+  const servers = isRecord(value) && isRecord(value["mcpServers"]) ? value["mcpServers"] : value;
+  if (!isRecord(servers)) return fail("the servers text is an object of servers by name");
+  const given: unknown[] = [];
+  for (const [name, entry] of Object.entries(servers)) {
+    if (!isRecord(entry)) return fail(`server "${name}" is an object with a command`);
+    if (entry["url"] !== undefined || entry["serverUrl"] !== undefined || REMOTE_TYPES.has(String(entry["type"]))) {
+      return fail(`server "${name}" is at a web address: that is not supported, give a command that runs on this computer`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!PASTED_KEYS.has(key)) return fail(`server "${name}": "${key}" is not supported`);
+    }
+    if (entry["type"] !== undefined && entry["type"] !== "stdio") return fail(`server "${name}": "${String(entry["type"])}" is not supported`);
+    given.push({ name, command: entry["command"], args: entry["args"], env: entry["env"] });
+  }
+  return checkMcpServers(given);
+}
+
+/** What a stored list says of one server: no secret. */
+export function mcpServerOf(given: McpServerGiven): BotMcpServer {
+  return { name: given.name, command: given.command, args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
+}
+
+/** One server as a stored object holds it; anything that is not a server is left out. */
+export function decodeMcpServers(value: unknown): readonly BotMcpServer[] {
+  if (!Array.isArray(value)) return [];
+  const found: BotMcpServer[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry["name"] !== "string" || typeof entry["command"] !== "string") continue;
+    const args = Array.isArray(entry["args"]) ? entry["args"].filter((item): item is string => typeof item === "string") : [];
+    const envNames = Array.isArray(entry["envNames"]) ? entry["envNames"].filter((item): item is string => typeof item === "string") : [];
+    found.push({ name: entry["name"], command: entry["command"], args, envNames });
+  }
+  return found;
+}
+
+/** Whether two lists name the same servers, in the same order. */
+export function sameMcpServers(left: readonly BotMcpServer[], right: readonly BotMcpServer[]): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}

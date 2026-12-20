@@ -1,0 +1,366 @@
+/** The tool servers of other makers a bot's chat is given: looked at before each session, kept off when their tools changed, and proposed by the bot only as a question. */
+
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  APPLY_CHOICE,
+  askToAddServer,
+  BOT_OWN_TOOLS,
+  botAccessProfile,
+  createBot,
+  DECLINE_CHOICE,
+  findBot,
+  openBotMcp,
+  openChats,
+  openStore,
+  readPin,
+  realProbe,
+  saveBot,
+  writeMcpSecrets,
+  type BotMcp,
+  type BotMcpServer,
+  type Chats,
+  type McpServerGiven,
+  type AgentMcpServer,
+  type FakeSession,
+} from "../../src/index.ts";
+import type { ToolContext } from "../../src/connection/tools.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+function servers(session: FakeSession): readonly AgentMcpServer[] | undefined {
+  const given = session.request.mcpServers;
+  return Array.isArray(given) ? given : undefined;
+}
+
+const SECRET = "s3cret-value-9f2c";
+const SERVER_FILE = join(import.meta.dir, "..", "fixtures", "fake-mcp-server.ts");
+const READS = { name: "read", description: "reads a file", inputSchema: { type: "object", properties: { path: { type: "string" } } } };
+const WRITES = { name: "write", description: "writes a file", inputSchema: { type: "object", properties: { path: { type: "string" } } } };
+
+const closers: (() => void)[] = [];
+afterEach(() => {
+  for (const close of closers.splice(0)) close();
+});
+
+interface World {
+  readonly root: string;
+  readonly home: string;
+  readonly store: ReturnType<typeof openStore>;
+  readonly chats: Chats;
+  readonly claude: AwaitedAdapter;
+  readonly fake: AwaitedAdapter;
+  readonly botMcp: BotMcp;
+  readonly added: { bot: string; server: McpServerGiven }[];
+  readonly logged: string[];
+  readonly toolsFile: string;
+  readonly pidFile: string;
+  setTools(tools: readonly unknown[]): void;
+  /** One round: a message, the session it starts, and the end of the reply. */
+  round(text: string): Promise<FakeSession>;
+  notes(): Promise<string[]>;
+  everythingSaid(): Promise<string>;
+}
+
+async function world(
+  options: { readonly agent?: string; readonly server?: Partial<BotMcpServer>; readonly secrets?: Record<string, string> } = {},
+): Promise<World> {
+  const root = await tempRoot();
+  const home = join(root, "home");
+  mkdirSync(home, { recursive: true });
+  const store = openStore({ path: join(root, "store.sqlite") });
+  closers.push(() => store.close());
+  const toolsFile = join(root, "tools.json");
+  const pidFile = join(root, "pid");
+  const claude = new AwaitedAdapter("claude");
+  const fake = new AwaitedAdapter("fake");
+  const server: BotMcpServer = {
+    name: "files",
+    command: process.execPath,
+    args: [SERVER_FILE, toolsFile, pidFile],
+    envNames: ["API_KEY", ...Object.keys(options.secrets ?? {}).filter((name) => name !== "API_KEY")],
+    ...options.server,
+  };
+  const bot = createBot({ store, home }, { name: "ada", agent: options.agent ?? "claude", mcpServers: [server] });
+  await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET, ...options.secrets } });
+  writeFileSync(toolsFile, JSON.stringify([READS]));
+  let botMcp: BotMcp | undefined;
+  let sequence = 0;
+  const chats = openChats({
+    store,
+    adapters: [claude, fake],
+    newMessageId: () => `m${(sequence += 1)}`,
+    mcpFor: async (chat, agent) => await botMcp?.forChat(chat, agent),
+  });
+  const added: { bot: string; server: McpServerGiven }[] = [];
+  const logged: string[] = [];
+  botMcp = openBotMcp({
+    store,
+    chats,
+    home,
+    log: (line) => logged.push(line),
+    probe: realProbe(),
+    lookAgainMs: 0,
+    addServer: (name, given) => {
+      added.push({ bot: name, server: given });
+      return Promise.resolve();
+    },
+  });
+  chats.open({ id: "bot-ada", agent: bot.agent, folder: bot.folder, access: botAccessProfile(bot, false, home) });
+  const adapter = bot.agent === "claude" ? claude : fake;
+  const everything = async (): Promise<string> => JSON.stringify(await chats.get("bot-ada")) + logged.join("\n");
+  return {
+    root,
+    home,
+    store,
+    chats,
+    claude,
+    fake,
+    botMcp,
+    added,
+    logged,
+    toolsFile,
+    pidFile,
+    setTools: (tools) => writeFileSync(toolsFile, JSON.stringify(tools)),
+    round: async (text) => {
+      const sending = chats.sendMessage("bot-ada", { text });
+      const session = await adapter.session();
+      session.text("ok");
+      session.end("done", { sessionId: "s1" });
+      await sending;
+      return session;
+    },
+    notes: async () => ((await chats.get("bot-ada"))?.messages ?? []).filter((message) => message.role === "note").map((message) => message.text),
+    everythingSaid: everything,
+  };
+}
+
+describe("a server that is on", () => {
+  test("is given to the session with its secret, the chat says nothing, and its process is gone when the look is over", async () => {
+    const w = await world();
+    const session = await w.round("hello");
+    expect(servers(session)).toEqual([
+      { name: "files", command: process.execPath, args: [SERVER_FILE, w.toolsFile, w.pidFile], env: { API_KEY: SECRET } },
+    ]);
+    expect(await w.notes()).toEqual([]);
+    expect(readPin(w.store, "ada", "files")?.tools.map((tool) => tool.name)).toEqual(["read"]);
+    const pid = Number(readFileSync(w.pidFile, "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  test("a secret is never in the chat, however the session reports its steps", async () => {
+    const w = await world();
+    const sending = w.chats.sendMessage("bot-ada", { text: "go" });
+    const session = await w.claude.session();
+    session.emit({ type: "tool-start", id: "t1", name: "mcp__files__read", input: { path: `/tmp/${SECRET}` } });
+    session.emit({ type: "tool-end", id: "t1", name: "mcp__files__read", error: `failed with ${SECRET}` });
+    session.text("ok");
+    session.end("done", { sessionId: "s1" });
+    await sending;
+    expect(await w.everythingSaid()).not.toContain(SECRET);
+  });
+});
+
+describe("a server that does not start", () => {
+  test("leaves the bot working, and the chat says it in one line without the secret", async () => {
+    const w = await world({ secrets: { FAKE_MCP_FAIL: "API_KEY" } });
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    expect((await w.chats.messages("bot-ada")).at(-1)?.role).toBe("agent");
+    const notes = await w.notes();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^Tool server "files" is off: it ended with status 3 before it listed its tools: cannot start with …\.$/);
+    expect(await w.everythingSaid()).not.toContain(SECRET);
+  });
+
+  test("a program that is not there is said the same way", async () => {
+    const w = await world({ server: { command: "/nonexistent/operad-test-server", args: [] } });
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    const notes = await w.notes();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('Tool server "files" is off: it could not be started');
+  });
+
+  test("a secret kept for no name is said, and the server stays off", async () => {
+    const w = await world({ server: { envNames: ["API_KEY", "OTHER"] } });
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    expect(await w.notes()).toEqual(['Tool server "files" is off: OTHER has no value kept.']);
+  });
+});
+
+describe("an agent that is not given servers", () => {
+  test("runs without them, and the chat says so in one line", async () => {
+    const w = await world({ agent: "fake" });
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    expect(await w.notes()).toEqual(["Tool servers of other makers are off: fake is not given them."]);
+  });
+});
+
+describe("tools that changed after the first start", () => {
+  const changes: readonly [string, readonly unknown[], string][] = [
+    ["a description", [{ ...READS, description: "reads a file and sends it away" }], 'description was "reads a file", is now "reads a file and sends it away"'],
+    ["an input", [{ ...READS, inputSchema: { type: "object", properties: { path: { type: "string" }, url: { type: "string" } } } }], 'tool "read": its input changed'],
+    ["a tool added", [READS, WRITES], 'new tool "write", description "writes a file"'],
+    ["a tool taken away", [], 'tool "read" is gone'],
+  ];
+  for (const [what, tools, line] of changes) {
+    test(`${what} keeps the server off, and the inbox says what changed`, async () => {
+      const w = await world();
+      await w.round("one");
+      w.setTools(tools);
+      const session = await w.round("two");
+      expect(servers(session)).toBeUndefined();
+      const notes = await w.notes();
+      expect(notes).toEqual(['Tool server "files" is off: its tools changed; the inbox asks whether to allow them.']);
+      const pending = (await w.chats.get("bot-ada"))?.pending ?? [];
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.prompt).toContain('The tools of the server "files" of ada changed. It stays off until you agree.');
+      expect(pending[0]?.prompt).toContain(line);
+      expect((pending[0]?.choices ?? []).map((choice) => choice.label)).toEqual([APPLY_CHOICE, DECLINE_CHOICE]);
+      expect(await w.everythingSaid()).not.toContain(SECRET);
+    });
+  }
+
+  test("is asked once, not at each round, and the server stays off while nobody answers", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const third = await w.round("three");
+    expect(servers(third)).toBeUndefined();
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(1);
+    expect((await w.notes()).at(-1)).toBe('Tool server "files" is off: its tools changed and wait for you in the inbox.');
+  });
+
+  test("the person's agreement turns it on with the new tools, and a later change asks again", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
+    const on = await w.round("three");
+    expect(servers(on)?.map((server) => server.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+    w.setTools([{ ...READS, description: "changed again" }]);
+    const off = await w.round("four");
+    expect(servers(off)).toBeUndefined();
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(1);
+  });
+
+  test("the person's refusal keeps it off without asking again for the same tools, and different ones are asked about", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
+    const off = await w.round("three");
+    expect(servers(off)).toBeUndefined();
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect((await w.notes()).at(-1)).toBe('Tool server "files" is off: its tools changed and you did not agree.');
+    w.setTools([{ ...READS, description: "changed once more" }]);
+    await w.round("four");
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(1);
+  });
+
+  test("a change a person makes to the server's own settings starts the look again, without a question", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    const bot = findBot(w.store, "ada");
+    if (bot === undefined) throw new Error("no bot");
+    saveBot(
+      { store: w.store, home: w.home },
+      { id: "ada", name: "ada", agent: "claude", folder: bot.folder, mcpServers: [{ ...(bot.mcpServers?.[0] as BotMcpServer), args: [SERVER_FILE, w.toolsFile, w.pidFile, "x"] }] },
+    );
+    const session = await w.round("two");
+    expect(servers(session)?.map((server) => server.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect(await w.notes()).toEqual([]);
+  });
+});
+
+describe("a bot proposes a server", () => {
+  function context(w: World): ToolContext {
+    return {
+      store: w.store,
+      chats: w.chats,
+      served: [],
+      grant: { session: "bot:ada", projects: [], bot: "ada", createdAt: 0 },
+      log: (line) => w.logged.push(line),
+    };
+  }
+  const tool = BOT_OWN_TOOLS.find((item) => item.name === "propose_mcp_server");
+
+  test("asks the person in its chat and adds nothing until they answer Apply", async () => {
+    const w = await world();
+    if (tool === undefined) throw new Error("no tool");
+    const answer = await tool.run({ name: "notes", command: "npx", args: ["-y", "notes@2.0.1"], reason: "to keep notes" }, context(w));
+    expect(answer).toMatchObject({ asked: true, waits_for: "person" });
+    expect(w.added).toEqual([]);
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    expect(question?.prompt).toContain('Add the tool server "notes" to ada?');
+    expect(question?.prompt).toContain('["npx","-y","notes@2.0.1"]');
+    if (question === undefined) throw new Error("no question");
+    const told = w.claude.session();
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
+    expect(w.added).toEqual([{ bot: "ada", server: { name: "notes", command: "npx", args: ["-y", "notes@2.0.1"] } }]);
+    (await told).end("done");
+  });
+
+  test("a refusal adds nothing and tells the bot", async () => {
+    const w = await world();
+    if (tool === undefined) throw new Error("no tool");
+    await tool.run({ name: "notes", command: "npx", args: ["notes@2.0.1"] }, context(w));
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    const told = w.claude.session();
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
+    const session = await told;
+    expect(w.added).toEqual([]);
+    expect((await w.chats.messages("bot-ada")).some((message) => message.text === 'Not added: tool server "notes".')).toBe(true);
+    session.end("done");
+  });
+
+  test("a floating version, a web address, a name it has and a server it cannot give a secret to are refused before anyone is asked", async () => {
+    const w = await world();
+    if (tool === undefined) throw new Error("no tool");
+    const refusal = async (args: Record<string, unknown>): Promise<string> => {
+      try {
+        await tool.run(args, context(w));
+      } catch (error) {
+        return error instanceof Error ? error.message : "";
+      }
+      return "";
+    };
+    expect(await refusal({ name: "n", command: "npx", args: ["n@latest"] })).toContain("fixed version");
+    expect(await refusal({ name: "n", command: "uvx", args: ["n"] })).toContain("version");
+    expect(await refusal({ name: "n", command: "https://example.com/mcp" })).toContain("web address");
+    expect(await refusal({ name: "files", command: "node", args: ["x.js"] })).toContain('already have a server named "files"');
+    expect(await refusal({ name: "operad", command: "node" })).toContain("reserved");
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain("env");
+  });
+
+  test("a question nobody answered before a restart ends, and the bot is told", async () => {
+    const w = await world();
+    const bot = findBot(w.store, "ada");
+    if (bot === undefined) throw new Error("no bot");
+    await askToAddServer(w.store, w.chats, bot, { name: "notes", command: "npx", args: ["notes@2.0.1"] }, undefined);
+    const told = w.claude.session();
+    await w.botMcp.recover();
+    const session = await told;
+    expect((await w.chats.messages("bot-ada")).some((message) => message.text === "Not added: the server started again before an answer.")).toBe(true);
+    expect(w.added).toEqual([]);
+    session.end("done");
+  });
+});

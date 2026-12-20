@@ -7,8 +7,10 @@
 import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
+import { mcpSecretsPath } from "./mcp-secrets.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, skillsDirectory } from "./memory.ts";
+import { botsSettingsPath } from "./settings.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
@@ -53,26 +55,31 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
  * `docs/bots-protected-files.md`; `bot-files.ts` checks the files after a
  * round for every agent.
  */
-export function botAccessProfile(bot: Bot, background: boolean): AccessProfile {
+export function botAccessProfile(bot: Bot, background: boolean, home?: string | undefined): AccessProfile {
   const folders = botProtectedFolders(bot);
+  // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
+  const apart = home === undefined ? [] : [botsSettingsPath(home), mcpSecretsPath(home)];
+  const denied = [...folders, ...apart];
+  // A list of allowed tools that is empty puts every tool of another maker under the level: below full it asks first.
+  const servers = (bot.mcpServers ?? []).length > 0 ? { allowMcp: [] as string[] } : {};
   const base: AccessProfile = background
-    ? { defaultAsks: false, background: true, denyPaths: folders, readPaths: folders }
-    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...folders], readPaths: folders };
+    ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: folders, ...servers }
+    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: folders, ...servers };
   return withAccessLevel(base, botAccess(bot));
 }
 
 /** What a bot's chat is opened with, and kept in line with while the settings change. */
-export function botChatInput(bot: Bot): Omit<OpenChatInput, "id"> {
+export function botChatInput(bot: Bot, home?: string | undefined): Omit<OpenChatInput, "id"> {
   return {
     agent: bot.agent,
     folder: bot.folder,
-    access: botAccessProfile(bot, false),
+    access: botAccessProfile(bot, false, home),
     ...(bot.model === undefined ? {} : { model: bot.model }),
   };
 }
 
 /** Opens the bot's chat, or brings an open one in line with the bot's settings; a reply in progress keeps what it started with. */
-export async function syncBotChat(chats: Chats, bot: Bot, id: string): Promise<void> {
-  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot) });
-  else chats.configure(id, botChatInput(bot));
+export async function syncBotChat(chats: Chats, bot: Bot, id: string, home?: string | undefined): Promise<void> {
+  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home) });
+  else chats.configure(id, botChatInput(bot, home));
 }

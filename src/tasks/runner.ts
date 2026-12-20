@@ -39,7 +39,7 @@ import {
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
-import type { ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
+import type { ChatMcp, ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
@@ -191,6 +191,8 @@ export interface Runner {
   readonly served: readonly { readonly id: string; readonly projects: Projects }[];
   /** The home's agent settings as last read. */
   currentAgentsSettings(): AgentsSettings;
+  /** Where a session of a bot's chat gets the servers of other makers, once the one that looks at them is open. */
+  setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void;
   /** What the HTTP changes to a bot do besides writing `bots.json`. */
   readonly botEffects: BotEffects;
   /** A reply to a task: to its running session when the agent takes it. */
@@ -386,6 +388,7 @@ class TaskRunner implements Runner {
   private readonly store: Store;
   private readonly skillsNoted = new Set<string>();
   private readonly toolsNoted = new Set<string>();
+  private mcpSource: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
   private readonly botTools: RunnerOptions["botTools"];
   private readonly home: string;
   private readonly watchOptions: FileWatchOptions | undefined;
@@ -542,6 +545,7 @@ class TaskRunner implements Runner {
         return botSessionSettings(bot);
       },
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
+      mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.clock === undefined || typeof options.clock === "function" ? {} : { timers: options.clock }),
@@ -601,6 +605,11 @@ class TaskRunner implements Runner {
     this.schedule();
   }
 
+  // Where a session of a bot's chat gets the servers of other makers; set once the server that looks at them is open.
+  setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void {
+    this.mcpSource = source;
+  }
+
   currentAgentsSettings(): AgentsSettings {
     return this.agentsSettings;
   }
@@ -625,7 +634,7 @@ class TaskRunner implements Runner {
     if (chat === undefined) return;
     try {
       // A reply in progress keeps what it started with; the next message gets the new settings.
-      this.chats.configure(chat.id, botChatInput(bot));
+      this.chats.configure(chat.id, botChatInput(bot, this.home));
     } catch (error) {
       this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
     }
@@ -911,6 +920,7 @@ class TaskRunner implements Runner {
         ...(given.effort === undefined ? {} : { effort: given.effort }),
         ...(given.access === undefined ? {} : { access: given.access }),
         skillPaths: given.skillPaths,
+        ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
       });
       this.applyBotSettings(saved);
     }
@@ -1665,7 +1675,7 @@ class TaskRunner implements Runner {
       folder: this.folderOf(task, site),
       access:
         site.kind === "bot"
-          ? botAccessProfile(site.bot, true)
+          ? botAccessProfile(site.bot, true, this.home)
           : taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)),
       ...(model === undefined ? {} : { model }),
     };

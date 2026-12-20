@@ -75,6 +75,7 @@ import {
   type ChatMessageItem,
   type ChatOutput,
   type ChatMessageSender,
+  type ChatMcp,
   type ChatSessionTools,
   type ChatStreamOptions,
   type Chats,
@@ -226,6 +227,7 @@ class ChatService implements Chats {
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
   private readonly toolsFor: ChatsOptions["toolsFor"];
+  private readonly mcpFor: ChatsOptions["mcpFor"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
@@ -254,6 +256,7 @@ class ChatService implements Chats {
     this.memoryFor = options.memoryFor;
     this.settingsFor = options.settingsFor;
     this.toolsFor = options.toolsFor;
+    this.mcpFor = options.mcpFor;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
@@ -1227,10 +1230,19 @@ class ChatService implements Chats {
       const adapter = this.adapters.get(meta.agent);
       if (adapter === undefined) throw new UnknownAgentError(meta.agent);
       const access = accessChosen(meta.access, meta.chosen?.access);
+      // The servers of other makers: one that is off does not stop the reply, the chat says it in a line.
+      let mcp: ChatMcp | undefined;
+      try {
+        mcp = await this.mcpFor?.(chatId, adapter.name);
+      } catch {
+        this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
+      }
+      for (const line of mcp?.lines ?? []) this.note(chatId, line);
+      const hidden = [...this.secrets, ...(mcp?.secrets ?? [])];
       builder = new MessageItemBuilder({
         profile: access,
         cwd: meta.folder,
-        ...(this.secrets.length === 0 ? {} : { secrets: this.secrets }),
+        ...(hidden.length === 0 ? {} : { secrets: hidden }),
         at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });
@@ -1258,6 +1270,7 @@ class ChatService implements Chats {
         ...(effort === undefined ? {} : { effort }),
         ...(skills.length === 0 ? {} : { skills }),
         ...(tools === undefined ? {} : { operad: tools.operad }),
+        ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
       };
       const held = this.placeFor?.(chatId);
       const options = {

@@ -6,17 +6,19 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
-import { openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
+import { changeBotInHome, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
   openBotFileGuard,
+  openBotMcp,
   openProposalQuestions,
   openSettingsQuestions,
   readListenSettings,
   readTailnetSettings,
+  realProbe,
   revokeBotTokens,
   startMcpServer,
   startTailnet,
@@ -324,6 +326,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           ...(bot.effort === undefined ? {} : { effort: bot.effort }),
           ...(bot.access === undefined ? {} : { access: bot.access }),
           skillPaths: bot.skillPaths,
+          ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
         });
       }
       return opened;
@@ -366,6 +369,30 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     await time("bots' proposals", () =>
       openProposalQuestions({ store, chats: runner.chats, log, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
     );
+    // The servers of other makers a bot's chat is given; a person's own settings call adds one a bot proposed.
+    const botMcp = openBotMcp({
+      store,
+      chats: runner.chats,
+      home,
+      log,
+      probe: realProbe(),
+      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
+      addServer: async (botId, server) => {
+        const current = (bots.get(botId).mcpServers ?? []).map((one) => ({
+          name: one.name,
+          command: one.command,
+          args: one.args,
+          env: Object.fromEntries(one.envNames.map((name) => [name, null])),
+        }));
+        await changeBotInHome(
+          { home, bots, agentNames: defaultAgentNames(agents.settings), effects: runner.botEffects },
+          botId,
+          { mcpServers: [...current, server] },
+        );
+      },
+    });
+    runner.setMcpSource((chatId, agent) => botMcp.forChat(chatId, agent));
+    await time("bots' tool servers", () => botMcp.recover());
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
       "terminals",

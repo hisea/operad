@@ -4,6 +4,7 @@ import type {
   AgentAdapter,
   AgentAnswer,
   AgentEndReason,
+  AgentMcpServer,
   AgentOperadServer,
   AgentPlace,
   AgentQuestion,
@@ -316,6 +317,17 @@ export interface ChatStreamOptions {
   readonly after?: number | undefined;
 }
 
+/**
+ * The servers of other makers one session of a chat is given: the ones that
+ * are on, a line for each that is off (the chat says it), and the secret
+ * values they hold, so that no step of the chat shows one.
+ */
+export interface ChatMcp {
+  readonly servers: readonly AgentMcpServer[];
+  readonly lines: readonly string[];
+  readonly secrets: readonly string[];
+}
+
 /** What a chat's agent session is given besides the chat's own fields, read again for each round. */
 export interface ChatAgentSettings {
   /** The reasoning effort; unset leaves the agent's own. */
@@ -358,6 +370,12 @@ export interface ChatsOptions {
    * none. The module calls `end` once the session is over, however it ended.
    */
   readonly toolsFor?: ((chatId: string, agent: string) => ChatSessionTools | undefined) | undefined;
+  /**
+   * The servers of other makers for the next session of a chat run by this
+   * agent, asked for at each session. Unset, or undefined for a chat, leaves
+   * it with none.
+   */
+  readonly mcpFor?: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */

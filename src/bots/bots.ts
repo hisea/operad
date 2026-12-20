@@ -9,8 +9,9 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isRecord } from "../platform/support.ts";
-import type { Store } from "../store/index.ts";
+import type { JsonObject, Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
+import { decodeMcpServers, type BotMcpServer } from "./mcp.ts";
 import {
   MEMORY_DIR,
   PROFILE_FILE,
@@ -46,6 +47,8 @@ export interface Bot {
   readonly access?: AccessLevel | undefined;
   /** Extra skill directories given to the bot, besides its own `skills/`. */
   readonly skillPaths: readonly string[];
+  /** The servers of other makers the bot is given; none when absent. */
+  readonly mcpServers?: readonly BotMcpServer[] | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -78,6 +81,7 @@ export interface CreateBotInput {
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly skillPaths?: readonly string[] | undefined;
+  readonly mcpServers?: readonly BotMcpServer[] | undefined;
 }
 
 export interface BotUpdateInput {
@@ -129,6 +133,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
   const model = typeof data["model"] === "string" ? data["model"] : undefined;
   const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
   const access = isBotAccess(data["access"]) ? data["access"] : undefined;
+  const mcpServers = decodeMcpServers(data["mcpServers"]);
   return {
     id,
     name,
@@ -138,12 +143,13 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     ...(effort === undefined ? {} : { effort }),
     ...(access === undefined ? {} : { access }),
     skillPaths,
+    ...(mcpServers.length === 0 ? {} : { mcpServers }),
     createdAt,
     updatedAt,
   };
 }
 
-function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null } {
+function encodeBot(bot: Bot): JsonObject {
   return {
     id: bot.id,
     name: bot.name,
@@ -153,6 +159,12 @@ function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null
     effort: bot.effort ?? null,
     access: bot.access ?? null,
     skillPaths: [...bot.skillPaths],
+    mcpServers: (bot.mcpServers ?? []).map((server) => ({
+      name: server.name,
+      command: server.command,
+      args: [...server.args],
+      envNames: [...server.envNames],
+    })),
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
   };
@@ -213,6 +225,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
+    ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     createdAt: now,
     updatedAt: now,
   };
@@ -242,6 +255,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
+    ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -286,6 +300,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     ...(next.effort === undefined ? {} : { effort: next.effort }),
     ...(next.access === undefined ? {} : { access: next.access }),
     skillPaths: next.skillPaths,
+    ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };

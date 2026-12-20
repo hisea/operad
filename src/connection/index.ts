@@ -4,6 +4,8 @@ export * from "./tokens.ts";
 export { botOfSession, botSessionId, clearBotCredentials, issueBotTools, BOT_SESSION_PREFIX, type BotToolsOptions } from "./bot-session.ts";
 export { openBotFeeds, type BotFeeds, type BotFeedsOptions } from "./bot-feed.ts";
 export { openBotFileGuard, type BotFileGuard } from "./bot-files.ts";
+export { askToAddServer, openBotMcp, MCP_AGENTS, type AddServer, type BotMcp, type BotMcpOptions } from "./bot-mcp.ts";
+export { realProbe, scrubbed, type McpProbe, type ProbeResult, type ProbeSpec } from "./mcp-probe.ts";
 export { BOT_OWN_TOOLS, BOT_OWN_TOOL_NAMES, openProposalQuestions, type ProposalQuestions, type ProposalQuestionsOptions } from "./bot-own-tools.ts";
 export * from "./link.ts";
 export * from "./server.ts";
