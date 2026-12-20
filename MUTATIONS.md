@@ -2232,3 +2232,7 @@ merge.
 | 261219-mdyb-M43 | desktop/app/ui.tsx | the row's title line stayed 20 high at every scale | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |
 | 261219-mdyb-M44 | desktop/app/chat.tsx | inline code in a quiet text (an opened brief) took no Code weight | fonts: inline code in an opened brief takes the Code weight, and the rest of the quiet text keeps its own |
 | 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |
+| 261219-mdyb-M45 | desktop/app/settings.tsx | a font row did not wrap, so its controls ran out of the row in a narrow window | fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used |
+| 261219-mdyb-M46 | desktop/app/settings.tsx | the group of a font row's controls did not wrap inside the row | fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used |
+| 261219-mdyb-M47 | desktop/app/pages.tsx | the table row had a fixed height its content did not fit | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |
+| 261219-mdyb-M48 | desktop/app/pages.tsx | a column of the table row lay outside the row | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |

@@ -257,32 +257,34 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
   const themeFamily = (): string => firstFamily(currentTheme().font[part === "interface" ? "sans" : part === "reading" ? "read" : "mono"]);
   const weightOf = (): FontWeight => (part === "interface" ? 400 : (appliedFonts().weight[part] ?? 400));
   return (
-    <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] ${props.first ? "" : "border-t border-ink/9"}`}>
-      <View class="min-w-0 flex-1">
+    <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)] ${props.first ? "" : "border-t border-ink/9"}`}>
+      <View class="min-w-[180px] flex-1">
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{words.name()}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.hint()}</Text>
       </View>
-      <Picker
-        testID={`family:${part}`}
-        label={words.name()}
-        width="w-40"
-        items={() => familiesOffered(themeFamily(), fontChoice()[part]?.family).map((family) => ({ value: family, title: family }))}
-        value={() => appliedFonts().family[part]}
-        onChoose={(family) => chooseFontFamily(part, family)}
-      />
-      <SizeStepper part={part} />
-      {hasWeight(part) ? (
+      <View class="max-w-full flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
         <Picker
-          testID={`weight:${part}`}
-          label={WORDS.weight}
-          width="w-28"
-          items={() => weightsOf(appliedFonts().family[part]).map((weight) => ({ value: String(weight), title: weightWord(weight) }))}
-          value={() => String(weightOf())}
-          onChoose={(weight) => chooseFontWeight(part, Number(weight) as FontWeight)}
+          testID={`family:${part}`}
+          label={words.name()}
+          width="w-40"
+          items={() => familiesOffered(themeFamily(), fontChoice()[part]?.family).map((family) => ({ value: family, title: family }))}
+          value={() => appliedFonts().family[part]}
+          onChoose={(family) => chooseFontFamily(part, family)}
         />
-      ) : (
-        <View class="w-28" />
-      )}
+        <SizeStepper part={part} />
+        {hasWeight(part) ? (
+          <Picker
+            testID={`weight:${part}`}
+            label={WORDS.weight}
+            width="w-28"
+            items={() => weightsOf(appliedFonts().family[part]).map((weight) => ({ value: String(weight), title: weightWord(weight) }))}
+            value={() => String(weightOf())}
+            onChoose={(weight) => chooseFontWeight(part, Number(weight) as FontWeight)}
+          />
+        ) : (
+          <View class="w-28" />
+        )}
+      </View>
     </View>
   );
 }

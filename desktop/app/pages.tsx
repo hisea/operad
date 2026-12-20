@@ -890,7 +890,7 @@ function TableRow(props: {
               {(() => {
                 const line = subline();
                 return line === undefined ? null : (
-                  <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1">
+                  <Text testID={`subline:${task.id}`} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1">
                     {line}
                   </Text>
                 );

@@ -3936,7 +3936,8 @@ test("fonts: the interface scale takes 90, 100, 110 and 125 percent, applies at 
   expect(app.accessibility("id:scale:100")?.checked).toBe("false");
   // Text and the sizes of controls grow together.
   expect(Math.round(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize * 100)).toBe(1625);
-  expect(app.layout("id:use-theme-fonts")?.height).toBe(37);
+  // 37.5, which layout rounds to 37 or 38 by where the control stands.
+  expect(Math.abs((app.layout("id:use-theme-fonts")?.height ?? 0) - 37.5)).toBeLessThanOrEqual(0.5);
   await app.waitUntil(() => saved(w).scale === 125);
   expect(saved(w)).toEqual({ askedService: true, unknown: [1], scale: 125 });
   await app.press("id:scale:90");
@@ -4505,7 +4506,24 @@ test("scale: a list row and a table row hold their content and the next row begi
     const table = ["t1", "t2", "t3", "t4"].map((id) => ({ id, row: app.layout(`id:task:${id}`) }));
     for (const { id, row } of table) {
       expect(row === null).toBe(false);
-      expect(inside(app.layout(`id:task:${id} >> id:title:${id}`), row)).toBe(true);
+      // The whole row's content: title, subline, steps, the columns and the actions, each shown and inside it.
+      const parts = [`title:${id}`, `subline:${id}`, `steps:${id}`, `col-id:${id}`, `col-model:${id}`, `more:${id}`, `done:${id}`, `open:${id}`];
+      let found = 0;
+      for (const part of parts) {
+        const box = app.layout(`id:task:${id} >> id:${part}`);
+        if (box === null) continue;
+        found += 1;
+        expect(inside(box, row)).toBe(true);
+      }
+      // At least the title, the steps, the id column, the model column's room and More are there on this window.
+      expect(app.shows(`id:task:${id} >> id:title:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:steps:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:col-id:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:more:${id}`)).toBe(true);
+      expect(found).toBeGreaterThanOrEqual(5);
+      // The row's own button and the notices under it end with the row's box or before the next row.
+      const buttonBox = app.layout(`id:task:${id} >> id:open:${id}`);
+      expect(inside(buttonBox, row)).toBe(true);
     }
     // In the order they stand on the page (grouped by state), each begins after the one before it.
     const stacked = table.flatMap(({ row }) => (row === null ? [] : [row])).sort((a, b) => a.y - b.y);
@@ -4516,4 +4534,36 @@ test("scale: a list row and a table row hold their content and the next row begi
   }
   // The row grows with the scale: 0.9, 1 and 1.25 times 88.
   expect(heights.map((height) => Math.round(height))).toEqual([79, 88, 110]);
+});
+
+test("fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used", async () => {
+  for (const width of [1280, 760, 520, 420]) {
+    const w = fontsFile();
+    const app = await openFonts(w, { width });
+    const column = app.layout("id:settings-column");
+    for (const part of ["interface", "reading", "code"]) {
+      const row = app.layout(`id:font-row:${part}`);
+      expect(row === null).toBe(false);
+      expect(inside(row, column)).toBe(true);
+      const ids = [`family:${part}`, `size:${part}:smaller`, `size:${part}`, `size:${part}:larger`, ...(part === "interface" ? [] : [`weight:${part}`])];
+      for (const id of ids) {
+        const box = app.layout(`id:${id}`);
+        expect(box === null).toBe(false);
+        expect(box?.hidden).toBe(false);
+        expect(box?.clipped).toBe(false);
+        expect(inside(box, row)).toBe(true);
+      }
+    }
+    for (const id of ["scale:90", "scale:100", "scale:110", "scale:125", "use-theme-fonts"]) {
+      const box = app.layout(`id:${id}`);
+      expect(box === null).toBe(false);
+      expect(box?.clipped).toBe(false);
+      expect(inside(box, column)).toBe(true);
+    }
+    // The controls still work: Larger steps the Interface size, and the family list opens.
+    await app.press("id:size:interface:larger");
+    expect(app.shows("id:size:interface >> text:14")).toBe(true);
+    await app.press("id:family:code");
+    expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+  }
 });
