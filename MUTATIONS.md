@@ -2539,3 +2539,11 @@ merge.
 | 261219-mjn7-M1 | test/marker.ts | wrote the marker in place instead of beside and renaming it | a marker is never seen without its whole content |
 | 261219-q4hg-M24 | desktop/app/pages.tsx | the head row of a chain showed its id as plain text, so a press on it opened or toggled the row and copied nothing | a chain's head row has the id pill: a press on it copies the id, neither opens the chain nor the task, and the mark leaves the row and its fold as they were |
 | 261219-q4hg-M25 | desktop/app/chain.tsx | the id of the shown link was a hand-made text with a separate copy button, so a click on the id copied nothing and no check mark stood | the id of the shown link is the shared pill: a click on it copies it, a check mark stands a second, and the separate copy button is gone |
+| 261219-gduz-M1 | ios/app/task.tsx | the chat list was not inverted | a long chat opens at its end and draws only what is near the screen; a new message does not move a person who reads further up (ios/app/task.test.tsx) |
+| 261219-gduz-M2 | ios/app/task.tsx | the foot ignored the keyboard's height | the keyboard lifts the message field and the question above it (ios/app/task.test.tsx) |
+| 261219-gduz-M3 | ios/app/controls.ts | Done on failed checks sent the call without asking | Done on failed checks asks first, without a call, and says why (ios/app/task.test.tsx) |
+| 261219-gduz-M4 | ios/app/controls.ts | a server's reason to ask again was not followed | accepting past findings asks again, with the server's reason, and Done anyway sends the confirmation (ios/app/task.test.tsx) |
+| 261219-gduz-M5 | ios/app/transcript.tsx | a refused call showed only while its run was open | an agent's steps are folded into one line with their counts, and a refused call shows its reason either way (ios/app/task.test.tsx) |
+| 261219-gduz-M6 | ios/app/controls.ts | Close closed the task without asking | Close is in More and asks before it closes the task (ios/app/task.test.tsx) |
+| 261219-gduz-M7 | ios/app/task.tsx | a reply to a done task stayed on the old chat | a reply to a done task opens the new task's chat (ios/app/task.test.tsx) |
+| 261219-gduz-M8 | ios/app/task.tsx | a queued task showed no instructions | a queued task that has no chat of its own yet shows its instructions as the chat will (ios/app/task.test.tsx) |
