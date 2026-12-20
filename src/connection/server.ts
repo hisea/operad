@@ -6,6 +6,7 @@
  * client token; nothing logs either.
  */
 
+import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Tasks } from "../tasks/types.ts";
@@ -71,6 +72,8 @@ export interface McpServerOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The time last use is recorded at; defaults to the resources' time or `Date.now`. */
   readonly now?: (() => number) | undefined;
+  /** What a bot's session searches; without it the search tools say so. */
+  readonly ownSearch?: OwnSearch | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -194,6 +197,8 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       served: projects,
       grant,
       log,
+      ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
+      ...(options.now === undefined ? {} : { clock: options.now }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}
         : { tasks: options.tasks ?? options.resources?.tasks }),

@@ -13,11 +13,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isMissingFile } from "../platform/support.ts";
 import { BotError, MemoryError } from "./errors.ts";
 import { splitMarkdown, titleFromName, titleOf } from "./search/frontmatter.ts";
 
@@ -498,8 +500,41 @@ function relativeInside(root: string, path: string): string | undefined {
   return rel.split(sep).join("/");
 }
 
-/** A safe path inside a directory, refusing traversal or an absolute path. */
-export function safeChildPath(root: string, relativePath: string): string {
+/**
+ * The real path of a path: symbolic links followed as far as the path exists,
+ * and the part that does not exist yet appended as written.
+ */
+function realPathOf(path: string): string {
+  const missing: string[] = [];
+  let current = resolve(path);
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...[...missing].reverse());
+    } catch (error) {
+      if (!isMissingFile(error)) throw new BotError(`path "${path}" cannot be resolved`);
+      const parent = dirname(current);
+      if (parent === current) return resolve(path);
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isSymbolicLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A safe path inside a directory, refusing traversal, an absolute path and a
+ * symbolic link that leads out: the path's real place must stay inside the
+ * directory's, and the directory's real place inside `within` (the bot folder
+ * when the directory is not the folder itself). The file itself may not be a link.
+ */
+export function safeChildPath(root: string, relativePath: string, within: string = root): string {
   if (typeof relativePath !== "string" || relativePath.length === 0) {
     throw new BotError("a path inside the bot folder must not be empty");
   }
@@ -513,5 +548,14 @@ export function safeChildPath(root: string, relativePath: string): string {
   const full = resolve(root, relativePath);
   const rel = relativeInside(root, full);
   if (rel === undefined) throw new BotError(`path "${relativePath}" leaves the bot folder`);
+  const realRoot = realPathOf(root);
+  const realWithin = realPathOf(within);
+  if (realRoot !== realWithin && relativeInside(realWithin, realRoot) === undefined) {
+    throw new BotError(`path "${relativePath}" leaves the bot folder: its folder is a symbolic link that leads out`);
+  }
+  if (relativeInside(realRoot, realPathOf(full)) === undefined) {
+    throw new BotError(`path "${relativePath}" leaves the bot folder through a symbolic link`);
+  }
+  if (isSymbolicLink(full)) throw new BotError(`path "${relativePath}" is a symbolic link`);
   return full;
 }

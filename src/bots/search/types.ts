@@ -236,6 +236,8 @@ export interface ReadRequest {
   readonly id: string;
   readonly from?: number | undefined;
   readonly to?: number | undefined;
+  /** The working directory of the bot reading: only a chat or note of that owner is read, never the wiki or another's. */
+  readonly owner?: string | undefined;
 }
 
 /** One document, or the requested part of it. */
