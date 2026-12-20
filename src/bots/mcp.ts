@@ -274,7 +274,7 @@ export function parseMcpServersText(text: string): McpServerGiven[] {
 
 /** What a stored list says of one server: no secret. */
 export function mcpServerOf(given: McpServerGiven): BotMcpServer {
-  return { name: given.name, command: given.command.trim(), args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
+  return { name: given.name, command: given.command, args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
 }
 
 /** One server as a stored object holds it; anything that is not a server is left out. */
