@@ -171,7 +171,7 @@ function TasksBody(props: {
     if (found === undefined) throw new Error(`no count for ${state}`);
     return found;
   };
-  const asking = (task: TaskSummary): boolean => taskIsAsking(task, { inbox: untracked(connection.inbox) });
+  const asking = (task: TaskSummary): boolean => taskIsAsking(task, { inbox: connection.inbox() });
   const current = computed(
     (): TaskEntries | undefined => {
       const state = filter();

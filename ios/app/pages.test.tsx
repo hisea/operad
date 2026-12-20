@@ -369,3 +369,29 @@ test("Tasks, Projects and Settings in Chinese follow the phone's language", asyn
   await app.waitFor("id:settings");
   for (const line of ["设置", "这台电脑", "地址", "主题", "浅色", "深色", "纸张", "纸张深色"]) expect(app.texts()).toContain(line);
 });
+
+test("a review that starts asking the person while Tasks is shown becomes a row, and leaves again when its question ends", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  const review = w.tasks.find((entry) => entry["id"] === "t4");
+  // Only a question changes: the list of tasks is not read again for it, the inbox is.
+  w.streams.push({
+    body: "",
+    parts: [
+      { body: event(1, { type: "question", chat: "chat-t4" }), delay: 5_000 },
+      { body: event(2, { type: "question", chat: "chat-t4" }), delay: 5_000 },
+    ],
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  expect(app.shows("text:Review of Desktop on nsh")).toBe(false);
+  if (app.clock === null) throw new Error("the test needs a clock");
+  w.inbox = () => ({ body: { items: [{ kind: "question", chat: "chat-t4", question: { id: "q1", text: "Which one?", askedAt: NOW }, task: review }] } });
+  await app.clock.runFor(5_000);
+  await app.waitFor("text:Review of Desktop on nsh");
+  w.inbox = () => ({ body: { items: [] } });
+  await app.clock.runFor(5_000);
+  await app.waitUntil(() => !app.shows("text:Review of Desktop on nsh"));
+});
