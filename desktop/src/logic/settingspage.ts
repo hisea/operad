@@ -5,12 +5,15 @@ import { cleanLine, cleanName } from "./untrusted";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["language", "theme", "fonts", "tailnet"] as const;
+export const SECTIONS = ["language", "theme", "fonts", "tailnet", "nodes"] as const;
 export type Section = (typeof SECTIONS)[number];
 
-/** The sections the list shows: Tailnet only when the paired server has the tailnet routes. */
-export function listedSections(tailnet: boolean): readonly Section[] {
-  return tailnet ? SECTIONS : SECTIONS.filter((section) => section !== "tailnet");
+/**
+ * The sections the list shows: Tailnet only when the paired server has the tailnet routes,
+ * Worker nodes only when a worker node has joined it.
+ */
+export function listedSections(tailnet: boolean, nodes = false): readonly Section[] {
+  return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes));
 }
 
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
@@ -25,6 +28,9 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   },
   get tailnet() {
     return WORDS.tailnet;
+  },
+  get nodes() {
+    return WORDS.workerNodes;
   },
 };
 

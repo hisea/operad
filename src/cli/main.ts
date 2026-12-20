@@ -10,6 +10,8 @@
  *   operad doctor
  *   operad pair [--url <url>] [--name <name>] [--show-token]   show the pairing code in a terminal
  *   operad mcp --url <endpoint> [--token-file <path>]
+ *   operad serve join-code --node <name>                  a worker node's join code, shown once
+ *   operad node join | run                                on a worker node (`node.ts`, loaded by `bin/operad.ts` on its own)
  */
 
 import { readFileSync } from "node:fs";
@@ -18,6 +20,11 @@ import { isatty } from "node:tty";
 import {
   CLIENT_TOKEN_OBJECT_TYPE,
   createClientToken,
+  createJoinCode,
+  NODE_ID as TAILNET_NODE_ID,
+  NODE_TYPE as TAILNET_NODE_TYPE,
+  JOIN_CODE_TTL_MS,
+  loadServerKey,
   createSessionToken,
   lanAddresses,
   originOf,
@@ -54,7 +61,7 @@ import {
   type ServiceSpec,
 } from "./service.ts";
 
-const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
+const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>|join-code --node <name>] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
 
 /** The name `operad pair` gives the client token it makes. */
 export const PAIR_CLIENT = "operad app";
@@ -85,6 +92,8 @@ export interface MainOptions {
   readonly interfaces?: Interfaces | undefined;
   /** Starts the server's listeners; tests replace Bun.serve. */
   readonly listen?: McpListenerStarter | undefined;
+  /** The time a join code is made at; tests give their own. */
+  readonly now?: (() => number) | undefined;
 }
 
 class UsageError extends Error {
@@ -468,6 +477,32 @@ async function commandPair(
   return 0;
 }
 
+/** The server's tailnet address when its node runs with https, from the node's status in the store. */
+function tailnetUrl(store: Store): string | undefined {
+  const url = store.get(TAILNET_NODE_TYPE, TAILNET_NODE_ID)?.data.url;
+  return typeof url === "string" && url.startsWith("https://") ? url : undefined;
+}
+
+/**
+ * Prints a worker node's join code once, with the server key's fingerprint the
+ * person checks on the node, and the command to run there.
+ */
+function serveJoinCode(args: readonly string[], settings: Settings, io: CliIo, now: () => number): void {
+  const node = option(args, "--node");
+  if (node === undefined) throw new UsageError("give the worker node's name with --node <name>");
+  const key = loadServerKey(settings.home);
+  const store = openStore({ path: storePath(settings.home) });
+  try {
+    const { code } = createJoinCode(store, node, now());
+    const url = tailnetUrl(store) ?? "https://<this server's name>.<tailnet>.ts.net";
+    io.write(`join code ${code} (for ${node}; it works once, for ${JOIN_CODE_TTL_MS / 60_000} minutes)\n`);
+    io.write(`server key ${key.fingerprint}\n`);
+    io.write(`on the node: bun bin/operad.ts node join ${url} --code ${code} --fingerprint ${key.fingerprint}\n`);
+  } finally {
+    store.close();
+  }
+}
+
 async function serveToken(args: readonly string[], settings: Settings): Promise<void> {
   const client = option(args, "--client");
   if (client !== undefined) {
@@ -564,6 +599,9 @@ export async function main(
         return 0;
       case "token":
         await serveToken(args, settings);
+        return 0;
+      case "join-code":
+        serveJoinCode(args, settings, io, options.now ?? Date.now);
         return 0;
       default:
         note(USAGE);

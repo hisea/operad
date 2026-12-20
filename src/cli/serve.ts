@@ -21,7 +21,11 @@ import {
   readTailnetSettings,
   realProbe,
   revokeBotTokens,
+  loadServerKey,
+  sourceCommit,
+  SOURCE_ROOT,
   startMcpServer,
+  startNodeLink,
   startTailnet,
   startTelegram,
   Terminals,
@@ -31,6 +35,7 @@ import {
   type RetryPolicy,
   type RunningTailnet,
   type RunningTelegram,
+  type ServerVersion,
   type TailnetControl,
   type TailscaleBinding,
 } from "../connection/index.ts";
@@ -73,6 +78,8 @@ export interface ServeOptions {
         readonly retry?: RetryPolicy | undefined;
       }
     | undefined;
+  /** Test injection: the version worker nodes are given; production uses this source folder's commit. */
+  readonly nodeVersion?: ServerVersion | undefined;
   /** Test injection for the tailnet node; production uses the real binding. */
   readonly tailnet?: {
     readonly binding?: TailscaleBinding | undefined;
@@ -434,8 +441,19 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       setEnabled: async (enabled) => await requireTailnet(runningTailnet).setEnabled(enabled),
       logOut: async () => await requireTailnet(runningTailnet).logOut(),
     };
+    const commit = sourceCommit();
+    const nodeLink = startNodeLink({
+      store,
+      key: loadServerKey(home),
+      version: options.nodeVersion ?? (commit === undefined ? undefined : { commit, root: SOURCE_ROOT }),
+      clock: systemClock,
+      now: Date.now,
+      log,
+    });
+    undo.push(() => nodeLink.stop());
     const mcp = time("listen", () =>
       startMcpServer({
+        nodeLink,
         store,
         chats: runner.chats,
         projects: runner.served,
@@ -461,6 +479,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
             }),
           terminals,
           tailnet: tailnetControl,
+          workerNodes: () => nodeLink.nodes(),
         },
       }),
     );

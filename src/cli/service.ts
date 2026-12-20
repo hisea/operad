@@ -24,6 +24,12 @@ export interface ServiceSpec {
   readonly path: string;
   /** Where the service file goes; the platform's folder when unset. */
   readonly serviceDir?: string | undefined;
+  /** The arguments after the program in place of `serve` on the home and port: a worker node's daemon. */
+  readonly arguments?: readonly string[] | undefined;
+  /** The service's log file on macOS; `serve.log` in the home when unset. */
+  readonly logFile?: string | undefined;
+  /** What the systemd unit says it is; the server's when unset. */
+  readonly description?: string | undefined;
 }
 
 /** What the service manager and the file system do for us; a test supplies a fake. */
@@ -37,14 +43,23 @@ export interface ServiceHost {
   exists(path: string): boolean;
 }
 
-export function realServiceHost(platform: NodeJS.Platform = process.platform): ServiceHost {
+/** The service manager of this machine; `env`'s PATH, when given, is where its commands are found. */
+export function realServiceHost(platform: NodeJS.Platform = process.platform, env?: Readonly<Record<string, string | undefined>>): ServiceHost {
   return {
     platform,
     uid: process.getuid?.() ?? 0,
     userHome: homedir(),
     async run(command) {
       try {
-        const child = Bun.spawn({ cmd: [...command], stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+        const [name = "", ...rest] = command;
+        const program = env?.PATH === undefined ? name : (Bun.which(name, { PATH: env.PATH }) ?? name);
+        const child = Bun.spawn({
+          cmd: [program, ...rest],
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin: "ignore",
+          ...(env === undefined ? {} : { env: { ...env } }),
+        });
         const [out, err, code] = await Promise.all([
           new Response(child.stdout).text(),
           new Response(child.stderr).text(),
@@ -68,6 +83,7 @@ export function realServiceHost(platform: NodeJS.Platform = process.platform): S
 
 /** The arguments after the program: `serve` on this home and port. */
 export function serveArguments(spec: ServiceSpec): readonly string[] {
+  if (spec.arguments !== undefined) return [...spec.program.slice(1), ...spec.arguments];
   return [...spec.program.slice(1), "serve", "--home", spec.home, "--port", String(spec.port)];
 }
 
@@ -100,7 +116,7 @@ export function servicePath(path: string, platform: NodeJS.Platform): string {
 export function launchAgentText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)];
   const items = command.map((item) => `    <string>${escapeXml(item)}</string>`).join("\n");
-  const log = escapeXml(join(spec.home, "serve.log"));
+  const log = escapeXml(spec.logFile ?? join(spec.home, "serve.log"));
   const path = escapeXml(servicePath(spec.path, spec.platform));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -138,7 +154,7 @@ export function systemdUnitText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)].map(systemdQuote).join(" ");
   const path = servicePath(spec.path, spec.platform).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `[Unit]
-Description=operad server (${spec.label})
+Description=${spec.description ?? "operad server"} (${spec.label})
 
 [Service]
 ExecStart=${command}

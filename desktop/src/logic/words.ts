@@ -349,6 +349,12 @@ const en = {
   newChat: "New chat",
   // ADR 0002 D2 (owner, 2026-12-20): the placeholder and the screen-reader name of the search field of the model list.
   searchModels: "Search models",
+  // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
+  workerNodes: "Worker nodes",
+  online: "Online",
+  offline: "Offline",
+  /** `Last seen 5m ago`: a worker node that is not connected now. */
+  lastSeen: (span: string): string => `Last seen ${span} ago`,
 };
 
 /** The words of one language: the same keys in every language. */
@@ -614,6 +620,10 @@ const zhHans: Words = {
   confirm: "确认",
   newChat: "新对话",
   searchModels: "搜索模型",
+  workerNodes: "Worker 节点",
+  online: "在线",
+  offline: "离线",
+  lastSeen: (span) => `${span}前在线`,
 };
 
 /** The words of each language, for a test or a table to read whole. */
