@@ -33,7 +33,8 @@
       "schemes": [
         "https"
       ]
-    }
+    },
+    "picker": true
   },
   "theme": {
     "cssVars": {

@@ -41,12 +41,12 @@ import {
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine, stepElapsedChangeIn } from "../src/logic/working";
-import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -76,6 +76,9 @@ import { TaskId } from "./taskid";
 import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
+import { BotField, ContextRing } from "./composer";
+import { SentFiles } from "./sentfiles";
+import { addFiles, heldOf, incomingOfDrop, sentFiles } from "./botfiles";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -581,10 +584,12 @@ interface FootState {
   readonly context?: Context;
   readonly questions: readonly Question[];
   readonly hasTask: boolean;
+  /** A bot's chat: its message field takes files and has a Stop button. */
+  readonly bot: boolean;
 }
 
 const sameFoot = (a: FootState | undefined, b: FootState | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask);
+  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask && a.bot === b.bot);
 
 const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
   owner: context.owner,
@@ -594,6 +599,8 @@ const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
 
 /** One message in the transcript: person right-aligned on fill, session/server full-width on fill (folded after 6 lines), agent unboxed. */
 function MessageRow(props: {
+  readonly client: OperadClient;
+  readonly chat: string;
   readonly message: Message;
   readonly view: RowContext;
   readonly index: number;
@@ -633,9 +640,7 @@ function MessageRow(props: {
         {brief}
         <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-[calc(var(--u)*6)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*10)]">
           <Markdown text={split.text} {...(props.env === undefined ? {} : { env: props.env })} />
-          {message.attachments.map((attachment) => (
-            <Text class="text-xs text-weak">{attachment.name}</Text>
-          ))}
+          <SentFiles client={props.client} chat={props.chat} message={message} />
         </View>
       </View>
     );
@@ -656,9 +661,7 @@ function MessageRow(props: {
           <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill pt-[calc(var(--u)*12)] pr-[calc(var(--u)*8)] pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
             <View class="min-w-0 flex-1 gap-[calc(var(--u)*6)]">
               {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} {...(props.env === undefined ? {} : { env: props.env })} />}
-              {message.attachments.map((attachment) => (
-                <Text class="text-xs text-weak">{attachment.name}</Text>
-              ))}
+              <SentFiles client={props.client} chat={props.chat} message={message} />
             </View>
             {fold.foldable ? (
               <BaseButton
@@ -684,9 +687,7 @@ function MessageRow(props: {
     <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*10)]">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
       <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} {...(props.env === undefined ? {} : { env: props.env })} />
-      {message.attachments.map((attachment) => (
-        <Text class="text-xs text-weak">{attachment.name}</Text>
-      ))}
+      <SentFiles client={props.client} chat={props.chat} message={message} />
       <ReplyLine message={message} />
     </View>
   );
@@ -824,28 +825,6 @@ function ChatFoot(props: {
         }}
       </View>
     </View>
-  );
-}
-
-/**
- * How much of the model's context is used: a 14px ring, `faint` with the used
- * share over it in `weak`, in `warn` when nearly used up. Its tooltip and its
- * accessible name say "Context used" and the percentage. Without numbers
- * there is no ring at all.
- */
-function ContextRing(props: { readonly context: Context | undefined }) {
-  const ring = contextRing(props.context);
-  if (ring === undefined) return null;
-  const colors = ringTokens(ring);
-  return (
-    <Image
-      testID="context-ring"
-      role="image"
-      accessibilityLabel={ring.label}
-      tooltip={<Text class="text-xs text-ink">{ring.label}</Text>}
-      src={contextRingSource(ring.fraction, token(colors.track), token(colors.arc))}
-      class="size-3.5"
-    />
   );
 }
 
@@ -1016,6 +995,66 @@ export function ChatPage(props: ChatPageProps) {
     },
     ...(props.initialRisk === undefined ? {} : { initialRisk: props.initialRisk }),
   });
+
+  // A bot's message field keeps its text and files by chat, so they are there when the page is opened again.
+  const held = heldOf(chat);
+  const stopping = signal(false);
+  // The message a stop ended the reply to: its reply is over, and the Stop button is a send button again.
+  const stoppedAt = signal<string | undefined>(undefined);
+  const botNow = (): boolean => untracked(view)?.kind === "bot";
+  const running = computed((): boolean => {
+    const now = view();
+    return now !== undefined && now.kind === "bot" && replyRuns(now, stoppedAt());
+  });
+
+  const sendBot = async (): Promise<void> => {
+    const now = untracked(view);
+    const out = outgoing(held.text(), composing(), held.chips());
+    if (now === undefined || out === undefined || sending()) return;
+    sending.set(true);
+    refusal.set(undefined);
+    try {
+      const receipt = await client.sendMessage(chat, { ...(out.text === undefined ? {} : { text: out.text }), ...(out.uploads.length === 0 ? {} : { uploads: out.uploads }) });
+      // What was sent leaves the field whether the page is still open or not.
+      sentFiles(chat, out.uploads);
+      if (stop.signal.aborted) return;
+      if (receipt.chat !== chat) {
+        props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
+        return;
+      }
+      const sent = receipt.message;
+      if (sent !== undefined) change((current) => withSent(current, sent));
+    } catch (error) {
+      // The text and the files stay in the field.
+      if (!stop.signal.aborted) {
+        const line = messageOf(error);
+        refusal.set(line);
+        props.onRefusal?.(line);
+      }
+    } finally {
+      sending.set(false);
+    }
+  };
+
+  /** One stop: a press while the stop is asked for does nothing, and once it is answered the reply is over. */
+  const stopReply = async (): Promise<void> => {
+    if (stopping()) return;
+    stopping.set(true);
+    refusal.set(undefined);
+    try {
+      await client.stopChat(chat, stop.signal);
+      const last = untracked(view)?.messages.at(-1);
+      if (last !== undefined) stoppedAt.set(last.id);
+    } catch (error) {
+      if (!stop.signal.aborted) {
+        const line = messageOf(error);
+        refusal.set(line);
+        props.onRefusal?.(line);
+      }
+    } finally {
+      stopping.set(false);
+    }
+  };
 
   const send = async (): Promise<void> => {
     const text = draftToSend(draft(), composing());
@@ -1218,7 +1257,7 @@ export function ChatPage(props: ChatPageProps) {
     (): FootState | undefined => {
       const now = view();
       if (now === undefined) return undefined;
-      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
+      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, bot: now.kind === "bot", ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
     },
     { equals: sameFoot },
   );
@@ -1249,6 +1288,8 @@ export function ChatPage(props: ChatPageProps) {
           return (
             <View class={`w-full self-center ${columnClass}`}>
               <MessageRow
+                client={client}
+                chat={chat}
                 message={current.message}
                 view={context}
                 index={current.index}
@@ -1431,7 +1472,13 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   return (
-    <View class="flex-1 min-h-0 flex-col">
+    <View
+      class="flex-1 min-h-0 flex-col"
+      onFileDrop={(drop) => {
+        if (!botNow()) return;
+        void incomingOfDrop(drop).then((found) => addFiles(client, chat, found));
+      }}
+    >
       {() => {
         if (props.bare === true || (props.onBack === undefined && taskNow() === undefined)) return null;
         builds.toolbar += 1;
@@ -1590,6 +1637,23 @@ export function ChatPage(props: ChatPageProps) {
                 ))}
               </View>
             </View>
+          );
+        }
+        if (now.bot) {
+          return (
+            <BotField
+              client={client}
+              chat={chat}
+              {...(now.agent === undefined ? {} : { agent: now.agent })}
+              {...(now.model === undefined ? {} : { model: now.model })}
+              {...(now.context === undefined ? {} : { context: now.context })}
+              running={running}
+              onCompositionChange={(state) => composing.set(state)}
+              onSend={() => void sendBot()}
+              onStop={() => void stopReply()}
+              refusal={refusal}
+              columnClass={columnClass}
+            />
           );
         }
         return (

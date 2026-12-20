@@ -68,6 +68,11 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
     onlyFull: [["codex", words.onlyFull("codex")]],
     notInstalled: [["pi", words.notInstalled("pi")]],
+    fileSize: [
+      ["12 bytes", words.fileSize("12", "B")],
+      ["482 kilobytes", words.fileSize("482", "KB")],
+      ["1.2 megabytes", words.fileSize("1.2", "MB")],
+    ],
   };
 }
 
