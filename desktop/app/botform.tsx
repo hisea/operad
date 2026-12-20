@@ -14,7 +14,7 @@ import {
   canCreate,
   carriesOnlyFull,
   countText,
-  folderStart,
+  folderField,
   folderTyped,
   hasEffort,
   NewBotForm,
@@ -279,8 +279,8 @@ function FolderSection(props: { readonly ops: Ops }) {
   const typed = signal<string | undefined>(undefined);
   const alert = signal<ViewRef | undefined>(undefined);
   const problem = (): string | undefined => ops.problems().fields.folder;
-  const start = (): string => folderStart(ops.mode, ops.draft()?.folder, ops.options()?.folder);
-  const text = (): string => typed() ?? start();
+  const field = () => folderField(typed(), ops.mode, ops.draft()?.folder, ops.options()?.folder);
+  const text = (): string => field().text;
   const shown = (): string => {
     const folder = ops.draft()?.folder;
     if (folder !== undefined) return shownPath(folder);
@@ -317,7 +317,7 @@ function FolderSection(props: { readonly ops: Ops }) {
                   onLeave={commit}
                   describedBy={() => alert()}
                   autoFocus
-                  caretAt={() => (typed() === undefined ? text().length : undefined)}
+                  caretAt={() => field().caret}
                 />
               ) : (
                 <Text testID="folder-path" style={codeStyle()} class="font-mono text-(length:--fs-code-13) leading-5 text-mid line-clamp-1">

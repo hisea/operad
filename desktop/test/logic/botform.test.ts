@@ -10,6 +10,7 @@ import {
   changedKeys,
   countText,
   expandedPath,
+  folderField,
   folderStart,
   folderTyped,
   hasEffort,
@@ -583,5 +584,13 @@ describe("the Folder field's text", () => {
     expect(folderTyped("settings", "~/.operad-next/bots/research", BASE, present)).toBe(present);
     expect(folderTyped("settings", BASE, BASE, present)).toBe(BASE);
     expect(folderTyped("settings", "", BASE, present)).toBeUndefined();
+  });
+
+  test("options that come while the field is open and nothing is typed fill it with the default, caret at the end; what was typed stays", () => {
+    expect(folderField(undefined, "new", undefined, undefined)).toEqual({ text: "", caret: 0 });
+    expect(folderField(undefined, "new", undefined, BASE)).toEqual({ text: "~/.operad-next/bots/", caret: 20 });
+    expect(folderField("~/Wo", "new", undefined, undefined)).toEqual({ text: "~/Wo", caret: undefined });
+    expect(folderField("~/Wo", "new", undefined, BASE)).toEqual({ text: "~/Wo", caret: undefined });
+    expect(folderField("", "new", undefined, BASE)).toEqual({ text: "", caret: undefined });
   });
 });

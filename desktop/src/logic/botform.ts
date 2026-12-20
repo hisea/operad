@@ -360,6 +360,22 @@ export function folderStart(mode: "new" | "settings", chosen: string | undefined
 }
 
 /**
+ * What the open Folder field holds and where its caret is given: until something is typed (`typed` undefined) the text is
+ * the start, so the default folder of options that come later fills it, with the caret at its end; what was typed stays as
+ * it is and the caret is the person's own (`undefined`).
+ */
+export function folderField(
+  typed: string | undefined,
+  mode: "new" | "settings",
+  chosen: string | undefined,
+  defaultFolder: string | undefined,
+): { readonly text: string; readonly caret: number | undefined } {
+  if (typed !== undefined) return { text: typed, caret: undefined };
+  const text = folderStart(mode, chosen, defaultFolder);
+  return { text, caret: text.length };
+}
+
+/**
  * What a typed Folder text means. In a new bot: nothing chosen (`undefined`) for an emptied field or the default folder
  * unchanged, with or without its slash; else the folder as typed, `~` written out. In a bot's settings: the folder as
  * typed, `~` written out; an emptied field means no change (`undefined`).
