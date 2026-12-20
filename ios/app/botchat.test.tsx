@@ -191,6 +191,28 @@ test("a file over 25 MB is not uploaded and says why; a refusal of the server is
   await app.waitFor("id:chips", { state: "gone" });
 });
 
+test("a picture over 25 MB is not uploaded either: the photo picker has no size to hold it to, the page does", async () => {
+  const w = botWorld({}, [agent("m1", "A review at ten.")]);
+  const app = await openBot(w);
+  app.onPick(() => [{ name: "huge.png", type: "image/png", data: new Uint8Array(26 * 1024 * 1024) }]);
+  await app.press("id:add-picture");
+  await app.waitFor("text:Too large, 25 MB at most");
+  expect(callsTo(w, "POST", `/v1/chats/${CHAT}/uploads`)).toHaveLength(0);
+});
+
+test("a server that refuses a file for its size says Too large; any other 413 is said in the server's words", async () => {
+  const w = botWorld({}, [agent("m1", "A review at ten.")]);
+  w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ status: 413, body: { message: "a file may be at most 25 MB" } });
+  const app = await openBot(w);
+  app.onPick(() => [textFile("a.txt")]);
+  await app.press("id:add-file");
+  await app.waitFor("text:Too large, 25 MB at most");
+  w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ status: 413, body: { message: "a message takes at most 10 files" } });
+  await app.press("id:add-file");
+  await app.waitFor("text:a message takes at most 10 files");
+  expect(app.texts().filter((line) => line === "Too large, 25 MB at most")).toHaveLength(1);
+});
+
 test("a send that is refused keeps the text and the files, and sends them as they were once it can", async () => {
   const w = botWorld({}, [agent("m1", "A review at ten.")]);
   w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ body: kept("u1", "notes.txt", 4) });

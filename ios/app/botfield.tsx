@@ -2,7 +2,7 @@
 // (desktop board Composer, states 1 to 3, in the phone's measures: every target at least 44, the field a raised pill
 // 52 tall that becomes a card of radius 20 while files are in it, sizes 12, 14 and 16 only). The phone's board draws
 // the field with the add button, the text and the send button; the files, Stop and the waiting messages are the
-// desktop's, with the same words. The model's menu and the commands are not on the phone (see ios/README).
+// desktop's, with the same words. The model's menu and the commands are not on the phone (see ios/design/README.md).
 import { computed, effect, Image, Picker, signal, Text, token, View, type Signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
