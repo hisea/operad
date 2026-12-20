@@ -7,10 +7,17 @@
  * written is what was shown: when the folder is no longer as it was at the
  * question, nothing is written and the bot is told to ask again.
  *
- * The answer is stored first (state `approved`), then the files are written,
- * then the record says `applied`, so a server killed between the two finishes
- * the request when it starts again. A request nobody answered is dropped at
- * a restart.
+ * A request is in one state: `pending` (asked), `approved` (the person said
+ * yes, nothing written), `writing` (stored right before the first write),
+ * `applied`, or `declined`, `out-of-date` and `expired` (nothing more happens).
+ * The answer is stored first, then `writing`, then the files, then `applied`.
+ * At a restart nobody knows how far a write got, so:
+ * - `pending`: nobody answered; it ends as `expired`, the question is closed.
+ * - `approved`: nothing was written; it is checked as at first, and a project
+ *   listed by hand since, also with the same id and path, writes nothing
+ *   (`out-of-date`, the bot is told to ask again).
+ * - `writing`: it is finished; a removal whose project is gone, or an adding
+ *   whose project is listed with the same id and path, counts as done.
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
@@ -386,7 +393,7 @@ export function planAdd(
     // The folder's own file too: the person is asked to agree to what passes the schema, so the bot can say what does not.
     if (problems.length > 0) {
       throw new ProjectRequestRefused(
-        `${kept ? `${PROJECT_SETTINGS_FILE} in the folder` : "the settings"} breaks project.schema.json: ${problems.join("; ")}`,
+        `${PROJECT_SETTINGS_FILE} in the folder breaks project.schema.json: ${problems.join("; ")}`,
       );
     }
     settings = projectSettingsFromText(text.trim().length === 0 ? "{}" : text, PROJECT_SETTINGS_FILE, path);
@@ -443,7 +450,9 @@ export interface ProjectRequestDeps {
   readonly store: Store;
   readonly world: ProjectRequestWorld;
   readonly clock?: (() => number) | undefined;
-  /** Runs after the answer is stored and before a file is written. A test kills the process here. */
+  /** Runs after the answer is stored and before the request is checked and moved to "writing". A test kills the process here. */
+  readonly afterAnswer?: (() => void) | undefined;
+  /** Runs after "writing" is stored and before a file is written. A test kills the process here. */
   readonly beforeWrite?: (() => void) | undefined;
   /** Runs after the settings file is written and before `projects.json` is. A test kills the process here. */
   readonly betweenWrites?: (() => void) | undefined;
@@ -530,6 +539,7 @@ export function finishProjectRequest(deps: ProjectRequestDeps, record: ProjectRe
   };
   try {
     if (from === "approved") {
+      deps.afterAnswer?.();
       const why = stillAsShown(deps, record);
       if (why !== undefined) return notDone(why);
       if (!move(deps.store, record.id, "approved", "writing", clock)) return notDone("the request was answered already");

@@ -249,6 +249,7 @@ export interface ProjectQuestionsOptions {
   readonly beforeWrite?: (() => void) | undefined;
   /** Runs after the settings file is written and before `projects.json` is. A test kills the process here. */
   readonly betweenWrites?: (() => void) | undefined;
+  readonly afterAnswer?: (() => void) | undefined;
   readonly afterWrites?: (() => void) | undefined;
 }
 
@@ -285,6 +286,7 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
     },
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.beforeWrite === undefined ? {} : { beforeWrite: options.beforeWrite }),
+    ...(options.afterAnswer === undefined ? {} : { afterAnswer: options.afterAnswer }),
     ...(options.betweenWrites === undefined ? {} : { betweenWrites: options.betweenWrites }),
     ...(options.afterWrites === undefined ? {} : { afterWrites: options.afterWrites }),
   };

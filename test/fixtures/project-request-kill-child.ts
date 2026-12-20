@@ -4,7 +4,10 @@
 // kills itself after the answer is stored and before anything is written.
 import { ADD_CHOICE, FakeAdapter, openChats, openProjectQuestions, openStore, PROJECT_TOOLS, REMOVE_CHOICE } from "../../src/index.ts";
 
-const [storePath, home, answered, unanswered, killAt] = process.argv.slice(2);
+const [storePath, home, answered, unanswered, killAt, kind] = process.argv.slice(2);
+const kill = (): void => {
+  process.kill(process.pid, "SIGKILL");
+};
 if (storePath === undefined || home === undefined || answered === undefined || unanswered === undefined) {
   process.stderr.write("usage: project-request-kill-child <store> <home> <folder answered> <folder not answered>\n");
   process.exit(2);
@@ -20,13 +23,13 @@ openProjectQuestions({
   home,
   agentNames: ["fake"],
   log: () => {},
-  // `between`: killed after the settings file is written and before projects.json is; otherwise before any write.
-  // `removed`: killed after projects.json no longer lists the project and before the request is marked applied.
-  ...(killAt === "between"
-    ? { betweenWrites: () => process.kill(process.pid, "SIGKILL") }
-    : killAt === "removed"
-      ? { afterWrites: () => process.kill(process.pid, "SIGKILL") }
-      : { beforeWrite: () => process.kill(process.pid, "SIGKILL") }),
+  // Where the process kills itself, for adding or (a sixth argument "remove") for removing:
+  // `answered` after the answer is stored, `writing` (the default) after "writing" is stored,
+  // `between` after the settings file is written, `written` after projects.json is written.
+  ...(killAt === "answered" ? { afterAnswer: kill } : {}),
+  ...(killAt === "between" ? { betweenWrites: kill } : {}),
+  ...(killAt === "written" ? { afterWrites: kill } : {}),
+  ...(killAt === undefined || killAt === "writing" ? { beforeWrite: kill } : {}),
 });
 const context = {
   store,
@@ -37,7 +40,7 @@ const context = {
   agentNames: ["fake"],
   log: () => {},
 };
-if (killAt === "removed") {
+if (kind === "remove") {
   // `answered` is a project the list holds already; the person agrees to take it out.
   const remove = PROJECT_TOOLS.find((tool) => tool.name === "remove_project");
   if (remove === undefined) throw new Error("no remove_project");
