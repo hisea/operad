@@ -105,6 +105,14 @@ function pendingTask(w: StandIn): void {
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
 }
 
+// The ground of a popup (`menu`) and the ring of its `pop` shadow, in each theme: the dark ones are a step above `lift`.
+const MENU_LOOK: Readonly<Record<string, { readonly ground: string; readonly ring: string }>> = {
+  light: { ground: "#ffffffff", ring: "#14141e14" },
+  dark: { ground: "#27272dff", ring: "#ffffff1f" },
+  paper: { ground: "#fffdf9ff", ring: "#3c281414" },
+  "paper-dark": { ground: "#2f2922ff", ring: "#fff0dc1f" },
+};
+
 for (const theme of ["light", "dark", "paper", "paper-dark"]) {
   for (const fontScale of [1, 1.25]) {
     test(`the menu of the three dots opens below them, on their right edge, inside the window: ${theme}, text ${fontScale * 100}%`, async () => {
@@ -131,11 +139,12 @@ for (const theme of ["light", "dark", "paper", "paper-dark"]) {
       expect(frameOf(app, "id:more:close").height).toBeGreaterThanOrEqual(44);
       // The popup itself is styled: radius 16 and the pop shadow, so the shadow is not cut inside it.
       const look = popupStyle(app, menu);
-      // The raised ground (`lift`): in the dark themes it is not the page's colour, so the menu has an edge there too.
-      expect(look?.backgroundColor ?? null).not.toBeNull();
+      // The popup lies on the `menu` ground, not on `lift`: in the dark themes it is a step above `lift`, and the ring of `pop` is its edge.
+      expect(look?.backgroundColor).toBe(MENU_LOOK[theme]?.ground);
       if (theme.endsWith("dark") || theme === "dark") expect(look?.backgroundColor).not.toBe(app.viewStyle("id:task-page")?.backgroundColor);
       expect(look?.cornerRadii).toEqual([16, 16, 16, 16]);
-      expect(look?.boxShadow?.length).toBeGreaterThan(0);
+      expect(look?.boxShadow?.length).toBe(2);
+      expect(look?.boxShadow?.[0]?.color).toBe(MENU_LOOK[theme]?.ring);
       // A press outside closes it and does nothing else: the Done button under the press is not pressed.
       const outside = await app.press("id:done").then(
         () => "",

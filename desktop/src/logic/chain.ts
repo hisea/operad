@@ -121,6 +121,18 @@ function againText(link: LinkProgress): string | undefined {
   return link.runs > 2 && link.failures > 1 ? WORDS.failedTimes(link.failures) : undefined;
 }
 
+/**
+ * The name a person sees for a step's kind: the four built-in kinds by their ids (a project's own step with one of
+ * these ids is the built-in one), every other kind as the project named it.
+ */
+export function kindName(kind: string): string {
+  if (kind === "code") return WORDS.kindCode;
+  if (kind === "check") return WORDS.kindCheck;
+  if (kind === "review") return WORDS.kindReview;
+  if (kind === "merge") return WORDS.kindMerge;
+  return kind;
+}
+
 const said = (parts: readonly (string | undefined)[]): string =>
   WORDS.joined(parts.filter((part): part is string => part !== undefined && part !== ""));
 
@@ -144,14 +156,14 @@ export function chainLine(task: TaskSummary, now: number): string | undefined {
     return task.step === undefined ? undefined : STEP_WORDS[task.step];
   }
   const time = rowTime(link, now);
-  return said([time === undefined ? link.kind : `${link.kind} · ${time}`, againText(link)]);
+  return said([time === undefined ? kindName(link.kind) : `${kindName(link.kind)} · ${time}`, againText(link)]);
 }
 
 /** The state of an opened chain beside its bar: the kind of the link that runs, else what it waits for. */
 export function chainStateNote(task: TaskSummary): string | undefined {
   const link = currentLink(task);
   if (task.state !== "working" || link === undefined || waitsForPlace(task.reason)) return chainLine(task, 0);
-  return task.step === "prepare" ? STEP_WORDS.prepare : link.kind;
+  return task.step === "prepare" ? STEP_WORDS.prepare : kindName(link.kind);
 }
 
 /** One link of a chain in its opened row. */
@@ -358,7 +370,7 @@ export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string, p
 export function runResult(detail: ChainDetail, link: TaskLink): { readonly text?: string; readonly failed: boolean } {
   const failed = pillDot(link) === "failed";
   if (link.findings !== undefined) {
-    return { text: link.findings.length === 0 ? WORDS.noFindings : String(link.findings.length), failed };
+    return { text: link.findings.length === 0 ? WORDS.noFindings : WORDS.findingsCount(link.findings.length), failed };
   }
   if (link.state === "passed") return { text: WORDS.passed, failed: false };
   if (failed) return { text: WORDS.failed, failed: true };
