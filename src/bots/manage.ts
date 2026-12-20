@@ -12,7 +12,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { agentCapabilities, type AccessLevel, type AgentsSettings } from "../agents/index.ts";
+import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
@@ -544,6 +544,8 @@ export interface AgentOption {
   /** False when the agent cannot take skills, so a form says its skills do nothing. */
   readonly skills: boolean;
   readonly models: readonly string[];
+  /** A model's name may be typed (see `AgentChoices`); an agent with no model at all takes a typed name as well. */
+  readonly typed: boolean;
 }
 
 /** One skill in the person's skills folder. */
@@ -620,20 +622,35 @@ export function listSkills(root: string): SkillOption[] {
   return skills;
 }
 
-/** What one agent carries and what a model may be chosen from: its settings' model and the one a bot of it has. */
+/** What one agent carries and what a model may be chosen from. */
 export interface AgentChoices {
   readonly access: readonly AccessLevel[];
   readonly efforts: readonly string[];
+  /** The models the agent itself says it has, then its settings' model and the one a bot of it has; none twice. */
   readonly models: readonly string[];
+  /** A model's name may be typed: the agent has no way to list its models, its program did not answer, or there is no model to name yet. */
+  readonly typed: boolean;
 }
 
 /** What can be chosen on an agent: the levels and efforts it carries, and its models. */
-export function agentChoices(agent: string, settings: AgentsSettings, own?: string | undefined): AgentChoices {
+export function agentChoices(
+  agent: string,
+  settings: AgentsSettings,
+  own?: string | undefined,
+  catalog: ModelCatalog = NO_MODEL_CATALOG,
+): AgentChoices {
   const carries = agentCapabilities(agent);
-  const models = [settings.agents[agent]?.model, own].filter(
+  const answer = catalog.read(agent);
+  const said = answer.kind === "listed" ? answer.models : [];
+  const models = [...said, settings.agents[agent]?.model, own].filter(
     (model, at, all): model is string => model !== undefined && all.indexOf(model) === at,
   );
-  return { access: carries.access.filter(isBotAccess), efforts: [...carries.efforts], models };
+  return {
+    access: carries.access.filter(isBotAccess),
+    efforts: [...carries.efforts],
+    models,
+    typed: answer.kind === "none" || models.length === 0,
+  };
 }
 
 /** What a form needs: the agents with what each carries, the default folder and the skills. Starts no agent. */
@@ -642,10 +659,12 @@ export function botOptions(input: {
   readonly agentNames: readonly string[];
   readonly settings: AgentsSettings;
   readonly userHome?: string | undefined;
+  /** What the agents say of their models; without it they have no list of their own. */
+  readonly models?: ModelCatalog | undefined;
 }): BotOptions {
   return {
     agents: input.agentNames.map((name) => {
-      const choices = agentChoices(name, input.settings);
+      const choices = agentChoices(name, input.settings, undefined, input.models);
       return { name, ...choices, skills: agentCapabilities(name).skills };
     }),
     folder: join(input.home, "bot"),

@@ -90,6 +90,33 @@ describe("bots from the home settings", () => {
   });
 });
 
+describe("the models the agents say they have", () => {
+  test("the server's forms list what the catalog it was given says, and its own starts nothing before it is read", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1, model: "small" } } }));
+    const store = openStore({ path: join(home, "store.sqlite") });
+    const token = createClientToken(store, { client: "desktop" }).token;
+    store.close();
+    const asked: string[] = [];
+    const models = {
+      read: (agent: string) => {
+        asked.push(agent);
+        return { kind: "listed", models: ["huge", "large"] } as const;
+      },
+    };
+    const serve = await startServe({ home, port: 0, models, ...quiet });
+    running.push(serve);
+    expect(asked).toEqual([]);
+    const response = await fetch(`${serve.url.replace(/\/mcp$/, "")}/v1/bots/options`, { headers: { authorization: `Bearer ${token}` } });
+    expect(response.status).toBe(200);
+    const options = (await response.json()) as { agents: { name: string; models: string[]; typed: boolean }[] };
+    expect(options.agents.find((agent) => agent.name === "fake")).toMatchObject({ models: ["huge", "large", "small"], typed: false });
+    expect(asked).toContain("fake");
+  });
+});
+
 describe("a bot's credentials", () => {
   test("those an earlier server left behind end when the server starts", async () => {
     const root = await tempRoot();

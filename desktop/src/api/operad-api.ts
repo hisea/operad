@@ -135,8 +135,17 @@ export interface AgentOption {
    * says so.
    */
   readonly skills: boolean;
-  /** The models the settings name for the agent; none when they name none. */
+  /**
+   * The models the agent itself says it has, in its order, then the one the settings name when
+   * it is not among them; none when there are none. Until the agent has answered, only what
+   * the settings name.
+   */
   readonly models: readonly string[];
+  /**
+   * True when the agent has no way to list its models, or did not answer: a model may then be
+   * typed, and the server does not refuse one.
+   */
+  readonly typed: boolean;
 }
 
 export interface SkillOption {
@@ -705,8 +714,16 @@ export interface ChatSettingValue {
 }
 
 export interface ChatChoices {
-  /** The models of the bot's agent. */
+  /**
+   * The models of the bot's agent: what it says it has, then the settings' model and the bot's
+   * own when they are not among them.
+   */
   readonly models: readonly string[];
+  /**
+   * True when the agent has no way to list its models, or did not answer: any model's name is
+   * accepted.
+   */
+  readonly typed: boolean;
   /** The efforts the agent takes; none when it takes none. */
   readonly efforts: readonly string[];
   /** The access levels the agent can carry. */

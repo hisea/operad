@@ -2280,7 +2280,7 @@ const SETTINGS = {
   model: { value: "anthropic/opus", isDefault: true },
   effort: { isDefault: true },
   access: { value: "plan", isDefault: true },
-  options: { models: ["anthropic/opus", "anthropic/sonnet"], efforts: ["low", "high"], access: ["plan", "edits", "full"] },
+  options: { models: ["anthropic/opus", "anthropic/sonnet"], typed: false, efforts: ["low", "high"], access: ["plan", "edits", "full"] },
 };
 
 /** A bot's chat on a server that has the menu. */
@@ -2550,7 +2550,7 @@ test("a choice the server refuses says why and the menu still shows what runs", 
 });
 
 test("an agent that lists no models and takes no efforts has only access in the menu", async () => {
-  const w = menuWorld({}, { ...SETTINGS, options: { models: [], efforts: [], access: ["full"] } });
+  const w = menuWorld({}, { ...SETTINGS, options: { models: [], typed: true, efforts: [], access: ["full"] } });
   const { app } = await openChat(w);
   await app.waitFor("id:model-menu");
   await app.press("id:model-menu");
@@ -2788,4 +2788,41 @@ test("a bot's chat and a project's own chat have no strip of steps, at the end o
     await app.scroll("id:messages", -100_000);
     expect([kind, app.shows("id:link-strip"), app.shows("id:links")]).toEqual([kind, false, false]);
   }
+});
+
+const LONG_MODELS = Array.from({ length: 300 }, (_, at) => `provider/model-${String(at).padStart(3, "0")}`);
+
+test("a long list of models scrolls in the menu at its greatest height and keeps the agent's order", async () => {
+  const w = menuWorld({}, { ...SETTINGS, model: { value: "provider/model-250", isDefault: false }, options: { models: LONG_MODELS, typed: false, efforts: ["low"], access: ["plan", "edits", "full"] } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:choice:model:default");
+  const view = (id: string) => app.layout(`id:choice:model:${id}`);
+  // The list keeps the agent's order and the chosen model its own place. nsh's menu cannot scroll to a row (a focus
+  // on the row does not), so the list opens at its top: Default is in view, the chosen model is further down.
+  expect(view("default")?.clipped).toBe(false);
+  expect(view("provider/model-000")?.clipped).toBe(false);
+  expect(view("provider/model-250")?.clipped).toBe(true);
+  expect(view("provider/model-299")?.clipped).toBe(true);
+  expect(view("provider/model-000")?.y).toBeLessThan(view("provider/model-250")?.y ?? 0);
+  expect(app.accessibility("id:choice:model:provider/model-250")?.checked).toBe("true");
+  // The rows in view fill no more than the greatest height, 320px.
+  const shown = ["default", ...LONG_MODELS.slice(0, 14)].map(view).filter((box) => box !== null && box.clipped === false);
+  const top = shown[0];
+  const bottom = shown[shown.length - 1];
+  expect((bottom?.y ?? 0) + (bottom?.height ?? 0) - (top?.y ?? 0)).toBeLessThanOrEqual(320);
+  expect(shown.length).toBeLessThanOrEqual(10);
+});
+
+test("a short list of models in the menu keeps its order whichever is chosen", async () => {
+  const w = menuWorld({}, { ...SETTINGS, model: { value: "anthropic/sonnet", isDefault: false } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:choice:model:default");
+  const y = (id: string) => app.layout(`id:choice:model:${id}`)?.y ?? 0;
+  expect(y("anthropic/opus")).toBeLessThan(y("anthropic/sonnet"));
 });
