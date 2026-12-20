@@ -1,0 +1,44 @@
+#!/usr/bin/env bun
+// A child process for the project request crash test. It asks two questions
+// about adding a folder in a bot's chat, takes the person's answer to one, and
+// kills itself after the answer is stored and before anything is written.
+import { ADD_CHOICE, FakeAdapter, openChats, openProjectQuestions, openStore, PROJECT_TOOLS } from "../../src/index.ts";
+
+const [storePath, home, answered, unanswered] = process.argv.slice(2);
+if (storePath === undefined || home === undefined || answered === undefined || unanswered === undefined) {
+  process.stderr.write("usage: project-request-kill-child <store> <home> <folder answered> <folder not answered>\n");
+  process.exit(2);
+}
+
+const store = openStore({ path: storePath, follow: false });
+const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+chats.open({ id: "bot-ada", agent: "fake", folder: home });
+openProjectQuestions({
+  store,
+  chats,
+  served: () => [],
+  home,
+  agentNames: ["fake"],
+  log: () => {},
+  beforeWrite: () => {
+    process.kill(process.pid, "SIGKILL");
+  },
+});
+const context = {
+  store,
+  chats,
+  served: [],
+  grant: { session: "bot:ada", projects: [], createdAt: 0, bot: "ada" },
+  home,
+  agentNames: ["fake"],
+  log: () => {},
+};
+const add = PROJECT_TOOLS.find((tool) => tool.name === "add_project");
+if (add === undefined) throw new Error("no add_project");
+await add.run({ folder: unanswered, agent: "fake", model: "m" }, context);
+await add.run({ folder: answered, agent: "fake", model: "m", test_command: "true" }, context);
+const first = ((await chats.get("bot-ada"))?.pending ?? []).find((question) => question.details?.[0]?.value.endsWith("answered-folder"));
+if (first === undefined) throw new Error("no question");
+await chats.answerQuestion("bot-ada", first.id, { choices: [ADD_CHOICE] });
+process.stderr.write("the project was written without being killed\n");
+process.exit(3);

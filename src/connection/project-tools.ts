@@ -92,12 +92,12 @@ function folderOf(value: string): string {
   return resolve(named);
 }
 
-function addDetails(plan: AddPlan): readonly QuestionDetail[] {
+function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown">): readonly QuestionDetail[] {
   return [
     { label: FOLDER, value: plan.path },
     ...(plan.testCommands.length === 0 ? [] : [{ label: TEST_COMMAND, value: plan.testCommands.join("\n") }]),
     ...(plan.agent === undefined ? [] : [{ label: AGENT, value: plan.agent }]),
-    { label: PROJECT_SETTINGS_FILE, value: plan.shown.trimEnd() },
+    ...(plan.shown.length === 0 ? [] : [{ label: PROJECT_SETTINGS_FILE, value: plan.shown.trimEnd() }]),
   ];
 }
 
@@ -200,7 +200,7 @@ async function removeProject(args: Record<string, unknown>, context: ToolContext
     { id: randomUUID(), kind: "remove", chat, bot, project: plan.id, path: plan.path, settings: null, settingsHash: "" },
     context.clock,
   );
-  await ask(context, record, REMOVE_QUESTION, [{ label: FOLDER, value: plan.path }], REMOVE_CHOICE, KEEP_CHOICE);
+  await ask(context, record, REMOVE_QUESTION, addDetails(plan), REMOVE_CHOICE, KEEP_CHOICE);
   return { question: record.id, asked: true, waits_for: "person", project: plan.id, folder: plan.path };
 }
 

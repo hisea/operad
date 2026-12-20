@@ -22,6 +22,7 @@ import {
   PROJECT_SETTINGS_FILE,
   projectSettingsFromText,
   projectSettingsPath,
+  readProjectSettingsSync,
   schemaProblems,
   textHash,
   type CheckCommand,
@@ -389,6 +390,10 @@ export function planAdd(
 export interface RemovePlan {
   readonly id: string;
   readonly path: string;
+  /** What the project's own settings say, for the question to show: its test commands, default agent and the file's text. */
+  readonly testCommands: readonly string[];
+  readonly agent: string | undefined;
+  readonly shown: string;
 }
 
 /** Looks at a project to remove: it is in `projects.json` and no task of it is waiting or running. */
@@ -400,7 +405,15 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
   if (world.unended(id) > 0) {
     throw new ProjectRequestRefused(`project "${id}" has a task that has not ended; wait until every task of it is done or closed`);
   }
-  return { id, path: realOrSame(resolve(world.home, where)) };
+  const path = realOrSame(resolve(world.home, where));
+  const read = readProjectSettingsSync(path);
+  return {
+    id,
+    path,
+    testCommands: read.settings.checks.map(commandText),
+    agent: agentOf(read.settings),
+    shown: currentText(projectSettingsPath(path)).trimEnd(),
+  };
 }
 
 // --- answering ------------------------------------------------------------

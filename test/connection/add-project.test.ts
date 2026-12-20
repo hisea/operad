@@ -6,11 +6,11 @@ import { join } from "node:path";
 import {
   ADD_CHOICE,
   ADD_QUESTION,
-  answerProjectRequestWith,
   createBot,
   createSessionToken,
   DONT_ADD_CHOICE,
   getProjectRequest,
+  openStore,
   KEEP_CHOICE,
   openProjectQuestions,
   recoverProjectRequests,
@@ -75,6 +75,19 @@ function repository(f: Fixture, name: string, files: Record<string, string> = {}
     mkdirSync(join(folder, file, ".."), { recursive: true });
     writeFileSync(join(folder, file), text);
   }
+  commitFile(folder, "start.txt");
+  return realpathSync(folder);
+}
+
+const CHILD = join(import.meta.dir, "..", "fixtures", "project-request-kill-child.ts");
+
+// A git repository with one commit, in a folder of its own under `root`.
+function repositoryIn(root: string, name: string): string {
+  const folder = join(root, name);
+  mkdirSync(folder, { recursive: true });
+  git(folder, ["init", "-q", "-b", "main"]);
+  git(folder, ["config", "user.name", "test"]);
+  git(folder, ["config", "user.email", "test@example.com"]);
   commitFile(folder, "start.txt");
   return realpathSync(folder);
 }
@@ -396,27 +409,32 @@ describe("what was shown is what is written", () => {
 });
 
 describe("after a restart", () => {
-  test("an answered request is finished and an unanswered one is dropped", async () => {
-    const f = await world();
-    const done = repository(f, "done");
-    const dropped = repository(f, "dropped");
-    await ok(f, "add_project", { folder: done, ...OWN }, f.token);
-    const approved = (await asked(f)).id;
-    await ok(f, "add_project", { folder: dropped, ...OWN }, f.token);
-    const waiting = ((await f.chats.get("bot-ada"))?.pending ?? []).find((question) => question.id !== approved)?.id ?? "";
-    const record = getProjectRequest(f.store, approved);
-    if (record === undefined) throw new Error("no request");
-    // The answer is stored and the server is gone before it writes.
-    const world_ = requestWorld(f.homeFolder, () => f.served, ["fake", "claude", "pi"]);
-    expect(answerProjectRequestWith({ store: f.store, world: world_ }, record, true, [])).toBe(true);
-    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
-    const recovered = recoverProjectRequests({ store: f.store, world: world_ });
-    expect(recovered.finished.map((item) => item.result.outcome)).toEqual(["applied"]);
-    expect(recovered.expired.map((item) => item.id)).toEqual([waiting]);
-    expect(listed(f)).toEqual({ done: { path: done } });
-    expect(getProjectRequest(f.store, waiting)?.state).toBe("expired");
-    // Starting again leaves both as they are.
-    expect(recoverProjectRequests({ store: f.store, world: world_ })).toEqual({ finished: [], expired: [] });
+  test("a server killed after the answer and before the write finishes it, and drops the question nobody answered", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const done = repositoryIn(root, "answered-folder");
+    const dropped = repositoryIn(root, "dropped-folder");
+    const storePath = join(root, "store.sqlite");
+    const child = Bun.spawn(["bun", CHILD, storePath, home, done, dropped], { stdout: "ignore", stderr: "pipe" });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    expect(existsSync(join(home, "projects.json"))).toBe(false);
+    expect(existsSync(join(done, ".operad", "project.json"))).toBe(false);
+    const store = openStore({ path: storePath });
+    try {
+      const world_ = requestWorld(home, () => [], ["fake"]);
+      const recovered = recoverProjectRequests({ store, world: world_ });
+      expect(recovered.finished.map((item) => item.result.outcome)).toEqual(["applied"]);
+      expect(recovered.expired.map((item) => item.path)).toEqual([dropped]);
+      const file = JSON.parse(readFileSync(join(home, "projects.json"), "utf8")) as { projects: Record<string, { path: string }> };
+      expect(file.projects).toEqual({ "answered-folder": { path: done } });
+      expect(JSON.parse(readFileSync(join(done, ".operad", "project.json"), "utf8"))).toMatchObject({ checks: ["true"] });
+      expect(existsSync(join(dropped, ".operad"))).toBe(false);
+      expect(recoverProjectRequests({ store, world: world_ })).toEqual({ finished: [], expired: [] });
+    } finally {
+      store.close();
+    }
   });
 
   test("starting the answering tells the bot what came of each", async () => {
@@ -440,6 +458,10 @@ describe("taking a project out of the list", () => {
     expect(receipt).toMatchObject({ asked: true, project: "alpha" });
     const question = await asked(f);
     expect(question.prompt.split("\n")[0]).toBe(REMOVE_QUESTION);
+    expect(question.details?.map((detail) => detail.label)).toEqual(["Folder", "Test command", "Agent", ".operad/project.json"]);
+    expect(question.details?.[0]?.value).toBe(realpathSync(join(f.root, "alpha")));
+    expect(question.details?.[1]?.value).toBe("true");
+    expect(question.details?.[3]?.value).toContain('"checks"');
     expect(question.choices?.map((choice) => choice.label)).toEqual([REMOVE_CHOICE, KEEP_CHOICE]);
     expect(listed(f)).toHaveProperty("alpha");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
