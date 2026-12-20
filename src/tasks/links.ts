@@ -308,7 +308,8 @@ export function beginReviewLink(
   });
 }
 
-// A check ended by the person or a restart never gave a commit: it checked what the work link before it ended on.
+// A check ended by the person or a restart never gave a commit: it checked what the nearest work link before it ended on.
+// A work link is any link of the chain that is an agent link changing files, whatever its kind.
 function workCommitBefore(
   task: Task,
   links: readonly TaskLink[],
@@ -316,11 +317,13 @@ function workCommitBefore(
   state: Exclude<TaskLinkState, "open">,
 ): string | undefined {
   if (state !== "stoppedByPerson" && state !== "stoppedByRestart") return undefined;
-  if (links[index]?.kind !== expectedLinkKind(task, "check")) return undefined;
-  const work = expectedLinkKind(task, "work");
-  return links
-    .slice(0, index)
-    .findLast((link) => link.kind === work && link.commit !== undefined)?.commit;
+  const chain = linkChainOf(task);
+  const checking = links[index]?.kind;
+  if (!chain.some((link) => link.kind === checking && link.doer === "exec")) return undefined;
+  const work = new Set(
+    chain.filter((link) => link.doer === "agent" && link.changes && !link.reviews).map((link) => link.kind),
+  );
+  return links.slice(0, index).findLast((link) => work.has(link.kind))?.commit;
 }
 
 export interface LinkEndDetails {
