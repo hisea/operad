@@ -5,18 +5,21 @@
 // the buttons of a pending task above the message field. The chat is live from
 // its stream. The list draws only what is near the screen, a new message does
 // not move a person who reads further up, and a downward drag closes the
-// keyboard. A task that runs a chain shows what the server gives for a plain
-// task and the state of the chain; its links are not drawn here.
+// keyboard. A task that runs a chain has its steps as a row of text tabs under
+// the bar (./steps.tsx): the code step is the chat, which stays made while
+// another step shows its line, its log, its findings or its approval.
 import { cleanup, computed, effect, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
-import { currentLink } from "../../desktop/src/logic/chain";
+import { liveClock } from "../../desktop/app/liveclock";
+import { currentLink, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
+import { chooseRun, chooseStep, fieldShown, nameCut, shownStep, stepContent, stepTabs, type Chosen, type StepTab } from "../../desktop/src/logic/phonesteps";
 import { checkDuration, shortModel, visibleCheck } from "../../desktop/src/logic/steps";
 import { taskIsAsking, taskStateLine } from "../../desktop/src/logic/tasks";
 import type { Piece } from "../../desktop/src/logic/transcript";
@@ -27,6 +30,7 @@ import type { Connection } from "./connection";
 import { BotMessageField, WaitingStrip } from "./botfield";
 import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
+import { StepPanel, StepTabs } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
 import { ActionButton, BackButton, ReconnectingLine, TextTabs } from "./ui";
@@ -205,6 +209,64 @@ function TaskBody(props: {
     { equals: sameJson },
   );
 
+  // The steps of a chain: what the person chose (nothing follows the present step), the tabs, the run shown and what shows it.
+  const chosen = signal<Chosen>({});
+  const chainDetail = computed((): TaskDetail | undefined => {
+    const task = taskNow();
+    const loadedDetail = detailValue();
+    return own || task?.progress === undefined || loadedDetail?.links === undefined ? undefined : loadedDetail;
+  });
+  const tabs = computed(
+    () => {
+      const task = taskNow();
+      return task === undefined ? [] : stepTabs(task, chainDetail());
+    },
+    { equals: sameJson },
+  );
+  const shown = computed(
+    () => {
+      const now = chainDetail();
+      return now === undefined ? undefined : shownStep(now, chosen());
+    },
+    { equals: sameJson },
+  );
+  const content = computed(() => {
+    const now = chainDetail();
+    return now === undefined ? "own" : stepContent(now, shown());
+  });
+  // A question that comes to the chat brings the person back to following the present step.
+  let askedBefore = false;
+  effect(() => {
+    const now = asking();
+    if (now && !askedBefore) chosen.set({});
+    askedBefore = now;
+  });
+  const cutKinds = signal<ReadonlySet<string>>(new Set());
+  const nameWidth = (kind: string, width: number): void => {
+    const cut = nameCut(width);
+    if (untracked(cutKinds).has(kind) === cut) return;
+    cutKinds.update((now) => {
+      const next = new Set(now);
+      if (cut) next.add(kind);
+      else next.delete(kind);
+      return next;
+    });
+  };
+  const runningNow = liveClock(
+    () => chainDetail() !== undefined && shown()?.state === "open",
+    (at) => {
+      const now = chainDetail();
+      const link = shown();
+      return now === undefined || link === undefined ? undefined : linkRunTimeChangeIn(now, link, at);
+    },
+  );
+  const chooseTab = (tab: StepTab): void => chosen.set(chooseStep(untracked(chosen), tab, untracked(shown)?.kind));
+  const chooseEarlier = (number: number): void => {
+    const now = untracked(chainDetail);
+    const link = untracked(shown);
+    if (now !== undefined && link !== undefined) chosen.set(chooseRun(now, link, number));
+  };
+
   const keyboard = computed(() => keyboardFrame().height);
   const dockMax = computed(() => Math.max(160, windowSize().height - keyboard() - insets().top - 44 - 96));
 
@@ -332,9 +394,25 @@ function TaskBody(props: {
           onChoose={(id) => props.tabs?.tab.set(id)}
         />
       )}
+      {() => (tabs().length === 0 ? null : <StepTabs tabs={tabs} shown={() => shown()?.kind} onChoose={chooseTab} onWidth={nameWidth} />)}
       {() => (onTasks() ? <View class="min-h-0 flex-1">{props.tabs?.tasks()}</View> : null)}
       <View class={onTasks() ? "hidden" : "min-h-0 flex-1"}>
-      <View class="min-h-0 flex-1">
+      {() =>
+        content() === "own" ? null : (
+          <StepPanel
+            client={session.client}
+            task={taskNow()?.id ?? opened.task ?? ""}
+            detail={chainDetail}
+            link={shown}
+            content={content}
+            cut={() => cutKinds().has(shown()?.kind ?? "")}
+            now={runningNow}
+            onRun={chooseEarlier}
+            onOpenChat={(chat) => props.onOpen({ chat, title: chat, task: chat, from: titleNow() })}
+          />
+        )
+      }
+      <View class={content() === "own" ? "min-h-0 flex-1" : "hidden"}>
         {() => {
           const failed = session.failure();
           if (failed !== undefined) {
@@ -430,14 +508,16 @@ function TaskBody(props: {
                     <BotMessageField session={session} agent={() => view()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
                   </>
                 ) : (
-                  <MessageField
-                    agent={() => view()?.agent}
-                    draft={draft}
-                    onChange={(value) => draft.set(value)}
-                    onComposition={(state) => composing.set(state)}
-                    onSend={() => void send()}
-                    quiet={() => controls.hasPrimary()}
-                  />
+                  <View class={fieldShown(content()) ? "" : "hidden"}>
+                    <MessageField
+                      agent={() => view()?.agent}
+                      draft={draft}
+                      onChange={(value) => draft.set(value)}
+                      onComposition={(state) => composing.set(state)}
+                      onSend={() => void send()}
+                      quiet={() => controls.hasPrimary()}
+                    />
+                  </View>
                 )
               }
             </View>

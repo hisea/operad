@@ -3306,3 +3306,12 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-w5eb-M42 | desktop/src/logic/chain.ts | a run the server ended with `stoppedByRestart` was not taken as cut off (it counted and had a result) | desktop/test/logic/server-chains.test.ts: restarted |
 | 261220-w5eb-M43 | desktop/src/logic/chain.ts | the pills came only from the steps of `progress` that are `later`, so a step already running (a task in prepare) or past had no pill | desktop/test/logic/server-chains.test.ts: prepare, first, failedTwice |
 | 261220-w5eb-M44 | desktop/test/logic/server-chains.json | the desktop's copy of the server's chains no longer the server's output | test/tasks/desktop-chain-fixture.test.ts: the desktop's copy of the server's chains is what the server makes; desktop/test/logic/server-chains.test.ts: restarted |
+| 261220-2hgf-M1 | desktop/src/logic/phonesteps.ts | a tap on the tab already shown chose it again (changed the chosen object) | desktop/test/logic/phonesteps.test.ts: a tap on the shown tab or on one not begun changes nothing |
+| 261220-2hgf-M2 | desktop/src/logic/phonesteps.ts | a tap on a step not begun chose it | desktop/test/logic/phonesteps.test.ts: a tap on the shown tab or on one not begun changes nothing |
+| 261220-2hgf-M3 | desktop/src/logic/phonesteps.ts | a review's result was red because it had findings | desktop/test/logic/phonesteps.test.ts: a review with findings is not red for them |
+| 261220-2hgf-M4 | desktop/src/logic/phonesteps.ts | the message field stood at the foot of every step | desktop/test/logic/phonesteps.test.ts: what shows each step |
+| 261220-2hgf-M5 | desktop/src/logic/phonesteps.ts | a name was never taken as cut | desktop/test/logic/phonesteps.test.ts: a name is cut at 132 |
+| 261220-2hgf-M6 | desktop/src/logic/phonesteps.ts | the log box showed thirty lines, not twelve | desktop/test/logic/phonesteps.test.ts: the last lines, none empty at the end |
+| 261220-2hgf-M7 | desktop/src/logic/phonesteps.ts | the shown run was also one of the earlier-run rows | desktop/test/logic/phonesteps.test.ts: the other runs are every run of the step but the shown one |
+| 261220-2hgf-M8 | ios/app/task.tsx | the chat stayed drawn under a step's panel instead of hidden | ios/app/steps.test.tsx: the server's chain "failedTwice" |
+| 261220-2hgf-M9 | ios/app/steps.tsx | a step not begun could be pressed | ios/app/steps.test.tsx: a step not begun cannot be pressed and is dimmed for a screen reader |

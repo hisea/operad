@@ -136,3 +136,7 @@ from canvas version 1797778296-1e90; approved by the owner.
 - Many tabs scroll sideways in one line, with the shown one in view and a fade
   of 28px at an edge that hides some. A name is cut with an ellipsis at 132px;
   the whole name heads the step's content.
+
+Built (261220-2hgf): the tabs are `StepTabs` in `ios/app/steps.tsx`; what is chosen and shown is `desktop/src/logic/phonesteps.ts`.
+The result of a review with findings is the number of them (the desktop's own word; "N findings" is not in ADR 0002 D2). A
+tab's text is 15; the fade is the native one of `fadingEdgeLength` (28), shown only at an edge that hides tabs.

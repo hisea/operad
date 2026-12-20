@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import type { LinkProgress, TaskDetail, TaskLink } from "../../src/api/operad-api";
+import { chooseRun, chooseStep, fieldShown, logEnd, nameCut, NAME_WIDTH, otherRuns, shownStep, stepContent, stepLine, stepTabs } from "../../src/logic/phonesteps";
+import chains from "./server-chains.json";
+
+interface Sent {
+  readonly state: "queued" | "working" | "pending" | "done";
+  readonly step?: TaskDetail["step"];
+  readonly progress: readonly LinkProgress[];
+  readonly chain: NonNullable<TaskDetail["chain"]>;
+  readonly links: readonly TaskLink[];
+}
+const sent = (name: string): Sent => (chains as unknown as Record<string, Sent>)[name] as Sent;
+const task = (name: string) => ({ state: sent(name).state, progress: sent(name).progress });
+const link = (name: string, at: number): TaskLink => sent(name).links[at] as TaskLink;
+
+type Row = readonly [id: string, count: number | undefined, mark: "now" | "failed" | undefined, later: boolean];
+const TABS: Readonly<Record<string, readonly Row[]>> = {
+  queued: [["code", undefined, undefined, true], ["check", undefined, undefined, true], ["review", undefined, undefined, true]],
+  prepare: [["code", undefined, undefined, true], ["check", undefined, undefined, true], ["review", undefined, undefined, true]],
+  first: [["code", undefined, "now", false], ["check", undefined, undefined, true], ["review", undefined, undefined, true]],
+  failedTwice: [["code", 2, undefined, false], ["check", 2, "failed", false], ["review", undefined, undefined, true]],
+  goneBack: [["code", 2, "now", false], ["check", undefined, undefined, false], ["review", undefined, "failed", false]],
+  // The run the restart cut off is neutral: the new run's mark is the step's.
+  restarted: [["code", undefined, "now", false], ["check", undefined, undefined, true], ["review", undefined, undefined, true]],
+  done: [["code", undefined, undefined, false], ["check", undefined, undefined, false], ["review", undefined, undefined, false]],
+};
+
+describe("the tabs, from the server's own chains", () => {
+  for (const [name, rows] of Object.entries(TABS)) {
+    test(name, () => {
+      const tabs = stepTabs(task(name), sent(name));
+      expect(tabs.map((tab): Row => [tab.id, tab.count, tab.mark, tab.later])).toEqual([...rows]);
+    });
+  }
+  test("a task with no chain, or whose links are not read, has none", () => {
+    expect(stepTabs({ state: "working" }, { links: [] })).toEqual([]);
+    expect(stepTabs({ state: "working", progress: sent("first").progress }, undefined)).toEqual([]);
+  });
+});
+
+describe("the step shown", () => {
+  test("nothing chosen: the present step; a chosen step is its latest run, or the run chosen", () => {
+    expect(shownStep(sent("failedTwice"), {})?.kind).toBe("check");
+    expect(shownStep(sent("goneBack"), {})?.kind).toBe("code");
+    expect(shownStep(sent("goneBack"), { kind: "check" })?.number).toBe(2);
+    expect(shownStep(sent("failedTwice"), { kind: "check" })?.number).toBe(3);
+    expect(shownStep(sent("failedTwice"), { kind: "check", run: 2 })?.number).toBe(2);
+    // A step with no run falls back to the present one.
+    expect(shownStep(sent("first"), { kind: "review" })?.kind).toBe("code");
+  });
+  test("a tap on the shown tab or on one not begun changes nothing; a tap on another chooses it", () => {
+    const tabs = stepTabs(task("failedTwice"), sent("failedTwice"));
+    const chosen = { kind: "code" };
+    expect(chooseStep(chosen, tabs[0] as (typeof tabs)[number], "code")).toBe(chosen);
+    expect(chooseStep(chosen, tabs[2] as (typeof tabs)[number], "code")).toBe(chosen);
+    expect(chooseStep(chosen, tabs[1] as (typeof tabs)[number], "code")).toEqual({ kind: "check" });
+  });
+  test("a tap on an earlier run shows it in the same place; the latest run is followed again", () => {
+    const detail = sent("failedTwice");
+    const shown = link("failedTwice", 2);
+    expect(chooseRun(detail, shown, 2)).toEqual({ kind: "check", run: 2 });
+    expect(chooseRun(detail, shown, 3)).toEqual({ kind: "check" });
+  });
+  test("what shows each step: the chat for the code, output for the commands, findings for the review", () => {
+    const detail = sent("goneBack");
+    expect(stepContent(detail, shownStep(detail, { kind: "code" }))).toBe("own");
+    expect(stepContent(detail, shownStep(detail, { kind: "check" }))).toBe("exec");
+    expect(stepContent(detail, shownStep(detail, { kind: "review" }))).toBe("review");
+    expect(fieldShown("own")).toBe(true);
+    expect(fieldShown("exec")).toBe(false);
+    expect(fieldShown("review")).toBe(false);
+  });
+});
+
+describe("the line of a run and the earlier runs", () => {
+  test("a failed check is red; a run that works says working", () => {
+    const failed = stepLine(sent("failedTwice"), link("failedTwice", 2), 10_000);
+    expect([failed.text, failed.failed, failed.took]).toEqual(["failed", true, "1s"]);
+    expect(stepLine(sent("first"), link("first", 0), 5_000).text).toBe("Working");
+  });
+  test("a review with findings is not red for them, and a run cut off has no result and is not red", () => {
+    const found = { severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" } as const;
+    const detail: Sent = { ...sent("done"), links: sent("done").links.map((one) => (one.kind === "review" ? { ...one, findings: [found] } : one)) };
+    const review = detail.links.find((one) => one.kind === "review") as TaskLink;
+    const line = stepLine(detail, review, 0);
+    expect([line.text, line.failed]).toEqual(["1", false]);
+    const cutLine = stepLine(sent("restarted"), link("restarted", 0), 0);
+    expect(cutLine.failed).toBe(false);
+  });
+  test("the other runs are every run of the step but the shown one, newest first", () => {
+    const detail = sent("failedTwice");
+    expect(otherRuns(detail, link("failedTwice", 2), 0).map((row) => row.key)).toEqual(["2"]);
+    expect(otherRuns(detail, link("failedTwice", 1), 0).map((row) => row.key)).toEqual(["3"]);
+    expect(otherRuns(sent("first"), link("first", 0), 0)).toEqual([]);
+  });
+});
+
+describe("the row of tabs", () => {
+  test("a name is cut at 132", () => {
+    expect(nameCut(NAME_WIDTH)).toBe(true);
+    expect(nameCut(NAME_WIDTH - 20)).toBe(false);
+  });
+});
+
+describe("the end of a log", () => {
+  test("the last lines, none empty at the end", () => {
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
+    expect(logEnd(`${text}\n\n`).split("\n")).toHaveLength(12);
+    expect(logEnd(text).split("\n")[11]).toBe("line 29");
+    expect(logEnd("a\nb", 12)).toBe("a\nb");
+  });
+});

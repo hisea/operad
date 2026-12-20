@@ -1,0 +1,361 @@
+// Headless tests of the steps of a task on the phone (`nsh test steps.test.tsx`): the row of text tabs under the bar and what
+// each step shows. The chains are the server's own, as it sends them: `server-chains.json` is a copy of the output of
+// `chainProgress`, `taskChainView` and `taskLinksView`, kept equal to them by test/tasks/desktop-chain-fixture.test.ts.
+import { expect, open, test, type App } from "nsh/test";
+import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { agent, chained, failedCheck, FOUND, MINUTE, NOW, person, sentOf, withFindings } from "./steps-fixture";
+
+const SERVICE = "io.operad.ios.next";
+
+function openApp(w: StandIn, options: { readonly theme?: string } = {}): Promise<App> {
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  return open("./App.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
+    network: routes(w),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
+        "Keychain.set": (service: string, account: string, value: string) => {
+          if (service === SERVICE) keychain.set(account, value);
+        },
+        "Keychain.delete": (service: string, account: string) => {
+          if (service === SERVICE) keychain.delete(account);
+        },
+      },
+    },
+  });
+}
+
+async function openTask(w: StandIn, options: { readonly theme?: string } = {}): Promise<App> {
+  const app = await openApp(w, options);
+  await app.waitFor("id:row:task:t1");
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:task-page");
+  return app;
+}
+
+const tabIds = (app: App, kinds: readonly string[]): string[] => kinds.filter((kind) => app.shows(`id:step:${kind}`) || app.shows(`id:step-later:${kind}`));
+const shownTab = (app: App, kinds: readonly string[]): string | undefined => kinds.find((kind) => app.shows(`id:step-line:${kind}`));
+const KINDS = ["code", "check", "review"] as const;
+// The light theme's `err` and `ink`.
+const ERR = "#c3242cff";
+const INK = "#1a1a1eff";
+
+type Table = readonly [shown: string | undefined, later: readonly string[], counts: Readonly<Record<string, string>>, panel: boolean];
+/** Each of the server's chains: the tab shown, the tabs not begun, the counts, and whether the chat or a step's panel is below. */
+const TABLE: Readonly<Record<string, Table>> = {
+  // Nothing began: every step is a tab not begun, and no tab is shown; the chat is.
+  queued: [undefined, ["code", "check", "review"], {}, false],
+  prepare: [undefined, ["code", "check", "review"], {}, false],
+  first: ["code", ["check", "review"], {}, false],
+  failedTwice: ["check", ["review"], { code: "2", check: "2" }, true],
+  goneBack: ["code", [], { code: "2" }, false],
+  restarted: ["code", ["check", "review"], {}, false],
+  // Done: the chat holds the result, as on the desktop.
+  done: ["code", [], {}, false],
+};
+
+for (const [name, [shown, later, counts, panel]] of Object.entries(TABLE)) {
+  test(`the server's chain "${name}": its tabs, the one shown, the steps not begun, the counts, and what is below`, async () => {
+    const w = makeStandIn();
+    chained(w, name);
+    const app = await openTask(w);
+    await app.waitFor("id:step-tabs");
+    // One tab for each step of the progress, in its order.
+    expect(tabIds(app, KINDS)).toEqual([...KINDS]);
+    expect(shownTab(app, KINDS)).toBe(shown);
+    for (const kind of KINDS) {
+      expect(app.shows(`id:step-later:${kind}`)).toBe(later.includes(kind));
+      expect(app.shows(`id:step-count:${kind}`)).toBe(counts[kind] !== undefined);
+      if (counts[kind] !== undefined) expect(app.texts()).toContain(counts[kind]);
+    }
+    expect(app.shows("id:step-panel")).toBe(panel);
+    // The chat is made in every case; a step's panel is above it only for a step that is not the chat.
+    expect(app.shows("id:message:m2")).toBe(!panel);
+  });
+}
+
+test("a task with no chain, and a server that sends none, has no tabs", async () => {
+  const w = makeStandIn();
+  const summary = task("t1", { title: "Task t1", state: "working", step: "work", model: "anthropic/sonnet", updatedAt: NOW - MINUTE });
+  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")], questions: [], answered: [], lastEventId: "5" };
+  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
+  const app = await openTask(w);
+  await app.waitFor("id:message:m2");
+  expect(app.shows("id:step-tabs")).toBe(false);
+  expect(app.shows("id:step-panel")).toBe(false);
+  expect(app.shows("id:message-field")).toBe(true);
+});
+
+test("a failed check that ran again: its line is red, its command and the end of its log are shown, and the earlier run is a row", async () => {
+  const w = makeStandIn();
+  failedCheck(w);
+  const app = await openTask(w);
+  await app.waitFor("id:link-log");
+  expect(app.texts()).toContain("failed");
+  expect(app.texts()).toContain("bun test");
+  const log = app.texts().find((text) => text.includes("log line 29")) ?? "";
+  // The end of the log: the last twelve lines.
+  expect(log.split("\n")).toHaveLength(12);
+  expect(log).toContain("log line 18");
+  expect(log).not.toContain("log line 17");
+  expect(app.spanStyle("id:step-head >> text:failed").color).toBe(ERR);
+  // The log scrolls sideways by itself, not the page.
+  expect(app.shows("id:link-log-scroll")).toBe(true);
+  expect(app.shows("id:run:2")).toBe(true);
+  // The foot: Run checks again and Done, and no message field.
+  expect(app.shows("id:runChecksAgain")).toBe(true);
+  expect(app.shows("id:done")).toBe(true);
+  expect(app.shows("id:message-field")).toBe(false);
+  // A press on the earlier run shows that run in the same place, and the latest becomes a row.
+  await app.press("id:run:2");
+  await app.waitFor("id:run:3");
+  expect(app.shows("id:run:2")).toBe(false);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("earlier log")));
+  await app.press("id:run:3");
+  await app.waitFor("id:run:2");
+});
+
+test("Run checks again calls the server", async () => {
+  const w = makeStandIn();
+  failedCheck(w);
+  w.answers["/v1/tasks/t1/checks"] = () => ({ body: task("t1", { state: "working", step: "check" }) });
+  const app = await openTask(w);
+  await app.waitFor("id:runChecksAgain");
+  await app.press("id:runChecksAgain");
+  await app.waitUntil(() => w.calls.some((call) => call.method === "POST" && call.path.startsWith("/v1/tasks/t1")));
+});
+
+test("a review with findings that passed: the most severe first, the result not red, and a row with the reviewer's name that opens its chat", async () => {
+  const w = makeStandIn();
+  chained(w, "done", { links: withFindings(FOUND) });
+  const app = await openTask(w);
+  await app.press("id:step:review");
+  await app.waitFor("id:findings-list");
+  expect(app.shows("id:finding:0")).toBe(true);
+  const order = app.texts().filter((text) => text === "Long lists are cut off" || text === "The model name is cut in the table");
+  expect(order).toEqual(["Long lists are cut off", "The model name is cut in the table"]);
+  // Found, not failed: not red.
+  expect(app.texts()).toContain("2");
+  expect(app.spanStyle("id:step-head >> text:2").color).toBe(INK);
+  await app.waitFor("id:step-chat-name");
+  await app.waitUntil(() => app.texts().includes("deepseek-v4.1-flash"));
+  await app.press("id:step-chat");
+  await app.waitFor("id:message:r1");
+});
+
+test("a review with no findings says so; a review that failed is red", async () => {
+  const w = makeStandIn();
+  chained(w, "done", { links: withFindings([]) });
+  const app = await openTask(w);
+  await app.press("id:step:review");
+  await app.waitFor("id:step-result");
+  expect(app.texts()).toContain("no findings");
+  expect(app.shows("id:findings-list")).toBe(false);
+  const failed = makeStandIn();
+  chained(failed, "goneBack");
+  const second = await openTask(failed);
+  await second.waitFor("id:step:review");
+  await second.press("id:step:review");
+  await second.waitFor("id:step-result");
+  expect(second.texts()).toContain("failed");
+  expect(second.spanStyle("id:step-head >> text:failed").color).toBe(ERR);
+});
+
+test("another tab: the chat is made still, keeps its draft and its messages when the person comes back; a press on the tab shown changes nothing", async () => {
+  const w = makeStandIn();
+  chained(w, "goneBack");
+  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "passed", output: "all passed" };
+  const app = await openTask(w);
+  await app.waitFor("id:message:m2");
+  await app.type("id:draft", "half a thought");
+  expect(shownTab(app, KINDS)).toBe("code");
+  // A press on the tab shown: nothing changes.
+  await app.press("id:step:code");
+  expect(shownTab(app, KINDS)).toBe("code");
+  await app.press("id:step:check");
+  await app.waitFor("id:link-log");
+  expect(shownTab(app, KINDS)).toBe("check");
+  expect(app.shows("id:message-field")).toBe(false);
+  await app.press("id:step:check");
+  expect(shownTab(app, KINDS)).toBe("check");
+  await app.press("id:step:code");
+  await app.waitFor("id:message:m2");
+  expect(shownTab(app, KINDS)).toBe("code");
+  expect(app.value("id:draft")).toBe("half a thought");
+  expect(app.shows("id:step-panel")).toBe(false);
+});
+
+test("a step chosen stays when an event changes the task; the present step is followed until one is chosen", async () => {
+  const w = makeStandIn();
+  chained(w, "goneBack");
+  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "passed", output: "all passed" };
+  const app = await openTask(w);
+  await app.waitFor("id:message:m2");
+  // The chain goes on: the code step ended, a check begins. The present step is followed.
+  const next = sentOf("failedTwice");
+  const summary = task("t1", { title: "Task t1", state: "working", step: "check", model: "anthropic/sonnet", progress: next.progress });
+  const detail = w.details["t1"] as Record<string, unknown>;
+  w.details["t1"] = { ...detail, ...summary, links: [...sentOf("goneBack").links.slice(0, 3), { number: 4, kind: "check", state: "open", startedAt: 5_000 }] };
+  w.chatStreams["chat-t1"] = { body: event(6, { type: "task", task: summary }) };
+  const stream = app;
+  await stream.clock?.runFor(100);
+  await app.press("id:step:review");
+  await app.waitFor("id:step-result");
+  expect(shownTab(app, KINDS)).toBe("review");
+  // Another event: the chosen step stays.
+  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: [...sentOf("goneBack").links.slice(0, 3), { number: 4, kind: "check", state: "passed", startedAt: 5_000, endedAt: 6_000 }] };
+  await app.press("id:step:review");
+  expect(shownTab(app, KINDS)).toBe("review");
+});
+
+const APPROVAL_CHAIN = [
+  { kind: "code", doer: "agent", queue: "q", changes: true, reviews: false },
+  { kind: "approve", doer: "person", changes: false, reviews: false },
+];
+
+test("an approval shows what it asks, and the foot has Done as the task page has it", async () => {
+  const w = makeStandIn();
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
+    { kind: "approve", doer: "person", state: "waiting", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
+  ];
+  const links = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
+    { number: 2, kind: "approve", state: "open", startedAt: 2_100, asks: { result: "The module is **done**.", commit: "c1", files: ["desktop/native/mod.rs"] } },
+  ];
+  chained(w, "done", { state: "pending", chain: APPROVAL_CHAIN, progress, links, detail: { mayAccept: true } });
+  const app = await openTask(w);
+  await app.waitFor("id:approval");
+  expect(app.texts()).toContain("waiting for you");
+  expect(app.shows("id:file:desktop/native/mod.rs")).toBe(true);
+  expect(app.shows("id:done")).toBe(true);
+  expect(app.shows("id:message-field")).toBe(false);
+});
+
+test("many steps and a long name: one line that scrolls sideways, the name cut and whole at the head of its step", async () => {
+  const w = makeStandIn();
+  const names = ["code", "check", "Screenshots in four themes", "review", "look", "merge", "ship", "close"];
+  const chain = names.map((kind) => ({ kind, doer: kind === "check" || kind === "Screenshots in four themes" ? "exec" : "agent", ...(kind === "check" || kind === "Screenshots in four themes" ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
+  const progress = names.map((kind, index) => ({ kind, doer: chain[index]?.["doer"], state: index < 3 ? "passed" : "later", runs: index < 3 ? 1 : 0, failures: 0, sentBack: 0 }));
+  const links = names.slice(0, 3).map((kind, index) => ({ number: index + 1, kind, state: index < 2 ? "passed" : "open", startedAt: 1_000 * (index + 1), ...(index < 2 ? { endedAt: 1_000 * (index + 1) + 500 } : {}) }));
+  chained(w, "first", { chain, progress, links });
+  w.details["t1/links/3/output"] = { number: 3, kind: "Screenshots in four themes", state: "open", output: "light: 14 pages" };
+  const app = await openTask(w);
+  await app.waitFor("id:step-tabs-scroll");
+  expect(names.filter((kind) => app.shows(`id:step:${kind}`) || app.shows(`id:step-later:${kind}`))).toHaveLength(names.length);
+  // The shown step is the long one (the present step), cut at 132, and its whole name heads the content.
+  expect(shownTab(app, names)).toBe("Screenshots in four themes");
+  const width = app.layout("id:step-name:Screenshots in four themes")?.width ?? 0;
+  expect(width).toBeLessThanOrEqual(132);
+  await app.waitFor("id:step-title");
+  expect(app.texts().filter((text) => text === "Screenshots in four themes").length).toBeGreaterThan(0);
+});
+
+for (const theme of ["light", "dark", "paper", "paper-dark"]) {
+  test(`the tabs and a step are drawn on the ${theme} theme`, async () => {
+    const w = makeStandIn();
+    failedCheck(w);
+    const app = await openTask(w, { theme });
+    await app.waitFor("id:link-log");
+    expect(app.shows("id:step-line:check")).toBe(true);
+    expect(app.viewStyle("id:step-line:check")?.backgroundColor).toBeDefined();
+  });
+}
+
+test("a running step has the mark of the desktop, a failed one the cross named failed, a cut-off run neither", async () => {
+  const w = makeStandIn();
+  chained(w, "first");
+  const first = await openTask(w);
+  await first.waitFor("id:step-tabs");
+  expect(first.shows("id:step-mark:code:now")).toBe(true);
+  expect(first.shows("id:step-mark:code:failed")).toBe(false);
+  const failed = makeStandIn();
+  failedCheck(failed);
+  const second = await openTask(failed);
+  await second.waitFor("id:step-tabs");
+  expect(second.shows("id:step-mark:check:failed")).toBe(true);
+  expect(second.accessibility("id:step-mark:check:failed")?.label).toBe("failed");
+  expect(second.shows("id:step-mark:code:now")).toBe(false);
+  // The restart cut the first run off: the new run is the step's mark, the cut one has none of its own.
+  const restarted = makeStandIn();
+  chained(restarted, "restarted");
+  const third = await openTask(restarted);
+  await third.waitFor("id:step-tabs");
+  expect(third.shows("id:step-mark:code:now")).toBe(true);
+  expect(third.shows("id:step-mark:code:failed")).toBe(false);
+  expect(third.shows("id:step-count:code")).toBe(false);
+});
+
+test("the log of a running check follows what the commands write, and stops being read when the step ends", async () => {
+  const w = makeStandIn();
+  const links = [
+    { number: 1, kind: "code", state: "passed", startedAt: NOW - 5 * MINUTE, endedAt: NOW - 3 * MINUTE, commit: "c1" },
+    { number: 2, kind: "check", state: "open", startedAt: NOW - MINUTE },
+  ];
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: NOW - MINUTE },
+    { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
+  ];
+  chained(w, "first", { links, progress });
+  let output = "first line";
+  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "open", get output() { return output; } };
+  const app = await openTask(w);
+  await app.waitFor("id:link-log");
+  expect(shownTab(app, KINDS)).toBe("check");
+  expect(app.texts()).toContain("first line");
+  output = "first line\nsecond line";
+  await app.clock?.runFor(1_100);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("second line")));
+  // Still reading while it runs: one more second, one more read.
+  const reads = (): number => app.requests().filter((request) => request.url.endsWith("/links/2/output")).length;
+  const before = reads();
+  await app.clock?.runFor(2_100);
+  expect(reads()).toBeGreaterThan(before);
+});
+
+test("eight steps and fifteen runs, at 90 and 125 percent of the Fonts setting: every tab is there and the page holds", async () => {
+  const names = ["code", "check", "review", "look", "docs", "ship", "merge", "close"];
+  const chain = names.map((kind) => ({ kind, doer: kind === "check" ? "exec" : "agent", ...(kind === "check" ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
+  const progress = names.map((kind, index) => ({ kind, doer: index === 1 ? "exec" : "agent", state: index === 1 ? "failed" : index === 0 ? "passed" : "later", runs: index < 2 ? 8 : 0, failures: index === 1 ? 7 : 0, sentBack: 0 }));
+  const links = Array.from({ length: 15 }, (_, index) => ({ number: index + 1, kind: index % 2 === 0 ? "check" : "code", state: index === 14 ? "failed" : "returned", returnedBy: "failure", startedAt: 1_000 * (index + 1), endedAt: 1_000 * (index + 1) + 500 }));
+  for (const scale of ["90", "125"]) {
+    const w = makeStandIn();
+    chained(w, "failedTwice", { chain, progress, links, state: "pending" });
+    w.details["t1/links/15/output"] = { number: 15, kind: "check", state: "failed", output: "boom" };
+    const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+    const app = await open("./App.tsx", {
+      platform: "ios",
+      clock: { time: NOW },
+      storage: { settings: JSON.stringify({ address: SERVER }), scale },
+      network: routes(w),
+      modules: { "nsh-keychain": { "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null), "Keychain.set": () => undefined, "Keychain.delete": () => undefined } },
+    });
+    await app.waitFor("id:row:task:t1");
+    await app.press("id:row:task:t1");
+    await app.waitFor("id:step-tabs");
+    expect(names.filter((kind) => app.shows(`id:step:${kind}`) || app.shows(`id:step-later:${kind}`))).toHaveLength(8);
+    await app.waitFor("id:link-log");
+    // The earlier runs of the step are rows, the shown one is the line.
+    expect(app.shows("id:run:13")).toBe(true);
+    const tabs = app.layout("id:step-tabs");
+    const row = app.layout("id:step:check");
+    expect(tabs === null || row === null ? 0 : row.height).toBeGreaterThanOrEqual(44);
+    app.dispose();
+  }
+});
+
+test("a step not begun cannot be pressed and is dimmed for a screen reader", async () => {
+  const w = makeStandIn();
+  chained(w, "first");
+  const app = await openTask(w);
+  await app.waitFor("id:step-later:check");
+  expect(app.accessibility("id:step-later:check")?.disabled).toBe(true);
+  expect(app.enabled("id:step-later:check")).toBe(false);
+  expect(shownTab(app, KINDS)).toBe("code");
+  expect(app.shows("id:step-panel")).toBe(false);
+});
