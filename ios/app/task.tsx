@@ -275,7 +275,8 @@ function TaskBody(props: {
             />
           );
         }
-        if (current.kind === "output") return null;
+        // Where a new session of a bot's chat begins is drawn on the desktop only (the phone's step comes later).
+        if (current.kind === "output" || current.kind === "begin") return null;
         const { ended } = current;
         return <EndedRow id={ended.id} text={ended.text} line={WORDS.questionEnded(ended.reason === "answered", ended.answer)} />;
       }}

@@ -4,6 +4,7 @@ import {
   type Chat,
   type Context,
   type ChatEvent,
+  type ChatSettings,
   type Message,
   type OperadClient,
   type Question,
@@ -33,6 +34,17 @@ export interface ChatView {
   /** How much of the model's context is used, when the agent said both numbers: the latest agent reply's. */
   readonly context?: Context;
   readonly messages: readonly Message[];
+  /**
+   * The messages that wait for the reply to end, in the order they are sent. Absent when the server does not
+   * tell (an older one): the page then shows none and offers nothing for them.
+   */
+  readonly waiting?: readonly Message[];
+  /** What a bot's chat runs with and what can be chosen; absent from an older server and from a chat that is not a bot's. */
+  readonly settings?: ChatSettings;
+  /** The next message starts a new session: the chat shows where, after its last message. */
+  readonly fresh?: boolean;
+  /** The messages a new session began after (an empty id: before the first), as far as this page has seen. */
+  readonly begins: readonly string[];
   readonly questions: readonly Question[];
   readonly ended: readonly EndedQuestion[];
   readonly task?: TaskSummary;
@@ -60,6 +72,10 @@ export function chatView(chat: Chat): ChatView {
     ...(chat.model === undefined ? {} : { model: chat.model }),
     ...(chat.context === undefined ? {} : { context: chat.context }),
     messages: chat.messages,
+    ...(chat.waiting === undefined ? {} : { waiting: chat.waiting }),
+    ...(chat.settings === undefined ? {} : { settings: chat.settings }),
+    ...(chat.newSession === true ? { fresh: true } : {}),
+    begins: [],
     questions: chat.questions,
     ended: chat.answered.map((answered) => {
       const answer = answerText(answered);
@@ -82,10 +98,10 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       // An agent's reply brings its own numbers, or none: an older reply's are never kept beside it.
       const reply = data.message.from === "agent" && !known;
       const { context: _older, ...withoutContext } = next;
+      const base = reply ? withoutContext : next;
       return {
-        ...(reply ? withoutContext : next),
+        ...(known ? base : withMessage(base, data.message)),
         ...(reply && data.message.context !== undefined ? { context: data.message.context } : {}),
-        messages: known ? next.messages : [...next.messages, data.message],
         // The agent's message replaces its reply so far, and the steps it brings replace those sent.
         output: data.message.from === "agent" ? "" : next.output,
         steps: data.message.from === "agent" ? [] : next.steps,
@@ -110,11 +126,50 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
     case "waiting":
+      return withWaiting(next, data.message);
     case "waiting-edit":
+      return next.waiting === undefined ? next : { ...next, waiting: next.waiting.map((message) => (message.id === data.message ? { ...message, text: data.text } : message)) };
     case "waiting-end":
-      // Only a client that asks for them gets these; this page shows no waiting messages yet.
-      return next;
+      // A message that was sent comes as a message event too, which puts it among the messages.
+      return withoutWaiting(next, data.message);
   }
+}
+
+/** A message that waits, once, at the end of those that wait. An older server tells nothing of waiting messages: then none is kept. */
+export function withWaiting(view: ChatView, message: Message): ChatView {
+  if (view.waiting === undefined || view.waiting.some((one) => one.id === message.id)) return view;
+  return { ...view, waiting: [...view.waiting, message] };
+}
+
+/** A message no longer waits: it was withdrawn or sent. */
+export function withoutWaiting(view: ChatView, id: string): ChatView {
+  if (view.waiting === undefined || !view.waiting.some((message) => message.id === id)) return view;
+  return { ...view, waiting: view.waiting.filter((message) => message.id !== id) };
+}
+
+/**
+ * A message added to the chat, once, in its place. The person's message that follows the start of a new session is
+ * where the page records it began: after the message before.
+ */
+export function withMessage(view: ChatView, message: Message): ChatView {
+  if (view.messages.some((one) => one.id === message.id)) return view;
+  const began = view.fresh === true && message.from === "person";
+  const { fresh: _taken, ...rest } = view;
+  return {
+    ...withoutWaiting(began ? rest : view, message.id),
+    ...(began ? { begins: [...view.begins, view.messages.at(-1)?.id ?? ""] } : {}),
+    messages: [...view.messages, message],
+  };
+}
+
+/** The next message starts a new session: the chat shows where. */
+export function withFresh(view: ChatView): ChatView {
+  return view.fresh === true ? view : { ...view, fresh: true };
+}
+
+/** What the chat runs with now, as the server said. */
+export function withSettings(view: ChatView, settings: ChatSettings): ChatView {
+  return { ...view, settings };
 }
 
 /** Records the answer this window gave, so the question shows it once it ends. */
@@ -135,6 +190,8 @@ export interface FollowOptions {
   readonly chat: string;
   /** The event id to follow from: the chat read's `lastEventId`. */
   readonly from: string;
+  /** Ask for the events of waiting messages too. */
+  readonly include?: "waiting";
   readonly onEvent: (event: StreamEvent<ChatEvent>) => void;
   readonly onState?: (state: FollowState) => void;
   readonly signal: AbortSignal;
@@ -176,7 +233,7 @@ export interface FollowStreamOptions<T> {
 /** Follows a chat's stream (see `followStream`). */
 export function followChat(options: FollowOptions): Promise<void> {
   return followStream<ChatEvent>({
-    open: (last, signal) => options.client.chatEvents(options.chat, last, undefined, signal),
+    open: (last, signal) => options.client.chatEvents(options.chat, last, options.include === undefined ? undefined : { include: options.include }, signal),
     from: options.from,
     onEvent: options.onEvent,
     ...(options.onState === undefined ? {} : { onState: options.onState }),
