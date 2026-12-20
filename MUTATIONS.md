@@ -2186,3 +2186,4 @@ merge.
 | 261219-3t4w-M4 | src/agents/pi/worker.ts | did not fail the turn when it stopped for length again after the compaction | a message that stopped for lack of room > length after some text fails the turn when the compaction does not help |
 | 261219-3t4w-M5 | src/agents/pi/worker.ts | took a done or cancelled result's final text from the session's last assistant text again | a message that stopped for lack of room > a cancelled turn that said nothing has no final text, not the text of the turn before |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
+| 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |
