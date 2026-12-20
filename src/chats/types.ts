@@ -185,6 +185,8 @@ export interface Chat {
   readonly chosen?: ChatChoice | undefined;
   /** The next message starts a new session. */
   readonly fresh?: boolean | undefined;
+  /** A name the chat was given, such as the name of the Telegram topic it belongs to. */
+  readonly title?: string | undefined;
   readonly agent: string;
   /** The model the next session uses; unset uses the agent's configured model or its default. */
   readonly model?: string | undefined;
@@ -225,6 +227,8 @@ export interface OpenChatInput {
   /** The folder the agent works in. */
   readonly folder: string;
   readonly access?: AccessProfile | undefined;
+  /** A name for the chat. */
+  readonly title?: string | undefined;
 }
 
 /** What a person sends in a message. */
@@ -503,6 +507,8 @@ export interface Chats {
   startNewSession(id: string): void;
   /** Changes the agent, folder or access of later rounds. */
   configure(id: string, input: Omit<OpenChatInput, "id">): void;
+  /** Gives a chat a name; the same name again changes nothing. */
+  setTitle(id: string, title: string): void;
   /** Uses these adapters for sessions started after this call. */
   setAdapters(adapters: readonly AgentAdapter[]): void;
   /** Uses new home agent settings for sessions started after this call. */

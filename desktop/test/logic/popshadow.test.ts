@@ -51,8 +51,10 @@ describe("the pop shadow", () => {
     for (const file of [...sourceFiles("app"), ...sourceFiles("chat-check")]) {
       expect(text(file), file).not.toContain("shadow-lg");
     }
-    expect(text("app/pages.tsx")).toContain('popupStyle={{ boxShadow: shadow("pop") }}');
-    expect(text("app/terminal.tsx")).toContain('popupStyle={{ boxShadow: shadow("pop") }}');
+    // The pop shadow and the way a popup comes and goes are one style (app/motion.ts: `popupMotion`).
+    expect(text("app/motion.ts")).toContain('popupStyle: [{ boxShadow: shadow("pop") }, styles.popupStyle]');
+    expect(text("app/pages.tsx")).toContain('popupStyle={popupMotion("bottom", "end").popupStyle}');
+    expect(text("app/terminal.tsx")).toContain('popupStyle={popupMotion("bottom", "end").popupStyle}');
     expect(text("app/pages.tsx")).not.toContain("border border-edge bg-sheet p-1.5");
   });
 });

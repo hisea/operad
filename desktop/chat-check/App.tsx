@@ -8,10 +8,13 @@ import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { builds, ChatPage, selectedTexts } from "../app/chat";
 import { forgetTasks, noteTasks } from "../app/taskbook";
+import { started } from "../app/motion";
 import { chipBuilds } from "../app/taskchip";
 import type { TaskSummary } from "../src/api/operad-api";
 
 host.on("ask-builds", () => host.post("builds", { ...builds, ...chipBuilds }));
+// The movements the page started, by name (app/motion.ts), for the tests to count.
+host.on("ask-motion", () => host.post("motion", [...started]));
 
 // What the app holds of tasks besides the chat's own: the test plays the lists the app has read.
 host.on("known", (payload) => {

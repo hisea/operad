@@ -3,6 +3,7 @@
 // draws neither (it shows every item as before, in App.tsx). Sizes that the interface scale multiplies are written with
 // `--u`, so the line, drawn on a 32 by 31 grid per item, grows with the rows it joins.
 import { Image, signal, Text, token, View } from "nsh";
+import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import { svgColor, type IconName } from "../src/logic/icons";
@@ -43,7 +44,7 @@ function Item(props: { readonly item: GroupItem; readonly last: boolean }) {
           accessibilityLabel={item.label}
           selected={item.on}
           onPress={item.onPress}
-          class={`h-[calc(var(--u)*30)] flex-row items-center rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${item.on ? "bg-hov" : "hover:bg-hov"}`}
+          style={FILL} class={`h-[calc(var(--u)*30)] flex-row items-center rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${item.on ? "bg-hov" : "hover:bg-hov"}`}
         >
           <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${item.on ? "font-medium text-ink" : "text-weak"}`}>{item.label}</Text>
         </BaseButton>
@@ -73,7 +74,7 @@ function AddButton(props: { readonly add: GroupAdd }) {
       onMouseLeave={() => near.set(false)}
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
-      class="size-[calc(var(--u)*22)] shrink-0 items-center justify-center rounded-[calc(var(--u)*7)] hover:bg-hov focus-visible:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+      style={FILL} class="size-[calc(var(--u)*22)] shrink-0 items-center justify-center rounded-[calc(var(--u)*7)] hover:bg-hov focus-visible:bg-hov focus-visible:ring-2 focus-visible:ring-now"
     >
       <View class={near() || focused() ? "hidden" : ""}>
         <Icon name="plus" color={token("weak")} size={15} />
@@ -119,7 +120,7 @@ export function SidebarGroup(props: {
             accessibilityLabel={props.label}
             expanded={props.open()}
             onPress={toggle}
-            class={`h-full min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-hov" : "hover:bg-hov"}`}
+            style={FILL} class={`h-full min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(on() ? "ink" : "weak")} />
             <Text class={`text-(length:--fs-ui-13) ${on() ? "font-medium text-ink" : "text-weak"}`}>{props.label}</Text>

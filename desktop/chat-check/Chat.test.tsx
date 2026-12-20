@@ -2,6 +2,7 @@
 // The test plays the server: it answers each request and sends each chat
 // stream's events. The app's clock is manual: only `app.wait` moves it.
 import { expect, open, test } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 
 interface Call {
   readonly name: string;
@@ -49,12 +50,14 @@ interface World {
   readonly selected: (readonly string[])[];
   /** How often the page made its parts, each time the test asks. */
   readonly builds: Record<string, number>[];
+  /** The movements the page started, by name, each time the test asks. */
+  readonly motion: string[][];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
-  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], answers: {} };
+  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], motion: [], answers: {} };
 }
 
 /** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
@@ -124,6 +127,7 @@ async function openChat(
         left: () => markLeft(),
         refusal: (message: unknown) => void w.refusals.push(String(message)),
         builds: (counts: unknown) => void w.builds.push({ ...(counts as Record<string, number>) }),
+        motion: (names: unknown) => void w.motion.push(Array.isArray(names) ? names.map(String) : []),
         selected: (texts: unknown) => void w.selected.push(Array.isArray(texts) ? texts.map(String) : []),
       },
     },
@@ -1818,7 +1822,10 @@ test("a click on the steps copies the id and opens nothing; the check mark stand
   await app.wait(600);
   expect(app.count(`id:chip-copied:${A}`)).toBe(1);
   await app.wait(400);
-  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+  // The check goes out in its fade (100 ms) before it is gone.
+  expect(app.count(`id:chip-copied:${A}`)).toBe(1);
+  await app.clock?.runFor(100);
+  await app.waitFor(`id:chip-copied:${A}`, { state: "gone" });
   // With the pointer on the steps: the copy mark, then the steps once it leaves.
   await app.hover(stepsOf(A));
   expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
@@ -2903,3 +2910,189 @@ test("a short list of models in the menu keeps the agent's order, the chosen mod
   const y = (id: string) => app.layout(`id:choice:model:${id}`)?.y ?? 0;
   expect(y("anthropic/sonnet")).toBeLessThan(y("anthropic/opus"));
 });
+
+// --- Motion: the rules of motion (../src/logic/motion.ts) on the chat page ----------------------------------------------------
+
+// The names of the movements the page started so far (`ask-motion`).
+async function moves(app: Awaited<ReturnType<typeof openChat>>["app"], w: World): Promise<string[]> {
+  const before = w.motion.length;
+  await app.host.send("ask-motion", null);
+  await app.waitUntil(() => w.motion.length > before);
+  return w.motion.at(-1) ?? [];
+}
+
+const strippedWorld = (): World => {
+  const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+  ];
+  const running = task("working", { step: "check", title: "Fix the login page", progress });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      chain: [
+        { kind: "code", doer: "agent", changes: true, reviews: false },
+        { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
+      ],
+      links: [
+        { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
+        { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
+      ],
+    },
+  });
+  return w;
+};
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, strip (reduced motion ${reducedMotion ? "on" : "off"}): it fades in when a person's scroll brings it, not when the chat opens at its end, and a scroll step or an event of the task moves nothing`, async () => {
+    const w = strippedWorld();
+    const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000, reducedMotion });
+    await app.waitFor("id:message:m30");
+    await app.waitFor("id:link-strip");
+    // The chat opened at its end: the strip stands there with no movement.
+    expect(await moves(app, w)).toEqual([]);
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => !app.shows("id:link-strip"));
+    expect(await moves(app, w)).toEqual([]);
+    await app.scroll("id:messages", 100_000);
+    await app.waitFor("id:link-strip");
+    // The one fade of the table (120 ms); with reduced motion it comes at once.
+    const brought = await moves(app, w);
+    expect(brought).toEqual(reducedMotion ? [] : ["strip"]);
+    // Scroll steps that do not cross it, and the task's own events, start nothing.
+    for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", -30);
+    await push(1, { type: "task", task: { ...task("working", { step: "check" }), updatedAt: 2 } }, "2");
+    for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", 30);
+    expect(await moves(app, w)).toEqual(brought);
+    // Idle: nothing runs of its own, so the clock moving does not draw.
+    const idle = work(app);
+    await app.clock?.runFor(5_000);
+    expect(work(app).commits).toBe(idle.commits);
+  });
+}
+
+const runWorld = (): World =>
+  world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { items: Array.from({ length: 12 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`)) }),
+        message("m3", "Later.", { from: "agent", time: 2_000_000 }),
+      ],
+    }),
+  );
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, steps (reduced motion ${reducedMotion ? "on" : "off"}): opening a run is one movement by a person; closing it keeps its place and moves nothing; a message that arrives moves nothing; the rows above stay where they are`, async () => {
+    const w = runWorld();
+    const { app, push } = await openChat(w, undefined, { width: 700, height: 500, reducedMotion });
+    await app.waitFor("id:messages");
+    await app.scroll("id:messages", -100_000);
+    await app.waitFor("id:run:1:0");
+    await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
+    expect(await moves(app, w)).toEqual([]);
+    // The rows above the run (the person's message and the agent's name over the run) stay as they are from each other, and the run's own list begins under its line.
+    const apart = (): number | undefined => {
+      const above = app.layout("id:message:m1");
+      const who = app.layout("id:who:m2");
+      return above === null || who === null ? undefined : Math.round(who.y - above.y);
+    };
+    const before = apart();
+    expect(before).toBeDefined();
+    await app.press("id:run:1:0");
+    await app.waitFor("id:run:1:0:list");
+    // At the start of the movement as at its end, what is above the opened run has not moved from it.
+    expect(apart()).toBe(before);
+    await app.clock?.runFor(300);
+    expect(apart()).toBe(before);
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+    // Closing keeps the reader at the run (the page's own scroll), so the height does not move.
+    await app.press("id:run:1:0");
+    await app.waitFor("id:run:1:0:list", { state: "gone" });
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+    // A new message is drawn at once, with no movement.
+    await push(1, { type: "message", message: message("m4", "A new message.") }, "6");
+    await app.waitFor("id:message:m4");
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+  });
+}
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, the list of commands (reduced motion ${reducedMotion ? "on" : "off"}): it comes in with the menu's motion and goes out in 100 ms; with reduced motion it comes and goes at once`, async () => {
+    const w = menuWorld();
+    const { app } = await openChat(w, undefined, { reducedMotion });
+    await app.waitFor("id:draft");
+    await app.type("id:draft", "/");
+    await app.waitFor("id:commands");
+    expect(app.shows("id:command:/new")).toBe(true);
+    // A headless step waits until the app is quiet, which includes the end of a motion of nsh's animated values: the list is drawn in full
+    // after the step and gone after the next. What is held is what the app started (`started`), and that it is gone in the end.
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in"]);
+    // The clock is paused, so the exit holds at its start: Escape begins it, and the list is still there to be pressed.
+    app.clock?.pause();
+    await app.keyboard.press("Escape");
+    if (reducedMotion) {
+      // With reduced motion the list is gone at once: the next press goes to the field.
+      expect(app.shows("id:commands")).toBe(false);
+      await app.press("id:draft");
+      expect(app.value("id:draft")).toBe("/");
+    } else {
+      expect(app.shows("id:commands")).toBe(true);
+      await expect(app.press("id:command:/model")).rejects.toMatchObject({ code: "ERR_NSH_TEST_COVERED" });
+      // No choice is made: a press that reached the command would have opened the model menu or taken the command into the draft.
+      expect(app.shows("id:menu:model")).toBe(false);
+      expect(app.value("id:draft")).toBe("/");
+      expect(app.shows("id:commands")).toBe(true);
+      // Past the exit the list is gone.
+      await app.clock?.runFor(MOTION_MS.popupOut + 50);
+    }
+    app.clock?.resume();
+    await app.waitFor("id:commands", { state: "gone" });
+    expect(app.value("id:draft")).toBe("/");
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in", "popup-out"]);
+    // Typed again, it comes again.
+    await app.type("id:draft", "n");
+    await app.waitFor("id:commands");
+    expect(app.shows("id:command:/new")).toBe(true);
+  });
+}
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, the fold of a long message (reduced motion ${reducedMotion ? "on" : "off"}): a person's press is one movement with its content fading in; closing moves the height only; an event adds nothing`, async () => {
+    const longLines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7 hidden"].join("\n");
+    const w = world(
+      chat({
+        kind: "task",
+        owner: "t9",
+        agent: "pi",
+        task: task("done"),
+        messages: [message("m1", longLines, { from: "person", sender: { type: "session", id: "s1" }, time: 1_000_000 }), message("m2", "After it.", { from: "agent", time: 1_120_000 })],
+      }),
+    );
+    const { app } = await openChat(w, undefined, { reducedMotion });
+    await app.waitFor("id:fold:m1");
+    expect(await moves(app, w)).toEqual([]);
+    const before = app.layout("id:bubble:m1");
+    await app.press("id:fold:m1");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("Line 7 hidden")));
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+    await app.clock?.runFor(300);
+    expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(true);
+    await app.press("id:fold:m1");
+    await app.waitUntil(() => !app.texts().some((line) => line.includes("Line 7 hidden")));
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content", "close"]);
+    // The bubble is as it was when it closes.
+    expect(app.layout("id:bubble:m1")?.height).toBe(before?.height);
+  });
+}

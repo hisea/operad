@@ -10,6 +10,7 @@ import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import type { Tasks } from "../../tasks/types.ts";
 import { createBotApi, redactToken, type BotApi } from "./api.ts";
+import { TypingSender } from "./typing.ts";
 import { InboxSender } from "./pending.ts";
 import { ReplySender, type RetryPolicy } from "./replies.ts";
 import { readTelegramSettings, readTelegramToken } from "./settings.ts";
@@ -97,6 +98,14 @@ export async function startTelegram(options: TelegramStartOptions): Promise<Runn
     ...(options.retry === undefined ? {} : { retry: options.retry }),
     log: safeLog,
   });
+  const typing = new TypingSender({
+    api,
+    store: options.store,
+    chats: options.chats,
+    home: options.home,
+    ...(options.wait === undefined ? {} : { wait: options.wait }),
+    log: safeLog,
+  });
   const source = new TelegramSource({
     api,
     store: options.store,
@@ -108,11 +117,13 @@ export async function startTelegram(options: TelegramStartOptions): Promise<Runn
     clock,
     ...(options.wait === undefined ? {} : { wait: options.wait }),
     pending: inbox,
+    typing,
     log: safeLog,
     redact,
   });
   const inboxHandle = inbox.start();
   const replyHandle = replies.start();
+  const typingHandle = typing.start();
   const sourceHandle = source.start();
   let stopping: Promise<void> | undefined;
   return {
@@ -120,6 +131,7 @@ export async function startTelegram(options: TelegramStartOptions): Promise<Runn
     stop: () =>
       (stopping ??= (async () => {
         await sourceHandle.stop();
+        await typingHandle.stop();
         await replyHandle.stop();
         await inboxHandle.stop();
       })()),

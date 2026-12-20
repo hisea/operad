@@ -2,6 +2,7 @@
 // are sent: each with Edit, Withdraw and Send (now). Edit turns the line into a field with Save and Cancel; Return
 // saves and Esc leaves it as it was. What another client changes shows here, as the chat's events bring it.
 import { computed, effect, keymap, signal, Text, View, type Signal } from "nsh";
+import { FILL } from "./motion";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { Message } from "../src/api/operad-api";
 import { waitingLine } from "../src/logic/botmenu";
@@ -21,7 +22,7 @@ function Ghost(props: { readonly testID: string; readonly label: string; readonl
       accessibilityLabel={WORDS.joined([props.label, props.name])}
       disabled={props.disabled === true}
       onPress={props.onPress}
-      class={`h-[26px] shrink-0 items-center justify-center rounded-full px-[calc(var(--u)*12)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now ${props.disabled === true ? "opacity-45" : ""}`}
+      style={FILL} class={`h-[26px] shrink-0 items-center justify-center rounded-full px-[calc(var(--u)*12)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now ${props.disabled === true ? "opacity-45" : ""}`}
     >
       <Text class="text-xs leading-none font-medium text-mid">{props.label}</Text>
     </BaseButton>

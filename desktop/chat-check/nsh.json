@@ -22,7 +22,9 @@
       "ask-builds",
       "known",
       "forget",
-      "builds"
+      "builds",
+      "ask-motion",
+      "motion"
     ],
     "windows": {
       "kinds": [

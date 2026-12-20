@@ -43,7 +43,7 @@ interface Home {
 
 async function openHome(
   names: readonly string[],
-  tools?: (store: Store, home: string) => ((bot: string) => ChatSessionTools | undefined),
+  tools?: (store: Store, home: string) => ((bot: string, chat: string) => ChatSessionTools | undefined),
 ): Promise<Home> {
   const root = await tempRoot();
   const home = join(root, "home");
@@ -151,6 +151,36 @@ describe("a bot's chat sessions", () => {
     expect(h.logged.filter((line) => line.includes("cannot take tools"))).toEqual([
       `bot ${bot.id}: tool-less cannot take tools, so this bot works without the tools for tasks`,
     ]);
+  });
+
+  test("a chat beside the bot's own (a Telegram topic) gets the bot's tools under a session of its own, and the bot's memory", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "credentials");
+    const h = await openHome(["claude"], (store) => (bot, chat) =>
+      issueBotTools({ store, url: () => "http://127.0.0.1:1/mcp", directory, bridge: { command: "operad-bridge", args: [] } }, bot, chat),
+    );
+    const bot = await createBotInHome(h.ctx, { name: "Ada", agent: "claude" });
+    const topic = `bot-${bot.id}.telegram-555-7`;
+    await syncBotChat(h.runner.chats, bot, topic);
+    await h.runner.chats.post(topic, { text: "hello" });
+    const reply = h.runner.chats.run(topic);
+    const session = await h.adapters["claude"]?.session();
+    const [file] = readdirSync(directory);
+    const token = readFileSync(join(directory, file ?? ""), "utf8");
+    expect(verifySessionToken(h.store, token)).toMatchObject({ session: `bot:${bot.id}.telegram-555-7`, bot: bot.id });
+    expect(h.adapters["claude"]?.starts[0]?.operad?.tools).toBeDefined();
+    session?.end("done");
+    await reply;
+    const own = `bot-${bot.id}`;
+    await syncBotChat(h.runner.chats, bot, own);
+    await h.runner.chats.post(own, { text: "hello" });
+    const second = h.runner.chats.run(own);
+    const other = await h.adapters["claude"]?.session();
+    // Both chats are given the same memory text, and the bot's own chat keeps its session id.
+    expect(h.adapters["claude"]?.starts[1]?.prompt).toBe(h.adapters["claude"]?.starts[0]?.prompt);
+    expect(h.adapters["claude"]?.starts[0]?.prompt).toBeDefined();
+    other?.end("done");
+    await second;
   });
 
   test("every agent we run takes them", () => {

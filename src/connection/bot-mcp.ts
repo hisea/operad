@@ -15,6 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AgentMcpServer } from "../agents/index.ts";
 import {
   findBot,
+  botOfChat,
   mcpSecretValues,
   McpSecretsError,
   readMcpSecrets,
@@ -32,6 +33,7 @@ import type { ChatMcp, Chats, SecretMask, ServerQuestions } from "../chats/index
 import { messageOf } from "../platform/support.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
+import { chatOfStoredTask } from "./bot-session.ts";
 import type { McpProbe } from "./mcp-probe.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
@@ -218,12 +220,13 @@ export async function askToAddServer(
   server: McpServerGiven,
   reason: string | undefined,
   mask: SecretMask,
+  chat: string = `${BOT_CHAT_PREFIX}${bot.id}`,
 ): Promise<string> {
   const id = `mcp-${randomUUID().slice(0, 8)}`;
   const question: Question = {
     id,
     bot: bot.id,
-    chat: `${BOT_CHAT_PREFIX}${bot.id}`,
+    chat,
     kind: "add",
     server: server.name,
     state: "pending",
@@ -264,7 +267,8 @@ function hashOf(parts: readonly string[]): string {
 export function openBotMcp(options: BotMcpOptions): BotMcp {
   const { store, chats, home, log, probe, mask } = options;
 
-  const tell = (bot: string, line: string): Promise<void> => tellBot(chats, bot, line, log, "its tool server");
+  const tell = (question: Question, line: string): Promise<void> =>
+    tellBot(chats, question.bot, line, log, "its tool server", question.chat);
   const save = (question: Question, cause: string): void => saveQuestion(store, question, cause, mask);
 
   async function settle(id: string): Promise<void> {
@@ -275,7 +279,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
         const pin = readPin(store, question.bot, question.server);
         if (pin !== undefined) writePin(store, question.bot, question.server, { ...pin, asked: undefined, declined: question.hash }, mask);
       } else {
-        await tell(question.bot, `Not added: tool server "${question.server}".`);
+        await tell(question, `Not added: tool server "${question.server}".`);
       }
       return;
     }
@@ -294,10 +298,10 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       if (question.spec === undefined) throw new Error("the server is gone");
       await options.addServer(question.bot, { name: question.server, command: question.spec.command, args: question.spec.args });
       save({ ...question, state: "applied" }, "applied");
-      await tell(question.bot, `Added: tool server "${question.server}".`);
+      await tell(question, `Added: tool server "${question.server}".`);
     } catch (error) {
       save({ ...question, state: "failed" }, "failed");
-      await tell(question.bot, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), mask, 200)}`);
+      await tell(question, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), mask, 200)}`);
     }
   }
 
@@ -328,7 +332,8 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
 
   /** The bot whose chat this is, or whose task: a task a bot owns is given the same servers. */
   function botIdOf(chatId: string): string | undefined {
-    if (chatId.startsWith(BOT_CHAT_PREFIX)) return chatId.slice(BOT_CHAT_PREFIX.length);
+    const own = botOfChat(chatId);
+    if (own !== undefined) return own;
     const data = store.get(TASK_TYPE, chatId)?.data;
     return data?.["ownerType"] === "bot" && typeof data["ownerId"] === "string" ? data["ownerId"] : undefined;
   }
@@ -337,7 +342,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     const botId = botIdOf(chatId);
     const bot = botId === undefined ? undefined : findBot(store, botId);
     const servers = bot?.mcpServers ?? [];
-    const lineChat = `${BOT_CHAT_PREFIX}${bot?.id ?? ""}`;
+    const lineChat = botOfChat(chatId) !== undefined ? chatId : chatOfStoredTask(store, chatId, bot?.id ?? "");
     if (bot === undefined || servers.length === 0) return undefined;
     if (!MCP_AGENTS.includes(agent)) {
       return { servers: [], lines: [`Tool servers of other makers are off: ${agent} is not given them.`], secrets: [], lineChat };
@@ -368,7 +373,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
           if (result.detail !== undefined) log(`bot ${bot.id}: tool server "${server.name}": ${outsideText(result.detail, mask)}`);
           return { server, env, off: result.reason };
         }
-        const verdict = await judge(bot, server, result.tools);
+        const verdict = await judge(bot, server, result.tools, lineChat);
         return { server, env, off: verdict };
       }),
     );
@@ -380,7 +385,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
   }
 
   /** Whether the tools are the ones the person has agreed to; a reason when the server stays off. */
-  async function judge(bot: Bot, server: BotMcpServer, offered: readonly ToolPin[]): Promise<string | undefined> {
+  async function judge(bot: Bot, server: BotMcpServer, offered: readonly ToolPin[], chat: string): Promise<string | undefined> {
     // A question that waits may hold a value that has become a secret since: it is stored again through the mask.
     for (const waiting of questionsOf(store, "pending")) {
       if (waiting.bot !== bot.id || waiting.server !== server.name) continue;
@@ -407,7 +412,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     const question: Question = {
       id,
       bot: bot.id,
-      chat: `${BOT_CHAT_PREFIX}${bot.id}`,
+      chat,
       kind: "changed",
       server: server.name,
       state: "pending",
@@ -441,7 +446,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
             const pin = readPin(store, question.bot, question.server);
             if (pin !== undefined && pin.asked?.question === question.id) writePin(store, question.bot, question.server, { ...pin, asked: undefined }, mask);
           } else {
-            await tell(question.bot, "Not added: the server started again before an answer.");
+            await tell(question, "Not added: the server started again before an answer.");
           }
         }
       } catch (error) {

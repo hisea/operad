@@ -455,6 +455,27 @@ describe("chats", () => {
 });
 
 describe("the inbox", () => {
+  test("a chat a bot has beside its own (a Telegram topic) is read and answered, and its question is in the inbox", async () => {
+    const f = await httpFixture();
+    const topic = "bot-helper.telegram-555-7";
+    f.chats.open({ id: topic, agent: "fake", folder: f.bots.get("helper").folder });
+    expect((await f.api.readChat(topic)).id).toBe(topic);
+    const round = f.chats.sendMessage(topic, { text: "start" });
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.ask({ id: "q1", prompt: "May I?", choices: [{ label: "allow" }, { label: "deny" }] });
+    await chatEvent(f, topic, "question", 1);
+    expect((await f.api.readInbox()).items).toEqual([
+      expect.objectContaining({ kind: "question", chat: topic, question: expect.objectContaining({ id: "q1" }) }),
+    ]);
+    expect(await f.api.answerQuestion(topic, "q1", { allow: true })).toEqual({ chat: topic, question: "q1" });
+    expect((await refusedWith(f.api.readChat("bot-nope.telegram-555-7"))).status).toBe(404);
+    session.end();
+    await round;
+    await f.stop();
+  });
+
   test("shows a pending task and a question, and a person's answer reaches the waiting session", async () => {
     const f = await httpFixture();
     const pending = await openOne(f, "one");

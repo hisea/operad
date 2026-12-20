@@ -184,8 +184,8 @@ test("the focus stays on its row while the rows around it are not drawn, and Tab
     const now = app.texts().find((line) => line.startsWith("went ")) ?? "";
     return now === was ? "" : (now.split(" ").at(-1)?.replace("chat-", "") ?? "");
   };
-  // The three filters are the first stops of Tab, the first row the fourth.
-  for (let step = 0; step < 4; step += 1) await app.keyboard.press("tab");
+  // The three filters are one tab list: one stop of Tab (the arrows move along it), the first row the second.
+  for (let step = 0; step < 2; step += 1) await app.keyboard.press("tab");
   expect(await focusedChat()).toBe("d000");
   await app.scroll("id:tasks-scroll", 3000);
   await app.waitUntil(() => !app.shows("id:task:d010"));

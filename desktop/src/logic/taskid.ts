@@ -4,9 +4,10 @@
 // it, and where an id stands in a line of text.
 
 import { svgColor } from "./icons";
+import { MOTION_MS } from "./motion";
 
 /** How long the check mark stands before the id after a copy. */
-export const COPIED_MS = 1000;
+export const COPIED_MS = MOTION_MS.copyStays;
 
 /** What a clipboard write came to (nsh's `ClipboardWrite`): `requested` is a platform that does not say. */
 export type CopyResult = "written" | "failed" | "requested";

@@ -361,7 +361,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const runner = time("tasks, chats and bots", () =>
       openRunner({
         mask,
-        botTools: (bot) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot),
+        botTools: (bot, chat) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot, chat),
         store,
         adapters,
         adaptersFor,

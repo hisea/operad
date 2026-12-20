@@ -3,8 +3,10 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import { builds } from "./pages";
+import { framed, indicatorOf } from "./indicator";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -2638,9 +2640,13 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
 
     // Buttons: 30px tall, radius 15, 14px type; the chosen one is lift with its shadow and ink weight 500; the others transparent and weak.
     expect(app.layout("id:filter:active")?.height).toBe(30);
+    // The raised look is one pill under the chosen button (it slides to the one pressed): the same frame, lift with its shadow.
+    // (nsh's indicator of the tab list: a headless run shows its frame only; its look is `pillClass` and `pillStyle`, held in test/logic/motion.test.ts.
+    // The chosen button draws no lift of its own, so only one is drawn.)
     expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([15, 15, 15, 15]);
-    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.lift);
-    expect(app.viewStyle("id:filter:active")?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
+    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBeUndefined();
+    expect(app.viewStyle("id:filter:active")?.boxShadow).toBeUndefined();
+    expect(indicatorOf(app, "tasks-filter")).toEqual(framed(app.layout("id:filter:active")));
     expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
     expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
     expect(app.spanStyle("id:filter:active >> text:Active").fontSize).toBe(14);
@@ -2906,7 +2912,7 @@ test("a task opened from Tasks is the raised row when the page comes back; a new
   expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
 });
 
-test("a person's theme file sets lift and its shadow: the chosen filter pill takes both", async () => {
+test("a person's theme file sets lift and its shadow: the chosen filter pill is nsh's indicator, drawn by pillClass and pillStyle, and no tab draws a lift of its own", async () => {
   const w = running();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "soft" } }));
   w.files.set(
@@ -2918,8 +2924,10 @@ test("a person's theme file sets lift and its shadow: the chosen filter pill tak
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("id:filter:active");
-  await app.waitUntil(() => app.viewStyle("id:filter:active")?.backgroundColor === "#fafafaff");
-  expect(app.viewStyle("id:filter:active")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
+  // A headless run shows the indicator's frame only (its style is held by test/logic/motion.test.ts): it stands on the chosen tab, which draws nothing of its own.
+  await app.waitUntil(() => indicatorOf(app, "tasks-filter")?.x === app.layout("id:filter:active")?.x);
+  expect(app.viewStyle("id:filter:active")?.backgroundColor).toBeUndefined();
+  expect(app.viewStyle("id:filter:active")?.boxShadow).toBeUndefined();
   expect(app.viewStyle("id:more:t1")?.boxShadow).toBeUndefined();
 });
 
@@ -4452,6 +4460,8 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
     await app.press(`id:weight:${part}`);
     const options = (app.accessibility(null)?.children ?? []).flatMap((node) => (node.role === "listbox" ? node.children.map((child) => child.name) : []));
     await app.keyboard.press("escape");
+    // A menu that closes goes with its fade (the rules of motion): it stays that long, taking no press.
+    await app.clock?.runFor(MOTION_MS.popupOut);
     return options;
   };
   // Geist has Regular, Medium and Semibold; JetBrains Mono has Regular only.
@@ -4459,16 +4469,19 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   expect(await offered("code")).toEqual(["Regular"]);
   await app.press("id:weight:reading");
   await app.press("role:option[Semibold]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { weight: 600 } }));
   expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
   // Newsreader has Regular and Semibold: the weight stays. A family with Regular only draws its nearest, and the choice stays as it was.
   await app.press("id:family:reading");
   await app.press("role:option[Newsreader]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("reading")).toEqual(["Regular", "Semibold"]);
   expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
   await app.press("id:family:reading");
   await app.press("role:option[serif]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("reading")).toEqual(["Regular"]);
   // The page shows the choice made, though the family does not offer it.
   expect(app.shows("id:font-row:reading >> text:Semibold")).toBe(true);
@@ -4477,16 +4490,20 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   // Back on a family that has it: the weight chosen itself is drawn.
   await app.press("id:family:reading");
   await app.press("role:option[Geist]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
   await app.press("id:family:reading");
   await app.press("role:option[serif]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   await app.press("id:weight:reading");
   await app.press("role:option[Regular]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 400 } }));
   // The system's sans has all four; Code takes a weight too.
   await app.press("id:family:code");
   await app.press("role:option[system-ui]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("code")).toEqual(["Light", "Regular", "Medium", "Semibold"]);
   await app.press("id:weight:code");
   await app.press("role:option[Light]");
@@ -4828,6 +4845,9 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:p10");
   expect(app.count("id:bar:now")).toBe(10);
+  // The engine lets go of the views of the page that was left (the Inbox) a little after the press, in one commit of its own; that commit is
+  // counted before the pulse is.
+  await app.clock?.runFor(3000);
   const before = app.workCounts();
   await app.clock?.runFor(1600);
   const after = app.workCounts();
@@ -4840,6 +4860,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
   await calm.press("id:nav:tasks");
   await calm.waitFor("id:task:p10");
+  await calm.clock?.runFor(3000);
   const calmBefore = calm.workCounts();
   await calm.clock?.runFor(1600);
   const calmAfter = calm.workCounts();
@@ -5532,7 +5553,9 @@ test("a question of a chain's reviewer, opened from the Inbox, is asked under th
   await app.press("id:title");
   await app.waitFor("id:link-panel:review");
   await app.waitFor("id:question-dock >> id:question-card:q1");
-  expect(app.viewStyle("id:link:3")?.boxShadow?.length).toBeGreaterThan(0);
+  // The raised pill is nsh's indicator under the selected tab: the pill itself is marked selected and draws no lift of its own.
+  expect(app.accessibility("id:link:3")?.selected).toBe(true);
+  expect(app.viewStyle("id:link:3")?.boxShadow).toBeUndefined();
   expect(app.count("id:chat-header")).toBe(1);
   expect(app.count("id:message-field")).toBe(0);
   // The review itself stays in place of its chat.
@@ -5677,8 +5700,9 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     await app.press("id:open:t1");
     await app.waitUntil(() => says(app, "link-log", "line 79"));
     expect(app.layout("id:link:1")?.height).toBe(28);
-    expect(app.viewStyle("id:link:2")?.boxShadow?.length).toBeGreaterThan(0);
-    expect(app.viewStyle("id:link:1")?.boxShadow).toBeUndefined();
+    expect(app.accessibility("id:link:2")?.selected).toBe(true);
+    expect(app.accessibility("id:link:1")?.selected).toBe(false);
+    expect(app.viewStyle("id:link:2")?.boxShadow).toBeUndefined();
     expect(app.layout("id:links")?.height).toBe(34);
     // The log opens at its end.
     const box = app.layout("id:link-log-scroll");
@@ -8386,7 +8410,7 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     expect([scale, rows.size]).toEqual([scale, 1]);
     expect(near(strip.height, (6 + 34 + 6) * (scale / 100) + 1)).toBe(true);
     // The shown link (the last one, the chain being done) is in view in the strip, and the first is beyond its left edge or in view.
-    expect((app.viewStyle("id:link-strip >> id:link:8")?.boxShadow?.length ?? 0) > 0).toBe(true);
+    expect(app.accessibility("id:link-strip >> id:link:8")?.selected).toBe(true);
     const shown = app.layout("id:link-strip >> id:link:8");
     expect(shown !== null && !shown.clipped && shown.x + shown.width <= strip.x + strip.width + 0.5).toBe(true);
     expect(near(strip.y, (app.layout("id:toolbar")?.y ?? -1) + (app.layout("id:toolbar")?.height ?? 0))).toBe(true);
@@ -8440,8 +8464,8 @@ test("the strip is reached by Tab right after the toolbar's own stops, before th
   // The arrows go to the pills as they go to the header's, which are the same component: the shown link stays when nothing is pressed.
   await app.keyboard.press("right");
   expect(app.count("id:link-strip >> id:link:1")).toBe(1);
-  expect((app.viewStyle("id:link-strip >> id:link:1")?.boxShadow?.length ?? 0) > 0).toBe(true);
-  expect((app.viewStyle("id:link-strip >> id:link:2")?.boxShadow?.length ?? 0) > 0).toBe(false);
+  expect(app.accessibility("id:link-strip >> id:link:1")?.selected).toBe(true);
+  expect(app.accessibility("id:link-strip >> id:link:2")?.selected).toBe(false);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   // The next stop is not in the strip: the page of the task went on.
@@ -9259,3 +9283,36 @@ test("a saved transparency is read before the window draws, and a broken one is 
   const broken = await openApp(withTransparency(undefined, 250));
   expect(broken.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].glass);
 });
+
+// --- Motion: a menu that closes ------------------------------------------------------------------------------------------------
+// (The other rows of the table are in motion.test.tsx, on the Tasks page, and in the chat page's tests.)
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, a menu that closes (reduced motion ${reducedMotion ? "on" : "off"}): the choice is made at once; the list goes with its fade (100 ms) and takes no press, and with reduced motion nsh lets it go at once`, async () => {
+    const w = fontsFile();
+    const app = await openFonts(w, { reducedMotion });
+    await app.press("id:family:reading");
+    await app.press("role:option[Newsreader]");
+    await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "Newsreader" } }));
+    // Reduced motion: nsh runs no transition, so the list is gone as it is chosen; else it stays for its fade.
+    expect(app.shows("role:option[Newsreader]")).toBe(!reducedMotion);
+    if (!reducedMotion) {
+      // During the fade the list takes no press: a press on an option (or on the row behind it) is refused, no choice is made, and the
+      // control behind it opens nothing and takes no focus. (The headless harness has no `focused` for a view: what a press that reached it would do is read instead.)
+      await expect(app.press("role:option[Geist]")).rejects.toMatchObject({ code: "ERR_NSH_TEST_COVERED" });
+      expect(saved(w).fonts).toEqual({ reading: { family: "Newsreader" } });
+      expect(app.accessibility("id:family:code")?.expanded).toBe(false);
+      expect(app.accessibility("id:family:reading")?.expanded).toBe(false);
+      await app.clock?.runFor(MOTION_MS.popupOut);
+    } else {
+      // Reduced motion: the list is gone at once, so the next control takes a press at once.
+      await app.press("id:family:code");
+      expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+    }
+    if (!reducedMotion) expect(app.shows("role:option[Newsreader]")).toBe(false);
+    if (!reducedMotion) {
+      await app.press("id:family:code");
+      expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+    }
+  });
+}

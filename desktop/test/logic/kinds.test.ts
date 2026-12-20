@@ -20,7 +20,8 @@ describe("the menu kind: the menu ground with the pop shadow", () => {
     test(`${what} has bg-menu and pop`, () => {
       const source = text(file);
       expect(source).toContain(popup);
-      expect(source).toContain('boxShadow: shadow("pop")');
+      // The desktop's popups take their styles (the pop shadow among them) from popupMotion (desktop/app/motion.ts).
+      expect(source.includes('boxShadow: shadow("pop")') || source.includes("popupMotion(")).toBe(true);
       expect(source).not.toMatch(/popupClass="[^"]*bg-(lift|sheet)/);
     });
   }
@@ -31,6 +32,7 @@ describe("the card kind", () => {
     ["the desktop's card of facts", "desktop/app/pages.tsx", '<View testID="task-card" style={{ boxShadow: shadow("card") }}'],
     ["the desktop's cards of a bot's page", "desktop/app/botform.tsx", 'style={{ boxShadow: shadow("card") }} class={`${CARD}'],
     ["the desktop's cards of Settings", "desktop/app/settings.tsx", 'style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift'],
+    ["the desktop's opened row of a scheduled task", "desktop/app/scheduled.tsx", 'expanded() ? { boxShadow: shadow("card") } : undefined'],
     ["the phone's card of facts", "ios/app/taskcard.tsx", 'style={{ boxShadow: shadow("card") }} class="rounded-(--radius-20) bg-lift'],
   ] as const) {
     test(`${what} has the card shadow`, () => expect(text(file)).toContain(line));
