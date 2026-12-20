@@ -108,9 +108,16 @@ describe("tasks", () => {
     const second = await openOne(f, "two");
     // Opened at the same time on the injected clock: the server orders them by id.
     expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([opened.id, second].sort());
-    expect((await f.api.listTasks({ project: "alpha", state: "queued" })).tasks).toEqual([
+    expect((await f.api.listTasks({ project: "alpha", state: ["queued"] })).tasks).toEqual([
       expect.objectContaining({ id: second, state: "queued", reason: 'queue "default" is full' }),
     ]);
+    // Several states name the tasks in any of them.
+    expect((await f.api.listTasks({ state: ["queued", "working"] })).tasks.map((task) => task.id)).toEqual([opened.id, second].sort());
+    expect((await f.api.listTasks({ state: ["done", "queued"] })).tasks.map((task) => task.id)).toEqual([second]);
+    expect((await f.api.listTasks({ state: ["done", "closed"] })).tasks).toEqual([]);
+    const several = await raw(f, "GET", "/v1/tasks?state=working&state=queued", f.token);
+    expect(((await several.json()) as { tasks: unknown[] }).tasks).toHaveLength(2);
+    expect((await raw(f, "GET", "/v1/tasks?state=working&state=lost", f.token)).status).toBe(400);
     f.alpha.tasks.report(opened.id, "half way");
     expect(await f.api.readTask(opened.id)).toMatchObject({
       id: opened.id,

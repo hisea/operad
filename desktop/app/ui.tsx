@@ -288,12 +288,12 @@ export function Tabs<T extends string>(props: {
  * raised row inside it is the selected one. A heading (14px, 600) with its
  * count above.
  */
-export function Group(props: { readonly title: string; readonly count: number; readonly testID?: string; readonly children?: JSX.Element }) {
+export function Group(props: { readonly title: string; readonly count: number | (() => number); readonly testID?: string; readonly children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
       <View class="flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*8)]">
         <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
-        <Text class="text-sm font-normal tabular-nums text-weak">{String(props.count)}</Text>
+        <Text class="text-sm font-normal tabular-nums text-weak">{() => String(typeof props.count === "function" ? props.count() : props.count)}</Text>
       </View>
       <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
         {props.children}

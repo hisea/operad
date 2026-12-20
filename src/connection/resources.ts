@@ -550,14 +550,14 @@ function readLinkOutput(input: HandlerInput, options: ResourcesOptions): Json {
 function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   const project = input.query.get("project");
   const bot = input.query.get("bot");
-  const state = input.query.get("state");
+  const states = input.query.getAll("state");
   if (project !== null) projectNamed(options, project);
   if (bot !== null) botNamed(options, bot);
   return {
     tasks: allTasks(options)
       .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
       .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
-      .filter(({ task }) => state === null || task.state === state)
+      .filter(({ task }) => states.length === 0 || states.includes(task.state))
       .map(({ task, tasks }) => taskSummary(tasks, task)),
   };
 }

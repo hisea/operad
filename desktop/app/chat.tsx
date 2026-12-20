@@ -885,7 +885,7 @@ export function ChatPage(props: ChatPageProps) {
         if (!stop.signal.aborted) detailLoad.set({ state: "failed", message: messageOf(error) });
       },
     );
-    void client.listTasks({ state: "queued" }, stop.signal).then(
+    void client.listTasks({ state: ["queued"] }, stop.signal).then(
       (list) => {
         if (stop.signal.aborted) return;
         const waiting = waitingForTask(taskId, list?.tasks ?? []);

@@ -10,7 +10,7 @@ import Foundation
 protocol OperadServer: Sendable {
     func listProjects() async throws -> ProjectList
     func listBots() async throws -> BotList
-    func listTasks(project: String?, bot: String?, state: TaskState?) async throws -> TaskList
+    func listTasks(project: String?, bot: String?, state: [TaskState]?) async throws -> TaskList
     func readTask(task: String) async throws -> TaskDetail
     func doneTask(task: String, body: Done?) async throws -> TaskSummary
     func closeTask(task: String) async throws -> TaskSummary

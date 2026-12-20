@@ -9,7 +9,7 @@ final class FakeServer: OperadServer, @unchecked Sendable {
     enum Call: Equatable {
         case listProjects
         case listBots
-        case listTasks(project: String?, bot: String?, state: TaskState?)
+        case listTasks(project: String?, bot: String?, state: [TaskState]?)
         case readTask(String)
         case doneTask(String, Done?)
         case closeTask(String)
@@ -130,7 +130,7 @@ final class FakeServer: OperadServer, @unchecked Sendable {
         return try respond("listProjects", .listProjects)
     }
     func listBots() async throws -> BotList { try respond("listBots", .listBots) }
-    func listTasks(project: String?, bot: String?, state: TaskState?) async throws -> TaskList {
+    func listTasks(project: String?, bot: String?, state: [TaskState]?) async throws -> TaskList {
         try respond("listTasks", .listTasks(project: project, bot: bot, state: state))
     }
     func readTask(task: String) async throws -> TaskDetail { try respond("readTask", .readTask(task)) }
