@@ -22,7 +22,7 @@ import {
   type AgentUsage,
 } from "../agents/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import type { Fact, Store } from "../store/index.ts";
+import type { Fact, NewFact, Store } from "../store/index.ts";
 import { storeAttachments } from "./attachments.ts";
 import { MessageItemBuilder } from "./items.ts";
 import {
@@ -1102,15 +1102,13 @@ class ChatService implements Chats {
     if (claim === undefined) return false;
     try {
       if (!(await this.pending(chatId)).some((item) => item.id === questionId)) return false;
-      await handler.answer(chatId, questionId, answer);
-      this.store.append([
-        {
-          kind: QUESTION_END_FACT,
-          payload: questionEndFactPayload(questionId, "answered", answer),
-          cause: "chats:answer",
-          object: { type: CHAT_OBJECT_TYPE, id: chatId },
-        },
-      ]);
+      const end: NewFact = {
+        kind: QUESTION_END_FACT,
+        payload: questionEndFactPayload(questionId, "answered", answer),
+        cause: "chats:answer",
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+      };
+      if (!(await handler.answer(chatId, questionId, answer, end))) this.store.append([end]);
       await handler.settle(chatId, questionId);
       return true;
     } finally {
