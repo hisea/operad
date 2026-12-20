@@ -113,6 +113,11 @@ const CASES: Record<string, Case> = {
       },
     },
   },
+  checkQueue: {
+    before: { checks: [{ run: "bun test", queue: "checks" }, "echo b"] },
+    loosens: { checks: [{ run: "bun test" }, "echo b"] },
+    tightens: { checks: [{ run: "bun test", queue: "checks" }, "echo b", "echo c"] },
+  },
   workerNode: {
     before: {},
     loosens: { queues: { ...QUEUES, checks: { places: 1, workerNode: "box" } } },

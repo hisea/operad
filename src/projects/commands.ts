@@ -375,13 +375,16 @@ export interface RunPrepareOptions {
   readonly timerClock?: Clock | undefined;
   /** Whether a prepare command may answer that there is nothing to do. */
   readonly readNothingAnswer?: boolean | undefined;
+  /** Writes here instead of to a log of its own. */
+  readonly logger?: ProjectLogger | undefined;
   /** Replaces the local line, so a worker node runs the same command. */
   readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
 /** Runs prepare commands in order; the first failure or nothing-to-do answer stops them. */
 export async function runPrepareCommands(options: RunPrepareOptions): Promise<PrepareResult> {
-  const logger = await createProjectLogger(options.logDirectory, options.logName, options.logCap);
+  const logger =
+    options.logger ?? (await createProjectLogger(options.logDirectory, options.logName, options.logCap));
   const signal = options.signal ?? new AbortController().signal;
   const readNothing = options.readNothingAnswer ?? true;
   for (const line of options.commands) {
@@ -469,6 +472,10 @@ export interface RunChecksOptions {
   readonly flakyTask?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly secrets?: readonly string[] | undefined;
+  /** Writes here instead of to a log of its own. */
+  readonly logger?: ProjectLogger | undefined;
+  /** Called with the position of each command just before it runs. */
+  readonly onCommand?: ((index: number) => void) | undefined;
   /** Replaces the local line, so a worker node runs the same command. */
   readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
@@ -561,7 +568,8 @@ function failureFacts(
  * run again `rerun` times on a plain failure; a timeout or stall is not rerun.
  */
 export async function runCheckCommands(options: RunChecksOptions): Promise<CheckRunOutcome> {
-  const logger = await createProjectLogger(options.logDirectory, options.logName, options.logCap);
+  const logger =
+    options.logger ?? (await createProjectLogger(options.logDirectory, options.logName, options.logCap));
   const signal = options.signal ?? new AbortController().signal;
   const rerunLimit = options.rerun ?? 0;
   const passed: string[] = [];
@@ -592,10 +600,11 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
     };
   };
 
-  for (const command of options.commands) {
+  for (const [position, command] of options.commands.entries()) {
     if (signal.aborted) {
       return finish(last, "cancelled", false);
     }
+    options.onCommand?.(position);
     const line = runOf(command);
     const failed = failedOf(command);
     if (failed === undefined) {

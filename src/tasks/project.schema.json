@@ -21,6 +21,11 @@
               "type": "string",
               "minLength": 1
             },
+            "queue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The queue this check runs in, one of the project's queues without agents. It decides the machine the check runs on (the queue's workerNode). Absent means the checks queue."
+            },
             "failed": {
               "type": "object",
               "additionalProperties": false,

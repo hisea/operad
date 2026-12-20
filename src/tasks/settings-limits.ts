@@ -72,6 +72,29 @@ function checkListLoosening(
   return undefined;
 }
 
+function queueOfCheck(command: CheckCommand): string | undefined {
+  return typeof command === "string" ? undefined : command.queue;
+}
+
+function checkEntries(settings: ProjectSettings): readonly CheckCommand[] {
+  return [...(settings.checks ?? []), ...(settings.mergedCheck?.commands ?? [])];
+}
+
+/** Whether an entry of the checks or of the merged check names another queue than it did. */
+function checkQueueChanged(before: ProjectSettings, after: ProjectSettings): boolean {
+  const old = new Map<string, string | undefined>();
+  for (const command of checkEntries(before)) old.set(runOf(command), queueOfCheck(command));
+  const now = new Map<string, string | undefined>();
+  for (const command of checkEntries(after)) now.set(runOf(command), queueOfCheck(command));
+  for (const [run, queue] of now) {
+    if (old.has(run) ? old.get(run) !== queue : queue !== undefined) return true;
+  }
+  for (const [run, queue] of old) {
+    if (now.has(run) && now.get(run) !== queue) return true;
+  }
+  return false;
+}
+
 function dropped(before: readonly string[], after: readonly string[]): boolean {
   return before.some((item) => !after.includes(item));
 }
@@ -187,6 +210,12 @@ export const NEVER_LOOSENED: readonly NeverLoosened[] = [
       }
       return false;
     },
+  },
+  {
+    id: "checkQueue",
+    setting: "checks",
+    rule: "a check names another queue to run in, or none",
+    loosens: checkQueueChanged,
   },
   {
     id: "workerNode",

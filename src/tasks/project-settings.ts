@@ -58,7 +58,12 @@ export interface FailedRerun {
 /** A check command: a shell line, or a line with a failed-test rerun. */
 export type CheckCommand =
   | string
-  | { readonly run: string; readonly failed?: FailedRerun | undefined };
+  | {
+      readonly run: string;
+      readonly failed?: FailedRerun | undefined;
+      /** The queue this entry runs in, and so the machine; absent means the checks queue. */
+      readonly queue?: string | undefined;
+    };
 
 /** One agent of a queue: an agent name, or the agent with the models its queue allows. */
 export interface QueueAgent {
@@ -538,13 +543,19 @@ function checkCommand(value: unknown, field: string): CheckCommand {
   if (!isRecord(value)) fail(field, "must be a command string or an object");
   const raw = value;
   for (const key of Object.keys(raw)) {
-    if (key !== "run" && key !== "failed") {
+    if (key !== "run" && key !== "failed" && key !== "queue") {
       fail(`${field}.${key}`, "is not a check command setting");
     }
   }
   const run = nonEmpty(raw["run"], `${field}.run`);
-  if (raw["failed"] === undefined) return { run };
-  return { run, failed: failedRerun(raw["failed"], `${field}.failed`) };
+  const queue = raw["queue"] === undefined ? undefined : nonEmpty(raw["queue"], `${field}.queue`);
+  const failed =
+    raw["failed"] === undefined ? undefined : failedRerun(raw["failed"], `${field}.failed`);
+  return {
+    run,
+    ...(failed === undefined ? {} : { failed }),
+    ...(queue === undefined ? {} : { queue }),
+  };
 }
 
 function checkCommands(value: unknown, field: string): readonly CheckCommand[] {
@@ -1083,6 +1094,27 @@ export function validateProjectSettings(
       fail("checksQueue", `"${checksQueue}" is not one of the project's queues`);
     }
   }
+  const merged = mergedCheckOf(raw);
+  const named: ReadonlyArray<readonly [string, readonly CheckCommand[]]> = [
+    ["checks", checks],
+    ["mergedCheck.commands", merged.commands],
+  ];
+  for (const [field, list] of named) {
+    list.forEach((command, index) => {
+      const queue = typeof command === "string" ? undefined : command.queue;
+      if (queue === undefined) return;
+      const found = queues[queue];
+      if (found === undefined) {
+        fail(`${field}[${index}].queue`, `"${queue}" is not one of the project's queues`);
+      }
+      if (found.agents.length > 0) {
+        fail(
+          `${field}[${index}].queue`,
+          `"${queue}" is a queue with agents; a check needs one without`,
+        );
+      }
+    });
+  }
   let review: ReviewSettings | undefined;
   if (raw["review"] !== undefined) {
     if (!isRecord(raw["review"])) fail("review", "must be an object");
@@ -1118,7 +1150,7 @@ export function validateProjectSettings(
     worktreeRoot,
     prepare,
     checks,
-    mergedCheck: mergedCheckOf(raw),
+    mergedCheck: merged,
     queues,
     defaultQueue,
     ...(checksQueue === undefined ? {} : { checksQueue }),

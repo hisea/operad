@@ -1,0 +1,113 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import {
+  ALWAYS_COMMANDS,
+  CHECK_SIDES,
+  DESKTOP_COMMAND,
+  MAC_TEST_FILES,
+  PHONE_COMMAND,
+  PHONE_NSH_COMMAND,
+  REQUIRE_TOOLS_FLAG,
+  SERVER_COMMAND,
+  checkedTestFiles,
+  classifyChanges,
+  formatPlan,
+  planForClassification,
+  testFilesOfSide,
+} from "../../scripts/check.ts";
+import { cleanupTempRoots, tempRootSync } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+const ROOT = join(import.meta.dir, "..", "..");
+const EVERYTHING = classifyChanges(["src/a.ts", "desktop/src/a.ts", "ios/Operad/A.swift"]);
+
+function commandsOf(side: "server" | "apps" | undefined): string[] {
+  return planForClassification(EVERYTHING, { side, phoneNshExists: true }).commands.map(
+    (entry) => entry.command,
+  );
+}
+
+describe("the parts of a check", () => {
+  test("no part plans all of it, with nothing left to another part", () => {
+    const plan = planForClassification(EVERYTHING, { phoneNshExists: true });
+    expect(plan.left).toEqual([]);
+    expect(plan.commands.map((entry) => entry.command)).toEqual([
+      ...ALWAYS_COMMANDS,
+      SERVER_COMMAND,
+      DESKTOP_COMMAND,
+      PHONE_COMMAND,
+      PHONE_NSH_COMMAND,
+    ]);
+  });
+
+  test("the server part runs install, type check, lint and the suite, and leaves the apps to the other part", () => {
+    expect(commandsOf("server")).toEqual([...ALWAYS_COMMANDS, SERVER_COMMAND]);
+    const plan = planForClassification(EVERYTHING, { side: "server", phoneNshExists: true });
+    const left = plan.left.map((entry) => entry.command);
+    expect(left).toContain(DESKTOP_COMMAND);
+    expect(left).toContain(PHONE_COMMAND);
+    expect(left.some((line) => line.includes("serve-launchd"))).toBe(true);
+    expect(formatPlan(plan).some((line) => line.startsWith("check: left: "))).toBe(true);
+  });
+
+  test("the apps part installs and runs the desktop and phone checks, and fails on a missing nsh or cargo", () => {
+    expect(commandsOf("apps")).toEqual([
+      ALWAYS_COMMANDS[0] ?? "",
+      SERVER_COMMAND,
+      `${DESKTOP_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
+      `${PHONE_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
+      `${PHONE_NSH_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
+    ]);
+    const plan = planForClassification(EVERYTHING, { side: "apps", phoneNshExists: true });
+    const left = plan.left.map((entry) => entry.command);
+    expect(left).toContain(ALWAYS_COMMANDS[1] ?? "");
+    expect(left).toContain(ALWAYS_COMMANDS[2] ?? "");
+  });
+
+  test("the tests of the two parts are the whole suite, and none belongs to both", () => {
+    const whole = checkedTestFiles(ROOT);
+    const server = testFilesOfSide(whole, "server");
+    const apps = testFilesOfSide(whole, "apps");
+    expect([...server, ...apps].sort()).toEqual([...whole].sort());
+    expect(server.filter((file) => apps.includes(file))).toEqual([]);
+    expect(apps).toEqual([...MAC_TEST_FILES].sort());
+    expect(testFilesOfSide(whole, undefined)).toEqual(whole);
+    expect(CHECK_SIDES).toEqual(["server", "apps"]);
+  });
+
+  test("a test file new to the suite lands in a part, and every name in the Mac list is a file", () => {
+    const whole = [...checkedTestFiles(ROOT), "test/new-and-lost.test.ts"];
+    const either = [...testFilesOfSide(whole, "server"), ...testFilesOfSide(whole, "apps")];
+    expect(either).toContain("test/new-and-lost.test.ts");
+    for (const file of MAC_TEST_FILES) expect(checkedTestFiles(ROOT)).toContain(file);
+  });
+
+  test("the desktop check with the flag fails when nsh or cargo is missing", () => {
+    const bin = join(tempRootSync(), "bin");
+    mkdirSync(bin, { recursive: true });
+    const bash = Bun.which("bash") ?? "/bin/bash";
+    const found = Bun.which("dirname");
+    if (found !== null) symlinkSync(found, join(bin, "dirname"));
+    const script = join(ROOT, "scripts", "verify-desktop.sh");
+    const run = Bun.spawnSync({
+      cmd: [bash, script, REQUIRE_TOOLS_FLAG],
+      env: { PATH: bin },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr.toString()).toContain("nsh is not installed");
+  });
+
+  test("an unknown part is refused", () => {
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, join(ROOT, "scripts", "check.ts"), "both"],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toContain('unknown part "both"');
+  });
+});

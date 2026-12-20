@@ -1,0 +1,303 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  groupChecks,
+  groupWaitHooks,
+  runPlacedChecks,
+  projectSettingsView,
+  validateProjectSettings,
+  workerNodeDoesNotAnswer,
+  WORKER_NODE_LOOK_AGAIN_MS,
+  type NodeProbe,
+  type ResolvedProjectSettings,
+  type WorkerNode,
+  type WorkerNodeHost,
+  type WorkerNodeSession,
+} from "../../src/index.ts";
+import { cleanupTempRoots, manualClock, tempRoot, waitUntil } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+function settingsOf(extra: Record<string, unknown>): ResolvedProjectSettings {
+  return validateProjectSettings({
+    remote: null,
+    defaultQueue: "pi",
+    queues: {
+      pi: { agents: ["fake"], places: 1 },
+      mac: { places: 1 },
+      linux: { places: 1, workerNode: "linux" },
+    },
+    checksQueue: "mac",
+    ...extra,
+  });
+}
+
+interface NodeRun {
+  readonly line: string;
+  readonly tree: string;
+  aborted: boolean;
+  ended: boolean;
+}
+
+/** A fake node: each line is answered by `answer`, or held until released or aborted. */
+class FakeNode implements WorkerNodeHost {
+  probe: NodeProbe = { ok: true };
+  hold = false;
+  readonly runs: NodeRun[] = [];
+  answer: (line: string) => { readonly output: string; readonly exitCode: number } = () => ({
+    output: "",
+    exitCode: 0,
+  });
+  private readonly waiting: (() => void)[] = [];
+
+  open(node: WorkerNode): WorkerNodeSession {
+    return {
+      probe: () => Promise.resolve(this.probe),
+      bring: (request) =>
+        Promise.resolve({ ok: true, tree: `/node/${node.name}/place-${request.place}` }),
+      run: (request) => {
+        const run: NodeRun = { line: request.line, tree: request.tree, aborted: false, ended: false };
+        this.runs.push(run);
+        const step = this.answer(request.line);
+        if (step.output.length > 0) request.onOutput(step.output);
+        const finish = (): { exitCode: number | null; signal: string | null; dropped: false } => {
+          run.ended = true;
+          run.aborted = request.signal.aborted;
+          return request.signal.aborted
+            ? { exitCode: null, signal: "SIGTERM", dropped: false }
+            : { exitCode: step.exitCode, signal: null, dropped: false };
+        };
+        if (!this.hold) return Promise.resolve(finish());
+        return new Promise((resolve) => {
+          const done = (): void => resolve(finish());
+          this.waiting.push(done);
+          if (request.signal.aborted) done();
+          else request.signal.addEventListener("abort", done, { once: true });
+        });
+      },
+    };
+  }
+
+  release(): void {
+    for (const done of this.waiting.splice(0)) done();
+  }
+}
+
+async function setup(): Promise<{ home: string; tree: string; logs: string }> {
+  const root = await tempRoot();
+  const home = join(root, "home");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(
+    join(home, "worker-nodes.json"),
+    JSON.stringify({
+      nodes: [{ name: "linux", ssh: "linux-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" }],
+    }),
+  );
+  const tree = join(root, "tree");
+  mkdirSync(tree, { recursive: true });
+  return { home, tree, logs: join(root, "logs") };
+}
+
+function options(
+  where: Awaited<ReturnType<typeof setup>>,
+  settings: ResolvedProjectSettings,
+  nodes: WorkerNodeHost,
+  signal: AbortSignal = new AbortController().signal,
+) {
+  const commands = settings.checks;
+  return {
+    settings,
+    home: where.home,
+    projectPath: where.tree,
+    repository: where.tree,
+    commit: "abc",
+    kind: "task" as const,
+    takesPlace: true,
+    localTree: where.tree,
+    commands,
+    prepare: [] as readonly string[],
+    signal,
+    nodes,
+    logDirectory: where.logs,
+    logName: "check",
+    timeoutSecs: 60,
+    check: {},
+  };
+}
+
+describe("groupChecks", () => {
+  test("sorts entries by queue in order of first appearance; an entry with none takes the checks queue", () => {
+    const settings = settingsOf({});
+    const groups = groupChecks(
+      ["a", { run: "b", queue: "linux" }, { run: "c", queue: "mac" }, { run: "d", queue: "linux" }],
+      settings,
+    );
+    expect(groups.map((group) => [group.queue, group.numbers])).toEqual([
+      ["mac", [1, 3]],
+      ["linux", [2, 4]],
+    ]);
+  });
+
+  test("no entries make one empty group", () => {
+    expect(groupChecks([], { checksQueue: "mac" })).toEqual([
+      { queue: "mac", commands: [], numbers: [] },
+    ]);
+  });
+});
+
+describe("a check's entries name queues", () => {
+  test("the settings read the queue of an entry, and refuse an unknown queue or one with agents", () => {
+    const read = settingsOf({ checks: [{ run: "x", queue: "linux" }, "y"] });
+    expect(read.checks[0]).toEqual({ run: "x", queue: "linux" });
+    expect(() => settingsOf({ checks: [{ run: "x", queue: "nope" }] })).toThrow("nope");
+    expect(() => settingsOf({ checks: [{ run: "x", queue: "pi" }] })).toThrow("agents");
+    expect(() => settingsOf({ mergedCheck: { commands: [{ run: "x", queue: "pi" }] } })).toThrow(
+      "mergedCheck.commands[0].queue",
+    );
+  });
+
+  test("read_project_settings shows the queue of an entry, in checks and in the merged check", () => {
+    const view = projectSettingsView(
+      settingsOf({
+        checks: [{ run: "x", queue: "linux" }],
+        mergedCheck: { commands: [{ run: "y", queue: "linux" }] },
+      }),
+    );
+    expect(view.checks).toEqual([{ run: "x", queue: "linux" }]);
+    expect(view.merged_check.commands).toEqual([{ run: "y", queue: "linux" }]);
+  });
+
+  test("an entry runs on its queue's machine, the others here, and the check passes when all passed", async () => {
+    const where = await setup();
+    const settings = settingsOf({
+      checks: ["echo local-out", { run: "echo node-out", queue: "linux" }],
+    });
+    const node = new FakeNode();
+    node.answer = (line) => ({ output: `${line}\n`, exitCode: 0 });
+    const result = await runPlacedChecks(options(where, settings, node));
+    expect(result.kind).toBe("ran");
+    if (result.kind !== "ran") return;
+    expect(result.outcome.passed).toBe(true);
+    expect(node.runs.map((run) => run.line)).toEqual(["echo node-out"]);
+    expect(node.runs[0]?.tree).toBe("/node/linux/place-0");
+    const log = readFileSync(result.outcome.log, "utf8");
+    expect(log).toContain("[1] local-out");
+    expect(log).toContain("[2] echo node-out");
+    // One log: nothing else is left in the folder but it and the prepare log.
+    expect(readdirSync(where.logs).sort()).toEqual(["check-prepare.log", "check.log"]);
+  });
+
+  test("an entry that fails fails the check, and the entry still going is stopped on its node", async () => {
+    const where = await setup();
+    const settings = settingsOf({
+      checks: ["exit 3", { run: "sleep-on-node", queue: "linux" }],
+    });
+    const node = new FakeNode();
+    node.hold = true;
+    const result = await runPlacedChecks(options(where, settings, node));
+    expect(result.kind).toBe("ran");
+    if (result.kind !== "ran") return;
+    expect(result.outcome.passed).toBe(false);
+    expect(result.outcome.reason).toBe("the command exited 3");
+    await waitUntil(() => node.runs.every((run) => run.ended));
+    expect(node.runs[0]?.aborted).toBe(true);
+  });
+
+  test("a node that does not answer holds its entry, says so, and never runs it here; the other entry goes on", async () => {
+    const where = await setup();
+    const marker = join(where.tree, "ran-here");
+    const settings = settingsOf({
+      checks: [`touch '${marker}.local'`, { run: `touch '${marker}.node'`, queue: "linux" }],
+    });
+    const node = new FakeNode();
+    node.probe = { ok: false, kind: "unreachable" };
+    const clock = manualClock();
+    const said: string[] = [];
+    const events: string[] = [];
+    const running = runPlacedChecks({
+      ...options(where, settings, node),
+      timerClock: clock,
+      wait: {
+        onWait: (reason) => {
+          said.push(reason);
+          events.push("wait");
+        },
+        onStart: () => events.push("start"),
+      },
+    });
+    await waitUntil(() => existsSync(`${marker}.local`));
+    await waitUntil(() => said.includes(workerNodeDoesNotAnswer("linux")));
+    expect(existsSync(`${marker}.node`)).toBe(false);
+    node.probe = { ok: true };
+    await waitUntil(() => clock.pending > 0);
+    clock.fireTimeoutsOf(WORKER_NODE_LOOK_AGAIN_MS);
+    const result = await running;
+    expect(result.kind).toBe("ran");
+    expect(existsSync(`${marker}.node`)).toBe(false);
+    expect(node.runs).toHaveLength(1);
+    // The wait ends with a start: nothing is left saying the check waits.
+    expect(events.at(-1)).toBe("start");
+  });
+
+  test("a stop ends every entry, the process on the node too", async () => {
+    const where = await setup();
+    const settings = settingsOf({
+      checks: ["sleep 30", { run: "held-on-node", queue: "linux" }],
+    });
+    const node = new FakeNode();
+    node.hold = true;
+    const stop = new AbortController();
+    const running = runPlacedChecks(options(where, settings, node, stop.signal));
+    await waitUntil(() => node.runs.length === 1);
+    stop.abort();
+    expect((await running).kind).toBe("cancelled");
+    expect(node.runs[0]?.aborted).toBe(true);
+  });
+
+  test("the rerun of a failed test runs on the machine of its entry", async () => {
+    const where = await setup();
+    const settings = settingsOf({
+      checks: [
+        "true",
+        {
+          run: "suite",
+          queue: "linux",
+          failed: { match: "^\\(fail\\) (.+)$", rerun: "suite --only {name}", max: 5 },
+        },
+      ],
+    });
+    const node = new FakeNode();
+    node.answer = (line) =>
+      line === "suite" ? { output: "(fail) one\n", exitCode: 1 } : { output: "", exitCode: 0 };
+    const result = await runPlacedChecks(options(where, settings, node));
+    expect(result.kind).toBe("ran");
+    if (result.kind !== "ran") return;
+    expect(result.outcome.passed).toBe(true);
+    expect(node.runs.map((run) => run.line)).toEqual(["suite", "suite --only 'one'"]);
+    expect(result.outcome.passedOnRerun).toEqual(["one"]);
+  });
+
+  test("entries that name no queue keep one log as before", async () => {
+    const where = await setup();
+    const settings = settingsOf({ checks: ["echo a", "echo b"] });
+    const result = await runPlacedChecks(options(where, settings, new FakeNode()));
+    expect(result.kind).toBe("ran");
+    if (result.kind !== "ran") return;
+    expect(readFileSync(result.outcome.log, "utf8")).toBe("a\nb\n");
+  });
+});
+
+describe("the wait of a check with two entries", () => {
+  test("says why while any entry waits, and starts only when none waits", () => {
+    const events: string[] = [];
+    const [first, second] = groupWaitHooks(
+      { onWait: (reason) => events.push(`wait ${reason}`), onStart: () => events.push("start") },
+      2,
+    );
+    second?.onWait?.("node");
+    first?.onStart?.();
+    second?.onStart?.();
+    expect(events).toEqual(["wait node", "wait node", "start"]);
+  });
+});

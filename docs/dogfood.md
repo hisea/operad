@@ -23,9 +23,18 @@ the old system, until the switch is complete. The old system keeps its home in
   set it yet. A queue may also name a `workerNode`. The name is one the home
   knows in `worker-nodes.json` (schema: `src/projects/worker-nodes.schema.json`),
   which holds the ssh destination, the folder the node may use, and the path of
-  bun there when bun is not on the PATH. A checks queue that names one runs its
-  checks on that worker node; a queue that names none runs on the server's
-  machine. This repository does not name one.
+  bun there when bun is not on the PATH. A queue that names one runs the
+  checks that use it on that worker node; a queue that names none runs on the
+  server's machine. An entry of `checks` may also name its own queue, one with
+  no agents (`{ "run": "bash scripts/verify.sh server", "queue": "linux" }`);
+  entries that name none use `checksQueue`. A check runs each entry on its own
+  queue's machine, entries of different queues side by side, and passes only
+  when every entry passed. `bash scripts/verify.sh server` runs the server part
+  (install, type check, lint, the server suite without the tests that need a
+  Mac) and `bash scripts/verify.sh apps` runs install, the desktop and phone
+  checks and the tests that need a Mac; a missing nsh or cargo fails the apps
+  part. With no part it runs both, as before. This repository does not name a
+  worker node in its committed settings.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
 - `bun scripts/stress.ts <test files or folders...> [--times N] [--parallel P]`
   repeats test files (20 times by default) with `bun test --rerun-each` and
@@ -200,7 +209,7 @@ its formatting and key order stay; the settings watcher takes the change into
 force without a restart. If you edit the file between the proposal and your
 answer, the proposal is out of date and nothing is written; ask again. A change
 that would loosen a limit (`acceptByPerson`, `access`, `openerMayAccept`, the
-checks and the merged check, a person or review link in a chain, review
+checks and the merged check, the queue a check names, a person or review link in a chain, review
 `rounds`, `doneBy`, a queue's worker node) is refused: edit the file yourself.
 
 ## Move a task over
@@ -213,7 +222,7 @@ checks and the merged check, a person or review link in a chain, review
    full brief into `text`, and give any tasks it must wait for in `after`.
    Omit `queue` for the default queue; use `"review"` for a review. A project
    whose settings set `checksQueue` runs each check in that queue's places and
-   shows `queue "checks" is full` while a check waits for a place. A checks queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run the check on the server's machine.
+   shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run that entry on the server's machine; the other entries of the check go on.
 3. Note the new task id and whether the receipt says it is working or queued.
    If the task needed to keep a dependency in the old system, finish that
    dependency first or open it too and put its new id in `after`.

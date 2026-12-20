@@ -21,22 +21,10 @@ import type {
   Task,
   TaskMerger,
 } from "../tasks/types.ts";
-import {
-  runCheckCommands,
-  runPrepareCommands,
-  taskCheckDefinitions,
-  type CommandOutcome,
-  type RunLinePayload,
-} from "./commands.ts";
-import {
-  acquireCheckPlace,
-  checkQueueOf,
-  checksWorkerNode,
-  releaseCheckPlace,
-} from "./check-queue.ts";
+import { taskCheckDefinitions } from "./commands.ts";
+import { runPlacedChecks } from "./check-groups.ts";
 import { checksAddedSince, ranWhatIsAsked } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
-import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import { MergeError } from "./errors.ts";
 import {
@@ -540,108 +528,51 @@ async function attemptLand(
       const prepareCommands = unchecked || proven ? [] : resolved.prepare;
       const runsCommands =
         prepareCommands.length > 0 || checkCommands.length > 0;
-      const checks = checkQueueOf(resolved);
-      const onNode = checksWorkerNode(resolved) !== undefined && runsCommands;
-      let heldCheckPlace = false;
-      let commandCwd = gate;
-      let commandRunner: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
-      let nodeRelease: (() => void) | undefined;
-      if (onNode) {
-        const mergedHead = headOf(gate);
-        if (mergedHead === undefined) {
-          return { kind: "error", message: "the merged candidate has no commit" };
-        }
-        const wait = waitHooksOf(entries);
-        const ready = await acquireWorkerPlace({
-          home: context.home,
-          projectPath,
-          settings: resolved,
-          repository: gate,
-          commit: mergedHead,
-          kind: "merge",
-          signal: combined.signal,
-          ...(wait === undefined ? {} : { wait }),
-          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-          ...(context.nodes === undefined ? {} : { nodes: context.nodes }),
-          ...(context.env === undefined ? {} : { env: context.env }),
-        });
-        if (ready.kind === "cancelled") return cancelledAttempt();
-        if (ready.kind === "failed") return { kind: "error", message: ready.reason };
-        if (ready.kind === "ready") {
-          commandCwd = ready.place.tree;
-          commandRunner = ready.place.run;
-          nodeRelease = ready.release;
-        }
-      } else if (checks !== undefined && runsCommands) {
-        const wait = waitHooksOf(entries);
-        const acquired = await acquireCheckPlace({
-          projectPath,
-          queue: checks.queue,
-          places: checks.places,
-          kind: "merge",
-          signal: combined.signal,
-          ...(wait?.onWait === undefined ? {} : { onWait: wait.onWait }),
-          ...(wait?.onStart === undefined ? {} : { onStart: wait.onStart }),
-        });
-        if (!acquired) return cancelledAttempt();
-        heldCheckPlace = true;
-      }
-      try {
-        const prepared = await runPrepareCommands({
-          cwd: commandCwd,
-          commands: prepareCommands,
-          logDirectory: contextLogDirectory(context),
-          logName: `${logName}-prepare`,
-          timeoutSecs: resolved.commandTimeoutSecs,
-          ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
-          ...(context.env === undefined ? {} : { env: context.env }),
-          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-          signal: combined.signal,
-          readNothingAnswer: false,
-          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
-        });
-        if (combined.signal.aborted) return cancelledAttempt();
-        if (prepared.kind === "failed") {
-          const reason = prepared.reason ?? "prepare failed";
-          return {
-            kind: "error",
-            message:
-              prepared.log === undefined || prepared.log === ""
-                ? reason
-                : `${reason}; log: ${prepared.log}`,
-          };
-        }
-
-        const check = await runCheckCommands({
-          cwd: commandCwd,
-          commands: checkCommands,
-          logDirectory: contextLogDirectory(context),
-          logName,
-          timeoutSecs: resolved.commandTimeoutSecs,
-          ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
+      const wait = waitHooksOf(entries);
+      const placed = await runPlacedChecks({
+        settings: resolved,
+        home: context.home,
+        projectPath,
+        repository: gate,
+        commit: headOf(gate),
+        kind: "merge",
+        takesPlace: runsCommands,
+        localTree: gate,
+        commands: checkCommands,
+        prepare: prepareCommands,
+        signal: combined.signal,
+        ...(wait === undefined ? {} : { wait }),
+        ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
+        ...(context.nodes === undefined ? {} : { nodes: context.nodes }),
+        ...(context.env === undefined ? {} : { env: context.env }),
+        logDirectory: contextLogDirectory(context),
+        logName,
+        timeoutSecs: resolved.commandTimeoutSecs,
+        ...(resolved.stallSecs === undefined ? {} : { stallSecs: resolved.stallSecs }),
+        check: {
           rerun: resolved.check.rerun,
-          ...(context.env === undefined ? {} : { env: context.env }),
-          ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-          signal: combined.signal,
           ...(context.store === undefined ? {} : { store: context.store }),
           repository: projectPath,
           projectPath,
           taskId: entries[0]?.task.id ?? "merge",
           flakyTask: resolved.check.flakyTask,
           ...(context.clock === undefined ? {} : { now: context.clock }),
-          ...(commandRunner === undefined ? {} : { runner: commandRunner }),
-        });
-        if (combined.signal.aborted) return cancelledAttempt();
-        if (!check.passed) {
-          return {
-            kind: "check-failed",
-            reason: check.reason || "the merged branch check failed",
-            log: check.log,
-          };
-        }
-      } finally {
-        nodeRelease?.();
-        if (heldCheckPlace) releaseCheckPlace(projectPath);
+        },
+      });
+      if (combined.signal.aborted || placed.kind === "cancelled") return cancelledAttempt();
+      if (placed.kind === "failed") return { kind: "error", message: placed.reason };
+      if (placed.kind === "prepare-failed") {
+        return {
+          kind: "error",
+          message: placed.log === "" ? placed.reason : `${placed.reason}; log: ${placed.log}`,
+        };
+      }
+      if (!placed.outcome.passed) {
+        return {
+          kind: "check-failed",
+          reason: placed.outcome.reason || "the merged branch check failed",
+          log: placed.outcome.log,
+        };
       }
 
       const cancelled: number[] = [];
