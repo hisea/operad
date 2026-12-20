@@ -63,6 +63,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     backTo: [["Inbox", words.backTo(words.inbox)]],
     joined: [["two parts", words.joined([words.states.working, words.stepNames.review])]],
     contextUsed: [["38%", words.contextUsed(38)]],
+    tailnetCaption: [["this computer", words.tailnetCaption(words.thisComputer)]],
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
   };
 }
