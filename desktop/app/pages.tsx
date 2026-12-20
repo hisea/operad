@@ -242,7 +242,7 @@ export function TaskBreadcrumb(props: { readonly owner: string; readonly id: str
     <View class="min-w-0 flex-row items-center gap-1">
       <Text class="text-[13px] text-weak line-clamp-1">{props.owner}</Text>
       <Text class="px-1 text-[13px] text-faint">/</Text>
-      <TaskId id={props.id} />
+      <TaskId id={props.id} slot={`toolbar:${props.id}`} />
     </View>
   );
 }
@@ -612,7 +612,7 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-2.5">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
       <View class="min-w-0 flex-1">
-        <IdLine testID={`state-text:${props.task.id}`} line={taskStateLine(props.task)} class="text-[13px] leading-[18px] text-weak line-clamp-1" />
+        <IdLine testID={`state-text:${props.task.id}`} slot={`state:${props.task.id}`} line={taskStateLine(props.task)} class="text-[13px] leading-[18px] text-weak line-clamp-1" />
       </View>
       {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-[13px] leading-[18px] text-weak">{model}</Text>}
     </View>
@@ -715,7 +715,7 @@ export function TaskMetadata(props: {
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
             <View class="min-w-0 flex-1">
-              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-[14.5px] leading-5 font-medium text-ink line-clamp-1" tall />
+              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-[14.5px] leading-5 font-medium text-ink line-clamp-1" tall slot="after" />
             </View>
           </View>
         ) : null}
@@ -1010,7 +1010,7 @@ function TableRow(props: {
               {(() => {
                 const line = subline();
                 return line === undefined ? null : (
-                  <IdLine line={line} class="text-[13px] leading-[18px] tabular-nums text-weak line-clamp-1" inRow />
+                  <IdLine line={line} class="text-[13px] leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
                 );
               })()}
             </View>
@@ -1023,7 +1023,7 @@ function TableRow(props: {
           </View>
           {props.cols.showId ? (
             <View class="w-[108px] shrink-0 flex-row">
-              <TaskId id={task.id} testID={`col-id:${task.id}`} room inRow />
+              <TaskId id={task.id} testID={`col-id:${task.id}`} room inRow slot={`table:${task.id}:id`} />
             </View>
           ) : null}
           {props.cols.showModel ? (

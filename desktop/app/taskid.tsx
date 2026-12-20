@@ -2,11 +2,28 @@
 // 2026-12-19). A click copies the full id and a check mark stands before it for
 // a second. The pill is the same everywhere an id stands outside a chat's text;
 // the id chip of a chat keeps its steps and is not this.
-import { cleanup, Clipboard, Image, signal, Text, token, View } from "nsh";
+import { cleanup, Clipboard, Image, signal, Text, token, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
-import { checkMarkSource, copyId, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
+import { checkMarkSource, copyId, type CopyMark, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
 import { WORDS } from "../src/logic/words";
+
+const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+const standing = new Map<string, { readonly copied: Signal<boolean>; readonly mark: CopyMark }>();
+
+/** The mark of one pill: its own, or (with a slot) the one standing for that place and id, which is dropped when its second is over. */
+function markState(key: string | undefined): { readonly copied: Signal<boolean>; readonly mark: CopyMark } {
+  const kept = key === undefined ? undefined : standing.get(key);
+  if (kept !== undefined) return kept;
+  const copied = signal(false);
+  const mark = copyMark(TIMERS, (shown) => {
+    copied.set(shown);
+    if (!shown && key !== undefined) standing.delete(key);
+  });
+  const made = { copied, mark };
+  if (key !== undefined) standing.set(key, made);
+  return made;
+}
 
 /**
  * The pill. `line` is the one inside a line of text (18px high, the board's
@@ -16,13 +33,18 @@ import { WORDS } from "../src/logic/words";
  * table) the check mark's room is kept beside the pill, so what stands next to
  * it never moves; in a bar the pill grows as the board draws it.
  */
-export function TaskId(props: { readonly id: string; readonly testID?: string; readonly line?: boolean; readonly inRow?: boolean; readonly room?: boolean }) {
-  const copied = signal(false);
-  const mark = copyMark(
-    { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
-    (shown) => copied.set(shown),
-  );
-  cleanup(() => mark.hide());
+export function TaskId(props: {
+  readonly id: string;
+  readonly testID?: string;
+  readonly line?: boolean;
+  readonly inRow?: boolean;
+  readonly room?: boolean;
+  /** Where the pill stands (a row's key): a list that is read again rebuilds its rows, and the mark of this id in this place goes on to stand the rest of its second in the new pill, and in no other. */
+  readonly slot?: string;
+}) {
+  const key = props.slot === undefined ? undefined : `${props.slot}|${props.id}`;
+  const { copied, mark } = markState(key);
+  if (key === undefined) cleanup(() => mark.hide());
   const copy = (): void => {
     void copyId(props.id, (text) => Clipboard.writeText(text), mark);
   };
@@ -59,6 +81,8 @@ export function IdLine(props: {
   readonly class?: string;
   readonly inRow?: boolean;
   readonly testID?: string;
+  /** Where the line stands (see `TaskId`'s slot); each id in it takes its place in the line too. */
+  readonly slot?: string;
   /** A 20px line, its pills 20px high (else 18px). */
   readonly tall?: boolean;
 }): JSX.Element {
@@ -92,7 +116,7 @@ export function IdLine(props: {
               const fit = fits()[idParts.indexOf(at)];
               return (
                 <View class={fit === "none" ? "hidden" : fit === "pending" ? "invisible" : ""}>
-                  <TaskId id={part.id} line={props.tall !== true} room inRow={props.inRow === true} />
+                  <TaskId id={part.id} line={props.tall !== true} room inRow={props.inRow === true} {...(props.slot === undefined ? {} : { slot: `${props.slot}#${at}` })} />
                 </View>
               );
             }}

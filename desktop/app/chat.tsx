@@ -1227,7 +1227,7 @@ export function ChatPage(props: ChatPageProps) {
                 <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-[14px] leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
-                {task === undefined ? null : <TaskId id={task.id} />}
+                {task === undefined ? null : <TaskId id={task.id} slot={`toolbar:${task.id}`} />}
                 {task === undefined ? null : (
                   <View class="min-w-0 shrink overflow-hidden">
                     <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />

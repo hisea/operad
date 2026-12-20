@@ -176,7 +176,7 @@ export function Row(props: {
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
       <View testID="row-line" class="mt-0.5 h-[18px] w-full">
-        {props.line === undefined ? null : <IdLine line={props.line} class="text-[13px] leading-[18px] text-mid line-clamp-1" inRow />}
+        {props.line === undefined ? null : <IdLine line={props.line} class="text-[13px] leading-[18px] text-mid line-clamp-1" inRow slot={`row:${props.testID ?? props.title}`} />}
       </View>
       <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
     </BaseButton>

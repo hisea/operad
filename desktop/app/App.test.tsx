@@ -4001,7 +4001,7 @@ test("Inbox: the id a row waits for is a pill that copies and does not open the 
   expect(app.clipboard()).toBe("261217-ndk3");
   expect(app.accessibility("id:row:task:261217-r7hb")?.selected).toBe(false);
   expect(app.layout("id:row:task:261217-r7hb")?.height).toBe(88);
-  expect(app.shows("id:toolbar >> id:id:261217-r7hb")).toBe(false);
+  expect(app.shows("id:id:261217-r7hb")).toBe(false);
   await app.press("id:row:task:261217-r7hb", { position: { x: 10, y: 10 } });
   await app.waitFor("id:id:261217-r7hb");
   await app.press("id:id:261217-r7hb");
@@ -4110,6 +4110,7 @@ test("the scrolled top bar: the id is a Tab stop and Return copies it", async ()
   expect(reached).toBe(true);
   await app.keyboard.press("enter");
   expect(app.clipboard()).toBe("261217-xpwm");
+});
 
 // --- The lists follow the server's change stream (261219-zvsx) --------------
 
@@ -4836,4 +4837,51 @@ test("the login sheet follows its item: another prompt and a link that appears w
   await app.clock?.runFor(10_000);
   await app.waitFor("text:Open the link");
   expect(app.shows("text:Log in to the tailnet again")).toBe(true);
+});
+
+// --- The pill in rows and sheets that stay while their items are read again (261219-q4hg) ---
+
+test("a list read again keeps the check mark of a pill on its own row, copies the id the row shows now, and the sheet's pill keeps its mark", async () => {
+  const w = running();
+  const waiting = (id: string, title: string, on: string) => ({ kind: "task", task: task(id, "pending", { title, reason: `waiting for ${on}` }) });
+  w.inbox = [waiting("261217-r7hb", "Row A", "261217-ndk3"), waiting("261217-xpwm", "Row B", "261217-ndk3")];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("261217-r7hb") }, { after: 5_000, event: taskChange("261217-r7hb") }, ...Array.from({ length: 40 }, () => ({ after: 400, event: taskChange("261217-r7hb") })))];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:261217-r7hb");
+  const inA = "id:row:task:261217-r7hb >> id:copied:261217-ndk3";
+  const inB = "id:row:task:261217-xpwm >> id:copied:261217-ndk3";
+  // A click on A's pill, then the lists are read again within the second.
+  await app.clock?.runFor(9_300);
+  await app.press("id:row:task:261217-r7hb >> id:id:261217-ndk3");
+  expect(app.clipboard()).toBe("261217-ndk3");
+  expect(app.count(inA)).toBe(1);
+  w.inbox = [waiting("261217-r7hb", "Row A changed", "261217-ndk3"), waiting("261217-xpwm", "Row B changed", "261217-ndk3")];
+  await app.clock?.runFor(500);
+  await app.waitFor("text:Row A changed");
+  // The rows were built again, and the mark of A's pill stands on A's new pill, never on B's.
+  expect(app.count(inA)).toBe(1);
+  expect(app.count(inB)).toBe(0);
+  await app.clock?.runFor(1_500);
+  expect(app.count(inA)).toBe(0);
+  // The row now says it waits for another task: its pill copies that id.
+  w.inbox = [waiting("261217-r7hb", "Row A changed", "261217-ab12"), waiting("261217-xpwm", "Row B changed", "261217-ndk3")];
+  await app.clock?.runFor(5_000);
+  await app.waitFor("id:row:task:261217-r7hb >> id:id:261217-ab12");
+  expect(app.shows("id:row:task:261217-r7hb >> id:id:261217-ndk3")).toBe(false);
+  await app.press("id:row:task:261217-r7hb >> id:id:261217-ab12");
+  expect(app.clipboard()).toBe("261217-ab12");
+  expect(app.count("id:row:task:261217-r7hb >> id:copied:261217-ab12")).toBe(1);
+  expect(app.count(inB)).toBe(0);
+  await app.clock?.runFor(1_100);
+  // The sheet's own pill copies the task's id, and keeps its mark through the next read.
+  await app.press("id:row:task:261217-r7hb", { position: { x: 10, y: 10 } });
+  await app.waitFor("id:id:261217-r7hb");
+  await app.press("id:id:261217-r7hb");
+  expect(app.clipboard()).toBe("261217-r7hb");
+  expect(app.count("id:copied:261217-r7hb")).toBe(1);
+  w.inbox = [waiting("261217-r7hb", "Row A once more", "261217-ab12"), waiting("261217-xpwm", "Row B changed", "261217-ndk3")];
+  await app.waitFor("text:Row A once more");
+  expect(app.count("id:copied:261217-r7hb")).toBe(1);
+  await app.clock?.runFor(1_000);
+  expect(app.count("id:copied:261217-r7hb")).toBe(0);
 });
