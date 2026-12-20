@@ -14,6 +14,8 @@ import {
   canCreate,
   carriesOnlyFull,
   countText,
+  folderField,
+  folderTyped,
   hasEffort,
   NewBotForm,
   type NewBotClient,
@@ -172,7 +174,13 @@ function Field(props: {
   readonly onLeave?: () => void;
   readonly describedBy?: () => ViewRef | undefined;
   readonly autoFocus?: boolean;
+  // Where the caret stands while the program gives it (UTF-16 units); the person's own once it is undefined.
+  readonly caretAt?: () => number | undefined;
 }) {
+  const range = (): { start: number } | undefined => {
+    const at = props.caretAt?.();
+    return at === undefined ? undefined : { start: at };
+  };
   return (
     <View
       testID={`field:${props.testID}`}
@@ -186,6 +194,7 @@ function Field(props: {
           placeholder={props.placeholder ?? ""}
           value={props.value()}
           {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          selectedRange={range()}
           onChange={({ value }) => props.onType(value)}
           onSubmit={() => props.onSubmit?.()}
           onBlur={() => props.onLeave?.()}
@@ -200,6 +209,7 @@ function Field(props: {
           placeholder={props.placeholder ?? ""}
           value={props.value()}
           {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          selectedRange={range()}
           onChange={({ value }) => props.onType(value)}
           onSubmit={() => props.onSubmit?.()}
           onBlur={() => props.onLeave?.()}
@@ -265,9 +275,12 @@ function AccessSection(props: { readonly ops: Ops }) {
 function FolderSection(props: { readonly ops: Ops }) {
   const { ops } = props;
   const editing = signal(false);
-  const text = signal("");
+  // What the person typed; undefined until something is, so the field follows the line (and the options) until then.
+  const typed = signal<string | undefined>(undefined);
   const alert = signal<ViewRef | undefined>(undefined);
   const problem = (): string | undefined => ops.problems().fields.folder;
+  const field = () => folderField(typed(), ops.mode, ops.draft()?.folder, ops.options()?.folder);
+  const text = (): string => field().text;
   const shown = (): string => {
     const folder = ops.draft()?.folder;
     if (folder !== undefined) return shownPath(folder);
@@ -277,8 +290,8 @@ function FolderSection(props: { readonly ops: Ops }) {
   const commit = (): void => {
     if (!editing()) return;
     editing.set(false);
-    const typed = text().trim();
-    if (typed !== "") ops.choose({ folder: typed });
+    const folder = folderTyped(ops.mode, text(), ops.options()?.folder, ops.draft()?.folder);
+    if (folder !== undefined) ops.choose({ folder });
     else if (ops.mode === "new") ops.choose({ folder: undefined });
   };
   return (
@@ -299,11 +312,12 @@ function FolderSection(props: { readonly ops: Ops }) {
                   mono
                   value={text}
                   bad={() => problem() !== undefined}
-                  onType={(value) => text.set(value)}
+                  onType={(value) => typed.set(value)}
                   onSubmit={commit}
                   onLeave={commit}
                   describedBy={() => alert()}
                   autoFocus
+                  caretAt={() => field().caret}
                 />
               ) : (
                 <Text testID="folder-path" style={codeStyle()} class="font-mono text-(length:--fs-code-13) leading-5 text-mid line-clamp-1">
@@ -320,7 +334,7 @@ function FolderSection(props: { readonly ops: Ops }) {
             kind="fill"
             describedBy={() => alert()}
             onPress={() => {
-              text.set(ops.draft()?.folder ?? "");
+              typed.set(undefined);
               editing.set(true);
             }}
           />
