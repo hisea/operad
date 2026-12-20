@@ -4537,10 +4537,13 @@ test("scale: a list row and a table row hold their content and the next row begi
 });
 
 test("fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used", async () => {
-  for (const width of [1280, 760, 520, 420]) {
-    const w = fontsFile();
+  for (const [width, scale] of [1280, 760, 520, 420].flatMap((width) => [100, 125].map((scale) => [width, scale] as const))) {
+    const w = fontsFile({ scale });
     const app = await openFonts(w, { width });
     const column = app.layout("id:settings-column");
+    // What lies past the scrolling page's bottom edge is reached by scrolling; above it nothing is cut.
+    const scroll = app.layout("id:settings-scroll");
+    const edge = (scroll?.y ?? 0) + (scroll?.height ?? 0);
     for (const part of ["interface", "reading", "code"]) {
       const row = app.layout(`id:font-row:${part}`);
       expect(row === null).toBe(false);
@@ -4550,16 +4553,26 @@ test("fonts: in a narrow window every control of a font row stays inside the row
         const box = app.layout(`id:${id}`);
         expect(box === null).toBe(false);
         expect(box?.hidden).toBe(false);
-        expect(box?.clipped).toBe(false);
+        if (box !== null && box.y + box.height <= edge) expect(box.clipped).toBe(false);
         expect(inside(box, row)).toBe(true);
       }
     }
-    for (const id of ["scale:90", "scale:100", "scale:110", "scale:125", "use-theme-fonts"]) {
+    for (const id of ["scale:90", "scale:100", "scale:110", "scale:125", "scale-rows", "use-theme-fonts", "sample", "sample-reading", "sample-code"]) {
       const box = app.layout(`id:${id}`);
       expect(box === null).toBe(false);
-      expect(box?.clipped).toBe(false);
+      // Past the page's bottom edge it may cut a control; above it nothing is cut.
+      if (box !== null && box.y + box.height <= edge) expect(box.clipped).toBe(false);
       expect(inside(box, column)).toBe(true);
     }
+    // The scale's label keeps room to read, and the scale's choices do not sit on it.
+    const label = app.layout("text:Text and spacing together");
+    expect(inside(label, column)).toBe(true);
+    if (label !== null && label.y + label.height <= edge) expect(label.clipped).toBe(false);
+    expect(label?.width ?? 0).toBeGreaterThanOrEqual(150);
+    const choices = app.layout("id:scale-rows");
+    if (label !== null && choices !== null) expect(label.y + label.height <= choices.y + 0.5 || label.x + label.width <= choices.x + 0.5).toBe(true);
+    await app.press("id:scale:90");
+    expect(app.accessibility("id:scale:90")?.checked).toBe("true");
     // The controls still work: Larger steps the Interface size, and the family list opens.
     await app.press("id:size:interface:larger");
     expect(app.shows("id:size:interface >> text:14")).toBe(true);

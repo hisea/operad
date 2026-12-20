@@ -311,12 +311,12 @@ function ScaleChoice(props: { readonly scale: Scale }) {
 /** The scale's four choices, as the radios of one group. */
 function ScaleRow() {
   return (
-    <View class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)]">
-      <View class="min-w-0 flex-1">
+    <View class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)]">
+      <View class="min-w-[180px] flex-1">
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.interfaceScale}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.textAndSpacing}</Text>
       </View>
-      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="flex-row gap-[calc(var(--u)*2)] rounded-full bg-well p-[calc(var(--u)*3)]">
+      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="max-w-full flex-row flex-wrap gap-[calc(var(--u)*2)] rounded-(--radius-14) bg-well p-[calc(var(--u)*3)]">
         {SCALES.map((scale) => (
           <ScaleChoice scale={scale} />
         ))}
