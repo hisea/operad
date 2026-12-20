@@ -121,13 +121,15 @@ test("Settings has the node's group: the switch, the state word, the login link 
   const node = makeNode();
   const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]) });
   await goToSettings(app);
-  for (const line of ["Tailnet node", "stopped", "Log out", "Runs the node in this app. It stops when the app goes to the background and starts again when you return."]) expect(app.texts()).toContain(line);
+  for (const line of ["Tailnet node", "Stopped", "Runs the node in this app. It stops when the app goes to the background and starts again when you return."]) expect(app.texts()).toContain(line);
+  // Nothing to log out of while the node is stopped, nor while it waits for a login.
+  expect(app.shows("id:tailnet-logout")).toBe(false);
   expect(app.accessibility("id:tailnet-switch")?.checked).toBe("false");
   expect(node.starts).toBe(0);
   // On: the node starts, waits for a login, and the link is shown, not opened.
   await app.press("id:tailnet-switch");
   await app.waitFor("id:tailnet-login");
-  expect(app.texts()).toContain("needs login");
+  expect(app.texts()).toContain("Needs login");
   expect(app.texts()).toContain(LOGIN);
   expect(app.openedUrls()).toEqual([]);
   expect(app.storage()["tailnet.enabled"]).toBe("1");
@@ -140,14 +142,28 @@ test("Settings has the node's group: the switch, the state word, the login link 
   node.tailnet = "example.ts.net";
   await app.clock?.runFor(500);
   await app.waitFor("id:tailnet-name");
-  expect(app.texts()).toContain("running");
+  expect(app.texts()).toContain("Running");
   expect(app.texts()).toContain("example.ts.net");
   expect(app.shows("id:tailnet-login")).toBe(false);
+  expect(app.texts()).toContain("Log out");
   // Off stops the node and keeps its login; Log out forgets it.
   await app.press("id:tailnet-switch");
-  await app.waitFor("text:stopped");
+  await app.waitFor("text:Stopped");
   expect(node.backend).toBe("Stopped");
   expect(app.storage()["tailnet.enabled"]).toBe("0");
+  // The node ran, so its login is kept while it is stopped: Log out is still there, and forgets it.
+  expect(app.storage()["tailnet.login"]).toBe("1");
+  await app.press("id:tailnet-logout");
+  await app.waitUntil(() => node.logOuts === 1 && !app.shows("id:tailnet-logout"));
+  expect(app.storage()["tailnet.login"]).toBeUndefined();
+});
+
+test("Log out of a running node asks the node to forget its login", async () => {
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(makeStandIn(), node, { storage, keychain, running: true });
+  await goToSettings(app);
+  await app.waitFor("id:tailnet-logout");
   await app.press("id:tailnet-logout");
   await app.waitUntil(() => node.logOuts === 1);
 });
@@ -256,7 +272,7 @@ test("Settings in Chinese and in the dark theme", async () => {
   const keychain = new Map([["http://stand-in.test:8766", TOKEN]]);
   const app = await openApp(makeStandIn(), node, { storage: { ...base, theme: "dark" }, keychain, languages: ["zh-Hans"] });
   await goToSettings(app);
-  for (const line of ["Tailnet 节点", "已停止", "退出登录", "在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。"]) expect(app.texts()).toContain(line);
+  for (const line of ["Tailnet 节点", "已停止", "在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。"]) expect(app.texts()).toContain(line);
   expect(JSON.stringify(app.viewStyle("id:settings")).toLowerCase()).toContain("#1c1c21");
   await app.press("id:tailnet-switch");
   await app.waitFor("id:tailnet-login");

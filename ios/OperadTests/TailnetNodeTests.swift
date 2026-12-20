@@ -58,6 +58,7 @@ final class TailnetNodeTests: XCTestCase {
         XCTAssertFalse(manager.isEnabled)
         XCTAssertEqual(manager.state, .stopped)
         XCTAssertEqual(manager.stateText, TailnetWords.stopped)
+        XCTAssertEqual(manager.stateText, "Stopped")
         XCTAssertEqual(manager.hostname, "operad-test")
         XCTAssertTrue(backend.started.isEmpty)
     }
@@ -80,6 +81,7 @@ final class TailnetNodeTests: XCTestCase {
         XCTAssertEqual(manager.state, .running(tailnet: "example.ts.net"))
         XCTAssertEqual(manager.tailnetName, "example.ts.net")
         XCTAssertEqual(manager.stateText, TailnetWords.running)
+        XCTAssertEqual(manager.stateText, "Running")
     }
 
     /// A waiting login is shown as its URL, and the URL is opened once, not
@@ -96,6 +98,7 @@ final class TailnetNodeTests: XCTestCase {
         XCTAssertEqual(manager.loginURL, login)
         XCTAssertEqual(opened, [login])
         XCTAssertEqual(manager.stateText, TailnetWords.needsLogin)
+        XCTAssertEqual(manager.stateText, "Needs login")
 
         backend.publish(.needsLogin(login))
         XCTAssertEqual(opened, [login], "a repeated status opened the browser again")

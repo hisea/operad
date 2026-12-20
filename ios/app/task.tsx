@@ -12,6 +12,7 @@ import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
+import { shadow } from "../../desktop/app/raised";
 import { currentLink } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
@@ -62,21 +63,26 @@ function MoreMenu(props: { readonly controls: TaskControls }) {
         if (items.length === 0) return null;
         return (
           <Menu
+            presentation="popover"
             placement="bottom"
             align="end"
             offset={4}
-            popupClass="w-[220px] rounded-(--radius-16) bg-sheet p-[6px]"
+            margin={4}
+            popupClass="w-[220px] rounded-(--radius-16) bg-lift p-[6px]"
+            popupStyle={{ boxShadow: shadow("pop") }}
             trigger={
               <BaseButton testID="more" accessibilityLabel="…" class="size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now">
                 <Icon name="more" color={token("mid")} size={17} />
               </BaseButton>
             }
           >
-            {items.map((item) => (
-              <MenuItem testID={`more:${item.id}`} onSelect={item.select} class="min-h-11 w-full justify-center rounded-(--radius-8) px-3 focus:bg-fill">
-                <Text class="text-base text-ink">{item.label}</Text>
-              </MenuItem>
-            ))}
+            <View testID="more-menu" class="w-full">
+              {items.map((item) => (
+                <MenuItem testID={`more:${item.id}`} onSelect={item.select} class="min-h-11 w-full justify-center rounded-(--radius-8) px-3 focus:bg-fill">
+                  <Text class="text-base leading-[22px] text-ink">{item.label}</Text>
+                </MenuItem>
+              ))}
+            </View>
           </Menu>
         );
       }}

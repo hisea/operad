@@ -32,13 +32,31 @@ export function ReconnectingLine(props: { readonly text: string }) {
 }
 
 /** A group's heading: its name (16px, semibold) and how many rows it has. */
-export function GroupHeading(props: { readonly text: string; readonly count?: number; readonly testID?: string }) {
+export function GroupHeading(props: { readonly text: string; readonly count?: number; readonly testID?: string; readonly below?: string }) {
   return (
-    <Text testID={props.testID} role="header" class="mb-[2px] ml-2 text-base leading-[22px] font-semibold text-ink">
+    <Text testID={props.testID} role="header" class={`${props.below ?? "mb-[2px]"} ml-2 text-base leading-[22px] font-semibold text-ink`}>
       {props.text}
       {props.count === undefined ? null : <Text class="font-normal tabular-nums text-weak">{`  ${props.count}`}</Text>}
     </Text>
   );
+}
+
+/**
+ * A task's id as the app's id pill, only shown (a row's tap opens the task; copying stays on the task's page): mono 12,
+ * radius 5 on a 6% tint of `ink`, as the desktop's pill. It grows with the text size and is never cut.
+ */
+export function IdPill(props: { readonly id: string; readonly testID?: string }) {
+  return (
+    <View testID={props.testID ?? `idpill:${props.id}`} class="min-h-5 shrink-0 flex-row items-center self-start rounded-[5px] bg-ink/6 px-[6px]">
+      <Text class="font-mono text-xs text-mid">{props.id}</Text>
+    </View>
+  );
+}
+
+/** The accessible name of a task's row: its title and its id. */
+export function rowName(title: string | undefined, id: string | undefined): string {
+  if (id === undefined) return title ?? "";
+  return title === undefined || title === id ? id : `${title} ${id}`;
 }
 
 /** A labelled field on `well`: 52 tall, radius 16, 16px text; a problem under it in `err`. */

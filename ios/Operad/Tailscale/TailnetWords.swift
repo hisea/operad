@@ -13,9 +13,9 @@ enum TailnetWords {
     static let logOut = "Log out"
 
     /// The node's state under the row's title.
-    static let stopped = "stopped"
-    static let needsLogin = "needs login"
-    static let running = "running"
+    static let stopped = "Stopped"
+    static let needsLogin = "Needs login"
+    static let running = "Running"
 
     // MARK: Errors
 

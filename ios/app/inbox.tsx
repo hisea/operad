@@ -13,14 +13,15 @@ import { LOGIN_ITEM, openInboxLink } from "../../desktop/src/logic/links";
 import { inboxGroups, inboxItems, itemAgo, itemLine, itemTask, itemTitle, workingLine } from "../../desktop/src/logic/phoneinbox";
 import { checksFailed } from "../../desktop/src/logic/steps";
 import { stateIcon, type StateIcon } from "../../desktop/src/logic/stateicon";
-import { inboxItemKey, taskIsAsking, waitingForTask, waitingTasksText } from "../../desktop/src/logic/tasks";
+import { inboxItemKey, taskIsAsking, taskListRows, waitingForTask, waitingTasksText } from "../../desktop/src/logic/tasks";
 import { chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { liveClock } from "../../desktop/app/liveclock";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
+import { isHeld } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
 import { Checks } from "./checks";
-import { GroupHeading, PageHeader, ReconnectingLine } from "./ui";
+import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName } from "./ui";
 
 /** What a row opens: the page of a task, or of the chat of a question. */
 export interface Opened {
@@ -61,7 +62,7 @@ function InboxRow(props: {
   return (
     <BaseButton
       testID={`row:${inboxItemKey(props.item())}`}
-      accessibilityLabel={itemTitle(props.item())}
+      accessibilityLabel={rowName(itemTitle(props.item()), itemTask(props.item())?.id)}
       onPress={() => props.onPress(props.item())}
       class={`min-h-11 w-full pt-[14px] pb-[15px] focus-visible:ring-2 focus-visible:ring-now ${props.last ? "" : "border-b border-ink/9"}`}
     >
@@ -88,6 +89,11 @@ function InboxRow(props: {
               </Text>
             )}
             {task === undefined ? null : (
+              <View class="mt-1 pl-[26px]">
+                <IdPill id={task.id} />
+              </View>
+            )}
+            {task === undefined ? null : (
               <View class="mt-[9px] flex-row items-center gap-[10px] pl-[26px]">
                 <Steps task={task} {...(check === undefined ? {} : { check })} asking={asking()} />
                 {waits === undefined ? null : <Text class="min-w-0 flex-1 text-sm text-weak line-clamp-1">{waits}</Text>}
@@ -107,7 +113,7 @@ function WorkingRow(props: { readonly task: TaskSummary; readonly last: boolean;
   return (
     <BaseButton
       testID={`working:${props.task.id}`}
-      accessibilityLabel={props.task.title ?? props.task.id}
+      accessibilityLabel={rowName(props.task.title, props.task.id)}
       onPress={() => props.onPress(props.task)}
       class={`min-h-[62px] w-full flex-row items-center gap-3 py-[10px] focus-visible:ring-2 focus-visible:ring-now ${props.last ? "" : "border-b border-ink/9"}`}
     >
@@ -115,6 +121,9 @@ function WorkingRow(props: { readonly task: TaskSummary; readonly last: boolean;
       <View class="min-w-0 flex-1">
         <Text class="text-base leading-[22px] font-medium text-ink line-clamp-1">{props.task.title ?? props.task.id}</Text>
         {line === "" ? null : <Text class="text-sm leading-[18px] tabular-nums text-weak line-clamp-1">{() => workingLine(props.task, props.now())}</Text>}
+        <View class="mt-1">
+          <IdPill id={props.task.id} />
+        </View>
       </View>
     </BaseButton>
   );
@@ -176,6 +185,8 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
       working.reload();
     });
   });
+  // The working rows are the tasks a list shows: a running review belongs to the task it reviews, not a row of its own.
+  const workingRows = (): readonly TaskSummary[] => taskListRows(working.value()?.tasks ?? [], { asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }), known: isHeld });
   const dependents = (task: TaskSummary): number => waitingForTask(task.id, queued.value()?.tasks ?? []).length;
   const phoneChangeIn = (at: number): number | undefined => {
     let best: number | undefined;
@@ -183,7 +194,7 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
       if (delay !== undefined && (best === undefined || delay < best)) best = delay;
     };
     for (const item of items()) if (item.kind === "task") take(chainLineChangeIn(item.task, at));
-    if (empty()) for (const task of working.value()?.tasks ?? []) take(chainLineChangeIn(task, at));
+    if (empty()) for (const task of workingRows()) take(chainLineChangeIn(task, at));
     return best;
   };
   const liveNow = liveClock(
@@ -218,7 +229,7 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
           ) : null
         }
         {() => {
-          const tasks = working.value()?.tasks ?? [];
+          const tasks = workingRows();
           if (!empty() || tasks.length === 0) return null;
           return (
             <View testID="group:working">
