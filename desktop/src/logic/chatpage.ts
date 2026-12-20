@@ -262,7 +262,7 @@ export type ChatRow =
   | { readonly kind: "begin"; readonly key: string }
   | { readonly kind: "output"; readonly key: string; readonly text: string; readonly index: number; readonly pieces: readonly Piece[] }
   | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
-  /** The working line of a running task: after the last message, a view of its own that reads the chat itself. */
+  /** The working line of a running task or turn: after the last message, a view of its own that reads the chat itself. */
   | { readonly kind: "working"; readonly key: string };
 
 /** What sits at the chat's foot: the open question(s) while any wait for an answer, otherwise the message field. */
@@ -295,7 +295,7 @@ export function speakerOf(message: Message, view: ChatView): string {
  * questions that ended) given newest first: item 0 is the bottom of an
  * inverted list. Open questions dock at the chat's foot instead.
  */
-export function chatRows(view: ChatView): readonly ChatRow[] {
+export function chatRows(view: ChatView, options: { readonly turn?: boolean } = {}): readonly ChatRow[] {
   const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
   const begin = (after: string): ChatRow => ({ kind: "begin", key: `begin:${after}` });
   const rows: ChatRow[] = [];
@@ -320,6 +320,8 @@ export function chatRows(view: ChatView): readonly ChatRow[] {
   for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
   // A running task whose words are not arriving ends with the working line (the caret stands for it otherwise).
   if (view.task?.state === "working" && view.output === "") rows.push({ kind: "working", key: "working" });
+  // The same for a turn that runs in a chat with no task, until it asks a question (it waits for the person then).
+  if (view.task === undefined && options.turn === true && view.output === "" && view.questions.length === 0) rows.push({ kind: "working", key: "working" });
   return rows.reverse();
 }
 

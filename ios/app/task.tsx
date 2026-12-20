@@ -190,7 +190,7 @@ function TaskBody(props: {
   const rows = computed((previous: readonly ChatRow[] | undefined): readonly ChatRow[] => {
     const now = view();
     if (now === undefined) return [];
-    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detail()) }));
+    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detail()) }, { turn: session.turnStartedAt() !== null }));
   });
   const latestKey = computed(() => {
     const newest = rows().find((row) => row.kind === "message");
@@ -330,7 +330,11 @@ function TaskBody(props: {
 
   const workingSource = (): WorkingSource | undefined => {
     const now = view();
-    if (now?.task === undefined) return undefined;
+    if (now === undefined) return undefined;
+    if (now.task === undefined) {
+      const startedAt = session.turnStartedAt();
+      return typeof startedAt !== "number" || now.questions.length > 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
+    }
     const loadedDetail = detailValue();
     return { task: now.task, steps: now.steps, output: now.output, ...(loadedDetail === undefined ? {} : { detail: loadedDetail }), asking: asking() };
   };
