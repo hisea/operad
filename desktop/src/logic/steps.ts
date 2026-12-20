@@ -98,10 +98,10 @@ export function ago(now: number, then: number): string {
 export const GROUP_ORDER: readonly TaskState[] = ["pending", "working", "queued", "done", "closed"];
 
 /** The Tasks page's filter options, in order (ADR 0002 D2). */
-export type TasksFilter = "active" | TaskState;
-export const TASKS_FILTERS: readonly TasksFilter[] = ["active", "pending", "working", "queued", "done", "closed"];
+export type TasksFilter = "active" | "done" | "closed";
+export const TASKS_FILTERS: readonly TasksFilter[] = ["active", "done", "closed"];
 
-/** Tasks shown by a Tasks page filter: Active shows Pending, Working and Queued; others show their single state. */
+/** Tasks shown by a Tasks page filter: Active shows Pending, Working and Queued; Done and Closed show their own state. */
 export function filterTasks(tasks: readonly TaskSummary[], filter: TasksFilter): readonly TaskSummary[] {
   if (filter === "active") {
     return tasks.filter((task) => task.state === "pending" || task.state === "working" || task.state === "queued");

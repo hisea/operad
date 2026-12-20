@@ -2219,3 +2219,4 @@ merge.
 | 261219-cek7-M32 | desktop/app/pages.tsx | leave what a person link asks out of the Inbox | a link that waits for the person shows what it asks: the result, the files and the images in place, with Done and the message field |
 | 261219-cek7-M33 | desktop/app/chat.tsx | keep the Review row beside a review link's findings | a review's link shows its findings in place of the Review row, and a chain that failed for good says so |
 | 261219-cek7-M34 | desktop/app/pages.tsx | open a log at its first line | light: the chain's row and its list of links have the boards' measures |
+| 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
