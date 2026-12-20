@@ -5938,6 +5938,31 @@ test("a list read again keeps the check mark of a pill on its own row, copies th
   expect(app.count("id:copied:261217-r7hb")).toBe(0);
 });
 
+test("a second copy of a pill whose first mark ended keeps its mark when the list is read again within the second", async () => {
+  const w = running();
+  const waiting = (title: string) => ({ kind: "task", task: task("261217-r7hb", "pending", { title, reason: "waiting for 261217-ndk3" }) });
+  w.inbox = [waiting("Row A")];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("261217-r7hb") })];
+  const app = await openApp(w);
+  const pill = "id:row:task:261217-r7hb >> id:id:261217-ndk3";
+  const marked = "id:row:task:261217-r7hb >> id:copied:261217-ndk3";
+  await app.waitFor(pill);
+  await app.clock?.runFor(1_000);
+  await app.press(pill);
+  expect(app.count(marked)).toBe(1);
+  await app.clock?.runFor(1_100);
+  expect(app.count(marked)).toBe(0);
+  await app.clock?.runFor(7_200);
+  await app.press(pill);
+  expect(app.count(marked)).toBe(1);
+  w.inbox = [waiting("Row A changed")];
+  await app.clock?.runFor(500);
+  await app.waitFor("text:Row A changed");
+  expect(app.count(marked)).toBe(1);
+  await app.clock?.runFor(1_000);
+  expect(app.count(marked)).toBe(0);
+});
+
 test("scale: at 90 and 125 percent the pill and the id in a line grow with the scale, nothing of an id is cut, and rows keep one height", async () => {
   const heights: number[] = [];
   for (const scale of [90, 100, 125]) {

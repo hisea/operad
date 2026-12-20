@@ -47,6 +47,8 @@ export function TaskId(props: {
   const { copied, mark } = markState(key);
   if (key === undefined) cleanup(() => mark.hide());
   const copy = (): void => {
+    // A mark dropped when an earlier second ended is stood again for this copy, so a list read again keeps it.
+    if (key !== undefined) standing.set(key, { copied, mark });
     void copyId(props.id, (text) => Clipboard.writeText(text), mark);
   };
   const high = props.line === true ? "h-[calc(var(--u)*18)]" : "h-[calc(var(--u)*20)]";
