@@ -472,3 +472,7 @@ The server offers MCP over HTTP. An agent reaches it with a token of its own: on
 ### D12: A bot's memory loads in layers
 
 A bot's memory is plain Markdown files in its folder. A new session gets, as one snapshot taken at its start: the person's profile, the bot's own text and its main memory, each with a size cap; and an index of the bot's topic files, one line each. A topic's whole text is read only when the message names the topic or the agent asks for it. Past chats are read only through search, never loaded by themselves. The bot changes its memory and skills only through a proposal the person accepts (ADR 0001 D6).
+
+### D13: Telegram topics and the main chat
+
+With Telegram's threaded mode on, a private message that carries a topic belongs to the pair (Telegram chat, topic). The first message in a topic opens a chat of its own on the bound bot, later ones go into the same chat, and the reply and its files go into that topic. The topic's name is kept when its created or edited message gives one. The service messages of a topic's life start no reply and open no chat. A topic Telegram reports gone is logged once and its binding is dropped; nothing is sent to the main chat instead. The main chat is the Telegram chat with no topic: it keeps the bot's own chat, and the pending items of the inbox go only there. A binding written before topics is read as it is.
