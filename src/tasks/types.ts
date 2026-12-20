@@ -479,11 +479,11 @@ export interface Tasks {
   setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */
   moveToFront(id: string): Task;
-  /** Stops a repeating task from opening runs; a run that is going goes on. */
+  /** Stops a repeating task from opening runs, or a task that starts once from starting; a run that is going goes on. */
   pause(id: string): Task;
-  /** Lets a paused task open runs again; the times it missed are not made up. */
+  /** Lets a paused task go on; a repeating one makes up no missed time, and one that starts once starts at the next start when its time has passed. */
   resume(id: string): Task;
-  /** Gives a repeating task a new start rule. */
+  /** Gives a repeating task a new start rule, or a task that starts once a new time. */
   reschedule(id: string, start: TaskStart): Task;
   /** Confirms a repeating task once, so its times may run. */
   confirm(id: string): Task;

@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { createSessionToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { httpFixture } from "./http-support.ts";
+import { httpFixture, type HttpFixture } from "./http-support.ts";
+import { post } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -90,6 +92,152 @@ describe("the scheduled tasks over HTTP", () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;
     await expect(f.api.pauseTask(id)).rejects.toThrow();
+    await f.stop();
+  });
+});
+
+/** A tool call from a bot's chat, over the server's HTTP. */
+async function botCall(f: HttpFixture, name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string; data: Record<string, unknown> }> {
+  const token = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+  const response = await post(f.server.url, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  const body = (await response.json()) as {
+    result?: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
+  };
+  return { isError: body.result?.isError === true, text: body.result?.content[0]?.text ?? "", data: body.result?.structuredContent ?? {} };
+}
+
+describe("a scheduled task a person opened over HTTP", () => {
+  test("a bot does not see it, and cannot pause, go on, change or end it", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    expect((await botCall(f, "list_scheduled", {})).data.scheduled).toEqual([]);
+    for (const [tool, args] of [
+      ["pause_scheduled", { task: id }],
+      ["resume_scheduled", { task: id }],
+      ["change_schedule", { task: id, start: { days: ["tue"], time: "08:00" } }],
+      ["close_task", { task: id }],
+    ] as const) {
+      const answer = await botCall(f, tool, args);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("no task");
+    }
+    const task = f.alpha.tasks.get(id);
+    expect(task?.paused).toBeUndefined();
+    expect(task?.state).toBe("queued");
+    expect(task?.rules.start).toEqual({ kind: "calendar", days: [1, 2, 3, 4, 5], time: "18:30", zone: "UTC" });
+    await f.stop();
+  });
+
+  test("a task that starts once is paused, gone on and given a new time, and the list says so", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Later", text: "later", start: { at: 90_000_000 } })).id;
+    expect((await f.api.listScheduled()).scheduled[0]).toMatchObject({ id, start: { kind: "at", at: 90_000_000 }, paused: false });
+    expect(await f.api.pauseTask(id)).toMatchObject({ paused: true });
+    expect((await f.api.listScheduled()).scheduled[0]?.next).toBeUndefined();
+    expect(await f.api.resumeTask(id)).toMatchObject({ paused: false, next: 90_000_000 });
+    expect(await f.api.changeSchedule(id, { start: { kind: "at", at: 99_000_000 } })).toMatchObject({ next: 99_000_000 });
+    await f.stop();
+  });
+});
+
+describe("the runs of a scheduled task, a page at a time", () => {
+  test("newest first, with the cursor of the next page, and when each ended", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const day = 86_400_000;
+    const opened: string[] = [];
+    const nth = (index: number): string => opened[index] ?? "";
+    for (let at = 1; at <= 5; at += 1) {
+      const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
+      if (run === undefined) throw new Error("no run");
+      opened.push(run.id);
+      f.alpha.tasks.close(run.id);
+    }
+    const first = await f.api.listScheduledRuns(id, { limit: "2" });
+    expect(first.runs.map((run) => run.id)).toEqual([nth(4), nth(3)]);
+    expect(first.runs[0]).toMatchObject({ state: "closed" });
+    expect(typeof first.runs[0]?.endedAt).toBe("number");
+    expect(first.next).toBeDefined();
+    const second = await f.api.listScheduledRuns(id, { limit: "2", after: first.next ?? "" });
+    expect(second.runs.map((run) => run.id)).toEqual([nth(2), nth(1)]);
+    const last = await f.api.listScheduledRuns(id, { limit: "2", after: second.next ?? "" });
+    expect(last.runs.map((run) => run.id)).toEqual([nth(0)]);
+    expect(last.next).toBeUndefined();
+    expect((await f.api.listScheduledRuns(id)).runs).toHaveLength(5);
+    await f.stop();
+  });
+
+  test("a cursor of no run, a limit that is not a number, and a task that is not scheduled are refused", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    await expect(f.api.listScheduledRuns(id, { after: "nothing" })).rejects.toThrow();
+    await expect(f.api.listScheduledRuns(id, { limit: "many" })).rejects.toThrow();
+    const plain = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;
+    await expect(f.api.listScheduledRuns(plain)).rejects.toThrow();
+    await f.stop();
+  });
+});
+
+describe("the runs that went wrong", () => {
+  test("every run closed after failed checks counts, however old, and the latest five say which went wrong", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const day = 86_400_000;
+    const runs: string[] = [];
+    for (let at = 1; at <= 7; at += 1) {
+      const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
+      if (run === undefined) throw new Error("no run");
+      runs.push(run.id);
+      f.alpha.tasks.finishWork(run.id);
+      f.alpha.tasks.checkFailed(run.id, "tests failed");
+      f.alpha.tasks.close(run.id);
+    }
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    // Seven runs failed their checks and were closed; only the latest five are listed, and the count has all seven.
+    expect(listed?.runs).toHaveLength(5);
+    expect(listed?.runs.every((run) => run.failed === true)).toBe(true);
+    expect(listed?.failedCount).toBe(7);
+    const page = await f.api.listScheduledRuns(id);
+    expect(page.runs.filter((run) => run.failed === true)).toHaveLength(7);
+    await f.stop();
+  });
+
+  test("a run a person closed by hand did not go wrong", async () => {
+    const f = await httpFixture();
+    await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } });
+    const run = f.alpha.tasks.tick(86_400_000 + 10 * 3_600_000).opened[0];
+    if (run === undefined) throw new Error("no run");
+    f.alpha.tasks.close(run.id);
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.runs[0]?.state).toBe("closed");
+    expect(listed?.runs[0]?.failed).toBeUndefined();
+    expect(listed?.failedCount).toBe(0);
+    await f.stop();
+  });
+
+  test("a scheduled task says the model its runs use, the queue's when it names none", async () => {
+    const f = await httpFixture();
+    const named = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1], time: "09:00", zone: "UTC" } })).id;
+    const listed = (await f.api.listScheduled()).scheduled.find((item) => item.id === named);
+    expect(listed?.model).toBe("small");
+    await f.stop();
+  });
+
+  test("a run that waits with its checks failed is a run that went wrong", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const run = f.alpha.tasks.tick(86_400_000 + 10 * 3_600_000).opened[0];
+    if (run === undefined) throw new Error("no run");
+    for (let round = 0; round < 2; round += 1) {
+      f.alpha.tasks.finishWork(run.id);
+      f.alpha.tasks.checkFailed(run.id, "tests failed");
+    }
+    const state = f.alpha.tasks.get(run.id);
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.id).toBe(id);
+    expect(state?.state).toBe("pending");
+    expect(listed?.runs[0]?.failed).toBe(true);
+    expect(listed?.failedCount).toBe(1);
     await f.stop();
   });
 });

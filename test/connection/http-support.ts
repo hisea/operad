@@ -73,7 +73,7 @@ export async function httpFixture(
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
-  writeSettings(alphaPath, { queues: { default: { agents: ["fake"], places: 1 } } });
+  writeSettings(alphaPath, { queues: { default: { agents: [{ agent: "fake", models: ["small"] }], places: 1 } } });
   // The store's time stands still: ties in time are ordered by the server alone.
   const clock = (): number => 1_000;
   const beats = manualClock();

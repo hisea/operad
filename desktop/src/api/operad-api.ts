@@ -392,8 +392,23 @@ export interface ScheduledRun {
   readonly id: string;
   readonly state: TaskState;
   readonly startedAt: number;
+  /** When the run ended; absent while it goes on. */
+  readonly endedAt?: number;
+  /**
+   * True when the run went wrong: its checks failed, or it stopped on a failure. A run a
+   * person closed by hand is not one.
+   */
+  readonly failed?: boolean;
+  /** True when what went wrong is that the checks failed. */
+  readonly checksFailed?: boolean;
   /** The result line of a run that ended without a merge. */
   readonly result?: string;
+}
+
+export interface ScheduledRuns {
+  readonly runs: readonly ScheduledRun[];
+  /** The cursor of the page after; absent on the last page. */
+  readonly next?: string;
 }
 
 export interface Scheduled {
@@ -414,6 +429,10 @@ export interface Scheduled {
   /** The latest time skipped because the previous run had not ended, in one line. */
   readonly lastSkip?: string;
   readonly runCount: number;
+  /** The model its runs use, when one is named or resolved. */
+  readonly model?: string;
+  /** How many of all its runs went wrong, however old. */
+  readonly failedCount?: number;
   /** The latest five runs, newest first. */
   readonly runs: readonly ScheduledRun[];
 }
@@ -1135,6 +1154,11 @@ export interface OperadClient {
    */
   listScheduled(signal?: AbortSignal): Promise<ScheduledList>;
   /**
+   * The runs a scheduled task opened, newest first, a page at a time: ask again with the
+   * cursor `next` gives to read the page after.
+   */
+  listScheduledRuns(task: string, query?: { readonly limit?: string; readonly after?: string }, signal?: AbortSignal): Promise<ScheduledRuns>;
+  /**
    * The agent sessions' tokens, with their name, projects, creation time and last use; never
    * their secret.
    */
@@ -1390,6 +1414,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
     listScheduled: (signal) =>
       json<ScheduledList>(send("GET", "/v1/scheduled", undefined, {}, signal)),
+    listScheduledRuns: (task, query, signal) =>
+      json<ScheduledRuns>(send("GET", `/v1/scheduled/${segment(task)}/runs` + search(query), undefined, {}, signal)),
     listSessionTokens: (signal) =>
       json<SessionTokenList>(send("GET", "/v1/sessions", undefined, {}, signal)),
     listTasks: (query, signal) =>
