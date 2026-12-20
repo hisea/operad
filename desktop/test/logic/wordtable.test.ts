@@ -36,7 +36,7 @@ describe("the table of words", () => {
     expect(rows.filter((row) => row.key === "tokenCount").map((row) => row.zh)).toEqual(["86k Token", "1 Token"]);
     expect(rows.filter((row) => row.key === "usageLine").map((row) => row.zh)).toEqual(["5h 剩余 60% · 2 小时 5 分钟后重置", "7d 剩余 20%"]);
     expect(rows.find((row) => row.key === "readAgo")?.zh).toBe("5 分钟前读取");
-    expect(rows.find((row) => row.key === "checksFailed")?.zh).toBe("检查失败");
+    expect(rows.find((row) => row.key === "checksFailed")?.zh).toBe("测试失败");
     expect(rows.filter((row) => row.key === "endedLine").map((row) => row.zh)).toEqual(["已结束", "已结束（退出码 1）"]);
     expect(rows.find((row) => row.key === "inboxCount")?.zh).toBe("收件箱（3）");
     expect(rows.find((row) => row.key === "joined")?.zh).toBe("工作中，审查中");
@@ -93,4 +93,12 @@ test("the working line's words in Chinese are the ones the owner approved", () =
   expect([zh.thinking, zh.reading, zh.searching, zh.editing, zh.running, zh.states.working]).toEqual(["思考中", "读取", "搜索", "编辑", "运行", "工作中"]);
   // `fontReading` (阅读) is another key from the working line's Reading.
   expect(zh.fontReading).toBe("阅读");
+});
+
+test("the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19)", () => {
+  const zh = WORD_TABLES["zh-Hans"];
+  expect([zh.stepNames.check, zh.runChecksAgain, zh.checks, zh.checksFailed]).toEqual(["测试中", "重新测试", "测试", "测试失败"]);
+  // The one 检查 left is the look at a theme file, not a task's checks.
+  const kept = wordRows().filter((row) => row.zh.includes("检查")).map((row) => row.key);
+  expect(kept).toEqual(["themeFileHint"]);
 });
