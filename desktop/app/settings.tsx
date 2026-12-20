@@ -23,9 +23,9 @@ import {
 import type { LanguageChoice } from "../src/logic/language";
 import type { OperadClient } from "../src/api/operad-api";
 import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
-import { rowsOf, TailnetNode, type TailnetView } from "../src/logic/tailnetpage";
+import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/tailnetpage";
 import { hexOf } from "../src/logic/theme";
-import { TAILNET_WORDS, WORDS } from "../src/logic/words";
+import { WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
 import { BackButton, isNarrow } from "./pages";
@@ -457,11 +457,11 @@ function StateRow(props: { readonly testID: string; readonly dot: string; readon
 }
 
 /** Name or Address: its label and a pill that copies. */
-function CopyRow(props: { readonly testID: string; readonly label: string; readonly value: string }) {
+function CopyRow(props: { readonly testID: string; readonly label: string; readonly value: Shown }) {
   return (
     <View testID={props.testID} class="min-h-11 flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
       <Text class="w-24 shrink-0 text-(length:--fs-ui-145) text-mid">{props.label}</Text>
-      <TaskId id={props.value} testID={`${props.testID}:pill`} />
+      <TaskId id={props.value.value} shown={props.value.shown} testID={`${props.testID}:pill`} />
     </View>
   );
 }
@@ -505,18 +505,18 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
           if (rows.kind === "off") return null;
           if (rows.kind === "login") {
             return (
-              <StateRow testID="tailnet-state" dot={DOT.login} title={TAILNET_WORDS.needsLogin} line={WORDS.tailnetLoginOpens}>
-                <Button label={TAILNET_WORDS.logIn} kind="pri" testID="tailnet-login" disabled={now.busy} onPress={() => void node.logIn((url) => void openUrl(url))} />
+              <StateRow testID="tailnet-state" dot={DOT.login} title={WORDS.tailnetNeedsLogin} line={WORDS.tailnetLoginOpens}>
+                <Button label={WORDS.tailnetLogIn} kind="pri" testID="tailnet-login" disabled={now.busy} onPress={() => void node.logIn((url) => void openUrl(url))} />
               </StateRow>
             );
           }
           if (rows.kind === "stopped") {
-            return <StateRow testID="tailnet-state" dot={DOT.stopped} title={TAILNET_WORDS.stopped} line={rows.note} lineClass="text-err" />;
+            return <StateRow testID="tailnet-state" dot={DOT.stopped} title={WORDS.tailnetStopped} line={rows.note} lineClass="text-err" />;
           }
           return (
             <View>
-              <StateRow testID="tailnet-state" dot={DOT.running} title={TAILNET_WORDS.running}>
-                <Button label={TAILNET_WORDS.logOut} kind="fill" testID="tailnet-logout" disabled={now.busy} onPress={() => void node.logOut()} />
+              <StateRow testID="tailnet-state" dot={DOT.running} title={WORDS.tailnetRunning}>
+                <Button label={WORDS.tailnetLogOut} kind="fill" testID="tailnet-logout" disabled={now.busy} onPress={() => void node.logOut()} />
               </StateRow>
               {rows.name === undefined ? null : <CopyRow testID="tailnet-name" label={WORDS.tailnetName} value={rows.name} />}
               {rows.address === undefined ? null : <CopyRow testID="tailnet-address" label={WORDS.address} value={rows.address} />}
@@ -582,6 +582,8 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   });
   // Whether the paired server has the tailnet routes: one read when the page opens. A server that has not leaves the section out of the list.
   void node.read();
+  // A read that failed for a passing reason is made again when the stream reconnects.
+  cleanup(node.retryOnReconnect((listener) => changes.subscribe(listener)));
   const sections = (): readonly Section[] => listedSections(available());
   // The section shown: Tailnet is not shown once the server cannot give it.
   const chosen = (): Section => (chosenSection() === "tailnet" && !available() ? "theme" : chosenSection());

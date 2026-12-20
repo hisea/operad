@@ -96,6 +96,8 @@ interface World {
   tailnet: { enabled: boolean; state: string; loginUrl?: string; hostname?: string; address?: string; note?: string } | undefined;
   /** The line a change of the tailnet node is refused with (403); none: the change is made. */
   tailnetRefusal?: string;
+  /** How many of the next reads of the tailnet setting fail with a 503. */
+  tailnetFailReads: number;
   /** How long the server takes to answer a change of the tailnet node, on the app's clock. */
   tailnetDelay: number;
   /** The bodies sent to `PUT /v1/settings/tailnet`, how often `POST …/log-out` came, and how often the setting was read. */
@@ -143,6 +145,7 @@ function world(): World {
     pickOptions: [],
     tailnet: undefined,
     tailnetDelay: 0,
+    tailnetFailReads: 0,
     tailnetPuts: [],
     tailnetLogOuts: 0,
     tailnetReads: 0,
@@ -288,6 +291,10 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     }),
     [`GET ${origin}/v1/settings/tailnet`]: guard(() => {
       w.tailnetReads += 1;
+      if (w.tailnetFailReads > 0) {
+        w.tailnetFailReads -= 1;
+        return { status: 503, body: { message: "the server is busy" } };
+      }
       return w.tailnet === undefined ? { status: 404, body: { message: "there is no such route" } } : { body: w.tailnet };
     }),
     [`PUT ${origin}/v1/settings/tailnet`]: guard((request) => {
@@ -6938,8 +6945,13 @@ test("the switch is a tab stop that Space turns, and the name a screen reader he
   const w = withNode({ enabled: false, state: "stopped" });
   const app = await tailnetPage(w);
   expect(app.accessibility("id:tailnet-switch")).toMatchObject({ role: "switch", label: "Tailnet node", checked: "false" });
-  // The sidebar's stops and the page's list come first: the switch is the thirteenth stop of Tab from the section just chosen.
-  for (let step = 0; step < 13; step += 1) await app.keyboard.press("tab");
+  // Tab until the switch shows its focus ring, with a limit.
+  let steps = 0;
+  while (app.viewStyle("id:tailnet-switch")?.boxShadow === undefined && steps < 40) {
+    await app.keyboard.press("tab");
+    steps += 1;
+  }
+  expect(steps).toBeLessThan(40);
   await app.keyboard.press("space");
   await app.waitFor("id:tailnet-state");
   expect(app.accessibility("id:tailnet-switch")?.checked).toBe("true");
@@ -6958,7 +6970,7 @@ test("on a server paired from another computer the caption names that computer a
   expect(app.shows(`text:${REMOTE} joins your tailnet as a device of its own, so the phone reaches it away from home.`)).toBe(true);
 });
 
-test("the Chinese page: the section, the switch, the caption, the login line and the labels in Chinese; the state words as they are", async () => {
+test("the Chinese page: the section shows no English but Tailnet and the node's own name and address", async () => {
   const w = withNode({ enabled: true, state: "needs login", loginUrl: LOGIN_LINK });
   const app = await tailnetPage(w, { languages: ["zh-CN"] });
   await app.waitFor("id:tailnet-login");
@@ -6967,14 +6979,51 @@ test("the Chinese page: the section, the switch, the caption, the login line and
   expect(app.shows("text:这台电脑作为一台独立设备加入你的 tailnet，手机不在家时也能连上它。")).toBe(true);
   expect(app.shows("text:登录页会在浏览器里打开。")).toBe(true);
   expect(app.accessibility("id:tailnet-switch")?.label).toBe("Tailnet 节点");
-  // The states and the two buttons have no Chinese in the table yet: they show as they are.
-  expect(app.shows("id:tailnet-state >> text:needs login")).toBe(true);
+  expect(app.shows("id:tailnet-state >> text:需要登录")).toBe(true);
+  expect(app.shows("id:tailnet-login >> text:登录")).toBe(true);
+  const english = (): string[] =>
+    app.texts().filter((text) => /[A-Za-z]/.test(text) && !["Alpha", "Bot", "Scout", "Tailnet", "Tailnet 节点"].includes(text) && !text.includes("tailnet，"));
+  expect(english()).toEqual([]);
   w.tailnet = { enabled: true, state: "running", ...NODE };
   await app.press("id:section:theme:item");
   await app.press("id:section:tailnet:item");
   await app.waitFor("id:tailnet-name");
+  expect(app.shows("id:tailnet-state >> text:运行中")).toBe(true);
+  expect(app.shows("id:tailnet-logout >> text:退出登录")).toBe(true);
   expect(app.shows("id:tailnet-name >> text:名称")).toBe(true);
   expect(app.shows("id:tailnet-address >> text:地址")).toBe(true);
+  expect(app.accessibility("id:tailnet-name:pill")?.label).toBe("复制 operad-studio");
+  // The node's name and address are the server's: they are the only English left (the address has no letters).
+  expect(english()).toEqual(["operad-studio"]);
+  w.tailnet = { enabled: true, state: "stopped", note: "设置文件无效。" };
+  await app.press("id:section:theme:item");
+  await app.press("id:section:tailnet:item");
+  await app.waitFor("id:tailnet-state >> text:已停止");
+  expect(english()).toEqual([]);
+});
+
+test("a long host name is drawn shortened and the pill copies it whole", async () => {
+  const long = `${"studio".repeat(12)}.tailnet.example`;
+  const app = await tailnetPage(withNode({ enabled: true, state: "running", hostname: long, address: "100.101.14.7" }));
+  await app.waitFor("id:tailnet-name:pill");
+  expect(app.shows(`id:tailnet-name:pill >> text:${long}`)).toBe(false);
+  expect(app.accessibility("id:tailnet-name:pill")?.label).toBe(`Copy ${long}`);
+  await app.press("id:tailnet-name:pill");
+  expect(app.clipboard()).toBe(long);
+});
+
+test("a read that failed with a 503 lists the section when Settings is opened again", async () => {
+  const w = withNode({ enabled: false, state: "stopped" });
+  w.tailnetFailReads = 1;
+  const app = await openApp(w);
+  await app.waitFor("id:nav:settings");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:fonts:item");
+  expect(app.shows("id:section:tailnet:item")).toBe(false);
+  await app.press("id:nav:inbox");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:tailnet:item");
+});
 
 const chainOf = (kinds: readonly string[]) => kinds.map((kind) => ({ kind, doer: "agent", changes: false, reviews: false }));
 

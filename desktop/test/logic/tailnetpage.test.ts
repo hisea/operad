@@ -188,6 +188,149 @@ describe("a change", () => {
   });
 });
 
+describe("a read that fails", () => {
+  const reconnect: Change = { events: [], reconnected: true };
+
+  test("for a passing reason is made again when the stream reconnects, and the section is listed then", async () => {
+    let fail = true;
+    const hub = new ChangeHub();
+    const { node: made } = node({ readTailnetSettings: () => (fail ? Promise.reject(new OperadApiError(503, "busy")) : Promise.resolve(RUNNING)) });
+    const stop = made.retryOnReconnect((listener) => hub.subscribe(listener));
+    await made.read();
+    expect(made.current().available).toBe(false);
+    fail = false;
+    hub.emit(reconnect);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(made.current().available).toBe(true);
+    stop();
+  });
+
+  test("with no answer at all is made again too", async () => {
+    let fail = true;
+    const hub = new ChangeHub();
+    const { node: made } = node({ readTailnetSettings: () => (fail ? Promise.reject(new Error("offline")) : Promise.resolve(RUNNING)) });
+    made.retryOnReconnect((listener) => hub.subscribe(listener));
+    await made.read();
+    fail = false;
+    hub.emit(reconnect);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(made.current().available).toBe(true);
+  });
+
+  test("because the server does not know the route (404) is not asked again", async () => {
+    const hub = new ChangeHub();
+    let reads = 0;
+    const { node: made } = node({
+      readTailnetSettings: () => {
+        reads += 1;
+        return Promise.reject(new OperadApiError(404, "the server answered 404"));
+      },
+    });
+    made.retryOnReconnect((listener) => hub.subscribe(listener));
+    await made.read();
+    hub.emit(reconnect);
+    await Promise.resolve();
+    expect(reads).toBe(1);
+    expect(made.current().available).toBe(false);
+  });
+
+  test("is not asked again once the section is listed, and not after the retry is stopped", async () => {
+    const hub = new ChangeHub();
+    let reads = 0;
+    const { node: made } = node({
+      readTailnetSettings: () => {
+        reads += 1;
+        return Promise.reject(new Error("offline"));
+      },
+    });
+    const stop = made.retryOnReconnect((listener) => hub.subscribe(listener));
+    await made.read();
+    stop();
+    hub.emit(reconnect);
+    await Promise.resolve();
+    expect(reads).toBe(1);
+  });
+});
+
+describe("a read that overlaps a change", () => {
+  /** A node whose reads and change are answered by hand, in any order. */
+  function held() {
+    const reads: ReturnType<typeof later<TailnetStatus>>[] = [];
+    const change = later<TailnetStatus>();
+    const { node: made } = node({
+      readTailnetSettings: () => {
+        const next = later<TailnetStatus>();
+        reads.push(next);
+        return next.promise;
+      },
+      writeTailnetSettings: () => change.promise,
+    });
+    return { made, reads, change };
+  }
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+  };
+
+  test("one that began before the change is dropped when it answers after the change settled", async () => {
+    const { made, reads, change } = held();
+    const first = made.read();
+    reads[0]?.resolve(OFF);
+    await first;
+    const stale = made.read();
+    const asking = made.change(true);
+    change.resolve(RUNNING);
+    await asking;
+    reads[1]?.resolve(OFF);
+    await stale;
+    expect(made.current().setting?.enabled).toBe(true);
+  });
+
+  test("one that began during the change is dropped when it answers after the change settled", async () => {
+    const { made, reads, change } = held();
+    const first = made.read();
+    reads[0]?.resolve(OFF);
+    await first;
+    const asking = made.change(true);
+    const during = made.read();
+    change.resolve(RUNNING);
+    await asking;
+    reads[1]?.resolve(OFF);
+    await during;
+    expect(made.current().setting?.enabled).toBe(true);
+  });
+
+  test("one that began during the change is dropped when it answers before the change settled", async () => {
+    const { made, reads, change } = held();
+    const first = made.read();
+    reads[0]?.resolve(OFF);
+    await first;
+    const asking = made.change(true);
+    const during = made.read();
+    reads[1]?.resolve(OFF);
+    await during;
+    await settle();
+    change.resolve(RUNNING);
+    await asking;
+    expect(made.current().setting?.enabled).toBe(true);
+  });
+
+  test("one that began after the change settled is taken", async () => {
+    const { made, reads, change } = held();
+    const first = made.read();
+    reads[0]?.resolve(OFF);
+    await first;
+    const asking = made.change(true);
+    change.resolve(RUNNING);
+    await asking;
+    const after = made.read();
+    reads[1]?.resolve({ enabled: true, state: "needs login" });
+    await after;
+    expect(made.current().setting?.state).toBe("needs login");
+  });
+});
+
 describe("the login page", () => {
   test("opens the link the server gives now, when it is https, and keeps nothing", async () => {
     const opened: string[] = [];
@@ -308,13 +451,26 @@ describe("the rows under the switch", () => {
 
   test("needs login, running and stopped while on", () => {
     expect(rowsOf({ enabled: true, state: "needs login" })).toEqual({ kind: "login" });
-    expect(rowsOf(settingOf(RUNNING))).toEqual({ kind: "running", name: "operad-studio", address: "100.101.14.7" });
+    expect(rowsOf(settingOf(RUNNING))).toEqual({
+      kind: "running",
+      name: { value: "operad-studio", shown: "operad-studio" },
+      address: { value: "100.101.14.7", shown: "100.101.14.7" },
+    });
     expect(rowsOf({ enabled: true, state: "stopped", note: "The settings file is not valid." })).toEqual({ kind: "stopped", note: "The settings file is not valid." });
     expect(rowsOf({ enabled: true, state: "stopped" })).toEqual({ kind: "stopped", note: undefined });
   });
 
   test("a name or address with control characters is shown cleaned", () => {
-    expect(rowsOf({ enabled: true, state: "running", hostname: "a\nb", address: "" })).toEqual({ kind: "running", name: "a b", address: undefined });
+    expect(rowsOf({ enabled: true, state: "running", hostname: "a\nb", address: "" })).toEqual({ kind: "running", name: { value: "a\nb", shown: "a b" }, address: undefined });
+  });
+
+  test("a long host name is drawn shortened and copied whole", () => {
+    const long = `${"host".repeat(30)}.tailnet.example`;
+    const rows = rowsOf({ enabled: true, state: "running", hostname: long });
+    if (rows.kind !== "running") throw new Error("not running");
+    expect(rows.name?.value).toBe(long);
+    expect([...(rows.name?.shown ?? "")]).toHaveLength(40);
+    expect(rows.name?.shown.endsWith("…")).toBe(true);
   });
 });
 
