@@ -114,9 +114,13 @@ function setup(options: {
   const clock = manualClock();
   const bar = new MenuBar({
     port: { setTitle: (title) => titles.push(title), setMenu: (entries) => (menu = entries) },
+    // The app's owner of the held inbox gives the menu bar what it reads; the menu bar does not keep it itself.
     readInbox: () => {
       inboxReads += 1;
-      return (options.inbox ?? (() => Promise.resolve({ items: [] })))();
+      return (options.inbox ?? (() => Promise.resolve({ items: [] })))()?.then((inbox) => {
+        bar.inboxRead(inbox);
+        return inbox;
+      });
     },
     readWorking: () => (options.working ?? (() => Promise.resolve({ tasks: [] })))(),
     readUsage: () => {
@@ -306,6 +310,17 @@ describe("the menu bar", () => {
     expect(labels(t.menu()).slice(0, 2)).toEqual(["Inbox (1)", "Send the summary now?"]);
     t.bar.inboxRead(inbox);
     expect(labels(t.menu()).slice(0, 2)).toEqual(["Inbox (1)", "Send the summary now?"]);
+  });
+
+  test("a read of the inbox that fails leaves what the menu shows", async () => {
+    let fail = false;
+    const t = setup({ inbox: () => (fail ? Promise.reject(new Error("the server does not answer")) : Promise.resolve(INBOX)) });
+    await t.bar.refresh();
+    const before = labels(t.menu());
+    expect(before[0]).toBe("Inbox (3)");
+    fail = true;
+    await t.bar.refresh();
+    expect(labels(t.menu())).toEqual(before);
   });
 
   test("with no server nothing waits and no agent is shown", async () => {

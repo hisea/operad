@@ -169,6 +169,9 @@ function isConnected(): boolean {
   return state?.state === "running" && network().online && !streamReconnecting();
 }
 
+/** The address of the server the held inbox is of. */
+let heldFor: string | undefined;
+
 /** Stops following the change stream of the server before this one. */
 let stopChanges: (() => void) | undefined;
 
@@ -182,8 +185,12 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   stopChanges?.();
   stopChanges = undefined;
   menuBar.setLive(false);
-  // An answer of a read that began for the server before is never taken.
-  held.restart();
+  // Another server: what the app held of the one before goes at once, and no answer of its reads is taken. The same
+  // server again keeps what is held.
+  const url = state.state === "running" ? state.url : undefined;
+  if (url !== undefined && url === heldFor) held.restart();
+  else held.reset();
+  heldFor = url;
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
   void now.listProjects().then(

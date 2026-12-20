@@ -15,8 +15,10 @@ export interface Tickets {
 export class HeldInbox implements Tickets {
   private readonly answers = new Answers();
   private held: Inbox | undefined;
-  /** What a person took out before any inbox was held: a read that began before it must not bring it back. */
-  private removed: { readonly ticket: number; readonly key: string }[] = [];
+  /** The server has answered (what is held is its inbox, not the empty one that stands in until it does). */
+  private known = false;
+  /** Counts the servers (and reconnects) the held inbox has been of: a read of an earlier one is not read again. */
+  private epoch = 0;
 
   /** `show` is given every accepted inbox, to every place that shows it at once. */
   constructor(private readonly show: (inbox: Inbox) => void) {}
@@ -36,42 +38,51 @@ export class HeldInbox implements Tickets {
 
   /** Shows an inbox that was accepted (by `accept`, or a person's action) to every place. */
   give(inbox: Inbox): void {
+    this.known = true;
     this.held = withoutReviews(inbox);
     this.show(this.held);
   }
 
   /**
    * Reads the inbox and shows it when no newer answer was shown meanwhile. Resolves with the inbox held after
-   * that, or undefined when there is no server; a failed read rejects and leaves what is held.
+   * that, or undefined when there is no server; a failed read rejects and leaves what is held. An answer that
+   * was too old, with nothing held to stand in for it, is read again (a few times at most).
    */
-  async read(fetch: () => Promise<Inbox> | undefined): Promise<Inbox | undefined> {
+  async read(fetch: () => Promise<Inbox> | undefined, again = 2): Promise<Inbox | undefined> {
     const reading = fetch();
     if (reading === undefined) return undefined;
     const ticket = this.answers.ticket();
+    const epoch = this.epoch;
     const inbox = await reading;
-    if (this.answers.accept(ticket)) {
-      this.give(this.removed.filter((gone) => gone.ticket > ticket).reduce((left, gone) => inboxWithout(left, gone.key), inbox));
-    }
+    if (this.answers.accept(ticket)) this.give(inbox);
+    else if (!this.known && again > 0 && epoch === this.epoch) return this.read(fetch, again - 1);
     return this.held;
   }
 
-  /** A question was answered or ended (a person's action): the held inbox loses it, and no earlier read brings it back. */
+  /**
+   * A question was answered or ended (a person's action). Every read that began before is out of date from now
+   * on, whether or not anything is held yet; what is held loses the question.
+   */
   without(key: string): void {
-    const ticket = this.answers.ticket();
+    this.answers.accept(this.answers.ticket());
     const held = this.held;
-    if (held === undefined) {
-      this.removed.push({ ticket, key });
-      return;
-    }
-    // Any read that began before is out of date now, whether or not the question was in what is held.
-    this.answers.accept(ticket);
+    if (held === undefined) return;
     const next = inboxWithout(held, key);
     if (next.items.length !== held.items.length) this.give(next);
   }
 
-  /** A new server: no answer of a read that began before is taken. */
+  /** The same server again: no answer of a read that began before is taken; what is held stays. */
   restart(): void {
+    this.epoch += 1;
     this.answers.clear();
-    this.removed = [];
+  }
+
+  /** Another server, or none: what is held, counted and listed by the menu bar is emptied until its first answer. */
+  reset(): void {
+    this.epoch += 1;
+    this.answers.clear();
+    this.known = false;
+    this.held = { items: [] };
+    this.show(this.held);
   }
 }

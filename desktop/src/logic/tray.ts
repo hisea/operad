@@ -297,12 +297,12 @@ export class MenuBar {
   }
 
   private async readInbox(): Promise<void> {
+    // The inbox is the app's to give (`inboxRead`): a read that fails leaves what is shown.
     const reading = this.options.readInbox();
     try {
-      this.inbox = reading === undefined ? undefined : await reading;
+      if (reading !== undefined) await reading;
     } catch (error) {
       this.log(`inbox: ${messageOf(error)}`);
-      this.inbox = undefined;
     }
     this.show();
   }

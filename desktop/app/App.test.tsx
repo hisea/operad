@@ -4014,6 +4014,51 @@ test("a read in the background keeps a typed answer and the chosen row of the In
   expect(app.shows("text:half-written")).toBe(true);
 });
 
+test("a background read of another item leaves the keyboard in the answer field: what is typed on after it stands with what was before", async () => {
+  const w = running();
+  const asked = task("t2", "working", { title: "asks" });
+  w.inbox = [
+    { kind: "task", task: task("t1", "pending", { title: "plain" }) },
+    { kind: "question", chat: "chat-t2", question: { id: "q1", text: "Which one?", askedAt: 1, freeText: true }, task: asked },
+  ];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:question:chat-t2:q1");
+  await app.press("id:row:question:chat-t2:q1");
+  await app.waitFor("id:answer:q1");
+  await app.press("id:answer:q1");
+  await app.keyboard.press("h");
+  await app.keyboard.press("a");
+  w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "plain, changed" }) }, ...w.inbox.slice(1)];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:plain, changed");
+  // No press in the field after the change: the keys go where the focus is.
+  await app.keyboard.press("l");
+  await app.keyboard.press("f");
+  expect(app.shows("text:half")).toBe(true);
+});
+
+test("another server empties the held inbox, the count and the menu bar at once, and a first read that fails leaves them empty", async () => {
+  const w = running();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.takes.set(REMOTE, "good");
+  const app = await openApp(w);
+  await app.waitFor("id:nav:inbox >> text:1");
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  // The other server's inbox cannot be read.
+  w.inboxResponse = () => ({ status: 500, body: { message: "the server does not answer" } });
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => w.items.get(REMOTE) === "good");
+  await app.waitUntil(() => w.trays.at(-1) === "");
+  await app.clock?.runFor(5_000);
+  expect(w.trays.at(-1)).toBe("");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+});
+
 test("a read that fails keeps what is shown, and the list does not go to loading", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { title: "kept" })];
