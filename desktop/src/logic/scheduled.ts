@@ -110,6 +110,14 @@ function dateTime(at: number, reading: Reading): string {
   return dateAndTime(dateText(at, reading, false), at, reading);
 }
 
+/**
+ * A line of the server's with a time in it as a number of milliseconds (`next at 1797850800000`, `starts at 1797850800000`)
+ * said as a person reads a time: `next at 22 Dec, 09:00`, in the app's language and the computer's zone. Other text is as it was.
+ */
+export function withTimesRead(text: string, reading: Reading = {}): string {
+  return text.replace(/\bat (\d{12,13})\b/g, (_whole, ms: string) => `at ${dateTime(Number(ms), reading)}`);
+}
+
 /** The zone of a rule that is not the computer's, so a person reads its time as the rule means it; none for any other rule. */
 export function zoneNote(start: StartRule, reading: Reading = {}): string | undefined {
   if (start.kind !== "calendar" || start.zone === undefined) return undefined;

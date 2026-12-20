@@ -8,6 +8,7 @@
  */
 import type { LinkProgress, Review, TaskDetail, TaskFile, TaskLink, TaskSummary } from "../api/operad-api";
 import { ago, agoChangeDelay, durationChangeDelay, formatDuration, type Bar } from "./steps";
+import { withTimesRead } from "./scheduled";
 import { namedStateIcon, type StateIcon } from "./stateicon";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
@@ -143,7 +144,7 @@ const said = (parts: readonly (string | undefined)[]): string =>
  */
 export function chainLine(task: TaskSummary, now: number): string | undefined {
   if (task.progress === undefined || task.state === "done" || task.state === "closed") return undefined;
-  if (task.state === "queued") return waitsForPlace(task.reason) ? WORDS.waitingForPlace : task.reason;
+  if (task.state === "queued") return waitsForPlace(task.reason) ? WORDS.waitingForPlace : task.reason === undefined ? undefined : withTimesRead(task.reason);
   const link = currentLink(task);
   if (task.state === "pending") {
     if (link?.state === "failed") return link.failures > 1 ? WORDS.failedTimes(link.failures) : (task.reason ?? WORDS.failed);
