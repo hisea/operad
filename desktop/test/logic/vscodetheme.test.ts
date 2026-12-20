@@ -29,9 +29,9 @@ const LIGHT = {
   },
   tokenColors: [
     { scope: ["comment"], settings: { foreground: "#555566" } },
-    { scope: "keyword.control, storage", settings: { foreground: "#8A2BE2" } },
-    { scope: ["string"], settings: { foreground: "#0A7A3C" } },
     { scope: ["keyword"], settings: { foreground: "#7B1FA2" } },
+    { scope: ["string"], settings: { foreground: "#0A7A3C" } },
+    { scope: "keyword.control, storage", settings: { foreground: "#8A2BE2" } },
   ],
 };
 
@@ -119,7 +119,7 @@ describe("convertVsCodeTheme", () => {
     expect(light.color.pri).toBe("#1f5fbf");
     expect(light.color.onpri).toBe("#ffffff");
     // Syntax colors come from the last rule that names the scope or one below it (keyword.control is below keyword).
-    expect(light.color["syn-k"]).toBe("#7b1fa2");
+    expect(light.color["syn-k"]).toBe("#8a2be2");
     expect(light.color["syn-s"]).toBe("#0a7a3c");
     expect(light.color["syn-c"]).toBe("#555566");
     // Not in the file: the nearest built-in theme's, and its fonts, sizes and shadows.
