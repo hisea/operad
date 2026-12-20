@@ -1113,6 +1113,9 @@ test("the header scrolls with the page under the fixed top bar; once the title l
   expect(app.shows("id:toolbar-task >> text:Pending")).toBe(true);
   expect(app.shows("id:toolbar >> id:steps:t9")).toBe(true);
   expect(app.shows("id:toolbar-task >> id:id:t9")).toBe(true);
+  // No chain: the bars and the state word stay, and there is no strip of steps.
+  expect(app.shows("id:toolbar-state")).toBe(true);
+  expect(app.shows("id:link-strip")).toBe(false);
   expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
   expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e6e6eaff");
   const field = app.layout("id:message-field");
@@ -2727,4 +2730,49 @@ test("the strip, the model's name and the list of commands are the board's sizes
   expect(app.layout("id:command:/model")?.height).toBe(34);
   const list = app.layout("id:commands");
   expect(list !== null && field !== null && list.y + list.height <= field.y).toBe(true);
+});
+
+test("a chain's strip is made once while it stands: scroll steps and the events of the task make no new one, and the chat's list is not made again", async () => {
+  const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+  ];
+  const running = task("working", { step: "check", title: "Fix the login page", progress });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      chain: [
+        { kind: "code", doer: "agent", changes: true, reviews: false },
+        { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
+      ],
+      links: [
+        { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
+        { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
+      ],
+    },
+  });
+  const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000 });
+  await app.waitFor("id:message:m30");
+  await app.waitFor("id:link-strip");
+  const first = await built(app, w);
+  expect(first["strip"]).toBe(1);
+  for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", -30);
+  await push(1, { type: "task", task: { ...running, updatedAt: 2 } }, "2");
+  await push(1, { type: "task", task: { ...running, updatedAt: 3 } }, "3");
+  for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", 30);
+  expect(app.shows("id:link-strip")).toBe(true);
+  const later = await built(app, w);
+  expect(later["strip"]).toBe(first["strip"]);
+  expect(later["list"]).toBe(first["list"]);
+  // The chain says it all in the strip: not the four bars, nor the state word, in the toolbar.
+  expect(app.shows("id:toolbar-state")).toBe(false);
+  expect(app.shows("id:toolbar >> id:steps:t9")).toBe(false);
 });

@@ -3,11 +3,13 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, effect, Image, type JSX, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, effect, Image, type JSX, linkedSignal, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import type { ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill } from "../src/logic/chain";
 import { messageOf } from "../src/logic/host";
+import { iconSource } from "../src/logic/icons";
 import { Markdown } from "./chat";
 import { LogTail } from "./pages";
 import { shadow } from "./raised";
@@ -36,7 +38,7 @@ export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?
             </View>
             <Text
               testID={`link-kind:${props.task.id}:${index + 1}`}
-              class={`min-w-[calc(var(--u)*56)] shrink-0 text-(length:--fs-ui-13) leading-[18px] font-medium ${link.later ? "text-faint" : "text-ink"}`}
+              class={`min-w-[calc(var(--u)*56)] shrink-0 text-(length:--fs-ui-13) leading-[18px] font-medium ${link.later ? "text-weak" : "text-ink"}`}
             >
               {link.kind}
             </Text>
@@ -53,45 +55,96 @@ export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?
   );
 }
 
-const DOT: Readonly<Record<NonNullable<LinkPill["dot"]>, string>> = { now: "bg-step", failed: "bg-err" };
+const DOT: Readonly<Record<"now", string>> = { now: "bg-step" };
 
-/** The links of an opened chain as pills in a well, the shown one raised; a kind still to come is a faint word with no number. */
+/** How far a hidden edge of the strip fades, in points. */
+const STRIP_FADE = 28;
+
+/**
+ * The links of an opened chain as pills in a well, the shown one raised; a kind still to come is a weak word with no number, a failed
+ * run has a cross in `err`. The pills are one tab list: one stop of Tab, the arrows move along it, Home and End go to its ends.
+ * In the strip under the toolbar (`strip`) they stand in one line that scrolls sideways, with the shown one in view and a fade over
+ * an edge that hides pills.
+ */
 export function LinkPills(props: {
   readonly pills: () => readonly LinkPill[];
   readonly shown: () => number | undefined;
   readonly onChoose: (number: number) => void;
+  readonly strip?: boolean;
+  /** The well's size, as it is laid out. */
+  readonly onSize?: (size: { readonly width: number; readonly height: number }) => void;
 }) {
-  return (
-    <View testID="links" role="tablist" class="flex-row flex-wrap items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]">
-      {() =>
-        props.pills().map((pill) => {
+  const strip = props.strip === true;
+  // The pill that is the tab stop: the shown one, until an arrow moves it.
+  const stop = linkedSignal((): number | undefined => props.shown());
+  let wantFocus = false;
+  const move = (key: string): void => {
+    const numbers = untracked(props.pills).flatMap((pill) => (pill.number === undefined ? [] : [pill.number]));
+    if (numbers.length === 0) return;
+    const at = numbers.indexOf(untracked(stop) ?? -1);
+    const next = key === "ArrowLeft" ? numbers[Math.max(0, at - 1)] : key === "ArrowRight" ? numbers[Math.min(numbers.length - 1, at + 1)] : key === "Home" ? numbers[0] : numbers.at(-1);
+    if (next === undefined || next === untracked(stop)) return;
+    wantFocus = true;
+    stop.set(next);
+  };
+  const well = (
+    <View
+      testID={strip ? "links:strip" : "links"}
+      role="tablist"
+      onLayout={({ bounds }) => props.onSize?.({ width: bounds.size.width, height: bounds.size.height })}
+      onKeyDown={({ key }) => {
+        if (key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End") move(key);
+      }}
+      class={`flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)] ${strip ? "shrink-0" : "flex-wrap"}`}
+    >
+      {() => {
+        const shown = props.shown();
+        const tabStop = stop() ?? shown;
+        return props.pills().map((pill) => {
           const { number } = pill;
           if (number === undefined) {
             return (
-              <View testID={`link-later:${pill.kind}`} class="m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] justify-center px-[calc(var(--u)*12)]">
-                <Text class="text-(length:--fs-ui-13) font-medium text-faint">{pill.kind}</Text>
+              <View testID={`link-later:${pill.kind}`} class="m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 justify-center px-[calc(var(--u)*12)]">
+                <Text class="text-(length:--fs-ui-13) font-medium text-weak">{pill.kind}</Text>
               </View>
             );
           }
-          const on = props.shown() === number;
+          const on = shown === number;
           return (
             <BaseButton
               role="tab"
               testID={`link:${number}`}
               accessibilityLabel={`${number} ${pill.kind}`}
               selected={on}
+              focusable={tabStop === number}
+              ref={(el: ViewRef) => {
+                if (strip && on) el.reveal({ horizontal: "nearest", animated: false });
+                if (wantFocus && tabStop === number) {
+                  wantFocus = false;
+                  el.focus();
+                  if (strip) el.reveal({ horizontal: "nearest", animated: false });
+                }
+              }}
               onPress={() => props.onChoose(number)}
               style={on ? { boxShadow: shadow("lift") } : undefined}
-              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
+              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
             >
               <Text class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(number)}</Text>
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>
-              {pill.dot === undefined ? null : <View testID={`link-dot:${number}:${pill.dot}`} class={`size-1.5 rounded-full ${DOT[pill.dot]}`} />}
+              {pill.dot === "now" ? <View testID={`link-dot:${number}:now`} class={`size-1.5 rounded-full ${DOT.now}`} /> : null}
+              {pill.dot === "failed" ? <Image testID={`link-dot:${number}:failed`} src={iconSource("x", token("err"))} class="size-[calc(var(--u)*10)]" /> : null}
             </BaseButton>
           );
-        })
-      }
+        });
+      }}
     </View>
+  );
+  return strip ? (
+    <Scroll testID="link-strip-scroll" horizontal fadingEdgeLength={{ start: STRIP_FADE, end: STRIP_FADE }} class="min-w-0 shrink">
+      {well}
+    </Scroll>
+  ) : (
+    well
   );
 }
 
