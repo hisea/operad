@@ -2041,7 +2041,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
       </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} bare {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
+      <ChatPage client={props.client} chat={props.chat} go={props.go} bare opensFrom={props.kind === "project" ? { page: "project", project: props.id, name: props.name, chat: props.chat } : { page: "bot", bot: props.id, name: props.name, chat: props.chat }} {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
     </View>
   );
 

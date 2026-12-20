@@ -14,6 +14,7 @@ import { LogTail } from "./pages";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { TaskId } from "./taskid";
+import type { ChipEnv } from "./taskchip";
 import { Icon, LoadFailed, StateMark } from "./ui";
 
 /** How often the output of running commands is read again. */
@@ -270,11 +271,11 @@ function Files(props: {
 }
 
 /** What a person link asks approval of: the result before it, and the files that changed, the images in place. */
-export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked }) {
+export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked; readonly env?: ChipEnv }) {
   const { asks } = props;
   return (
     <View testID="approval" class="gap-[calc(var(--u)*20)]">
-      {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} />}
+      {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} {...(props.env === undefined ? {} : { env: props.env })} />}
       {asks.files.length === 0 ? null : <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} {...(asks.notCommitted === undefined ? {} : { notCommitted: asks.notCommitted })} />}
     </View>
   );

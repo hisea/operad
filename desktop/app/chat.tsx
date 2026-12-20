@@ -12,7 +12,7 @@
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
-import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
+import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
@@ -44,6 +44,7 @@ import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type F
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine } from "../src/logic/working";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
@@ -69,7 +70,9 @@ import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } 
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { isHeld, noteDetail, noteTasks } from "./taskbook";
 import { TaskId } from "./taskid";
+import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
@@ -79,6 +82,8 @@ export interface ChatPageProps {
   readonly go: (route: Route) => void;
   readonly ownerName?: (owner: Owner) => string;
   readonly origin?: ChatOrigin;
+  /** Where a chip of a project's or a bot's chat goes back to: the page that chat stands on. */
+  readonly opensFrom?: ChatOrigin;
   readonly backLabel?: string;
   readonly onBack?: () => void;
   readonly initialRisk?: RiskKind;
@@ -154,15 +159,29 @@ export async function selectedTexts(): Promise<readonly string[]> {
 }
 
 /** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
+export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv }) {
   const rootClass =
     props.quiet === true
       ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
+  // With the ids of tasks the app holds in the text, the document is read here and those ids are chips in it (the view
+  // keeps the blocks that did not change as it does for the text). With none it is the text, as it was. Whether an id
+  // is held is a signal of its own that changes once: a change of a task makes no reading of any text.
+  // Chips and their steps are drawn by ./taskchip.tsx; this counts the readings.
+  const chipped = computed((): TextViewDocument | undefined => {
+    if (props.env === undefined) return undefined;
+    const text = props.text;
+    const held = new Set(candidateIds(text).filter((id) => isHeld(id)));
+    if (held.size === 0) return undefined;
+    chipBuilds.read += 1;
+    return withChips(TextView.parse(text, { streaming: props.streaming === true }, []), (id) => held.has(id));
+  });
   return (
     <TextView
-      markdown={props.text}
+      markdown={chipped() === undefined ? props.text : undefined}
+      document={chipped()}
       options={{ streaming: props.streaming === true }}
+      renderCustom={(node) => (node.name === CHIP_NODE && props.env !== undefined ? <TaskChip id={node.text ?? ""} env={props.env} /> : <View />)}
       links="report"
       selectable
       ref={(text) => {
@@ -195,6 +214,7 @@ function BriefFold(props: {
   readonly file?: string;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
+  readonly env?: ChipEnv;
 }) {
   const key = `brief:${props.id}`;
   return (
@@ -212,7 +232,7 @@ function BriefFold(props: {
       {() =>
         props.open(key) ? (
           <View testID={`brief-body:${props.id}`} class="pl-[calc(var(--u)*20)]">
-            <Markdown text={props.added} quiet />
+            <Markdown text={props.added} quiet {...(props.env === undefined ? {} : { env: props.env })} />
           </View>
         ) : null
       }
@@ -466,6 +486,7 @@ function Pieces(props: {
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
   readonly onFold?: () => void;
+  readonly env?: ChipEnv;
 }) {
   return (
     <View class="w-full gap-[calc(var(--u)*10)]">
@@ -477,7 +498,7 @@ function Pieces(props: {
               const now = piece();
               return now.kind === "words" ? now.text : first.text;
             };
-            return <Markdown text={text()} streaming={props.streaming === true} />;
+            return <Markdown text={text()} streaming={props.streaming === true} {...(props.env === undefined ? {} : { env: props.env })} />;
           }
           const run = (): Run => {
             const now = piece();
@@ -575,6 +596,7 @@ function MessageRow(props: {
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
   readonly onFold?: () => void;
+  readonly env?: ChipEnv;
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
@@ -592,6 +614,7 @@ function MessageRow(props: {
         added={split.brief}
         open={props.open}
         toggle={props.toggle}
+        {...(props.env === undefined ? {} : { env: props.env })}
         {...(split.briefFile === undefined ? {} : { file: split.briefFile })}
       />
     );
@@ -601,7 +624,7 @@ function MessageRow(props: {
       <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
         <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-[calc(var(--u)*6)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*10)]">
-          <Markdown text={split.text} />
+          <Markdown text={split.text} {...(props.env === undefined ? {} : { env: props.env })} />
           {message.attachments.map((attachment) => (
             <Text class="text-xs text-weak">{attachment.name}</Text>
           ))}
@@ -624,7 +647,7 @@ function MessageRow(props: {
           </View>
           <View testID={`bubble:${message.id}`} class="w-full flex-row items-end gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill pt-[calc(var(--u)*12)] pr-[calc(var(--u)*8)] pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
             <View class="min-w-0 flex-1 gap-[calc(var(--u)*6)]">
-              {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} />}
+              {() => <Markdown text={fold.foldable && !props.open(foldKey) ? fold.preview : split.text} {...(props.env === undefined ? {} : { env: props.env })} />}
               {message.attachments.map((attachment) => (
                 <Text class="text-xs text-weak">{attachment.name}</Text>
               ))}
@@ -652,7 +675,7 @@ function MessageRow(props: {
   return (
     <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*10)]">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
-      <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
+      <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} {...(props.env === undefined ? {} : { env: props.env })} />
       {message.attachments.map((attachment) => (
         <Text class="text-xs text-weak">{attachment.name}</Text>
       ))}
@@ -880,7 +903,15 @@ export function ChatPage(props: ChatPageProps) {
     });
   }
 
-  const change = (next: (now: ChatView) => ChatView): void => view.update((now) => (now === undefined ? now : next(now)));
+  // The tasks the chips of this chat's text show are those the app's lists read; this chat's own task, as the chat has it now, is held too.
+  const noteOwnTask = (): void => {
+    const task = untracked(view)?.task;
+    if (task !== undefined) noteTasks([task]);
+  };
+  const change = (next: (now: ChatView) => ChatView): void => {
+    view.update((now) => (now === undefined ? now : next(now)));
+    noteOwnTask();
+  };
   // The stream's events that arrive together are one change of the view, once per frame.
   const events = perFrame<StreamEvent<ChatEvent>>(
     (arrived) => change((now) => arrived.reduce(applyEvent, now)),
@@ -894,6 +925,7 @@ export function ChatPage(props: ChatPageProps) {
     void client.readTask(taskId, stop.signal).then(
       (read) => {
         if (stop.signal.aborted) return;
+        noteDetail(read);
         // An answer that differs only in what the page does not show (the state, the time of the last change) changes nothing shown.
         const shown = untracked(detailLoad);
         if (shown.state === "loaded" && JSON.stringify(shownOfDetail(shown.value)) === JSON.stringify(shownOfDetail(read))) return;
@@ -919,6 +951,7 @@ export function ChatPage(props: ChatPageProps) {
       (read) => {
         if (stop.signal.aborted) return;
         view.set(chatView(read));
+        noteOwnTask();
         if (read.task !== undefined) loadDetail(read.task.id);
         void followChat({
           client,
@@ -1019,6 +1052,24 @@ export function ChatPage(props: ChatPageProps) {
         ...(props.origin === undefined ? {} : { from: props.origin }),
       },
     });
+  };
+
+  // A chip opens its task as a click in a list does, with the way back to this chat (to the page it stands on, for a project's or a bot's chat).
+  const chipEnv: ChipEnv = {
+    open: (task) => {
+      if (task.chat === chat) return;
+      if (props.origin === undefined && props.opensFrom !== undefined) {
+        props.go({ page: "chat", chat: task.chat, from: props.opensFrom });
+        return;
+      }
+      const own = untracked(taskNow);
+      props.go({
+        page: "chat",
+        chat: task.chat,
+        from: { page: "task", chat, title: own?.title ?? own?.id ?? untracked(titleNow), ...(props.origin === undefined ? {} : { from: props.origin }) },
+      });
+    },
+    asking: (task) => props.isAsking?.(task) === true,
   };
 
   const columnClass = "max-w-(--size-chat-column)";
@@ -1178,6 +1229,7 @@ export function ChatPage(props: ChatPageProps) {
                 open={isOpen}
                 toggle={toggleBlock}
                 onFold={() => returnToRun(untracked(listIndex))}
+                env={chipEnv}
                 {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
                 {...(taskDetail === undefined ? {} : { detail: taskDetail })}
               />
@@ -1206,7 +1258,7 @@ export function ChatPage(props: ChatPageProps) {
     return (
       <View testID="output" class={`w-full self-center gap-[calc(var(--u)*10)] ${columnClass}`}>
         {() => <AgentWho name={rowContext()?.agent ?? WORDS.agent} />}
-        <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} />
+        <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} env={chipEnv} />
       </View>
     );
   };
@@ -1342,7 +1394,7 @@ export function ChatPage(props: ChatPageProps) {
             const link = linkNow();
             if (link === undefined || shows === "exec") return null;
             const { asks } = link;
-            if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} />;
+            if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} env={chipEnv} />;
             const review = shows === "review" ? reviewOfLink(link) : undefined;
             return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} />;
           }}

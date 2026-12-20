@@ -22,6 +22,7 @@ import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
 import { Answers, CoalescedRead, touchesInbox } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
+import { changedHeld, forgetTasks, heldClient, shownChips } from "./taskbook";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
@@ -148,7 +149,21 @@ const botsRead = new CoalescedRead(async () => {
   }
 }, readClock);
 
+// The tasks the chips of a chat show follow the server while a chat shows any: the ones a change names are read again.
+const heldTasksChanged = new Set<string>();
+const heldTasksRead = new CoalescedRead(async () => {
+  const now = client();
+  const ids = [...heldTasksChanged];
+  heldTasksChanged.clear();
+  if (now === undefined) return;
+  await Promise.all(ids.map((id) => now.readTask(id).catch(() => undefined)));
+}, readClock);
+
 changes.subscribe((change) => {
+  if (shownChips.count > 0) {
+    for (const id of changedHeld(change)) heldTasksChanged.add(id);
+    if (heldTasksChanged.size > 0) heldTasksRead.request();
+  }
   if (touchesInbox(change)) heldRead.request();
   if (change.reconnected || change.events.some((event) => event.type === "bot")) botsRead.request();
 });
@@ -204,7 +219,7 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   const now = session.client();
   terminals()?.dispose();
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
-  client.set(now);
+  client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
   stopChanges?.();
   stopChanges = undefined;
@@ -222,6 +237,7 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   if (!sameServer) {
     bots.set([]);
     projects.set([]);
+    forgetTasks();
   }
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);

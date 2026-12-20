@@ -6711,3 +6711,114 @@ for (const scale of [100, 125]) {
     [149, 150, 151].forEach((index, at) => expect(near(y(index), before[at] ?? 0)).toBe(true));
   });
 }
+
+// A task's id in a chat's text is a chip of the task the app holds (261219-7tv3).
+{
+  const A = "261219-aaaa";
+  const B = "261219-bbbb";
+  const D = "261219-dddd";
+  const opened = (id: string, text: string, state = "working") => {
+    const own = task(id, state, { title: `Task ${id}`, step: "work", updatedAt: 2 });
+    return {
+      own,
+      chat: {
+        id: `chat-${id}`,
+        kind: "task",
+        owner: id,
+        agent: "pi",
+        task: own,
+        messages: [{ id: "m1", from: "agent", text, attachments: [], time: 1_000_000 }],
+        questions: [],
+        answered: [],
+        lastEventId: "2",
+      },
+    };
+  };
+
+  test("a chip in an opened chat shows a task the lists held, follows it when the server says it changed, and opens it with the way back", async () => {
+    const w = running();
+    const first = opened(A, `After ${B} and ${D}.`);
+    const second = opened(B, "Nothing here.");
+    const ended = task(D, "done", { updatedAt: 2 });
+    w.tasks = [first.own, second.own, ended];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.chats.set(`chat-${B}`, second.chat);
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor(`id:chip:${B}`);
+    expect(app.count(`id:chip:${B} >> id:bar:now`)).toBe(1);
+    // The Active list does not hold an ended task: its id stays text.
+    expect(app.count(`id:chip:${D}`)).toBe(0);
+    expect(app.texts().some((line) => line.includes(D))).toBe(true);
+    // The server says B changed: the chip shows it, with no press and no page open but the chat.
+    w.tasks = [first.own, task(B, "done", { title: `Task ${B}`, updatedAt: 3 }), ended];
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => app.count(`id:chip:${B} >> id:bar:done`) === 4);
+    expect(app.accessibility(`id:chip:${B}`)?.children[0]?.label).toBe(`${B}, Done`);
+    // A click opens the task, and the way back is this task.
+    await app.press(`id:chip-id:${B}`);
+    await app.waitFor(`id:back`);
+    expect(app.shows(`id:back >> text:Task ${A}`)).toBe(true);
+    await app.press("id:back");
+    await app.waitFor(`id:chip:${B}`);
+  });
+
+  test("a chip shows the broken bar of a task whose check failed, as the lists do", async () => {
+    const w = running();
+    const first = opened(A, `After ${B}.`);
+    const waiting = task(B, "pending", { title: `Task ${B}`, updatedAt: 2 });
+    w.tasks = [first.own, waiting];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.taskDetails.set(B, { ...waiting, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true } });
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor(`id:chip:${B}`);
+    await app.waitUntil(() => app.count(`id:chip:${B} >> id:bar:bad`) === 1);
+    expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(1);
+  });
+
+  test("a chip in a project's chat opens the task and goes back to the project's page, which holds its ended tasks too", async () => {
+    const w = running();
+    w.tasks = [task(D, "done", { updatedAt: 2 })];
+    w.chats.set("chat-p1", { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [{ id: "m1", from: "agent", text: `Finished ${D}.`, attachments: [], time: 1 }], questions: [], answered: [], lastEventId: "5" });
+    const app = await openApp(w);
+    await app.waitFor("id:nav:project:p1");
+    await app.press("id:nav:project:p1");
+    await app.waitFor(`id:chip:${D}`);
+    await app.press(`id:chip-id:${D}`);
+    await app.waitFor("id:back");
+    expect(app.shows("id:back >> text:Alpha")).toBe(true);
+    await app.press("id:back");
+    await app.waitFor(`id:chip:${D}`);
+  });
+
+  test("an ended task is held once a list of ended tasks was read, and then its id is a chip", async () => {
+    const w = running();
+    const first = opened(A, `Earlier ${D}.`);
+    w.tasks = [first.own, task(D, "done", { updatedAt: 2 })];
+    w.chats.set(`chat-${A}`, first.chat);
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor("id:message:m1");
+    expect(app.count(`id:chip:${D}`)).toBe(0);
+    await app.press("id:back");
+    await app.waitFor("id:filter:done");
+    await app.press("id:filter:done");
+    await app.waitFor(`id:open:${D}`);
+    await app.press("id:filter:active");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor(`id:chip:${D}`);
+    expect(app.accessibility(`id:chip:${D}`)?.children[0]?.label).toBe(`${D}, Done`);
+  });
+}
