@@ -6,6 +6,7 @@
  */
 import type { Inbox, InboxItem, Owner, TaskSummary } from "../api/operad-api";
 import { ago, shortModel } from "./steps";
+import { questionHeading } from "./serverquestion";
 import { taskNote } from "./tasks";
 import { WORDS } from "./words";
 
@@ -27,7 +28,7 @@ export function itemTitle(item: InboxItem): string {
 /** The text under the title: the question, or a task's note (what a queued task waits for is its reason). */
 export function itemLine(item: InboxItem, now: number = Date.now()): string | undefined {
   if (item.kind === "login") return undefined;
-  if (item.kind === "question") return item.question.text;
+  if (item.kind === "question") return questionHeading(item.question);
   const line = taskNote(item.task, now);
   return line === undefined || line === "" ? undefined : line;
 }

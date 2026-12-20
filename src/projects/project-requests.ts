@@ -385,7 +385,7 @@ export function planAdd(
   try {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(text.trim().length === 0 ? "{}" : text);
+      parsed = JSON.parse(text);
     } catch (error) {
       throw new ProjectRequestRefused(`${PROJECT_SETTINGS_FILE} in the folder is not valid JSON: ${messageOf(error)}`);
     }
@@ -396,7 +396,7 @@ export function planAdd(
         `${PROJECT_SETTINGS_FILE} in the folder breaks project.schema.json: ${problems.join("; ")}`,
       );
     }
-    settings = projectSettingsFromText(text.trim().length === 0 ? "{}" : text, PROJECT_SETTINGS_FILE, path);
+    settings = projectSettingsFromText(text, PROJECT_SETTINGS_FILE, path);
   } catch (error) {
     if (error instanceof ProjectRequestRefused) throw error;
     throw new ProjectRequestRefused(`${PROJECT_SETTINGS_FILE} in the folder is refused: ${messageOf(error)}`);
@@ -417,6 +417,8 @@ export function planAdd(
 export interface RemovePlan {
   readonly id: string;
   readonly path: string;
+  /** Whether `.operad/project.json` is in the folder; `shown` holds its text, possibly empty. */
+  readonly hasSettings: boolean;
   /** What the project's own settings say, for the question to show: its test commands, default agent and the file's text. */
   readonly testCommands: readonly string[];
   readonly agent: string | undefined;
@@ -434,12 +436,14 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
   }
   const path = realOrSame(resolve(world.home, where));
   const read = readProjectSettingsSync(path);
+  const file = projectSettingsPath(path);
   return {
     id,
     path,
+    hasSettings: existsSync(file),
     testCommands: read.settings.checks.map(commandText),
     agent: agentOf(read.settings),
-    shown: currentText(projectSettingsPath(path)).trimEnd(),
+    shown: currentText(file).trimEnd(),
   };
 }
 
