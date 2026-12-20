@@ -13,10 +13,10 @@
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
-import type { InputRef, JSX, ListRef } from "nsh/types";
+import type { InputRef, JSX, ListRef, ScrollRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { asksSomething, currentLink, linkCommand, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
+import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   agentMark,
   chatFootKind,
@@ -46,7 +46,8 @@ import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
+import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
+import { stateIcon } from "../src/logic/stateicon";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine, stepElapsedChangeIn } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
@@ -68,7 +69,8 @@ import {
   type RiskKind,
   type Route,
 } from "./pages";
-import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
+import { scale } from "./scale";
+import { StepRuns, type StepRunLine, Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { liveClock } from "./liveclock";
@@ -77,7 +79,7 @@ import { endedAgainOf, isHeld, noteDetail, noteTasks, openChats, readEnded } fro
 import { TaskId } from "./taskid";
 import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
-import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
+import { Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
 import { SentFiles } from "./sentfiles";
 import { addFiles, heldOf, incomingOfDrop, sentFiles } from "./botfiles";
@@ -104,6 +106,8 @@ export interface ChatPageProps {
     readonly header: () => JSX.Element;
     /** Whether a question is open here: it takes the place of the chain's message field. */
     readonly onAsking: (asking: boolean) => void;
+    /** Where this chat's list is scrolled: the chain's page needs it to know whether its header's pills are in view. */
+    readonly onScroll?: (offset: number) => void;
     /** What stands in place of this chat's messages, when the link shows something else: a question open here is still asked under it. */
     readonly body?: () => JSX.Element;
   };
@@ -154,7 +158,7 @@ function Diagram(props: { readonly block: TextViewCodeBlock }) {
 }
 
 /** How often the page made its parts, for a check of the page to count: an event of the reply makes none of them again. */
-export const builds = { list: 0, header: 0, toolbar: 0, foot: 0, rows: 0, actions: 0, notice: 0 };
+export const builds = { list: 0, header: 0, toolbar: 0, foot: 0, rows: 0, actions: 0, notice: 0, strip: 0 };
 
 const shownTexts = new Set<TextViewRef>();
 
@@ -873,6 +877,12 @@ export function ChatPage(props: ChatPageProps) {
   const status = signal<string | undefined>(undefined);
   const scrollOffset = signal(0);
   const titleHeight = signal(0);
+  // Where the header's pills end, from the top of the header: the strip stands in their place once they are out of view.
+  const chainTop = signal(0);
+  const pillsHeight = signal(0);
+  // The place in the chat's own list a person left to see another link, put back when they return.
+  let savedPlace: { readonly index: number; readonly offset: number } | undefined;
+  let choosing = 0;
   const foldTick = signal(0);
   const foldIndex = signal(0);
   let listRef: ListRef | undefined;
@@ -1423,21 +1433,14 @@ export function ChatPage(props: ChatPageProps) {
       return shows === "own" || shows === "agent" ? link.number : undefined;
     });
     return (
-      <View testID="chain" class="mt-[calc(var(--u)*15)] gap-[calc(var(--u)*12)]">
+      <View testID="chain" onLayout={({ bounds }) => chainTop.set(bounds.origin.y)} class="mt-[calc(var(--u)*7)] gap-[calc(var(--u)*12)]">
         <LinkPills
-          pills={() => {
-            const now = chain();
-            const task = taskNow();
-            return now === undefined || task === undefined ? [] : linkPills(task, now);
-          }}
-          shown={() => linkNow()?.number}
-          onChoose={(number) => {
-            const now = chain();
-            // The present link is followed as the chain goes on; another one stays.
-            chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
-            scrollOffset.set(0);
-          }}
+          pills={pillsOf}
+          shown={() => linkNow()?.kind}
+          onChoose={chooseLink}
+          onSize={({ height }) => pillsHeight.set(height)}
         />
+        {() => (hasRuns() ? runsView() : null)}
         {() => {
           const now = chain();
           const link = linkNow();
@@ -1462,6 +1465,110 @@ export function ChatPage(props: ChatPageProps) {
     );
   };
 
+  /** The pills of the header and of the strip: one list, one shown one. */
+  const pillsOf = (): readonly LinkPill[] => {
+    const now = chain() ?? { links: [] };
+    const task = taskNow();
+    return !hasChain() || task === undefined ? [] : linkPills(task, now);
+  };
+  // The steps whose runs are open, kept while the task is open on the page.
+  const runsOpen = signal<ReadonlySet<string>>(new Set());
+  const shownKind = computed(() => linkNow()?.kind);
+  const hasRuns = computed(() => linkNow() !== undefined);
+  let panelRef: ScrollRef | undefined;
+  /** The runs of the shown step, newest first, as the rows draw them. */
+  const runLines = computed((): readonly StepRunLine[] => {
+    const now = chain();
+    const task = taskNow();
+    const kind = shownKind();
+    const shown = linkNow();
+    if (now === undefined || task === undefined || kind === undefined || shown === undefined) return [];
+    const clock = shown.state === "open" ? runningNow() : 0;
+    const own = linkView(now, shown) === "own";
+    return runRows(now, kind, clock).map((row): StepRunLine => ({
+      key: row.key,
+      icon: row.icon,
+      id: `${task.id}-${row.number}`,
+      ...(row.result === undefined ? {} : { result: row.result }),
+      // A run is red when its state says it failed, whatever it found, the shown run as the others.
+      failed: row.failed,
+      ...(row.took === undefined ? {} : { took: row.took }),
+      at: row.startedAt,
+      current: row.number === shown.number && row.round === row.rounds - 1,
+      // A run in the chat of the page is read there: the chat goes to where it began.
+      press: () => (own && row.number === shown.number ? goToRound(row.startedAt) : chooseLink(row.number)),
+    }));
+  });
+  const runsAreOpen = (): boolean => {
+    const kind = shownKind();
+    return kind !== undefined && runsOpen().has(kind);
+  };
+  /** How many rows stand under the pills: the shown run alone while closed, the latest five and the line of how many when open. */
+  const runRowsShown = computed(() => {
+    const count = runLines().length;
+    return count <= 1 ? count : runsAreOpen() ? Math.min(count, RUNS_SHOWN) + (count > RUNS_SHOWN ? 1 : 0) : 1;
+  });
+  // A row that comes above what the person reads in the link's page pushes it down: the page goes down with it.
+  let rowsBefore = 0;
+  effect(() => {
+    const count = runRowsShown();
+    const added = count - rowsBefore;
+    rowsBefore = count;
+    if (added <= 0 || untracked(scrollOffset) <= 0 || panelRef === undefined) return;
+    panelRef.scrollTo({ y: untracked(scrollOffset) + (added * 30 * untracked(scale)) / 100, animated: false });
+  });
+  /** To the first message of a round of the step that works in the chat. */
+  const goToRound = (start: number): void => {
+    // The list runs from the newest message: the round starts at the oldest one that is not before it.
+    const at = untracked(rows).findLastIndex((row) => row.kind === "message" && row.message.time >= start);
+    if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 1, animated: false });
+  };
+  const runsView = (): JSX.Element => (
+    <StepRuns
+      agent={shortModel(untracked(taskNow)?.model)}
+      open={runsAreOpen}
+      onToggle={() => {
+        const kind = untracked(shownKind);
+        if (kind === undefined) return;
+        runsOpen.update((now) => {
+          const next = new Set(now);
+          if (next.has(kind)) next.delete(kind);
+          else next.add(kind);
+          return next;
+        });
+      }}
+      lines={runLines}
+    />
+  );
+  /** A press on a link: its page starts at its top; the chat's own list keeps the place it was left at. */
+  const chooseLink = (number: number): void => {
+    // A press on the link already shown changes nothing: the offset, the saved place and the strip stay.
+    if (linkNow()?.number === number) return;
+    const apply = (): void => {
+      const now = chain();
+      // The present link is followed as the chain goes on; another one stays.
+      chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
+      scrollOffset.set(0);
+      if (linkBody() === "own") savedPlace = undefined;
+    };
+    const list = listRef;
+    if (linkBody() !== "own" || list === undefined) {
+      apply();
+      return;
+    }
+    choosing += 1;
+    const turn = choosing;
+    void list.measureScrollPosition().then(
+      (place) => {
+        if (turn !== choosing) return;
+        savedPlace = place ?? undefined;
+        apply();
+      },
+      () => {
+        if (turn === choosing) apply();
+      },
+    );
+  };
   const header = () => (
     <View testID="chat-header" class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
       <View class="gap-[calc(var(--u)*11)]">
@@ -1479,7 +1586,7 @@ export function ChatPage(props: ChatPageProps) {
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
           const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
-          const chained = chain() !== undefined;
+          const chained = hasChain();
           // A chain says in its links what was checked and reviewed; only a check of the merged content has none.
           const shownCheck = !chained || (check?.passed === false && check.current && currentLink(task) === undefined) ? visibleCheck(task, check) : undefined;
           const ownReview = chained && loadedDetail.state === "loaded" && loadedDetail.value.links?.some((link) => link.reviewTaskId === review?.id) === true ? undefined : review;
@@ -1524,7 +1631,45 @@ export function ChatPage(props: ChatPageProps) {
       </View>
     </View>
   );
-  const hasChain = computed(() => (chain()?.links ?? []).length > 0);
+  // A chain is there when the task has its steps (`progress`), also before the first link exists.
+  const hasChain = computed(() => props.bare !== true && taskNow()?.progress !== undefined);
+  // The strip's room: its row, the pills in it, and the state word's own width; the word goes when it does not fit beside the pills.
+  const stripWidth = signal(0);
+  const stripPills = signal(0);
+  const stateWord = signal(0);
+  const wordFits = computed(() => {
+    const unit = scale() / 100;
+    return stripWidth() === 0 || stripPills() + (12 + 16 + 6) * unit + stateWord() <= stripWidth();
+  });
+  /** The task's state at the strip's right end: its icon and its word, the word alone left out when there is no room. */
+  const stateNow = computed(() => taskNow()?.state);
+  const stripState = (): JSX.Element => (
+    <>
+      {() => {
+        const state = stateNow();
+        if (state === undefined) return null;
+        return (
+      <View testID="strip-state" accessible accessibilityLabel={STATE_WORDS[state]} class="shrink-0 flex-row items-center gap-[calc(var(--u)*6)]">
+        {() => {
+          const now = taskNow();
+          if (now === undefined) return null;
+          const loadedDetail = detailLoad();
+          const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
+          return <StateMark icon={stateIcon(now, { checksFailed: checksFailed(now, check) || chainFailed(now) })} />;
+        }}
+        <Text testID="strip-state-measure" class="absolute text-(length:--fs-ui-13) leading-[18px] text-mid opacity-0" onLayout={({ bounds }) => stateWord.set(bounds.size.width)}>
+          {() => STATE_WORDS[taskNow()?.state ?? "working"]}
+        </Text>
+        {() => (wordFits() ? <Text testID="strip-state-word" class="text-(length:--fs-ui-13) leading-[18px] text-mid">{STATE_WORDS[taskNow()?.state ?? "working"]}</Text> : null)}
+      </View>
+        );
+      }}
+    </>
+  );
+  // The header's pills have left the view: the strip stands under the toolbar. A value, so a scroll step that does not cross it builds nothing.
+  const stripShown = computed(
+    () => props.bare !== true && props.inChain === undefined && loaded() && hasChain() && scrollOffset() >= (CHAT_HEADER_TOP * scale()) / 100 + chainTop() + pillsHeight(),
+  );
 
   /** The shown link when no chat shows it, under the header in one scroll: its commands' output, its approval or its findings, else its record. */
   const linkPanel = (): JSX.Element => {
@@ -1534,7 +1679,12 @@ export function ChatPage(props: ChatPageProps) {
     if (ended === undefined || task === undefined || now === undefined) return null;
     const shows = linkView(now, ended);
     return (
-      <Scroll testID="link-scroll" class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+      <Scroll
+        ref={(el) => {
+          panelRef = el;
+        }}
+        testID="link-scroll"
+        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
           {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
@@ -1554,7 +1704,7 @@ export function ChatPage(props: ChatPageProps) {
 
   return (
     <View
-      class="flex-1 min-h-0 flex-col"
+      class="relative flex-1 min-h-0 flex-col"
       onFileDrop={(drop) => {
         if (!botNow()) return;
         void incomingOfDrop(drop).then((found) => addFiles(client, chat, found));
@@ -1565,13 +1715,16 @@ export function ChatPage(props: ChatPageProps) {
         builds.toolbar += 1;
         const task = taskNow();
         const isScrolled = scrolled();
+        // The strip under the toolbar says what the steps and the state say, and the hairline is below it.
+        const striped = stripShown();
+        const chained = hasChain();
         const title = titleNow();
         const loadedDetail = detailLoad();
         const check = task === undefined || loadedDetail.state !== "loaded" ? undefined : visibleCheck(task, loadedDetail.value.check);
         return (
           <Toolbar
             testID="toolbar"
-            line={isScrolled}
+            line={isScrolled && !striped}
             actions={task === undefined ? undefined : <View>
                 {() => {
                   builds.actions += 1;
@@ -1586,12 +1739,12 @@ export function ChatPage(props: ChatPageProps) {
                   {title}
                 </Text>
                 {task === undefined ? null : <TaskId id={task.id} slot={`toolbar:${task.id}`} />}
-                {task === undefined ? null : (
+                {task === undefined || chained ? null : (
                   <View class="min-w-0 shrink overflow-hidden">
                     <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />
                   </View>
                 )}
-                {task === undefined ? null : (
+                {task === undefined || chained ? null : (
                   <Text testID="toolbar-state" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}
                   </Text>
@@ -1604,6 +1757,21 @@ export function ChatPage(props: ChatPageProps) {
               </>
             )}
           </Toolbar>
+        );
+      }}
+      {() => {
+        if (!stripShown()) return null;
+        builds.strip += 1;
+        // Over the list, not in its place: what is under it does not move when it comes or goes.
+        return (
+          <View testID="link-strip" class="absolute top-(--size-toolbar) right-0 left-0 z-10 border-b border-edge bg-sheet px-[calc(var(--u)*32)] pb-[calc(var(--u)*12)]">
+            <View class={`w-full flex-row items-center gap-[calc(var(--u)*12)] self-center ${columnClass}`} onLayout={({ bounds }) => stripWidth.set(bounds.size.width)}>
+              <View class="min-w-0 flex-1 flex-row">
+                <LinkPills pills={pillsOf} shown={() => linkNow()?.kind} onChoose={chooseLink} onSize={({ width }) => stripPills.set(width)} strip />
+              </View>
+              {stripState()}
+            </View>
+          </View>
         );
       }}
       <View class="flex-1 min-h-0 flex-col">
@@ -1636,7 +1804,7 @@ export function ChatPage(props: ChatPageProps) {
                 chat={inner}
                 go={props.go}
                 bare
-                inChain={{ header, onAsking: (asking) => innerAsking.set(asking), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
+                inChain={{ header, onAsking: (asking) => innerAsking.set(asking), onScroll: (offset) => scrollOffset.set(offset), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
                 {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })}
                 {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
                 {...(props.schedule === undefined ? {} : { schedule: props.schedule })}
@@ -1649,12 +1817,19 @@ export function ChatPage(props: ChatPageProps) {
             <List
               ref={(el) => {
                 listRef = el;
+                // Back from another link: the place in the chat is where it was left.
+                const place = savedPlace;
+                savedPlace = undefined;
+                if (place !== undefined) el.scrollToIndex({ index: place.index, viewOffset: -place.offset, animated: false });
               }}
               testID="messages"
               class="flex-1 min-h-0"
               contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]"
               inverted
-              onScroll={({ offset }) => scrollOffset.set(offset.y)}
+              onScroll={({ offset }) => {
+                scrollOffset.set(offset.y);
+                props.inChain?.onScroll?.(offset.y);
+              }}
               each={rows()}
               keyExtractor={(item) => item.key}
               footer={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}

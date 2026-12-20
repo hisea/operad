@@ -1,0 +1,503 @@
+{
+  "queued": {
+    "state": "queued",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": []
+  },
+  "prepare": {
+    "state": "working",
+    "step": "prepare",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "running",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": []
+  },
+  "first": {
+    "state": "working",
+    "step": "work",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "running",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 1000
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": [
+      {
+        "number": 1,
+        "kind": "code",
+        "state": "open",
+        "startedAt": 1000
+      }
+    ]
+  },
+  "failedTwice": {
+    "state": "pending",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "passed",
+        "runs": 2,
+        "failures": 0,
+        "sentBack": 1,
+        "startedAt": 3100,
+        "endedAt": 4000
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "failed",
+        "runs": 2,
+        "failures": 2,
+        "sentBack": 0,
+        "startedAt": 4100,
+        "endedAt": 5000
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": [
+      {
+        "number": 1,
+        "kind": "code",
+        "state": "passed",
+        "startedAt": 1000,
+        "endedAt": 4000,
+        "commit": "c2",
+        "reenteredAt": [
+          3100
+        ]
+      },
+      {
+        "number": 2,
+        "kind": "check",
+        "state": "returned",
+        "startedAt": 2100,
+        "endedAt": 3000,
+        "returnedBy": "failure"
+      },
+      {
+        "number": 3,
+        "kind": "check",
+        "state": "failed",
+        "startedAt": 4100,
+        "endedAt": 5000
+      }
+    ]
+  },
+  "goneBack": {
+    "state": "working",
+    "step": "work",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "running",
+        "runs": 2,
+        "failures": 0,
+        "sentBack": 1,
+        "startedAt": 4100
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "later",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 2100,
+        "endedAt": 3000
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 1,
+        "failures": 1,
+        "sentBack": 0,
+        "startedAt": 3100,
+        "endedAt": 4000
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": [
+      {
+        "number": 1,
+        "kind": "code",
+        "state": "open",
+        "startedAt": 1000,
+        "reenteredAt": [
+          4100
+        ]
+      },
+      {
+        "number": 2,
+        "kind": "check",
+        "state": "passed",
+        "startedAt": 2100,
+        "endedAt": 3000,
+        "commit": "c1"
+      },
+      {
+        "number": 3,
+        "kind": "review",
+        "state": "returned",
+        "startedAt": 3100,
+        "endedAt": 4000,
+        "commit": "c1",
+        "reviewTaskId": "t-r1",
+        "returnedBy": "failure"
+      }
+    ]
+  },
+  "restarted": {
+    "state": "working",
+    "step": "work",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "running",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 2000
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "later",
+        "runs": 0,
+        "failures": 0,
+        "sentBack": 0
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": [
+      {
+        "number": 1,
+        "kind": "code",
+        "state": "stoppedByRestart",
+        "startedAt": 1000,
+        "endedAt": 2000
+      },
+      {
+        "number": 2,
+        "kind": "code",
+        "state": "open",
+        "startedAt": 2000
+      }
+    ]
+  },
+  "done": {
+    "state": "done",
+    "progress": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "state": "passed",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 1000,
+        "endedAt": 2000
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "state": "passed",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 2100,
+        "endedAt": 3000
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "state": "passed",
+        "runs": 1,
+        "failures": 0,
+        "sentBack": 0,
+        "startedAt": 3100,
+        "endedAt": 4000
+      }
+    ],
+    "chain": [
+      {
+        "kind": "code",
+        "doer": "agent",
+        "queue": "q",
+        "changes": true,
+        "reviews": false
+      },
+      {
+        "kind": "check",
+        "doer": "exec",
+        "commands": [
+          "bun test"
+        ],
+        "changes": false,
+        "reviews": false
+      },
+      {
+        "kind": "review",
+        "doer": "agent",
+        "changes": false,
+        "reviews": true
+      }
+    ],
+    "links": [
+      {
+        "number": 1,
+        "kind": "code",
+        "state": "passed",
+        "startedAt": 1000,
+        "endedAt": 2000,
+        "commit": "c1"
+      },
+      {
+        "number": 2,
+        "kind": "check",
+        "state": "passed",
+        "startedAt": 2100,
+        "endedAt": 3000,
+        "commit": "c1"
+      },
+      {
+        "number": 3,
+        "kind": "review",
+        "state": "passed",
+        "startedAt": 3100,
+        "endedAt": 4000,
+        "commit": "c1",
+        "reviewTaskId": "t-r1"
+      }
+    ]
+  }
+}
