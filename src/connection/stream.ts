@@ -35,6 +35,7 @@ import { BOT_OBJECT_TYPE } from "../bots/bots.ts";
 import {
   allTasks,
   chatOwner,
+  botJson,
   findTask,
   messageJson,
   questionJson,
@@ -347,6 +348,15 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     const seen = new Map<string, string>();
     if (!resumed) for (const { task, tasks } of allTasks(options)) seen.set(task.id, seenOf(tasks, task));
     // A login already waiting is not a change; after a resume it may have come during the gap.
+    // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
+    // sent. After a resume each bot is sent once at its first fact. It is what the list's answer holds, so a field
+    // added there is followed without being named here.
+    const botShown = (id: string): string | undefined => {
+      const bot = options.bots?.find(id);
+      return bot === undefined ? undefined : JSON.stringify(botJson(bot));
+    };
+    const seenBots = new Map<string, string | undefined>();
+    if (!resumed) for (const bot of options.bots?.list() ?? []) seenBots.set(bot.id, botShown(bot.id));
     let login: string | undefined = resumed ? undefined : (tailnetLoginItem(options.store)?.url ?? "");
     stream.watchFacts("changes", after, (fact) => {
       const object = fact.object;
@@ -373,6 +383,9 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         return;
       }
       if (object.type === BOT_OBJECT_TYPE) {
+        const shown = botShown(object.id);
+        if (seenBots.has(object.id) && seenBots.get(object.id) === shown) return;
+        seenBots.set(object.id, shown);
         stream.send({ type: "bot", bot: object.id }, fact.seq);
         return;
       }

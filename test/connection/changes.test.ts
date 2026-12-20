@@ -94,6 +94,27 @@ describe("the change stream", () => {
     await f.stop();
   });
 
+  test("a bot is sent when what the list shows of it changes, is created or is removed, and not for a stored change nobody sees", async () => {
+    const f = await httpFixture();
+    const bot = f.bots.create({ name: "first", agent: "fake", model: "small" });
+    const stream = await followChanges(f);
+    // The same model saved again, and a setting the list does not show: facts are stored, nothing is sent.
+    f.bots.update(bot.id, { model: "small" });
+    f.bots.update(bot.id, { effort: "high" });
+    // A new model is what the list shows.
+    f.bots.update(bot.id, { model: "large" });
+    expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
+    const second = f.bots.create({ name: "second", agent: "fake", model: "small" });
+    expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
+    f.bots.remove(second.id);
+    expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
+    // Nothing else was sent before this task: the three silent changes made no event.
+    const task = await openTask(f, "after");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    stream.close();
+    await f.stop();
+  });
+
   test("a task moved to the front of its queue is sent", async () => {
     const f = await httpFixture();
     const task = await openTask(f, "one");

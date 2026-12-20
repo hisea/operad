@@ -235,7 +235,8 @@ export function taskSummary(tasks: Tasks, task: Task): Json {
   };
 }
 
-function botJson(bot: Bot): Json {
+// What the bot list shows of a bot; the change stream compares it, so a field added here is followed too.
+export function botJson(bot: Bot): Json {
   return {
     id: bot.id,
     name: bot.name,
