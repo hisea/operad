@@ -80,3 +80,33 @@ opens a URL when tapped. The app's one intended link is the Tailscale login
 link the server puts in its inbox when its node waits for a login: it opens
 only when it is https, and the prompt beside it is plain text with no link of
 its own.
+
+## The Native Shell app (`ios/app`)
+
+The app that replaces the Swift one (ADR 0001 D4): TSX on Native Shell, with
+its own modules in `ios/native/` (`nsh-tailnet`, the app's tailnet node;
+`nsh-qr`, the pairing page's camera). The Swift app above stays until the owner
+has paired and logged in on a real iPhone with it.
+
+In the simulator (`bun scripts/ios-stand-in.ts` prints a made-up address and
+token to pair with; the simulator has no camera, so Pair shows only the fields):
+
+```sh
+cd ios/app && nsh run --target ios
+```
+
+On a real iPhone, the owner's own steps (nothing here signs or holds a
+credential):
+
+```sh
+bash scripts/build-libtailscale-ios.sh       # once: libtailscale for the device and the simulator (needs Go)
+cd ios/app
+nsh package --target ios --sign "<identity>" --profile <profile.mobileprovision>
+# install the .ipa it writes (Xcode's Devices window, or `xcrun devicectl device install app --device <id> <ipa>`)
+```
+
+Then on the phone: Settings, switch Tailnet node on, press Log in and log in to
+Tailscale in the browser; pair with the server's `.ts.net` address from the
+cellular network (type it, or scan `operad pair`'s code on Pair). The first
+launch asks for the camera and for the local network (the sentences are in
+`ios/app/nsh.json`, `ios.infoPlist` and `ios.infoPlistStrings`).

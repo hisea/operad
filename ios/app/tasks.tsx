@@ -10,7 +10,7 @@ import type { TaskList, TaskSummary } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { liveClock } from "../../desktop/app/liveclock";
 import { shadow } from "../../desktop/app/raised";
-import { forgetTasks, heldClient, isHeld } from "../../desktop/app/taskbook";
+import { heldClient, isHeld } from "../../desktop/app/taskbook";
 import { chainFailed, chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { entryKey, headingIndices, nextShown, PART, rowLine, taskEntries, type TaskEntries, type TaskEntry } from "../../desktop/src/logic/phonetasks";
@@ -276,11 +276,8 @@ export function TasksPage(props: {
       {() => {
         const client = props.connection.client();
         if (client === undefined) return null;
-        return untracked(() => {
-          // What the app knew of another server's tasks is not these.
-          forgetTasks();
-          return <TasksBody connection={props.connection} scope={props.scope ?? {}} active={props.active} from={props.from} onOpen={props.onOpen} client={client} />;
-        });
+        // What the app knew of another server's tasks is cleared by the connection when the server changes, not here.
+        return untracked(() => <TasksBody connection={props.connection} scope={props.scope ?? {}} active={props.active} from={props.from} onOpen={props.onOpen} client={client} />);
       }}
     </View>
   );

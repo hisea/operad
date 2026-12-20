@@ -5,9 +5,12 @@
 #   bash scripts/verify-ios-nsh.sh
 #
 # Runs:
-#   1. Rust unit tests for ios/native/nsh-tailnet (`cargo test --locked`).
+#   1. Rust unit tests for ios/native/nsh-tailnet and for ios/native/nsh-qr, the pairing page's camera
+#      (`cargo test --locked`, and `cargo check --target aarch64-apple-ios-sim` for nsh-qr's iOS code when
+#      that target is installed). The parser of a scanned code is desktop/src/logic/pairlink.ts, whose
+#      `bun:test` runs with the desktop's.
 #   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`),
-#      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`),
+#      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`, `nsh test scanner.test.tsx`, `nsh test tailnet.test.tsx`),
 #      and for ios/native/nsh-tailnet/check (`nsh check`, `nsh test App.test.tsx`).
 #   3. Simulator tests, one at a time under the simulator lock: ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
@@ -34,6 +37,12 @@ fi
 echo "verify-ios-nsh: running nsh-tailnet Rust unit tests"
 (cd ios/native/nsh-tailnet && cargo test --locked)
 
+echo "verify-ios-nsh: running nsh-qr Rust unit tests"
+(cd ios/native/nsh-qr && cargo test --locked)
+if rustup target list --installed 2>/dev/null | grep -qx aarch64-apple-ios-sim; then
+  (cd ios/native/nsh-qr && cargo check --locked --target aarch64-apple-ios-sim)
+fi
+
 if ! command -v nsh >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: nsh is not installed on this machine"
   if [ "$require_tools" = 1 ]; then exit 1; fi
@@ -44,7 +53,7 @@ echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 (cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/app"
-(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx)
+(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx && nsh test scanner.test.tsx && nsh test tailnet.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/native/nsh-tailnet/check"
 (cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)

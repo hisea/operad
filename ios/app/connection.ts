@@ -10,6 +10,7 @@ import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
 import { QuestionDrafts } from "./drafts";
+import { forgetTasks } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
 import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 
@@ -131,6 +132,8 @@ export class Connection {
     if (url !== undefined && url === this.url) this.held.restart();
     else {
       this.held.reset();
+      // The tasks the app holds are the server's: another server's are not these. Opening a page of tasks keeps them.
+      forgetTasks();
     }
     const origin = url === undefined ? undefined : new URL(url).origin;
     if (origin !== undefined && origin !== this.draftsFor) {
@@ -202,6 +205,7 @@ export class Connection {
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     this.held.reset();
+    forgetTasks();
     this.loaded.set(false);
     this.waiting.set(false);
     this.client.set(undefined);
