@@ -35,8 +35,12 @@ export interface StandIn {
   chatStreams: Record<string, { body: string; parts?: { body: string; delay: number }[]; end?: boolean }>;
   /** The `Last-Event-ID` of each open of a chat's stream. */
   chatOpened: string[];
+  /** The query of each open of a chat's stream (`?include=waiting` when the page asks for waiting messages). */
+  chatQueries: string[];
   /** The calls a person's action made: the path and the body. */
   posts: { path: string; body: string }[];
+  /** Every call of a person's action with its method and query, in order (the body of a file is not read). */
+  calls: { method: string; path: string; search: string }[];
   /** How a call is answered, by path; a path without an answer is refused as unknown. */
   answers: Record<string, (body: string) => Answer>;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
@@ -72,7 +76,9 @@ export function makeStandIn(): StandIn {
     chatReads: 0,
     chatStreams: {},
     chatOpened: [],
+    chatQueries: [],
     posts: [],
+    calls: [],
     answers: {},
     streams: [],
     opened: [],
@@ -88,6 +94,7 @@ function called(w: StandIn, request: StubRequest): Answer {
   const path = new URL(request.url).pathname;
   const body = request.body ?? "";
   w.posts.push({ path, body });
+  w.calls.push({ method: request.method, path, search: new URL(request.url).search });
   const answer = w.answers[path];
   return answer === undefined ? { status: 404, body: { message: "no such call" } } : answer(body);
 }
@@ -113,9 +120,10 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       const next = w.streams.shift();
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
-    [`GET ${server}/v1/chats/*/events`]: guard((request) => {
-      const id = request.url.split("/").at(-2) ?? "";
+    [`GET ${server}/v1/chats/*/events*`]: guard((request) => {
+      const id = request.url.split("?")[0]?.split("/").at(-2) ?? "";
       w.chatOpened.push(request.headers["last-event-id"] ?? "");
+      w.chatQueries.push(new URL(request.url).search);
       const next = w.chatStreams[id];
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
@@ -126,6 +134,8 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, body: chat };
     }),
     [`POST ${server}/v1/chats/*`]: guard((request) => called(w, request)),
+    [`PATCH ${server}/v1/chats/*`]: guard((request) => called(w, request)),
+    [`DELETE ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/tasks/*`]: guard((request) => called(w, request)),
     [`GET ${server}/v1/tasks*`]: guard((request) => {
       const url = new URL(request.url);
