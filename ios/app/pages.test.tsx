@@ -553,3 +553,28 @@ test("Settings of a phone whose server gives no answer at all opens at once with
   await app.waitFor("id:pair");
   expect(keychain.has(SERVER)).toBe(false);
 });
+
+test("Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… once the first attempt takes long, and are not blank", async () => {
+  const w = makeStandIn();
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  const app = await open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+    network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ body: {}, delay: 3_600_000 })])),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
+        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
+        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
+      },
+    },
+  });
+  await app.waitFor("id:inbox");
+  await app.clock?.runFor(1_000);
+  const lines = (): number => app.texts().filter((text) => text === "Reconnecting…").length;
+  for (const tab of ["tasks", "projects", "bots"] as const) {
+    await goTo(app, tab);
+    expect(lines()).toBe(1);
+  }
+});

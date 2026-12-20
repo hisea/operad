@@ -278,7 +278,8 @@ export function TasksPage(props: {
       {props.scope === undefined ? <PageHeader title={WORDS.tasks} /> : null}
       {() => {
         const client = props.connection.client();
-        if (client === undefined) return null;
+        // No client yet (the app opens or waits): the line is here, for the body that has its own is not made.
+        if (client === undefined) return props.connection.waiting() || !network().online ? <ReconnectingLine text={WORDS.reconnecting} /> : null;
         // What the app knew of another server's tasks is cleared by the connection when the server changes, not here.
         return untracked(() => <TasksBody connection={props.connection} scope={props.scope ?? {}} active={props.active} from={props.from} onOpen={props.onOpen} client={client} />);
       }}

@@ -1,7 +1,7 @@
 // Projects (board Projects) and Bots (board Bots): plain lists, a row for each with its name, a line under it, the
 // number of what waits on it (the Inbox's items) and a chevron. A row opens the chat of the project or the bot
 // (a project's has Chat and Tasks as text tabs, ./project.tsx). The lists are the connection's, which follows the server.
-import { computed, Scroll, Text, token, View } from "nsh";
+import { computed, network, Scroll, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Owner } from "../../desktop/src/api/operad-api";
 import { waitingOn } from "../../desktop/src/logic/phonetasks";
@@ -9,7 +9,7 @@ import { tabTitle } from "../../desktop/src/logic/phonetabs";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import type { Opened } from "./inbox";
-import { Glyph, PageHeader } from "./ui";
+import { Glyph, PageHeader, ReconnectingLine } from "./ui";
 
 interface ListRow {
   readonly id: string;
@@ -50,6 +50,7 @@ function OwnerList(props: {
   return (
     <View testID={props.testID} class="min-h-0 flex-1 bg-sheet">
       <PageHeader title={props.title} />
+      {() => (props.connection.waiting() || !props.connection.live() || !network().online ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
       <Scroll testID={`${props.testID}-list`} class="flex-1" contentClass="px-3 pb-6">
         {() =>
           empty() ? (

@@ -3506,3 +3506,8 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-g6ep-M6 | desktop/app/scheduled.tsx | a failed run's date was in mid instead of ink | desktop/app/scheduledlook.test.tsx: a run that went well is quiet and a failed one stands out |
 | 261220-g6ep-M7 | desktop/src/logic/scheduled.ts | a run that went well kept the mark colour of a running one instead of faint | desktop/test/logic/scheduled.test.ts: the colour of a run's mark |
 | 261220-g6ep-M8 | desktop/app/scheduled.tsx | the opened block had the sheet ground instead of lift | desktop/app/scheduledlook.test.tsx: the opened row and its runs are one block |
+| 261220-brg2-M10 | ios/app/root.tsx | the app did not tell the connection that the node came up | ios/app/tailnet.test.tsx: the node coming up ends the wait of the app and it asks again at once, not at the next retry |
+| 261220-brg2-M11 | ios/app/tasks.tsx | the Tasks page drew no "Reconnecting…" line while the app had no client yet | ios/app/pages.test.tsx: Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… … |
+| 261220-brg2-M12 | ios/app/lists.tsx | the Projects and Bots pages drew no "Reconnecting…" line | ios/app/pages.test.tsx: Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… … |
+| 261220-brg2-M13 | ios/app/root.tsx | a change of network did not end a request that hangs | ios/app/tailnet.test.tsx: a change of network ends a request that hangs and the app asks again at once |
+| 261220-brg2-M14 | ios/app/root.tsx | the way back from the background did not read again | ios/app/tailnet.test.tsx: the node stops when the app goes to the background and starts on return, … |
