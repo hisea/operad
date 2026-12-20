@@ -2362,3 +2362,5 @@ merge.
 | 261219-cek7-M58 | desktop/app/pages.tsx | drop the approval a chain's sheet shows while the task's detail is read again | a chain's sheet stays when its item changes: the approval's picture is read once, and another approval takes its place |
 | 261219-cek7-M59 | desktop/app/pages.tsx | never take another approval into a chain's sheet | a chain's sheet stays when its item changes: the approval's picture is read once, and another approval takes its place |
 | 261219-cek7-M60 | desktop/src/logic/tray.ts | say the time of old numbers as a reason again ("Not current: …") | old numbers without a reason say when they were read |
+| 261219-cek7-M61 | src/projects/link-files.ts | list only the files that differ between a link's start and end | an image a merge of main gives back its first content is still the link's, and one made and taken away is not |
+| 261219-cek7-M62 | src/projects/link-files.ts | list a file that a link made and took away again | an image a merge of main gives back its first content is still the link's, and one made and taken away is not |

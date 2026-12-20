@@ -105,6 +105,32 @@ test("an image of an earlier link that main changed too is not the later link's,
   }
 });
 
+test("an image a merge of main gives back its first content is still the link's, and one made and taken away is not", async () => {
+  const root = await tempRoot();
+  makeChainProject(root, { chain: ["image", "code"] });
+  for (const name of ["kept.png", "gone.png"]) commitFile(join(root, "p"), name, "first");
+  const w = openChainWorld(root);
+  try {
+    const { id } = w.open("one");
+    commits(await w.adapter.session(), "image.png", "Drawn.");
+    const code = await w.adapter.session();
+    const tree = code.request.cwd;
+    for (const name of ["kept.png", "passing.png"]) commitFile(tree, name, "of the link");
+    for (const name of ["kept.png", "main.png"]) commitFile(w.path, name, "of main");
+    // The merge settles on neither side's content of the image, but on what the link began with.
+    takeMain(tree);
+    writeFileSync(join(tree, "kept.png"), "first");
+    git(tree, ["commit", "-qa", "--amend", "--no-edit"]);
+    git(tree, ["rm", "-q", "gone.png", "passing.png"]);
+    git(tree, ["commit", "-qm", "remove two"]);
+    commits(code, "page.png", "Written.");
+    await w.reach(id, (task) => task.state === "pending");
+    expect(listed(w, id)).toEqual([["image.png"], ["gone.png", "kept.png", "page.png"]]);
+  } finally {
+    await w.close();
+  }
+});
+
 test("the chain's own link lists all it made after a return and a merge of main, and none of main's", async () => {
   const w = await chainWorld({ chain: ["image", "check"] });
   try {

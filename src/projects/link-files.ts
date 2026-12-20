@@ -39,14 +39,17 @@ function mainWithout(projectPath: string, main: string, commit: string): string 
 /**
  * The files of a link's own commits: those on the branch's own line from the
  * commit it began on to the one it ended on, and of a merge only the files it
- * resolved itself, which differ from both sides. A file it made and took away
- * again is none.
+ * resolved itself, which differ from both sides. A file counts also when it ends
+ * as it began: a merge may settle on that against main. One the link made and
+ * took away again, which is at neither end, is none.
  */
 function filesOfCommits(projectPath: string, start: string, end: string): readonly string[] {
   const args = ["log", "--first-parent", "-c", "--format=", "-z", "--no-renames", "--name-only", `${start}..${end}`];
   const listed = git(projectPath, args, true);
-  const own = new Set(listed.ok ? listed.out.split("\u0000") : []);
-  return changedNames(projectPath, [start, end]).filter((name) => own.has(name));
+  const own = new Set(listed.ok ? listed.out.split("\u0000").filter((name) => name !== "") : []);
+  const tree = git(projectPath, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", end], true);
+  const there = new Set([...(tree.ok ? tree.out.split("\u0000") : []), ...changedNames(projectPath, [start, end])]);
+  return [...own].filter((name) => there.has(name));
 }
 
 /**
