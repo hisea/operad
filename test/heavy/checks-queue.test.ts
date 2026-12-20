@@ -15,6 +15,7 @@ import {
   releaseCheckPlace,
   type Clock,
 } from "../../src/index.ts";
+import { caseBudget, fileExists, joinFailures } from "../fixtures/case-budget.ts";
 import { commitFile, hookTaskSaves, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
@@ -297,7 +298,11 @@ describe("the project's checks queue", () => {
         const startedA = join(root, "started-a");
         const startedB = join(root, "started-b");
         const releaseA = join(root, "release-a");
+        // The deadline begins after the setup, which can throw, and nothing
+        // between here and the try can: the timer ends on every way out.
+        const budget = caseBudget(how, { bodyMs: 15_000, cleanupMs: 5_000 });
         const runs: Promise<unknown>[] = [];
+        let first: unknown;
         try {
           const scriptA =
             how === "fails"
@@ -307,44 +312,66 @@ describe("the project's checks queue", () => {
           prepareCheck(projects, "b", `touch '${startedB}'`);
           const runA = projects.runChecks("a");
           runs.push(runA);
-          await waitUntil(() => existsSync(startedA));
+          await budget.step("A has started", (signal) => fileExists(startedA, signal));
           const runB = projects.runChecks("b");
           runs.push(runB);
-          await until(
-            store,
-            () => projects.tasks.get("b"),
-            (task) => task.reason === 'queue "checks" is full',
+          await budget.step("B waits for a place", (signal) =>
+            until(
+              store,
+              () => projects.tasks.get("b"),
+              (task) => task.reason === 'queue "checks" is full',
+              signal,
+            ),
           );
           expect(existsSync(startedB)).toBe(false);
           if (how === "fails") {
             writeFileSync(releaseA, "go\n");
-            await runA;
-            await waitUntil(() => existsSync(startedB));
-            await runB;
+            await budget.step("run of A ends", () => runA);
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("run of B ends", () => runB);
           } else if (how === "stopped") {
             projects.tasks.stopActive();
-            await Promise.all([runA, runB]);
+            await budget.step("runs of A and B end", () => Promise.all([runA, runB]));
             const rerun = projects.runChecks("b");
             runs.push(rerun);
-            await waitUntil(() => existsSync(startedB));
-            await rerun;
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("rerun of B ends", () => rerun);
           } else {
             projects.tasks.close("a");
-            await runA;
-            await waitUntil(() => existsSync(startedB));
-            await runB;
+            await budget.step("run of A ends", () => runA);
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("run of B ends", () => runB);
           }
           expect(existsSync(startedB)).toBe(true);
           expect(projects.tasks.get("b")?.checked).toBe(1);
-        } finally {
+        } catch (error) {
+          first = error;
+        }
+        // The cleanup has its own window, so a stopped run is awaited before
+        // the store closes even after the body's deadline passed. A hung
+        // cleanup is reported next to the first error, which stays first.
+        let cleanupFailure: unknown;
+        try {
           projects.tasks.stopActive();
-          await Promise.allSettled(runs);
-          if (projects.tasks.get("a")?.state !== "closed") {
-            projects.tasks.close("a");
+          await budget.cleanup("the runs end after stopActive", () =>
+            Promise.allSettled(runs),
+          );
+        } catch (error) {
+          cleanupFailure = error;
+        } finally {
+          budget.end();
+          try {
+            if (projects.tasks.get("a")?.state !== "closed") {
+              projects.tasks.close("a");
+            }
+            projects.tasks.close("b");
+          } catch (error) {
+            cleanupFailure ??= error;
           }
-          projects.tasks.close("b");
           store.close();
         }
+        const ended = joinFailures(first, cleanupFailure);
+        if (ended !== undefined) throw ended;
       }),
     );
     const failed = results.find(
