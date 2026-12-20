@@ -240,6 +240,39 @@ describe("a check's entries name queues", () => {
     expect(events.at(-1)).toBe("start");
   });
 
+  test("a held entry here does not keep the node's entry from starting and ending", async () => {
+    const where = await setup();
+    const fifo = join(where.tree, "hold");
+    Bun.spawnSync({ cmd: ["mkfifo", fifo] });
+    const settings = settingsOf({
+      checks: [`cat '${fifo}' > /dev/null`, { run: "on-node", queue: "linux" }],
+    });
+    const node = new FakeNode();
+    const running = runPlacedChecks(options(where, settings, node));
+    await waitUntil(() => node.runs.length === 1 && node.runs[0]?.ended === true);
+    // The local entry is still held while the node's entry has ended.
+    writeFileSync(fifo, "go\n");
+    const result = await running;
+    expect(result.kind).toBe("ran");
+    expect(result.kind === "ran" && result.outcome.passed).toBe(true);
+  });
+
+  test("a held entry on the node does not keep the local entry from running", async () => {
+    const where = await setup();
+    const marker = join(where.tree, "ran-here");
+    const settings = settingsOf({
+      checks: [`touch '${marker}'`, { run: "held-on-node", queue: "linux" }],
+    });
+    const node = new FakeNode();
+    node.hold = true;
+    const running = runPlacedChecks(options(where, settings, node));
+    await waitUntil(() => node.runs.length === 1 && existsSync(marker));
+    expect(node.runs[0]?.ended).toBe(false);
+    node.release();
+    const result = await running;
+    expect(result.kind === "ran" && result.outcome.passed).toBe(true);
+  });
+
   test("a stop ends every entry, the process on the node too", async () => {
     const where = await setup();
     const settings = settingsOf({

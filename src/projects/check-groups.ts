@@ -1,7 +1,8 @@
 /**
  * A check whose entries name queues (ADR 0002 D8): each entry runs in its own
- * queue's place, on that queue's machine. Entries of one queue run one after
- * another; entries of different queues run side by side. The check passes only
+ * queue's place, on that queue's machine. Entries on different machines run
+ * side by side; entries on one machine share its one tree and run one after
+ * another, also when their queues differ. The check passes only
  * when every entry passed, and keeps one log: when more than one queue takes
  * part, each line starts with the number of its entry.
  */
@@ -222,7 +223,8 @@ function passedTogether(results: readonly CheckRunOutcome[], log: string): Check
 
 /**
  * Runs the prepare commands and the entries of a check, each group in its own
- * queue's place on its own machine. Never runs a group of a worker node's queue
+ * queue's place on its own machine. Entries on different machines run side by
+ * side; entries on this machine run one after another. Never runs a group of a worker node's queue
  * on this machine. Gives the places back however they end.
  */
 export async function runPlacedChecks(options: PlacedChecksOptions): Promise<PlacedChecksResult> {
@@ -240,7 +242,8 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
     ? await createProjectLogger(options.logDirectory, `${options.logName}-prepare`, options.logCap)
     : undefined;
   const ownFiles: string[] = [];
-  // Groups that run on this machine share its tree, so they take turns on it.
+  // Entries on this machine share its one tree, so they take turns on it even
+  // when their queues differ; what runs side by side is entries on different machines.
   let localTurn: Promise<void> = Promise.resolve();
 
   const runGroup = async (group: CheckGroup, index: number): Promise<PlacedChecksResult> => {

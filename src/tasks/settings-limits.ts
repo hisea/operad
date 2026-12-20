@@ -76,23 +76,39 @@ function queueOfCheck(command: CheckCommand): string | undefined {
   return typeof command === "string" ? undefined : command.queue;
 }
 
-function checkEntries(settings: ProjectSettings): readonly CheckCommand[] {
-  return [...(settings.checks ?? []), ...(settings.mergedCheck?.commands ?? [])];
+/** The queues of a list's entries by command text, each command's entries in order, repeats kept. */
+function queuesByCommand(list: readonly CheckCommand[]): Map<string, (string | undefined)[]> {
+  const found = new Map<string, (string | undefined)[]>();
+  for (const command of list) {
+    const queues = found.get(runOf(command)) ?? [];
+    queues.push(queueOfCheck(command));
+    found.set(runOf(command), queues);
+  }
+  return found;
 }
 
-/** Whether an entry of the checks or of the merged check names another queue than it did. */
-function checkQueueChanged(before: ProjectSettings, after: ProjectSettings): boolean {
-  const old = new Map<string, string | undefined>();
-  for (const command of checkEntries(before)) old.set(runOf(command), queueOfCheck(command));
-  const now = new Map<string, string | undefined>();
-  for (const command of checkEntries(after)) now.set(runOf(command), queueOfCheck(command));
-  for (const [run, queue] of now) {
-    if (old.has(run) ? old.get(run) !== queue : queue !== undefined) return true;
-  }
-  for (const [run, queue] of old) {
-    if (now.has(run) && now.get(run) !== queue) return true;
+/** Whether an entry of one list names another queue than its counterpart did, or a new entry names one. */
+function listQueueChanged(
+  before: readonly CheckCommand[],
+  after: readonly CheckCommand[],
+): boolean {
+  const old = queuesByCommand(before);
+  for (const [run, queues] of queuesByCommand(after)) {
+    const was = old.get(run) ?? [];
+    const changed = queues.some((queue, index) =>
+      index < was.length ? was[index] !== queue : queue !== undefined,
+    );
+    if (changed) return true;
   }
   return false;
+}
+
+/** The checks and the merged check are compared each on its own. */
+function checkQueueChanged(before: ProjectSettings, after: ProjectSettings): boolean {
+  return (
+    listQueueChanged(before.checks ?? [], after.checks ?? []) ||
+    listQueueChanged(before.mergedCheck?.commands ?? [], after.mergedCheck?.commands ?? [])
+  );
 }
 
 function dropped(before: readonly string[], after: readonly string[]): boolean {
