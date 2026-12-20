@@ -84,6 +84,13 @@ async function openTask(w: StandIn, id: string, options: Options = {}): Promise<
   return app;
 }
 
+// True when the row is drawn inside the message list's own box: seen, not only made.
+function isInView(app: App, row: string): boolean {
+  const box = app.layout("id:messages");
+  const at = app.layout(row);
+  return box !== null && at !== null && at.y >= box.y - 1 && at.y + at.height <= box.y + box.height + 1;
+}
+
 const clockOf = (app: App) => {
   if (app.clock === null) throw new Error("the test needs a clock");
   return app.clock;
@@ -454,7 +461,7 @@ test("the message field has the text and the send button, sends the person's wor
   expect(app.shows("id:context-ring")).toBe(false);
   expect(app.layout("id:message-field")?.height).toBe(52);
   // The tab bar is gone, not hidden: it leaves no space under the field.
-  expect(app.shows("id:tabs")).toBe(false);
+  expect(app.layout("id:tabs")).toBeNull();
   expect(app.layout("id:send")?.width).toBe(44);
   // No button adds a file: files come with a later server step, for both clients.
   expect(app.shows("id:add-file")).toBe(false);
@@ -494,6 +501,7 @@ test("a long chat opens at its end and draws only what is near the screen", asyn
   withTask(w, "t1", { messages: longChat(400) });
   const app = await openTask(w, "t1");
   await app.waitFor("id:message:m399");
+  expect(isInView(app, "id:message:m399")).toBe(true);
   const shown = numbersShown(app);
   expect(shown).toContain(399);
   expect(shown.length).toBeLessThan(40);
@@ -519,6 +527,7 @@ test("a new message does not move a person who reads further up, and shows at th
   // At the end: the new message shows.
   await clockOf(app).runFor(1_000);
   await app.waitFor("id:message:m200");
+  await app.waitUntil(() => isInView(app, "id:message:m200"));
   await app.waitUntil(() => numbersShown(app).includes(200));
   // Reading further up: what is on screen stays where it is when another arrives.
   await app.scroll("id:messages", -1_500);
