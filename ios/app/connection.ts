@@ -17,6 +17,14 @@ import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 /** What the connection needs besides the session's ports: to forget a pairing. */
 export interface ConnectionPorts extends SessionPorts {
   readonly forget: (address: string | undefined) => Promise<void>;
+  /** The app's own tailnet node, when there is one: a request to its addresses may first wait for it to start. */
+  readonly node?: {
+    /** Whether a request to this address goes through the node. */
+    readonly through: (address: string) => boolean;
+    readonly running: () => boolean;
+    /** Calls back whenever the node's state changes; returns the way to stop. */
+    readonly onChange: (listener: () => void) => () => void;
+  };
 }
 
 /** The clock reads and retries wait on: nsh's timers, which `nsh test` moves by hand. */
@@ -26,6 +34,11 @@ export const clock: ReadClock = {
 };
 
 /** How long to wait before asking a server again that did not answer when the app opened, by attempt; the last repeats. */
+/** How long the first attempt may take before the pages say "Reconnecting…". */
+export const LINE_AFTER_MS = 1_000;
+/** How long an attempt to reach the server may take (from when the node runs, for a tailnet address) before it counts as not answered. */
+export const ATTEMPT_MS = 8_000;
+
 export const RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
 
 export class Connection {
@@ -35,6 +48,8 @@ export class Connection {
   readonly client = signal<OperadClient | undefined>(undefined);
   /** The app is paired but its server did not answer yet: the pages show what they have, with "Reconnecting…". */
   readonly waiting = signal(false);
+  /** The app is paired and its first attempt to reach the server is under way: the pages show what they have. */
+  readonly opening = signal(false);
   /** The change stream is live (true until it fails). */
   readonly live = signal(true);
   /** The inbox the app holds: what the Inbox page lists and the tab's mark counts. */
@@ -64,6 +79,9 @@ export class Connection {
   private forgetting: Promise<void> = Promise.resolve();
   private retryTimer: unknown;
   private attempts = 0;
+  private lineTimer: unknown;
+  /** The attempt to reach the server that is under way: `abort` ends its request, `release` only stops its limit. */
+  private attempt: { readonly abort: () => void; readonly release: () => void } | undefined;
 
   constructor(
     private readonly ports: ConnectionPorts,
@@ -95,7 +113,7 @@ export class Connection {
 
   /** Opens the app: what is saved, paired again when it has a token. */
   async start(): Promise<void> {
-    await this.connect(() => this.session.start(false), true);
+    await this.connect((signal) => this.session.start(false, signal), true);
   }
 
   /** Pairs with an address and a token; the token is kept only once the server takes it. */
@@ -105,7 +123,7 @@ export class Connection {
 
   /** The app came back (from the background, or the network did): read again and open the stream again. */
   resume(): void {
-    if (this.waiting()) {
+    if (this.waiting() || this.opening()) {
       this.retryNow();
       return;
     }
@@ -116,14 +134,31 @@ export class Connection {
     this.inboxRead.request();
   }
 
-  private async connect(start: () => Promise<ServerState>, saved: boolean): Promise<void> {
+  /** The node came up: an attempt that hangs or a retry that waits begins again at once. */
+  nodeRunning(): void {
+    if (this.waiting() || this.opening()) this.retryNow();
+  }
+
+  private async connect(start: (signal: AbortSignal | undefined) => Promise<ServerState>, saved: boolean): Promise<void> {
     this.generation += 1;
     const generation = this.generation;
     this.cancelRetry();
+    this.endAttempt();
     await this.forgetting;
     if (generation !== this.generation) return;
-    const state = await start();
+    let signal: AbortSignal | undefined;
+    if (saved) {
+      const address = await this.session.saved();
+      if (generation !== this.generation) return;
+      if (address !== undefined) {
+        this.beginOpening(address);
+        signal = this.beginAttempt(address);
+      }
+    }
+    const state = await start(signal);
     if (generation !== this.generation) return;
+    this.attempt?.release();
+    this.attempt = undefined;
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     const client = this.session.client();
@@ -148,6 +183,7 @@ export class Connection {
     this.client.set(client);
     if (state.state === "running" && client !== undefined) {
       this.attempts = 0;
+      this.endOpening();
       this.state.set(state);
       this.stopFollowing = this.changes.follow(client);
       this.projects.reload();
@@ -165,11 +201,68 @@ export class Connection {
       if (generation !== this.generation) return;
       this.address.set(choice.kind === "remote" ? choice.address : undefined);
       this.waiting.set(true);
+      this.endOpening();
       this.state.set(state);
       this.scheduleRetry();
       return;
     }
+    this.endOpening();
     this.state.set(state);
+  }
+
+  /** The app is paired: its pages show at once from what is saved, and the line comes only when the first attempt takes long. */
+  private beginOpening(address: string): void {
+    if (this.opening() || this.waiting()) return;
+    this.address.set(address);
+    this.opening.set(true);
+    this.lineTimer = this.timers.setTimeout(() => {
+      this.lineTimer = undefined;
+      if (this.opening()) this.waiting.set(true);
+    }, LINE_AFTER_MS);
+  }
+
+  private endOpening(): void {
+    if (this.lineTimer !== undefined) this.timers.clearTimeout(this.lineTimer);
+    this.lineTimer = undefined;
+    this.opening.set(false);
+  }
+
+  /** Limits the attempt: from now, or from when the node runs when the address goes through it. */
+  private beginAttempt(address: string): AbortSignal {
+    const controller = new AbortController();
+    let timer: unknown;
+    let stopWatching: (() => void) | undefined;
+    const arm = (): void => {
+      timer = this.timers.setTimeout(() => controller.abort(), ATTEMPT_MS);
+    };
+    const node = this.ports.node;
+    if (node !== undefined && node.through(address) && !node.running()) {
+      stopWatching = node.onChange(() => {
+        if (!node.running() || timer !== undefined) return;
+        stopWatching?.();
+        stopWatching = undefined;
+        arm();
+      });
+    } else arm();
+    const release = (): void => {
+      if (timer !== undefined) this.timers.clearTimeout(timer);
+      timer = undefined;
+      stopWatching?.();
+      stopWatching = undefined;
+    };
+    this.attempt = {
+      release,
+      abort: () => {
+        release();
+        controller.abort();
+      },
+    };
+    return controller.signal;
+  }
+
+  private endAttempt(): void {
+    this.attempt?.abort();
+    this.attempt = undefined;
   }
 
   /** The server answered 401 to a request of the paired server: forget the pairing and return to Pair. */
@@ -189,11 +282,11 @@ export class Connection {
   /** The person leaves the server: its token and address go, and the app returns to Pair. */
   async unpair(): Promise<void> {
     let address = this.url;
-    if (address === undefined && this.waiting()) {
+    if (address === undefined && (this.waiting() || this.opening())) {
       const choice = await this.ports.readChoice();
       address = choice.kind === "remote" ? choice.address : undefined;
     }
-    if (address === undefined || (this.state()?.state !== "running" && !this.waiting())) return;
+    if (address === undefined || (this.state()?.state !== "running" && !this.waiting() && !this.opening())) return;
     this.leave(address, undefined);
   }
 
@@ -202,6 +295,8 @@ export class Connection {
     this.address.set(undefined);
     this.generation += 1;
     this.cancelRetry();
+    this.endAttempt();
+    this.endOpening();
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     this.held.reset();

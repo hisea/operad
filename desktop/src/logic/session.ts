@@ -38,8 +38,16 @@ export class Session {
     return operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch) });
   }
 
-  /** Connects to the saved choice; `ask` lets it ask about this computer's server. */
-  async start(ask: boolean): Promise<ServerState> {
+  /** The server the app is saved as paired with (an address and a token), read without any network; undefined when there is none. */
+  async saved(): Promise<string | undefined> {
+    const choice = await this.ports.readChoice();
+    if (choice.kind !== "remote") return undefined;
+    const token = await this.ports.keychain.get(choice.address).catch(() => null);
+    return token === null ? undefined : choice.address;
+  }
+
+  /** Connects to the saved choice; `ask` lets it ask about this computer's server; `signal` ends the request that looks at the server. */
+  async start(ask: boolean, signal?: AbortSignal): Promise<ServerState> {
     const choice = await this.ports.readChoice();
     if (choice.kind === "local") return this.connectLocal(ask);
     const token = await this.ports.keychain.get(choice.address).catch(() => null);
@@ -47,7 +55,7 @@ export class Session {
       this.target = undefined;
       return { state: "unpaired", address: choice.address };
     }
-    const checked = await this.check({ url: choice.address, token });
+    const checked = await this.check({ url: choice.address, token }, signal);
     this.target = checked.state === "running" ? { url: choice.address, token } : undefined;
     return checked;
   }
@@ -90,9 +98,10 @@ export class Session {
     return checked;
   }
 
-  private async check(target: Target): Promise<ServerState> {
+  private async check(target: Target, signal?: AbortSignal): Promise<ServerState> {
+    const send: Fetch = signal === undefined ? this.ports.fetch : (url, init) => this.ports.fetch(url, { ...init, signal });
     try {
-      await operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch) }).listProjects();
+      await operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, send) }).listProjects();
       return { state: "running", kind: "remote", url: target.url };
     } catch (error) {
       if (error instanceof OperadApiError && error.status === 401) {
