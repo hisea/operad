@@ -98,6 +98,32 @@
         }
       }
     },
+    "/v1/tasks/{task}/links/{link}/files": {
+      "get": {
+        "operationId": "readLinkFiles",
+        "summary": "The files an agent link changed, by the link's number, and the commit it ended on. Empty while the link is open, and for a link that changes no files.",
+        "parameters": [{ "$ref": "#/components/parameters/task" }, { "$ref": "#/components/parameters/link" }],
+        "responses": {
+          "200": { "description": "The names of the files.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LinkFiles" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/tasks/{task}/file": {
+      "get": {
+        "operationId": "readTaskFile",
+        "summary": "One file of a chain's branch at a commit: the branch's present commit or one a link of the chain recorded. Anything else is refused: another commit, a path that is not a file of that commit, and a file larger than 10 MiB.",
+        "parameters": [
+          { "$ref": "#/components/parameters/task" },
+          { "name": "commit", "in": "query", "required": true, "description": "The full id of the commit.", "schema": { "type": "string" } },
+          { "name": "path", "in": "query", "required": true, "description": "The file's name from the top of the project, with / between folders.", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The file.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskFile" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks/{task}/done": {
       "post": {
         "operationId": "doneTask",
@@ -495,6 +521,7 @@
           "queue": { "type": "string" },
           "model": { "type": "string" },
           "chat": { "type": "string", "description": "The id of the task's chat." },
+          "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" }
         },
@@ -571,7 +598,10 @@
           "endedAt": { "type": "integer" },
           "commit": { "type": "string" },
           "reviewTaskId": { "type": "string", "description": "The id of the review task this review link belongs to." },
+          "taskId": { "type": "string", "description": "The id of the task that runs this agent link in a chat of its own. Absent for the link that runs in the chain's own chat." },
           "reenteredAt": { "type": "array", "items": { "type": "integer" } },
+          "returnedBy": { "type": "string", "description": "Why a returned link went back to an earlier one: failure or person." },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" }, "description": "What the review of this link found, once it ended." },
           "asks": { "$ref": "#/components/schemas/ApprovalAsked" }
         },
         "required": ["number", "kind", "state", "startedAt"],
@@ -583,7 +613,8 @@
         "properties": {
           "result": { "type": "string" },
           "commit": { "type": "string" },
-          "files": { "type": "array", "items": { "type": "string" } }
+          "files": { "type": "array", "items": { "type": "string" } },
+          "notCommitted": { "type": "array", "items": { "type": "string" }, "description": "Which of the files are not committed as they are in the work tree: the commit holds an older content of them, or none. Absent from an older server." }
         },
         "required": ["files"],
         "additionalProperties": false
@@ -598,6 +629,44 @@
           "output": { "type": "string" }
         },
         "required": ["number", "kind", "state"],
+        "additionalProperties": false
+      },
+      "LinkFiles": {
+        "type": "object",
+        "description": "The commit a link ended on and the names of the files it changed.",
+        "properties": {
+          "commit": { "type": "string" },
+          "files": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["files"],
+        "additionalProperties": false
+      },
+      "TaskFile": {
+        "type": "object",
+        "description": "One file of a chain's branch at a commit.",
+        "properties": {
+          "path": { "type": "string" },
+          "commit": { "type": "string" },
+          "data": { "type": "string", "description": "The file's bytes as base64." }
+        },
+        "required": ["path", "commit", "data"],
+        "additionalProperties": false
+      },
+      "LinkProgressState": { "type": "string", "enum": ["passed", "running", "waiting", "failed", "stopped", "later"] },
+      "LinkProgress": {
+        "type": "object",
+        "description": "How one link of a chain stands. later is a link that has not begun or that waits for a place, waiting one that waits for the person, and stopped one that ran and ended without passing or failing.",
+        "properties": {
+          "kind": { "type": "string" },
+          "doer": { "type": "string", "description": "agent, exec or person." },
+          "state": { "$ref": "#/components/schemas/LinkProgressState" },
+          "runs": { "type": "integer", "description": "How many times it ran, the running one included." },
+          "failures": { "type": "integer", "description": "How many of its runs failed." },
+          "sentBack": { "type": "integer", "description": "How many times the chain came back to it and it was entered again." },
+          "startedAt": { "type": "integer", "description": "When its last run began." },
+          "endedAt": { "type": "integer", "description": "When its last run ended." }
+        },
+        "required": ["kind", "doer", "state", "runs", "failures", "sentBack"],
         "additionalProperties": false
       },
       "InstructionMessage": {
@@ -635,7 +704,9 @@
           "instructionMessages": { "type": "array", "items": { "$ref": "#/components/schemas/InstructionMessage" }, "description": "The same messages as the chat will show them once the task starts, one for each of instructions in the same order: who sent each and when. Absent from older servers." },
           "brief": { "type": "string", "description": "The project's brief file added to the first message for the agent, relative to the project." },
           "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ChainLink" }, "description": "The chain fixed when a project task was opened." },
+          "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
+          "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },
           "check": { "$ref": "#/components/schemas/CheckResult" },

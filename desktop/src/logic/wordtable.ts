@@ -19,7 +19,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["5h 60% with a reset", words.usageLine("5h", 60, reset)],
       ["7d 20% without one", words.usageLine("7d", 20, undefined)],
     ],
-    readAgo: [["5 minutes", words.readAgo(words.spanText({ minutes: 5 }))]],
+    notCurrentRead: [["5 minutes", words.notCurrentRead(words.spanText({ minutes: 5 }))]],
     agoLine: [["5 minutes", words.agoLine(words.spanText({ minutes: 5 }))]],
     spanText: [
       ["45 minutes", words.spanText({ minutes: 45 })],
@@ -49,6 +49,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["1", words.steps(1)],
       ["3", words.steps(3)],
     ],
+    failedTimes: [["3", words.failedTimes(3)]],
+    sentBack: [["3", words.sentBack(3)]],
     failedCount: [["2", words.failedCount(2)]],
     refusedCount: [["1", words.refusedCount(1)]],
     notCurrentLine: [["a reason", words.notCurrentLine("grok is not logged in")]],

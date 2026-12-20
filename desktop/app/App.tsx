@@ -15,8 +15,8 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
-import { questionItemKey } from "../src/logic/tasks";
-import { HeldInbox } from "../src/logic/heldinbox";
+import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
+import { HeldInbox, readInbox } from "../src/logic/heldinbox";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -97,7 +97,11 @@ const held = new HeldInbox((inbox) => {
 const menuBar = startMenuBar({
   client: () => client(),
   open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
-  readInbox: () => held.read(() => client()?.readInbox()),
+  readInbox: () =>
+    held.read(() => {
+      const now = client();
+      return now === undefined ? undefined : readInbox(now);
+    }),
 });
 
 /**
@@ -109,7 +113,7 @@ const heldRead = new CoalescedRead(async () => {
   const now = client();
   if (now === undefined) return;
   try {
-    await held.read(() => now.readInbox());
+    await held.read(() => readInbox(now));
   } catch {
     // A read that fails keeps what is shown.
   }
@@ -485,6 +489,8 @@ function Page(props: { readonly client: OperadClient }) {
                 ownerName={ownerName}
                 onConnectionChange={(state) => streamReconnecting.set(state === "reconnecting")}
                 onQuestionClosed={questionClosed}
+                isAsking={(task) => taskIsAsking(task, { inbox: inboxView() })}
+                reset={pageReset}
                 {...(origin === undefined ? {} : { origin, backLabel: originLabel(origin) })}
                 {...(onBack === undefined ? {} : { onBack })}
                 {...(now.risk === undefined ? {} : { initialRisk: now.risk })}

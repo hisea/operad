@@ -22,10 +22,12 @@ export interface ApprovalAsked {
   readonly commit?: string | undefined;
   /** Names only; an image is named as any other file. */
   readonly files: readonly string[];
+  /** Which of `files` differ from the commit in the work tree: what it holds of them is not what is asked about. */
+  readonly notCommitted: readonly string[];
 }
 
 /** The names of the files that differ in a range, as they are on disk: git quotes none of them. */
-function changedNames(folder: string, range: readonly string[]): readonly string[] {
+export function changedNames(folder: string, range: readonly string[]): readonly string[] {
   const listed = git(folder, ["diff", "--name-only", "--no-renames", "-z", ...range], true);
   return listed.ok ? listed.out.split("\u0000").filter((name) => name.length > 0) : [];
 }
@@ -34,7 +36,7 @@ function changedNames(folder: string, range: readonly string[]): readonly string
  * The files a branch changed up to a commit, since an earlier commit of it or
  * since it left main. What a merge of main brought in is not the branch's.
  */
-function filesCommitted(
+export function filesCommitted(
   projectPath: string,
   base: string,
   commit: string,
@@ -75,5 +77,6 @@ export function approvalAsked(
     ...(result === undefined ? {} : { result }),
     ...(commit === undefined ? {} : { commit }),
     files: [...new Set([...committed, ...left])].sort(),
+    notCommitted: [...new Set(left)].sort(),
   };
 }
