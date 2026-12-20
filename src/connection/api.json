@@ -217,6 +217,21 @@
         }
       }
     },
+    "/v1/scheduled/{task}/runs": {
+      "get": {
+        "operationId": "listScheduledRuns",
+        "summary": "The runs a scheduled task opened, newest first, a page at a time: ask again with the cursor `next` gives to read the page after.",
+        "parameters": [
+          { "$ref": "#/components/parameters/task" },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "string" }, "description": "How many runs, a whole number, at most 200; 50 when it is not given." },
+          { "name": "after", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The cursor of the page before, as `next` gave it." }
+        ],
+        "responses": {
+          "200": { "description": "A page of runs.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledRuns" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks/{task}/pause": {
       "post": {
         "operationId": "pauseTask",
@@ -1068,9 +1083,21 @@
           "id": { "type": "string" },
           "state": { "$ref": "#/components/schemas/TaskState" },
           "startedAt": { "type": "integer" },
+          "endedAt": { "type": "integer", "description": "When the run ended; absent while it goes on." },
+          "failed": { "type": "boolean", "description": "True when the run went wrong: its checks failed, or it stopped on a failure. A run a person closed by hand is not one." },
+          "checksFailed": { "type": "boolean", "description": "True when what went wrong is that the checks failed." },
           "result": { "type": "string", "description": "The result line of a run that ended without a merge." }
         },
         "required": ["id", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "ScheduledRuns": {
+        "type": "object",
+        "properties": {
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" } },
+          "next": { "type": "string", "description": "The cursor of the page after; absent on the last page." }
+        },
+        "required": ["runs"],
         "additionalProperties": false
       },
       "Scheduled": {
@@ -1086,6 +1113,8 @@
           "next": { "type": "integer", "description": "The next time a run opens; absent while paused or not confirmed." },
           "lastSkip": { "type": "string", "description": "The latest time skipped because the previous run had not ended, in one line." },
           "runCount": { "type": "integer" },
+          "model": { "type": "string", "description": "The model its runs use, when one is named or resolved." },
+          "failedCount": { "type": "integer", "description": "How many of all its runs went wrong, however old." },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" }, "description": "The latest five runs, newest first." }
         },
         "required": ["id", "owner", "start", "paused", "confirmed", "runCount", "runs"],

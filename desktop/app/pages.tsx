@@ -32,6 +32,8 @@ import { shadow } from "./raised";
 import { isHeld } from "./taskbook";
 import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
+import { ScheduledTasks, useScheduledList } from "./scheduled";
+import { withoutTemplates } from "../src/logic/scheduled";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
@@ -55,6 +57,8 @@ export type Route =
   | { readonly page: "botsettings"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string; readonly from?: ChatOrigin; readonly risk?: RiskKind }
+  /** One scheduled task: its rule, its next time and all its runs; `project` and `bot` are the Tasks page it came from. */
+  | { readonly page: "scheduled"; readonly task: string; readonly project?: string; readonly bot?: string }
   | { readonly page: "terminal" }
   | { readonly page: "settings" }
   | { readonly page: "server" };
@@ -85,9 +89,9 @@ export const builds = { rows: 0, list: 0, waits: 0 };
 const ACTIVE_STATES: readonly TaskState[] = ["pending", "working", "queued"];
 
 /** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
-const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number; selected?: string }>();
+const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number; selected?: string; scheduled?: boolean }>();
 
-type Loaded<T> =
+export type Loaded<T> =
   | { readonly state: "loading" }
   | { readonly state: "loaded"; readonly value: T }
   | { readonly state: "failed"; readonly message: string };
@@ -98,7 +102,7 @@ type Loaded<T> =
  * `same` keeps each row that did not change as the same object, and an answer older than one already shown is
  * dropped. Events that come together make one read at a time and one after it.
  */
-function load<T>(
+export function load<T>(
   read: () => Promise<T>,
   follow?: { readonly relevant: (change: Change) => boolean; readonly same?: (before: T, next: T) => T },
   onShown?: (value: T) => void,
@@ -1701,6 +1705,17 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
   const filter = signal<TasksFilter>(saved?.filter ?? "active");
+  // Scheduled is beside the task filters: a filter of its own, with its own list, that only a server that has the list offers.
+  const scheduled = useScheduledList(props.client, { project: props.project, bot: props.bot });
+  const scheduledChosen = signal(saved?.scheduled === true);
+  const showScheduled = (): boolean => scheduledChosen() && scheduled.supported();
+  /** What the page remembers of itself: the filter, whether Scheduled stands in its place, and where it was scrolled. */
+  const remembered = (scrollY: number, selected?: string): { filter: TasksFilter; scrollY: number; selected?: string; scheduled?: boolean } => ({
+    filter: filter(),
+    scrollY,
+    ...(selected === undefined ? {} : { selected }),
+    ...(scheduledChosen() ? { scheduled: true } : {}),
+  });
   // The row of the task last opened from this page stays raised: the place to return to.
   let selectedId = saved?.selected;
   const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
@@ -1758,7 +1773,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     (): readonly TaskSummary[] => {
       const now = loaded();
       if (now.state !== "loaded") return [];
-      return taskListRows(filterTasks(now.value.tasks, filter()), { asking: askingOf, known: isHeld });
+      return taskListRows(withoutTemplates(filterTasks(now.value.tasks, filter()), scheduled.ids()), { asking: askingOf, known: isHeld });
     },
   );
   // What the list is made of: the groups and the order of their rows. A change inside a row leaves it as it is.
@@ -1803,8 +1818,20 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     return waitingIndex(queuedTasks());
   });
 
+  const chooseScheduled = (): void => {
+    batch(() => {
+      scheduledChosen.set(true);
+      statusNotice.set(undefined);
+      selectedId = undefined;
+      tasksMemory.set(scopeKey, { ...remembered(0), scheduled: true });
+    });
+    scrollRef?.scrollTo({ y: 0, animated: false });
+    scheduled.refresh();
+  };
+
   const choose = (state: TasksFilter): void => {
     batch(() => {
+      scheduledChosen.set(false);
       filter.set(state);
       statusNotice.set(undefined);
       selectedId = undefined;
@@ -1836,6 +1863,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     if (tick !== lastReset) {
       lastReset = tick;
       untracked(() => {
+        scheduledChosen.set(false);
         filter.set("active");
         statusNotice.set(undefined);
         tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
@@ -1874,22 +1902,31 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
         contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]"
         onScroll={({ offset }) => {
           const prev = tasksMemory.get(scopeKey);
-          tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: offset.y, ...(prev?.selected === undefined ? {} : { selected: prev.selected }) });
+          tasksMemory.set(scopeKey, remembered(offset.y, prev?.selected));
         }}
       >
         <View class="w-full max-w-[1120px] self-center">
           <View class="flex-row flex-wrap items-center gap-[calc(var(--u)*20)]">
             <Title text={ownerName === undefined ? WORDS.tasks : `${WORDS.tasks} · ${ownerName}`} />
             <View class="flex-1" />
-            <Tabs
-              trackTestID="tasks-filter"
-              options={TASKS_FILTERS}
-              chosen={filter}
-              label={(state) => (state === "active" ? WORDS.active : STATE_WORDS[state])}
-              testID={(state) => `filter:${state}`}
-              onChoose={choose}
-            />
+            {() => {
+              const withScheduled = scheduled.supported();
+              return (
+                <Tabs<TasksFilter | "scheduled">
+                  trackTestID="tasks-filter"
+                  options={withScheduled ? [...TASKS_FILTERS, "scheduled"] : TASKS_FILTERS}
+                  chosen={() => (showScheduled() ? "scheduled" : filter())}
+                  label={(state) => (state === "scheduled" ? WORDS.scheduled : state === "active" ? WORDS.active : STATE_WORDS[state])}
+                  testID={(state) => `filter:${state}`}
+                  onChoose={(state) => (state === "scheduled" ? chooseScheduled() : choose(state))}
+                />
+              );
+            }}
           </View>
+          {() =>
+            showScheduled() ? (
+              <ScheduledTasks source={scheduled} client={props.client} go={props.go} scope={{ project: props.project, bot: props.bot }} />
+            ) : (
           <Rows
             loaded={shape}
             onRetry={() => {
@@ -1936,7 +1973,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                                     selected={selectedId === task.id}
                                     onOpen={() => {
                                       const prev = tasksMemory.get(scopeKey);
-                                      tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
+                                      tasksMemory.set(scopeKey, remembered(prev?.scrollY ?? 0, task.id));
                                     }}
                                     cols={cols}
                                     from={from}
@@ -1962,6 +1999,8 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               );
             }}
           </Rows>
+            )
+          }
         </View>
       </Scroll>
     </Sheet>

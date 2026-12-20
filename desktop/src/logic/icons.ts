@@ -7,6 +7,7 @@ export const ICONS = {
   "bot": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"8\" width=\"17\" height=\"11.5\" rx=\"2.5\"/><path d=\"M12 3.5V8\"/><path style=\"stroke:var(--mark,currentColor)\" d=\"M9 13v1.5M15 13v1.5\"/></svg>",
   "check": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 12.5l5 5L19.5 7\"/></svg>",
   "clip": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17.5 8v7.5a5.5 5.5 0 0 1-11 0V7.5a3.5 3.5 0 0 1 7 0V15\"/></svg>",
+  "clock": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/></svg>",
   "copy": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9.5\" y=\"9.5\" width=\"11\" height=\"11\" rx=\"2.5\"/><path d=\"M14.5 3.5H6A2.5 2.5 0 0 0 3.5 6v8.5\"/></svg>",
   "down": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 9.5L12 16l6.5-6.5\"/></svg>",
   "file": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 6a2.5 2.5 0 0 1 2.5-2.5H13l6 6V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18z\"/></svg>",
@@ -47,6 +48,7 @@ export const STATE_ICONS = {
   "state-failed": STATE_SVG(DISC + CUT("M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4")),
   "state-done": STATE_SVG(DISC + CUT("M6.6 10.3l2.3 2.3 4.5-4.9")),
   "state-asking": STATE_SVG(DISC + CUT("M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.7.4-1.2.9-1.2 1.7M10 14v.1")),
+  "state-paused": STATE_SVG('<path d="M7.5 5.4v9.2M12.5 5.4v9.2"/>'),
 } as const;
 export type StateIconName = keyof typeof STATE_ICONS;
 export type IconName = keyof typeof ICONS | StateIconName;

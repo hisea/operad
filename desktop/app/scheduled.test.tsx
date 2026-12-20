@@ -1,0 +1,196 @@
+// `nsh test`: the Scheduled filter and the page of one scheduled task (scheduled-check.tsx).
+import { expect, open, test } from "nsh/test";
+
+const options = { platform: "macos", width: 1200, height: 800, clock: {} } as const;
+
+async function opened() {
+  const app = await open("./scheduled-check.tsx", options);
+  await app.waitFor("id:filter:scheduled");
+  return app;
+}
+
+const calls = (app: Awaited<ReturnType<typeof opened>>): string => {
+  return app.texts().find((line) => line.startsWith("calls")) ?? "";
+};
+
+test("Scheduled is a filter after Closed, and a row says its title, its rule with the zone, when it runs next and how its runs ended", async () => {
+  const app = await opened();
+  const filters = app.texts().filter((line) => ["Active", "Done", "Closed", "Scheduled"].includes(line));
+  expect(filters).toEqual(["Active", "Done", "Closed", "Scheduled"]);
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.accessibility("id:filter:scheduled")?.selected).toBe(true);
+  expect(app.texts()).toContain("Check for outdated packages");
+  expect(app.texts()).toContain("Weekdays at 18:30 (Europe/Paris)");
+  expect(app.texts()).toContain("Next: tomorrow at 09:00");
+  // Two of the latest five went wrong and one older run did: the row counts all three.
+  expect(app.texts()).toContain("3 failed");
+  // A paused one says so, and an old interval rule is worded by the app.
+  expect(app.texts()).toContain("Paused");
+  expect(app.texts()).toContain("Every 2 hours");
+  // The paused row starts with the pause bars; the other with the clock.
+  expect(app.shows("id:paused:s-notes")).toBe(true);
+  expect(app.shows("id:paused:s-packages")).toBe(false);
+});
+
+test("a row opens to the last five runs with their ids, and All runs goes to the page", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.shows("id:runs:s-packages")).toBe(false);
+  await app.press("id:fold:s-packages");
+  await app.waitFor("id:runs:s-packages");
+  expect(app.accessibility("id:fold:s-packages")?.expanded).toBe(true);
+  for (const id of ["r000", "r001", "r002", "r003", "r004"]) expect(app.shows(`id:run:${id}`)).toBe(true);
+  expect(app.shows("id:run:r005")).toBe(false);
+  expect(app.texts()).toContain("All 100 runs");
+  // A run in the row opens its own chat.
+  await app.press("id:ctl:zero");
+  await app.press("id:run:r001");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went chat r001");
+  await app.press("id:ctl:zero");
+  await app.press("id:all-runs:s-packages");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went scheduled s-packages");
+});
+
+test("a run that is going is a task of Active, and the template is in Scheduled only", async () => {
+  const app = await opened();
+  await app.waitFor("id:task:run-going");
+  expect(app.shows("id:task:s-packages")).toBe(false);
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.shows("id:task:run-going")).toBe(false);
+});
+
+test("a server older than the list has no such filter, and the Active list is as it was", async () => {
+  const app = await open("./scheduled-check.tsx", options);
+  await app.press("id:ctl:old");
+  await app.press("id:ctl:remount");
+  await app.waitFor("id:task:run-going");
+  expect(app.shows("id:filter:scheduled")).toBe(false);
+  expect(app.texts().filter((line) => ["Active", "Done", "Closed", "Scheduled"].includes(line))).toEqual(["Active", "Done", "Closed"]);
+  // Nothing is left out of Active: the list of scheduled tasks is not there to say what is a template.
+  expect(app.shows("id:task:s-packages")).toBe(true);
+});
+
+test("the words and the times are in the app's language", async () => {
+  const app = await opened();
+  await app.press("id:ctl:zh");
+  await app.press("id:ctl:remount");
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  expect(app.texts()).toContain("定时");
+  expect(app.texts()).toContain("工作日 18:30 (Europe/Paris)");
+  expect(app.texts()).toContain("下一次：明天 09:00");
+  expect(app.texts()).toContain("已暂停");
+  expect(app.texts()).toContain("每 2 小时");
+  expect(app.texts()).toContain("3 次失败");
+});
+
+test("ending it is in the More menu, asks once, and takes it out of the list", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  await app.press("id:more:s-packages");
+  await app.press("id:close:s-packages");
+  await app.waitFor("id:risk-close:s-packages");
+  expect(app.texts()).toContain("A closed task cannot be opened again.");
+  await app.press("id:cancel-close:s-packages");
+  expect(app.shows("id:risk-close:s-packages")).toBe(false);
+  await app.press("id:more:s-packages");
+  await app.press("id:close:s-packages");
+  await app.press("id:confirm-close:s-packages");
+  await app.waitUntil(() => !app.shows("id:scheduled:s-packages"));
+  expect(app.shows("id:scheduled:s-notes")).toBe(true);
+});
+
+async function onThePage() {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  await app.press("id:open:s-packages");
+  await app.waitFor("id:toggle:s-packages");
+  return app;
+}
+
+test("the page of one task: its rule and next time, Pause, and the runs by month with their ids", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:month:2026-12");
+  expect(app.texts()).toContain("Check for outdated packages");
+  expect(app.texts()).toContain("Weekdays at 18:30 (Europe/Paris)");
+  expect(app.texts()).toContain("Next: tomorrow at 09:00");
+  expect(app.texts()).toContain("Pause");
+  expect(app.texts()).toContain("December 2026");
+  expect(app.shows("id:run:r000")).toBe(true);
+  expect(app.shows("id:run-id:r000")).toBe(true);
+  // Only the first page was read: the older months wait for the scroll.
+  expect(app.shows("id:month:2026-09")).toBe(false);
+  expect(app.texts().some((line) => /^Fri 18 Dec, \d\d:\d\d$/.test(line))).toBe(true);
+  // A run whose checks failed says so; one that stopped on another failure and one closed by hand say their state.
+  expect(app.texts().filter((line) => line === "Checks failed")).toHaveLength(1);
+  expect(app.texts().filter((line) => line === "Closed")).toHaveLength(2);
+  // The model is at the right of the rule's line, short, and the page is not paused.
+  expect(app.texts()).toContain("sonnet");
+  expect(app.shows("id:paused")).toBe(false);
+});
+
+test("the runs are read a page at a time as the scroll comes near the end", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:month:2026-12");
+  await app.press("id:ctl:zero");
+  await app.scroll("id:scheduled-scroll", 6000);
+  await app.waitFor("id:month:2026-09");
+  await app.press("id:ctl:count");
+  const asked = calls(app);
+  expect(asked).toContain("runs r049");
+  // The last page had no cursor after it: it is not read again.
+  expect(asked).not.toContain("runs r099");
+  expect(app.shows("id:run:r099")).toBe(true);
+});
+
+test("Pause stops it and says Paused, then Resume lets it go on", async () => {
+  const app = await onThePage();
+  await app.press("id:toggle:s-packages");
+  await app.waitFor("text:Resume");
+  expect(app.texts()).toContain("Resume");
+  expect(app.shows("id:paused")).toBe(true);
+  expect(app.shows("text:Next: tomorrow at 09:00")).toBe(false);
+  expect(app.texts()).toContain("Paused");
+  await app.press("id:toggle:s-packages");
+  await app.waitFor("text:Pause");
+  expect(app.texts()).toContain("Next: tomorrow at 09:00");
+});
+
+test("ending it from the page asks once and goes back to the Tasks", async () => {
+  const app = await onThePage();
+  await app.press("id:ctl:zero");
+  await app.press("id:more:s-packages");
+  await app.press("id:close:s-packages");
+  await app.press("id:confirm-close:s-packages");
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went tasks");
+});
+
+test("a run that opened since is added at the top, and the pages read stay", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:run:r000");
+  await app.press("id:ctl:another-run");
+  await app.waitFor("id:run:r-new");
+  expect(app.shows("id:run:r000")).toBe(true);
+});
+
+test("a run opens its chat, and Back goes to the Tasks", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:run:r000");
+  await app.press("id:ctl:zero");
+  await app.press("id:run:r000");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went chat r000");
+  await app.press("id:back");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went chat r000 tasks");
+});

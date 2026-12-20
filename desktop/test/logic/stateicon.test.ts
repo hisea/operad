@@ -50,7 +50,7 @@ describe("a task's state icon", () => {
     expect(stateIcon(task("working", { step: "check" }), { checksFailed: true }).name).toBe("state-checking");
   });
 
-  test("every state and step the server sends has a drawing, and all eleven drawings are reached", () => {
+  test("every state and step the server sends has a drawing, and all twelve drawings are reached", () => {
     const api = JSON.parse(readFileSync(join(DESKTOP, "..", "src", "connection", "api.json"), "utf8")) as {
       components: { schemas: { TaskState: { enum: TaskState[] }; TaskStep: { enum: NonNullable<TaskSummary["step"]>[] } } };
     };
@@ -58,7 +58,7 @@ describe("a task's state icon", () => {
     for (const state of api.components.schemas.TaskState.enum) {
       for (const step of [undefined, ...api.components.schemas.TaskStep.enum]) {
         for (const reason of [undefined, "waiting for x"]) {
-          for (const flags of [{}, { checksFailed: true }, { asking: true }]) {
+          for (const flags of [{}, { checksFailed: true }, { asking: true }, { paused: true }]) {
             const extra: Partial<TaskSummary> = { ...(step === undefined ? {} : { step }), ...(reason === undefined ? {} : { reason }) };
             const found = stateIcon(task(state, extra), flags);
             reached.add(found.name);
@@ -90,6 +90,8 @@ describe("the drawings", () => {
     expect(STATE_ICONS["state-pending"]).toContain('d="M10 6v4.6M10 13.7v.1"');
     expect(STATE_ICONS["state-failed"]).toContain('d="M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4"');
     expect(STATE_ICONS["state-done"]).toContain('d="M6.6 10.3l2.3 2.3 4.5-4.9"');
+    expect(STATE_ICONS["state-paused"]).toContain('d="M7.5 5.4v9.2M12.5 5.4v9.2"');
+    expect(stateIcon(task("queued"), { paused: true })).toEqual({ name: "state-paused", color: "weak" });
     expect(STATE_ICONS["state-asking"]).toContain('d="M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.7.4-1.2.9-1.2 1.7M10 14v.1"');
   });
 });
