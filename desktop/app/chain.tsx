@@ -12,6 +12,7 @@ import { WORDS } from "../src/logic/words";
 import { Markdown } from "./chat";
 import { LogTail } from "./pages";
 import { shadow } from "./raised";
+import { codeStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, StateMark } from "./ui";
 
 /** How often the output of running commands is read again. */
@@ -20,24 +21,32 @@ const OUTPUT_READ_MS = 1_000;
 /** The links under an opened row: each 30px, its icon on one line with the others', its kind, and what happened to it. */
 export function ChainRowLinks(props: { readonly task: TaskSummary }) {
   const links = chainRowLinks(props.task, Date.now());
+  // The icons stand under the row's title: past the row's own icon (16px) and the gap after it, which the scale grows.
   return (
-    <View testID={`links:${props.task.id}`} class="pb-1.5 pl-7">
-      {links.map((link, index) => (
-        <View testID={`link-row:${props.task.id}:${index + 1}`} class="min-h-[30px] flex-row items-center gap-3">
-          <View class="relative self-stretch w-4 shrink-0 items-center justify-center">
-            {index === 0 ? null : <View class="absolute top-0 left-[7.5px] h-[5px] w-px bg-edge" />}
-            <StateMark icon={link.icon} />
-            {index === links.length - 1 ? null : <View class="absolute bottom-0 left-[7.5px] h-[5px] w-px bg-edge" />}
+    <View testID={`links:${props.task.id}`} class="pb-[calc(var(--u)*6)] pl-4">
+      <View class="pl-[calc(var(--u)*12)]">
+        {links.map((link, index) => (
+          <View testID={`link-row:${props.task.id}:${index + 1}`} class="min-h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*12)]">
+            <View class="self-stretch w-4 shrink-0 items-center gap-0.5">
+              <View class={`w-px flex-1 ${index === 0 ? "" : "bg-edge"}`} />
+              <StateMark icon={link.icon} />
+              <View class={`w-px flex-1 ${index === links.length - 1 ? "" : "bg-edge"}`} />
+            </View>
+            <Text
+              testID={`link-kind:${props.task.id}:${index + 1}`}
+              class={`min-w-[calc(var(--u)*56)] shrink-0 text-(length:--fs-ui-13) leading-[18px] font-medium ${link.later ? "text-faint" : "text-ink"}`}
+            >
+              {link.kind}
+            </Text>
+            <Text
+              testID={`link-text:${props.task.id}:${index + 1}`}
+              class={`min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] tabular-nums line-clamp-1 ${link.failed ? "text-err" : "text-weak"}`}
+            >
+              {link.text}
+            </Text>
           </View>
-          <Text class={`min-w-14 shrink-0 text-[13px] leading-[18px] font-medium ${link.later ? "text-faint" : "text-ink"}`}>{link.kind}</Text>
-          <Text
-            testID={`link-text:${props.task.id}:${index + 1}`}
-            class={`min-w-0 flex-1 text-[13px] leading-[18px] tabular-nums line-clamp-1 ${link.failed ? "text-err" : "text-weak"}`}
-          >
-            {link.text}
-          </Text>
-        </View>
-      ))}
+        ))}
+      </View>
     </View>
   );
 }
@@ -51,14 +60,14 @@ export function LinkPills(props: {
   readonly onChoose: (number: number) => void;
 }) {
   return (
-    <View testID="links" role="tablist" class="flex-row flex-wrap items-center gap-0.5 self-start rounded-[18px] bg-well p-[3px]">
+    <View testID="links" role="tablist" class="flex-row flex-wrap items-center gap-[calc(var(--u)*2)] self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*3)]">
       {() =>
         props.pills().map((pill) => {
           const { number } = pill;
           if (number === undefined) {
             return (
-              <View testID={`link-later:${pill.kind}`} class="h-7 justify-center px-3">
-                <Text class="text-[13px] font-medium text-faint">{pill.kind}</Text>
+              <View testID={`link-later:${pill.kind}`} class="h-[calc(var(--u)*28)] justify-center px-[calc(var(--u)*12)]">
+                <Text class="text-(length:--fs-ui-13) font-medium text-faint">{pill.kind}</Text>
               </View>
             );
           }
@@ -71,10 +80,10 @@ export function LinkPills(props: {
               selected={on}
               onPress={() => props.onChoose(number)}
               style={on ? { boxShadow: shadow("lift") } : undefined}
-              class={`h-7 flex-row items-center gap-1.5 rounded-(--radius-16) px-3 focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
+              class={`h-[calc(var(--u)*28)] flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
             >
-              <Text class="text-[13px] font-medium tabular-nums text-weak">{String(number)}</Text>
-              <Text class={`text-[13px] font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>
+              <Text class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(number)}</Text>
+              <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>
               {pill.dot === undefined ? null : <View testID={`link-dot:${number}:${pill.dot}`} class={`size-1.5 rounded-full ${DOT[pill.dot]}`} />}
             </BaseButton>
           );
@@ -87,16 +96,16 @@ export function LinkPills(props: {
 /** The line of the shown link: its id to copy, its commands, and its time or what it waits for. */
 export function LinkLine(props: { readonly id: string; readonly command?: string | undefined; readonly note?: string | undefined }) {
   return (
-    <View testID="link-line" class="min-h-(--size-control-sm) flex-row items-center gap-2">
-      <View class="h-5 shrink-0 justify-center rounded-[5px] bg-ink/6 px-1.5">
-        <Text testID="link-id" class="font-mono text-xs text-mid">{props.id}</Text>
+    <View testID="link-line" class="min-h-(--size-control-sm) flex-row items-center gap-[calc(var(--u)*8)]">
+      <View class="h-[calc(var(--u)*20)] shrink-0 justify-center rounded-[calc(var(--u)*5)] bg-ink/6 px-[calc(var(--u)*6)]">
+        <Text style={codeStyle()} testID="link-id" class="font-mono text-(length:--fs-code-12) text-mid">{props.id}</Text>
       </View>
       <IconButton icon="copy" label={WORDS.copy} testID="copy-link-id" sm onPress={() => void Clipboard.writeText(props.id)} />
-      <Text testID="link-command" class="min-w-0 flex-1 font-mono text-xs text-weak line-clamp-1">
+      <Text style={codeStyle()} testID="link-command" class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
         {props.command ?? ""}
       </Text>
       {props.note === undefined ? null : (
-        <Text testID="link-note" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">
+        <Text testID="link-note" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">
           {props.note}
         </Text>
       )}
@@ -108,11 +117,11 @@ export function LinkLine(props: { readonly id: string; readonly command?: string
 export function LinkRecordRow(props: { readonly detail: Pick<TaskDetail, "chain" | "links">; readonly link: TaskLink }) {
   const record = linkRecord(props.detail, props.link, Date.now());
   return (
-    <View testID="link-record" class="min-h-[30px] flex-row items-center gap-3">
+    <View testID="link-record" class="min-h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*12)]">
       <StateMark icon={record.icon} />
-      <Text testID="record-state" class="text-[13px] leading-[18px] font-medium text-ink">{record.state}</Text>
-      <Text testID="record-commit" class="min-w-0 flex-1 font-mono text-xs text-weak line-clamp-1">{record.commit ?? ""}</Text>
-      <Text testID="record-when" class="shrink-0 text-[13px] leading-[18px] tabular-nums text-weak">{record.when}</Text>
+      <Text testID="record-state" class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{record.state}</Text>
+      <Text style={codeStyle()} testID="record-commit" class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">{record.commit ?? ""}</Text>
+      <Text testID="record-when" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{record.when}</Text>
     </View>
   );
 }
@@ -189,8 +198,8 @@ export function LinkOutput(props: {
         const link = props.link();
         if (output() === "" && link !== undefined && link.state !== "open") return props.record(link);
         return (
-          <View testID="link-output" class="rounded-(--radius-16) border border-edge px-4 py-3">
-            <LogTail testID="link-log" text={() => output() ?? ""} class="max-h-[420px]" textClass="text-xs" />
+          <View testID="link-output" class="rounded-(--radius-16) border border-edge px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
+            <LogTail testID="link-log" text={() => output() ?? ""} class="max-h-[420px]" small />
           </View>
         );
       }}
@@ -246,12 +255,12 @@ function Files(props: {
 }) {
   const { commit, notCommitted = [] } = props;
   return (
-    <View testID="link-files" class="gap-2.5">
+    <View testID="link-files" class="gap-[calc(var(--u)*10)]">
       {props.files.map((path) => (
-        <View class="gap-2">
-          <View class="flex-row items-center gap-2">
+        <View class="gap-[calc(var(--u)*8)]">
+          <View class="flex-row items-center gap-[calc(var(--u)*8)]">
             <Icon name="file" color={token("weak")} size={14} />
-            <Text testID={`file:${path}`} class="min-w-0 flex-1 font-mono text-xs leading-[18px] text-mid">{path}</Text>
+            <Text style={codeStyle()} testID={`file:${path}`} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] text-mid">{path}</Text>
           </View>
           {commit === undefined || imageType(path) === undefined || notCommitted.includes(path) ? null : (
             <TaskPicture client={props.client} task={props.task} commit={commit} path={path} />
@@ -266,7 +275,7 @@ function Files(props: {
 export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked }) {
   const { asks } = props;
   return (
-    <View testID="approval" class="gap-5">
+    <View testID="approval" class="gap-[calc(var(--u)*20)]">
       {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} />}
       {asks.files.length === 0 ? null : <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} {...(asks.notCommitted === undefined ? {} : { notCommitted: asks.notCommitted })} />}
     </View>
@@ -290,7 +299,7 @@ export function LinkImages(props: { readonly client: OperadClient; readonly task
         const read = made();
         const images = (read?.files ?? []).filter((path) => imageType(path) !== undefined);
         return images.length === 0 ? null : (
-          <View class="pt-2">
+          <View class="pt-[calc(var(--u)*8)]">
             <Files client={props.client} task={props.task} commit={read?.commit} files={images} />
           </View>
         );
