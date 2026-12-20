@@ -12,11 +12,18 @@
 #
 # Set OPERAD_IOS_NSH_PACKAGE=1 to also build the unsigned device .app
 # (`nsh package --target ios`), which needs libtailscale_ios.a.
+#
+# With --require-tools (the apps part of scripts/verify.sh) a missing cargo or
+# nsh fails the check instead of skipping it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+require_tools=0
+if [ "${1:-}" = "--require-tools" ]; then require_tools=1; fi
+
 if ! command -v cargo >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: cargo is not installed on this machine"
+  if [ "$require_tools" = 1 ]; then exit 1; fi
   exit 0
 fi
 
@@ -25,6 +32,7 @@ echo "verify-ios-nsh: running nsh-tailnet Rust unit tests"
 
 if ! command -v nsh >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: nsh is not installed on this machine"
+  if [ "$require_tools" = 1 ]; then exit 1; fi
   exit 0
 fi
 
