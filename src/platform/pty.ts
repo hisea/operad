@@ -42,7 +42,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
-import { startGateFor } from "./pty-start-gate.ts";
+import { startGateFor, startGateForCommand } from "./pty-start-gate.ts";
 import { markedRows, mergeRows, processTree, PTY_MARKER_ENV, signalRows } from "./process-tree.ts";
 import { markerEnv, readProcessTable, trackRoot, type ProcessTable } from "./step-reap.ts";
 import {
@@ -71,6 +71,8 @@ export interface PtyOptions {
   readonly table?: ProcessTable | undefined;
   /** The system this terminal is for; a test can ask for the Windows path. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** The system the Bun runtime is on, when a test asks for another terminal's path. */
+  readonly runtimePlatform?: NodeJS.Platform | undefined;
   /** The Bun version the start gate checks; a test supplies its own. */
   readonly bunVersion?: string | undefined;
   /** The kernel32 calls a Windows terminal uses; a test supplies a fake. */
@@ -320,9 +322,19 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       options.shell ?? findGitShell(options.gitHost),
     ),
   ];
+  const command = [process.execPath, ...args];
+  const gate = startGateForCommand({
+    platform: options.runtimePlatform ?? process.platform,
+    bunVersion: options.bunVersion ?? Bun.version,
+    cwd: options.cwd,
+    argv: command,
+    // The terminal's environment may have a PATH without the system folders.
+    shell: "/bin/sh",
+    ...(options.env === undefined ? {} : { env: options.env }),
+  });
   let child: TerminalProcess;
   try {
-    child = runtime.spawn([process.execPath, ...args], {
+    child = runtime.spawn(gate?.argv ?? command, {
       cwd: options.cwd,
       env: {
         ...(options.baseEnv ?? process.env),
@@ -340,6 +352,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       },
     });
   } catch (error) {
+    gate?.close();
     if (job !== undefined) kernel.close(job);
     stopNotice();
     rmSync(noticeDirectory, { recursive: true, force: true });
@@ -348,10 +361,21 @@ function spawnWindowsPty(options: PtyOptions): Pty {
   const device = child.terminal;
   if (device === undefined) {
     child.kill("SIGKILL");
+    gate?.close();
     if (job !== undefined) kernel.close(job);
     stopNotice();
     rmSync(noticeDirectory, { recursive: true, force: true });
     throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
+  }
+  try {
+    gate?.open();
+  } catch (error) {
+    child.kill("SIGKILL");
+    gate?.close();
+    if (job !== undefined) kernel.close(job);
+    stopNotice();
+    rmSync(noticeDirectory, { recursive: true, force: true });
+    throw error;
   }
   let launcherExited = false;
   // Remembered before `trackRoot`, so a step sees the tree it just started.
@@ -413,6 +437,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       closeJob();
       if (!device.closed) device.close();
     }
+    gate?.close();
     stopNotice();
     rmSync(noticeDirectory, { recursive: true, force: true });
     return { code, signal: child.signalCode };
