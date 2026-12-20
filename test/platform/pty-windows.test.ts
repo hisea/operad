@@ -458,7 +458,7 @@ test("stopping a terminal ends its fake launcher's whole group", async () => {
   const root = directory();
   const marker = join(root, "line.pid");
   const kernel = new PtyJobKernel();
-  const run = start(kernel, `trap '' HUP; echo $$ > '${marker}'; exec sleep 30`, undefined, root);
+  const run = start(kernel, `trap '' HUP; echo $$ > '${marker}.next'; mv '${marker}.next' '${marker}'; exec sleep 30`, undefined, root);
   await waitForFile(marker);
   const linePid = checkedPid(readFileSync(marker, "utf8").trim(), "the terminal line pid");
   try {

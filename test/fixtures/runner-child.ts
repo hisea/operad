@@ -4,8 +4,8 @@
  * last one writes a marker and waits to be killed.
  */
 
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeMarker } from "../marker.ts";
 import { openWorld } from "./runner-world.ts";
 
 const root = process.argv[2];
@@ -18,6 +18,6 @@ const extra = process.argv[4];
 if (extra !== undefined) world.runner.tasks.reply(task.id, extra);
 for (let round = 1; round < rounds; round += 1) (await world.adapter.session()).end("done");
 const session = await world.adapter.session();
-writeFileSync(join(root, "working"), session.request.cwd);
+writeMarker(join(root, "working"), session.request.cwd);
 // The server would be listening; keep the process until the test kills it.
 setInterval(() => undefined, 1000);

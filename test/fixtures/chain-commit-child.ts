@@ -4,8 +4,9 @@
  * at a link with a task of its own. It stands still inside that write.
  */
 
-import { renameSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeMarker } from "../marker.ts";
 import { openChainWorld, says } from "./chain-world.ts";
 
 const root = process.argv[2];
@@ -18,8 +19,7 @@ let wanted = "";
 const put = world.store.put.bind(world.store);
 world.store.put = (type, id, data, cause) => {
   if (type === "task" && id === wanted && cause === standsAt) {
-    writeFileSync(join(root, "reached.part"), id);
-    renameSync(join(root, "reached.part"), join(root, "reached"));
+    writeMarker(join(root, "reached"), id);
     // Nothing after this point happens: the test kills the process here.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
   }

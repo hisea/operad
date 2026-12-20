@@ -504,7 +504,7 @@ describe("process groups", () => {
     writeFileSync(
       script,
       [
-        `trap 'sleep 60 >/dev/null 2>&1 & echo $! > "${childPidFile}"; echo $$ > "${forked}"; wait' TERM`,
+        `trap 'sleep 60 >/dev/null 2>&1 & echo $! > "${childPidFile}.next"; mv "${childPidFile}.next" "${childPidFile}"; echo $$ > "${forked}"; wait' TERM`,
         `echo $$ > "${marker}"`,
         "while :; do :; done",
       ].join("\n") + "\n",
