@@ -2456,9 +2456,27 @@ test("the model's name opens a menu with the model, effort and access in force a
   await app.waitFor("id:model-menu");
   expect(app.texts()).toContain("opus");
   expect(app.accessibility("id:model-menu")?.label).toBe("Model, opus");
+  // Closed, the name has no fill; open, it keeps the fill (board Composer, state 5).
+  expect(app.viewStyle("id:model-menu")?.backgroundColor ?? "#00000000").not.toBe("#f4f4f6ff");
   await app.press("id:model-menu");
   await app.waitFor("id:menu:model");
-  expect(app.texts()).toContain("Context used: 38%");
+  expect(app.viewStyle("id:model-menu")?.backgroundColor).toBe("#f4f4f6ff");
+  // "Context used" and the percentage stand as two columns: the name takes the width, the value is at the right end.
+  expect(app.accessibility("id:menu-context")?.label).toBe("Context used: 38%");
+  expect(app.texts()).toContain("Context used");
+  expect(app.texts()).toContain("38%");
+  const column = app.layout("id:menu-context-name");
+  const value = app.layout("id:menu-context-value");
+  const row = app.layout("id:menu-context");
+  expect(column !== null && value !== null && row !== null).toBe(true);
+  if (column !== null && value !== null && row !== null) {
+    expect(Math.abs(column.y - value.y)).toBeLessThan(3);
+    expect(column.x + column.width).toBeLessThanOrEqual(value.x);
+    // The name takes what is left; the value is only as wide as its text.
+    expect(value.width).toBeLessThan(row.width / 4);
+    // The value ends where the row's padding (10px) does.
+    expect(Math.abs(row.x + row.width - 10 - (value.x + value.width))).toBeLessThan(2);
+  }
   expect(app.shows("id:menu:effort")).toBe(true);
   expect(app.shows("id:menu:access")).toBe(true);
   expect(app.texts()).toContain("Default");
