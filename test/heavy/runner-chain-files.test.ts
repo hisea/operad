@@ -154,6 +154,60 @@ test("the chain's own link lists all it made after a return and a merge of main,
   }
 });
 
+/** Main goes on by two commits, the second a merge with a side branch. */
+const advance = (path: string): void => {
+  commitFile(path, "main.png");
+  git(path, ["checkout", "-q", "-b", "side"]);
+  commitFile(path, "side.png");
+  git(path, ["checkout", "-q", "main"]);
+  git(path, ["merge", "-q", "--no-ff", "--no-edit", "side"]);
+};
+
+test("a fresh branch that takes main in by a fast-forward lists its own commit only, also once the chain is merged", async () => {
+  const w = await chainWorld({ chain: ["image", "code"] });
+  try {
+    const { id } = w.open("one");
+    const image = await w.adapter.session();
+    advance(w.path);
+    git(image.request.cwd, ["merge", "-q", "--ff", "main"]);
+    expect(git(image.request.cwd, ["rev-parse", "HEAD"])).toBe(git(w.path, ["rev-parse", "main"]));
+    commits(image, "first.png", "Drawn.");
+    says(await w.adapter.session(), "Nothing to add.");
+    await w.reach(id, (task) => task.state === "pending");
+    expect(listed(w, id)).toEqual([["first.png"], []]);
+    w.accept(id);
+    await w.done(id);
+    commitFile(w.path, "after.png");
+    expect(listed(w, id)).toEqual([["first.png"], []]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a branch rebased onto main during a link lists the link's commits and none of main's", async () => {
+  const w = await chainWorld({ chain: ["image", "code"] });
+  try {
+    const { id } = w.open("one");
+    const image = await w.adapter.session();
+    const tree = image.request.cwd;
+    commitFile(tree, "first.png");
+    advance(w.path);
+    git(tree, ["rebase", "-q", "main"]);
+    commits(image, "second.png", "Drawn.");
+    const code = await w.adapter.session();
+    const start = git(tree, ["rev-parse", "HEAD"]);
+    commitFile(w.path, "later.png");
+    git(code.request.cwd, ["rebase", "-q", "main"]);
+    commits(code, "page.png", "Written.");
+    await w.reach(id, (task) => task.state === "pending");
+    // The second link begins on a commit its branch no longer has, and holds the first one's commits written anew.
+    expect(w.task(id).links?.[1]?.startCommit).toBe(start);
+    expect(listed(w, id)).toEqual([["first.png", "second.png"], ["first.png", "page.png", "second.png"]]);
+  } finally {
+    await w.close();
+  }
+});
+
 test("a link that committed nothing before main moved on begins where its branch is when it is entered again", async () => {
   const w = await chainWorld({ chain: ["image", "code"], settings: { prepare: ["true"] } });
   try {

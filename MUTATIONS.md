@@ -2434,3 +2434,4 @@ merge.
 | 261219-cek7-M64 | desktop/app/ui.tsx | let a chain's bar grow past its column | scale: a chain's row, its links and its opened page hold what they draw, and rows keep one height, at 90, 100 and 125 percent |
 | 261219-cek7-M65 | desktop/app/chain.tsx | draw a link's id without the weight chosen for Code | scale: a chain's row, its links and its opened page hold what they draw, and rows keep one height, at 90, 100 and 125 percent |
 | 261219-cek7-M66 | desktop/app/chain.tsx | keep the pills of an opened chain 28px whatever the scale | scale: a chain's row, its links and its opened page hold what they draw, and rows keep one height, at 90, 100 and 125 percent |
+| 261219-cek7-M67 | src/projects/link-files.ts | take the commits of main's own line on a link's branch for the link's | a fresh branch that takes main in by a fast-forward lists its own commit only, also once the chain is merged |

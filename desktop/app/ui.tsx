@@ -122,7 +122,7 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
     >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
-          <View testID="bar:bad" class={`h-(--size-step-h) ${segment} flex-row justify-between gap-1`}>
+          <View testID="bar:bad" class={`h-(--size-step-h) ${segment} flex-row justify-between gap-[calc(var(--u)*4)]`}>
             <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
             <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
           </View>

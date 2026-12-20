@@ -42,8 +42,19 @@ function mainWithout(projectPath: string, main: string, commit: string): string 
  * resolved itself, which differ from both sides. A file counts also when it ends
  * as it began: a merge may settle on that against main. One the link made and
  * took away again, which is at neither end, is none.
+ *
+ * A commit on main's own line is never a link's: a fast-forward, a reset to main
+ * or a rebase puts those on the branch's line. Below the newest of them the two
+ * lines are one, so the link's own are those above it. Main takes a chain in by
+ * a merge commit, so the chain's commits are never on main's line. Two cases
+ * cannot be told apart: a rebase writes the commits of earlier links anew, as
+ * the link's own, and a main fast-forwarded to the branch by hand has them all.
  */
-function filesOfCommits(projectPath: string, start: string, end: string): readonly string[] {
+function filesOfCommits(projectPath: string, main: string, began: string, end: string): readonly string[] {
+  const line = (to: string): readonly string[] =>
+    git(projectPath, ["rev-list", "--first-parent", `${began}..${to}`]).out.split("\n").filter((item) => item !== "");
+  const mains = new Set(line(main));
+  const start = line(end).find((item) => mains.has(item)) ?? began;
   const args = ["log", "--first-parent", "-c", "--format=", "-z", "--no-renames", "--name-only", `${start}..${end}`];
   const listed = git(projectPath, args, true);
   const own = new Set(listed.ok ? listed.out.split("\u0000").filter((name) => name !== "") : []);
@@ -68,13 +79,14 @@ export function linkFiles(
   const commit = link.state === "open" ? undefined : link.commit;
   if (kind?.doer !== "agent" || !kind.changes || kind.reviews || commit === undefined) return { files: [] };
   if (commitOf(projectPath, commit) === undefined) return { commit, files: [] };
+  const main = baseRef(resolveRemote(projectPath, settings));
   if (link.startCommit !== undefined) {
-    return { commit, files: [...filesOfCommits(projectPath, link.startCommit, commit)].sort() };
+    return { commit, files: [...filesOfCommits(projectPath, main, link.startCommit, commit)].sort() };
   }
   const before = taskLinks(task).findLast(
     (item) => item.number < link.number && item.commit !== undefined,
   )?.commit;
-  const base = mainWithout(projectPath, baseRef(resolveRemote(projectPath, settings)), commit);
+  const base = mainWithout(projectPath, main, commit);
   return { commit, files: [...new Set(filesCommitted(projectPath, base, commit, before))].sort() };
 }
 

@@ -27,7 +27,7 @@ export function ChainRowLinks(props: { readonly task: TaskSummary }) {
       <View class="pl-[calc(var(--u)*12)]">
         {links.map((link, index) => (
           <View testID={`link-row:${props.task.id}:${index + 1}`} class="min-h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*12)]">
-            <View class="self-stretch w-4 shrink-0 items-center gap-0.5">
+            <View class="self-stretch w-4 shrink-0 items-center gap-[calc(var(--u)*2)]">
               <View class={`w-px flex-1 ${index === 0 ? "" : "bg-edge"}`} />
               <StateMark icon={link.icon} />
               <View class={`w-px flex-1 ${index === links.length - 1 ? "" : "bg-edge"}`} />
