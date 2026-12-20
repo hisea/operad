@@ -215,6 +215,33 @@ describe("a proposal to change memory", () => {
   });
 });
 
+describe("a bot whose shown name is not its id", () => {
+  test("is named by the shown name in the question of the tool and in the inbox", async () => {
+    const f = await httpFixture();
+    try {
+      openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined });
+      const bot = f.bots.create({ id: "lovelace", name: "Ada Lovelace", agent: "fake" });
+      f.chats.open({ id: "bot-lovelace", agent: "fake", folder: bot.folder });
+      const token = createSessionToken(f.store, { session: "bot:lovelace", projects: [], bot: "lovelace" }).token;
+      const response = await post(f.server.url, token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "propose_skill_change", arguments: { skill: "pdf", files: [{ path: "SKILL.md", content: "# pdf\n" }] } },
+      });
+      expect(response.status).toBe(200);
+      const pending = (await f.chats.get("bot-lovelace"))?.pending ?? [];
+      expect(pending[0]?.prompt).toContain("Change skill pdf of Ada Lovelace?");
+      const item = (await f.api.readInbox()).items.find((entry) => entry.kind === "question" && entry.chat === "bot-lovelace");
+      if (item?.kind !== "question") throw new Error("no question in the inbox");
+      expect(item.question.text).toContain("Change skill pdf of Ada Lovelace?");
+      expect(item.question.text).not.toContain("of lovelace?");
+    } finally {
+      await f.stop();
+    }
+  });
+});
+
 describe("a proposal in the inbox", () => {
   test("is an item of the inbox with its text and choices, named by the bot's shown name, and goes when the person answers", async () => {
     const f = await httpFixture();

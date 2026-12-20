@@ -67,6 +67,16 @@ describe("a round that changed the bot's memory or skills", () => {
     guard.close();
   });
 
+  test("names every file, however many", async () => {
+    const { f, ada, guard } = await world();
+    say(f, "person", "hello");
+    const paths = Array.from({ length: 12 }, (_, index) => `memory/topics/t${String(index).padStart(2, "0")}.md`);
+    for (const path of paths) write(ada, path, "x\n");
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual([`Changed without a proposal: ${paths.join(", ")}.`]);
+    guard.close();
+  });
+
   test("says nothing when the files are as they were", async () => {
     const { f, guard } = await world();
     say(f, "person", "hello");

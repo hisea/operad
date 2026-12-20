@@ -20,9 +20,6 @@ import { BOT_CHAT_PREFIX } from "./resources.ts";
 /** Most files one fingerprint reads: a folder with more is not followed further. */
 const MOST_FILES = 5000;
 
-/** The file the line names, most. */
-const MOST_NAMED = 8;
-
 /** Every file under the bot's protected folders, by path, with the hash of its text. Links are not followed. */
 export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
@@ -59,8 +56,7 @@ export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMa
 
 /** The line a round that changed files adds to the chat. */
 export function changedLine(paths: readonly string[]): string {
-  const named = paths.slice(0, MOST_NAMED).join(", ");
-  return `Changed without a proposal: ${named}${paths.length > MOST_NAMED ? `, and ${paths.length - MOST_NAMED} more` : ""}.`;
+  return `Changed without a proposal: ${paths.join(", ")}.`;
 }
 
 export interface BotFileGuard {

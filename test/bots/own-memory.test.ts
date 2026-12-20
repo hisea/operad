@@ -4,6 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeAdapter } from "../../src/agents/index.ts";
+import { openChats } from "../../src/chats/index.ts";
 import { openStore, type Store } from "../../src/store/index.ts";
 import {
   answerProposalWith,
@@ -88,23 +90,20 @@ describe("a bot's search", () => {
     expect(() => own.read(ada, { id: "wiki:shared.md" })).toThrow("no document");
   });
 
-  test("finds its own past chats and not another bot's", async () => {
+  test("finds its own past chats, opened and written through the chats module, and not another bot's", async () => {
     const { store, home, root, ada, bob } = rig();
     const search = openSearch(store, home, root);
-    store.put("chat", "bot-ada", { cwd: ada.folder, title: "ada" }, "test:chat");
-    store.put("chat", "bot-bob", { cwd: bob.folder, title: "bob" }, "test:chat");
-    for (const [chat, text] of [["bot-ada", "we talked about marmalade"], ["bot-bob", "we talked about marmalade too"]] as const) {
-      store.append([
-        {
-          kind: "chat.message",
-          payload: { id: `m-${chat}`, role: "user", text, attachments: [] },
-          cause: "test:message",
-          object: { type: "chat", id: chat },
-        },
-      ]);
-    }
+    const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+    chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
+    chats.open({ id: "bot-bob", agent: "fake", folder: bob.folder });
+    await chats.post("bot-ada", { text: "we talked about marmalade" });
+    await chats.post("bot-bob", { text: "we talked about marmalade too" });
+    chats.note("bot-ada", "a line of the server about quince");
     const hits = await search.find(ada, { text: "marmalade" });
     expect(hits.map((hit) => hit.id)).toEqual(["chat:bot-ada"]);
+    expect(hits[0]?.snippet).toContain("marmalade");
+    // A note is not something said.
+    expect(await search.find(ada, { text: "quince", scope: "chats" })).toEqual([]);
   });
 
   test("does not index a memory folder that is a link leading out of the bot's folder", async () => {

@@ -108,12 +108,15 @@ const MESSAGE_CHANGE_FACT = "chat.message_change";
 function messageOfPayload(payload: unknown): IndexedChatMessage | undefined {
   if (!isRecord(payload)) return undefined;
   if (typeof payload["id"] !== "string" || typeof payload["text"] !== "string") return undefined;
-  if (payload["role"] !== "user" && payload["role"] !== "assistant") return undefined;
+  // The chats module writes `person` and `agent`; a note is a line of the server, not something said.
+  const written = payload["role"];
+  const role = written === "user" || written === "person" ? "user" : written === "assistant" || written === "agent" ? "assistant" : undefined;
+  if (role === undefined) return undefined;
   // A message of a stretch that is not remembered stays out of the index (ADR 0038 D10).
   if (payload["private"] === true) return undefined;
   // A hidden message is not the person's.
   if (payload["hidden"] === true) return undefined;
-  return { id: payload["id"], role: payload["role"], text: payload["text"] };
+  return { id: payload["id"], role, text: payload["text"] };
 }
 
 function messagesOfChatData(data: Readonly<Record<string, unknown>>): readonly IndexedChatMessage[] {
@@ -213,10 +216,10 @@ export function chatTitle(id: string, data: Readonly<Record<string, unknown>>): 
   return typeof title === "string" && title.length > 0 ? title : id;
 }
 
-/** A chat's working directory, path-resolved to the owner a bot search compares. */
+/** A chat's folder (`cwd` in an older record), path-resolved to the owner a bot search compares. */
 export function chatOwner(data: Readonly<Record<string, unknown>>): string | undefined {
-  const cwd = data["cwd"];
-  return typeof cwd === "string" && cwd.length > 0 ? resolve(cwd) : undefined;
+  const folder = data["folder"] ?? data["cwd"];
+  return typeof folder === "string" && folder.length > 0 ? resolve(folder) : undefined;
 }
 
 /** The path a file document is shown under: relative to its root. */
