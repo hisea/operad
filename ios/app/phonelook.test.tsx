@@ -117,6 +117,21 @@ for (const theme of ["light", "dark", "paper", "paper-dark"]) {
       expect(menu.y + menu.height).toBeLessThanOrEqual(HEIGHT - SAFE.bottom);
       // A row is at least 44 high.
       expect(frameOf(app, "id:more:close").height).toBeGreaterThanOrEqual(44);
+      // The desktop's popup look in this theme's own colours: the sheet ground, radius 16, the pop shadow.
+      const look = app.viewStyle("id:more-menu");
+      expect(look?.backgroundColor).toBe(app.viewStyle("id:task-page")?.backgroundColor);
+      expect(look?.cornerRadii).toEqual([16, 16, 16, 16]);
+      expect(look?.boxShadow?.length).toBeGreaterThan(0);
+      // A press outside closes it and does nothing else: the Done button under the press is not pressed.
+      const outside = await app.press("id:done").then(
+        () => "",
+        (error: unknown) => /reaches `(view:\d+)`/.exec(String(error))?.[1] ?? "",
+      );
+      // The press does not reach Done: what is drawn over it takes it, and the menu closes.
+      expect(outside).not.toBe("");
+      await app.press(outside);
+      await app.waitUntil(() => !app.shows("id:more:close"));
+      expect(w.posts).toEqual([]);
     });
   }
 }
@@ -292,6 +307,23 @@ test("Log out is shown only while the node runs: not when it is stopped or waits
   await toSettings(running);
   await running.waitFor("id:tailnet-logout");
   expect(running.texts()).toContain("Log out");
+});
+
+test("Log out stays while a login is kept: after the node ran and was switched off, until Log out forgets it; a phone that never logged in has none", async () => {
+  const app = await openApp(makeStandIn(), { node: "running" });
+  await toSettings(app);
+  await app.waitFor("id:tailnet-logout");
+  await app.press("id:tailnet-switch");
+  await app.waitFor("id:dot:node-stopped");
+  expect(app.shows("id:tailnet-logout")).toBe(true);
+  // A new start of the app that has the kept mark shows it with the node off.
+  const again = await openApp(makeStandIn(), { storage: { "tailnet.login": "1" } });
+  await toSettings(again);
+  expect(again.shows("id:dot:node-stopped")).toBe(true);
+  expect(again.shows("id:tailnet-logout")).toBe(true);
+  await again.press("id:tailnet-logout");
+  await again.waitUntil(() => !again.shows("id:tailnet-logout"));
+  expect(again.storage()["tailnet.login"]).toBeUndefined();
 });
 
 // The height of the page's title says the text size in force: 34 at 100 %, line heights in px following the scale.

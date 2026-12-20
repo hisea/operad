@@ -100,7 +100,7 @@ words (no new word):
   (shared with Inbox, Tasks and the lists) has a `below` class for it: Settings gives `mb-2`, the other pages keep
   their 2 under it, as their rows have their own padding. The heading's left edge (20) and size are the same on every page.
 - **The node's state** has the dot of "Connected" (7, gap 10): `ok` while it runs, hollow `weak` while it is stopped,
-  `warn` while it needs a login. "Log out" is there only while the node runs.
+  `warn` while it needs a login. "Log out" is there while the node runs and while a login is kept: the app marks it (`tailnet.login`) once the node has run and clears the mark with Log out, so a phone that never logged in has none.
 - **Fonts** (the desktop's words and steps: Fonts, Size, Smaller, Larger, Follow the system). One row: Size, a
   smaller "A" button, the size in percent (or "Follow the system"), a larger "A" button; each button at least 44 by
   44, dimmed (45 %) and off at its end. The steps are the desktop's, 90, 100, 110, 125 (`SCALES`), and `textScale` is

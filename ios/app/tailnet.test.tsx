@@ -151,7 +151,11 @@ test("Settings has the node's group: the switch, the state word, the login link 
   await app.waitFor("text:Stopped");
   expect(node.backend).toBe("Stopped");
   expect(app.storage()["tailnet.enabled"]).toBe("0");
-  expect(app.shows("id:tailnet-logout")).toBe(false);
+  // The node ran, so its login is kept while it is stopped: Log out is still there, and forgets it.
+  expect(app.storage()["tailnet.login"]).toBe("1");
+  await app.press("id:tailnet-logout");
+  await app.waitUntil(() => node.logOuts === 1 && !app.shows("id:tailnet-logout"));
+  expect(app.storage()["tailnet.login"]).toBeUndefined();
 });
 
 test("Log out of a running node asks the node to forget its login", async () => {

@@ -68,15 +68,14 @@ function MoreMenu(props: { readonly controls: TaskControls }) {
             align="end"
             offset={4}
             margin={4}
-            popupClass="w-[220px] rounded-(--radius-16) bg-sheet"
-            popupStyle={{ boxShadow: shadow("pop") }}
+            popupClass="w-[220px]"
             trigger={
               <BaseButton testID="more" accessibilityLabel="…" class="size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now">
                 <Icon name="more" color={token("mid")} size={17} />
               </BaseButton>
             }
           >
-            <View testID="more-menu" class="w-full p-[6px]">
+            <View testID="more-menu" class="w-full rounded-(--radius-16) bg-sheet p-[6px]" style={{ boxShadow: shadow("pop") }}>
               {items.map((item) => (
                 <MenuItem testID={`more:${item.id}`} onSelect={item.select} class="min-h-11 w-full justify-center rounded-(--radius-8) px-3 focus:bg-fill">
                   <Text class="text-base leading-[22px] text-ink">{item.label}</Text>

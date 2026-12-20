@@ -8,7 +8,7 @@ import type { JSX } from "nsh/types";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
-import { nodeEnabled, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
+import { leaveLogin, nodeEnabled, nodeLoggedIn, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { chosenScale, keepScale, stepScale } from "./textscale";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
@@ -166,10 +166,10 @@ function NodeSection() {
             );
           }}
           {() =>
-            nodeState().state === "running" ? (
+            nodeState().state === "running" || nodeLoggedIn() ? (
               <View>
                 <Hairline />
-                <BaseButton testID="tailnet-logout" onPress={() => void tailnetManager.logOut()} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
+                <BaseButton testID="tailnet-logout" onPress={() => void leaveLogin()} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
                   <Text class="text-base text-ink">{WORDS.tailnetLogOut}</Text>
                 </BaseButton>
               </View>
