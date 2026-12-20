@@ -453,6 +453,7 @@ describe("links record what each step ran", () => {
     expect(links(closed)[1]).toMatchObject({
       kind: "check",
       state: "stoppedByPerson",
+      commit: "c1",
       endedAt: 4_100,
     });
     expect(links(closed).filter((link) => link.state === "open")).toHaveLength(0);
@@ -476,7 +477,7 @@ describe("links record what each step ran", () => {
     expect(links(task).at(-1)).toMatchObject({ number: 3, kind: "check", state: "open" });
     again = reopen();
     task = must(again.get(opened.id));
-    expect(links(task)[2]).toMatchObject({ number: 3, kind: "check", state: "stoppedByRestart" });
+    expect(links(task)[2]).toMatchObject({ number: 3, kind: "check", state: "stoppedByRestart", commit: "c1" });
     expect(links(task)[3]).toMatchObject({ number: 4, kind: "check", state: "open" });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(1);
     expect(linkProblem(task)).toBeUndefined();

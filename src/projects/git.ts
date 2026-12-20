@@ -234,6 +234,40 @@ export function noMergeCommits(
     .filter((line) => line.length > 0);
 }
 
+function differingNames(cwd: string, args: readonly string[]): readonly string[] | undefined {
+  const listed = git(cwd, ["diff", "--name-only", "--no-renames", "-z", ...args], true);
+  return listed.ok ? listed.out.split("\u0000").filter((name) => name.length > 0) : undefined;
+}
+
+/**
+ * The files a commit changes against main, sorted. With one merge base this is
+ * `main...commit`. With several (the branch merged another branch that main
+ * later got too) `main...commit` uses only one of them, so it is the files a
+ * merge of the commit would change in main; when that merge conflicts or fails,
+ * every file that differs from any merge base. A guard: it must not miss a file
+ * the merge would change. Empty when git cannot say.
+ */
+export function changedAgainstMain(cwd: string, main: string, commit: string): readonly string[] {
+  const found = git(cwd, ["merge-base", "--all", main, commit]);
+  const bases = found.ok
+    ? found.out.split("\n").map((line) => line.trim()).filter((line) => line.length > 0)
+    : [];
+  if (bases.length < 2) return sortedNames(differingNames(cwd, [`${main}...${commit}`]) ?? []);
+  const merged = git(cwd, ["merge-tree", "--write-tree", main, commit]);
+  const tree = merged.ok ? merged.out.split("\n", 1)[0]?.trim() : undefined;
+  if (tree !== undefined && tree.length > 0) {
+    const names = differingNames(cwd, [main, tree]);
+    if (names !== undefined) return sortedNames(names);
+  }
+  const union: string[] = [];
+  for (const base of bases) union.push(...(differingNames(cwd, [base, commit]) ?? []));
+  return sortedNames(union);
+}
+
+function sortedNames(names: readonly string[]): readonly string[] {
+  return [...new Set(names)].sort();
+}
+
 /** True when `ancestor` is reachable from `descendant`. */
 export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
   return git(cwd, ["merge-base", "--is-ancestor", ancestor, descendant]).ok;

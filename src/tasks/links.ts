@@ -308,6 +308,21 @@ export function beginReviewLink(
   });
 }
 
+// A check ended by the person or a restart never gave a commit: it checked what the work link before it ended on.
+function workCommitBefore(
+  task: Task,
+  links: readonly TaskLink[],
+  index: number,
+  state: Exclude<TaskLinkState, "open">,
+): string | undefined {
+  if (state !== "stoppedByPerson" && state !== "stoppedByRestart") return undefined;
+  if (links[index]?.kind !== expectedLinkKind(task, "check")) return undefined;
+  const work = expectedLinkKind(task, "work");
+  return links
+    .slice(0, index)
+    .findLast((link) => link.kind === work && link.commit !== undefined)?.commit;
+}
+
 export interface LinkEndDetails {
   readonly commit?: string | undefined;
   readonly returnedTo?: number | undefined;
@@ -333,7 +348,7 @@ export function endOpenLink(
   if (index < 0) return task;
   const existing = links[index];
   if (existing === undefined) return task;
-  const commit = details.commit ?? existing.commit;
+  const commit = details.commit ?? existing.commit ?? workCommitBefore(task, links, index, state);
   const ended: TaskLink = {
     ...existing,
     state,

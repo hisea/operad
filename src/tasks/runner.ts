@@ -1686,7 +1686,7 @@ class TaskRunner implements Runner {
           result: reply.text.length > 0 ? reply.text : undefined,
           ...(doneCommit === undefined ? {} : { commit: doneCommit }),
           ...(task.review === undefined && task.treeOf === undefined ? {} : { changed: false }),
-          ...(task.chainRun === undefined || site.kind !== "project"
+          ...(site.kind !== "project" || (task.chainRun === undefined && (task.review !== undefined || task.treeOf !== undefined))
             ? {}
             : { changed: this.changedTree(id, site.projects) }),
         });
