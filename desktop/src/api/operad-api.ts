@@ -542,6 +542,11 @@ export interface Message {
   readonly items?: readonly MessageItem[];
   /** How many items were left out past the per-message limit. Absent when none were. */
   readonly itemsOmitted?: number;
+  /**
+   * True on the person's message that started a new session, as stored; a client draws the
+   * line where a session begins from it. Absent otherwise, and from older servers.
+   */
+  readonly newSession?: boolean;
   readonly time: number;
 }
 

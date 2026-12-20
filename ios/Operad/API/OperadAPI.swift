@@ -887,9 +887,12 @@ public struct Message: Codable, Sendable, Equatable {
     public var items: [MessageItem]?
     /// How many items were left out past the per-message limit. Absent when none were.
     public var itemsOmitted: Int?
+    /// True on the person's message that started a new session, as stored; a client draws the
+    /// line where a session begins from it. Absent otherwise, and from older servers.
+    public var newSession: Bool?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -902,6 +905,7 @@ public struct Message: Codable, Sendable, Equatable {
         self.context = context
         self.items = items
         self.itemsOmitted = itemsOmitted
+        self.newSession = newSession
         self.time = time
     }
 }
