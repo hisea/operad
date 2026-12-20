@@ -118,7 +118,7 @@ words (no new word):
   use `taskListRows`, as Tasks and a project's Tasks do.
 - **The menu of the three dots** is a popover (`presentation="popover"`): 4 below the button, its right edge on the
   button's, 4 from the edges of the safe area at most. The popup itself carries the look (`popupClass`, `popupStyle`), so its
-  shadow is not cut: the raised ground `lift` (not the page's colour in the dark themes), radius 16 and the `pop` shadow,
+  shadow is not cut: the raised ground `lift` on purpose (the lead's decision: on a phone the menu lies on `sheet`, and in the dark themes `sheet` on `sheet` cannot be seen; the desktop's menus keep `sheet`), radius 16 and the `pop` shadow,
   rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone. The names under
   the theme swatches are centred, also when one breaks into two lines.
 
