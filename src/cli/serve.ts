@@ -364,7 +364,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     undo.push(() => search.close());
     const fileGuard = openBotFileGuard({ store, chats: runner.chats, log });
     undo.push(() => fileGuard.close());
-    await time("projects asked of the person", () =>
+    await time("questions about the list", () =>
       openProjectQuestions({
         store,
         chats: runner.chats,
