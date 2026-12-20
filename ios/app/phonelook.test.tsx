@@ -60,6 +60,15 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
   });
 }
 
+// The popup has no testID of its own: it is the view whose frame is the popup's, found by its place.
+function popupStyle(app: App, at: Frame): ReturnType<App["viewStyle"]> {
+  for (let id = 1; id < 600; id += 1) {
+    const frame = app.layout(`view:${id}`);
+    if (frame !== null && frame.x === at.x && frame.y === at.y && frame.width === at.width && frame.height === at.height) return app.viewStyle(`view:${id}`);
+  }
+  return null;
+}
+
 function frameOf(app: App, selector: string): { x: number; y: number; width: number; height: number } {
   const found = app.layout(selector);
   if (found === null) throw new Error(`${selector} is not on screen`);
@@ -107,7 +116,9 @@ for (const theme of ["light", "dark", "paper", "paper-dark"]) {
       const button = frameOf(app, "id:more");
       await app.press("id:more");
       await app.waitFor("id:more:close");
-      const menu = frameOf(app, "id:more-menu");
+      const inner = frameOf(app, "id:more-menu");
+      // The popup is the wrapper with the 6 of padding around it.
+      const menu = { x: inner.x - 6, y: inner.y - 6, width: inner.width + 12, height: inner.height + 12 };
       // Below the button, its right edge on the button's, all of it inside the safe area of the window.
       expect(menu.y).toBeGreaterThanOrEqual(button.y + button.height - 1);
       expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThanOrEqual(1);
@@ -117,9 +128,11 @@ for (const theme of ["light", "dark", "paper", "paper-dark"]) {
       expect(menu.y + menu.height).toBeLessThanOrEqual(HEIGHT - SAFE.bottom);
       // A row is at least 44 high.
       expect(frameOf(app, "id:more:close").height).toBeGreaterThanOrEqual(44);
-      // The desktop's popup look in this theme's own colours: the sheet ground, radius 16, the pop shadow.
-      const look = app.viewStyle("id:more-menu");
-      expect(look?.backgroundColor).toBe(app.viewStyle("id:task-page")?.backgroundColor);
+      // The popup itself is styled: radius 16 and the pop shadow, so the shadow is not cut inside it.
+      const look = popupStyle(app, menu);
+      // The raised ground (`lift`): in the dark themes it is not the page's colour, so the menu has an edge there too.
+      expect(look?.backgroundColor ?? null).not.toBeNull();
+      if (theme.endsWith("dark") || theme === "dark") expect(look?.backgroundColor).not.toBe(app.viewStyle("id:task-page")?.backgroundColor);
       expect(look?.cornerRadii).toEqual([16, 16, 16, 16]);
       expect(look?.boxShadow?.length).toBeGreaterThan(0);
       // A press outside closes it and does nothing else: the Done button under the press is not pressed.

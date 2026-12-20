@@ -117,8 +117,10 @@ words (no new word):
 - **Reviews.** A running review (`reviewOf`) is not a row of its own anywhere: the Inbox's Working group and its count
   use `taskListRows`, as Tasks and a project's Tasks do.
 - **The menu of the three dots** is a popover (`presentation="popover"`): 4 below the button, its right edge on the
-  button's, 4 from the edges of the safe area at most, the desktop's popup look (`sheet` ground, radius 16, the `pop`
-  shadow), rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone.
+  button's, 4 from the edges of the safe area at most. The popup itself carries the look (`popupClass`, `popupStyle`), so its
+  shadow is not cut: the raised ground `lift` (not the page's colour in the dark themes), radius 16 and the `pop` shadow,
+  rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone. The names under
+  the theme swatches are centred, also when one breaks into two lines.
 
 ## The steps of a task, 2026-12-20
 

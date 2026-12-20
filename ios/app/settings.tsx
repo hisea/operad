@@ -67,7 +67,7 @@ function Swatches() {
                 <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.ink }} />
                 <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.step }} />
               </View>
-              <Text class={`text-sm ${on() ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
+              <Text class={`w-full text-center text-sm ${on() ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
             </BaseButton>
           );
         })
