@@ -38,7 +38,7 @@ export function queueOfCheck(command: CheckCommand): string | undefined {
 
 /**
  * The entries of several lists as one list, each distinct entry once. An entry is
- * its command with its queue and its rerun: the same command in another queue is
+ * its command with its queue, whatever its rerun rule: the same command in another queue is
  * another entry and runs in its own place; the same command twice in one list is
  * two entries.
  */
@@ -50,8 +50,8 @@ export function distinctChecks(lists: readonly (readonly CheckCommand[])[]): Che
     for (const command of list) {
       const identity =
         typeof command === "string"
-          ? JSON.stringify([command, null, null])
-          : JSON.stringify([command.run, command.queue ?? null, command.failed ?? null]);
+          ? JSON.stringify([command, null])
+          : JSON.stringify([command.run, command.queue ?? null]);
       const occurrence = counted.get(identity) ?? 0;
       counted.set(identity, occurrence + 1);
       const key = `${identity}#${occurrence}`;

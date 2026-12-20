@@ -358,6 +358,14 @@ describe("the merged check's entries", () => {
       "lint",
     ]);
     expect(distinctChecks([task, task])).toEqual([...task]);
+    // The same command and queue with another rerun rule is the same entry: the first one stays.
+    const rule = (max: number) => ({ match: "^(.+)$", rerun: "bun test {name}", max });
+    expect(
+      distinctChecks([
+        [{ run: "bun test", queue: "linux", failed: rule(5) }],
+        [{ run: "bun test", queue: "linux", failed: rule(2) }, "bun test"],
+      ]),
+    ).toEqual([{ run: "bun test", queue: "linux", failed: rule(5) }, "bun test"]);
     // A task's plain command and the merged check's same command in a queue are two entries.
     expect(distinctChecks([["bun test"], [{ run: "bun test", queue: "linux" }]])).toEqual([
       "bun test",
