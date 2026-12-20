@@ -119,3 +119,18 @@ words (no new word):
 - **The menu of the three dots** is a popover (`presentation="popover"`): 4 below the button, its right edge on the
   button's, 4 from the edges of the safe area at most, the desktop's popup look (`sheet` ground, radius 16, the `pop`
   shadow), rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone.
+
+## The steps of a task, 2026-12-20
+
+`TaskChain`, `TaskChainCheck`, `TaskChainReview` and `TaskChainMany`, copied
+from canvas version 1797778296-1e90; approved by the owner.
+
+- A task with a chain has its steps as a row of text tabs fixed under the bar,
+  the same tabs as a project's Chat and Tasks: 44px high, 15px, 24px between
+  them, a hairline below. A tap changes what is below. The code step is the
+  chat, which keeps its place.
+- A step that ran more than once has its count after the name. The earlier runs
+  are rows at the end of the step's content.
+- Many tabs scroll sideways in one line, with the shown one in view and a fade
+  of 28px at an edge that hides some. A name is cut with an ellipsis at 132px;
+  the whole name heads the step's content.
