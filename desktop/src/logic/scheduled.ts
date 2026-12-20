@@ -138,22 +138,30 @@ export function whenLine(task: { readonly paused: boolean; readonly next?: numbe
   return task.paused ? WORDS.paused : nextLine(task.next, now, reading);
 }
 
-/** A run that went wrong: the server says so; an older one gives only its state, and a closed run is one. */
-export function runFailed(run: { readonly state: ScheduledRun["state"]; readonly failed?: boolean | undefined }): boolean {
-  return run.failed ?? run.state === "closed";
+/** A run that went wrong: the server says so. A run it does not flag, a closed one too, was ended by hand. */
+export function runFailed(run: { readonly failed?: boolean | undefined }): boolean {
+  return run.failed === true;
 }
 
-/** The icon a run's row starts with: its state's, and the failed one for a run that was closed. */
-export function runIcon(run: { readonly state: ScheduledRun["state"]; readonly failed?: boolean | undefined }): StateIconName {
+type RunKind = { readonly state: ScheduledRun["state"]; readonly failed?: boolean | undefined; readonly checksFailed?: boolean | undefined };
+
+/** The icon a run's row starts with: its state's, and the failed one for a run that went wrong. */
+export function runIcon(run: RunKind): StateIconName {
   if (run.state === "done") return "state-done";
   if (runFailed(run)) return "state-failed";
   if (run.state === "working") return "state-working";
   if (run.state === "pending") return "state-pending";
+  if (run.state === "closed") return "state-later";
   return "state-queued";
 }
 
+/** What a run says of how it is: "Checks failed" when its checks failed, else the word its task row has for its state. */
+export function runWord(run: RunKind): string {
+  return runFailed(run) && run.checksFailed === true ? WORDS.checksFailed : STATE_WORDS[run.state];
+}
+
 /**
- * What went wrong lately, or how the last run ended, for a row: `2 failed`, `Closed, Fri`, `Done, 14 Dec`; none when it
+ * What went wrong lately, or how the last run ended, for a row: `2 failed`, `Checks failed, Fri`, `Done, 14 Dec`; none when it
  * has not run. `failedCount` is the server's count over all runs, so a failure older than the latest five still counts.
  */
 export function recentLine(
@@ -161,13 +169,17 @@ export function recentLine(
   now: number,
   reading: Reading = {},
   failedCount?: number,
-): { readonly text: string; readonly failed: boolean } | undefined {
+): { readonly text: string; readonly failed: boolean; readonly icon: StateIconName } | undefined {
   const failures = runs.filter(runFailed);
   const total = Math.max(failedCount ?? 0, failures.length);
-  if (total >= 2 || (total === 1 && failures.length === 0)) return { text: WORDS.failedRuns(total), failed: true };
+  if (total >= 2 || (total === 1 && failures.length === 0)) return { text: WORDS.failedRuns(total), failed: true, icon: "state-failed" };
   const run = failures[0] ?? runs[0];
   if (run === undefined) return undefined;
-  return { text: WORDS.joined([STATE_WORDS[run.state], runDay(run.endedAt ?? run.startedAt, now, reading)]), failed: runFailed(run) };
+  return {
+    text: WORDS.joined([runWord(run), runDay(run.endedAt ?? run.startedAt, now, reading)]),
+    failed: runFailed(run),
+    icon: runIcon(run),
+  };
 }
 
 /** How long a run took, `2m 05s`: from when it started to when it ended. */

@@ -1045,7 +1045,8 @@
           "state": { "$ref": "#/components/schemas/TaskState" },
           "startedAt": { "type": "integer" },
           "endedAt": { "type": "integer", "description": "When the run ended; absent while it goes on." },
-          "failed": { "type": "boolean", "description": "True when the run went wrong: it was closed, or it waits with its checks failed." },
+          "failed": { "type": "boolean", "description": "True when the run went wrong: its checks failed, or it stopped on a failure. A run a person closed by hand is not one." },
+          "checksFailed": { "type": "boolean", "description": "True when what went wrong is that the checks failed." },
           "result": { "type": "string", "description": "The result line of a run that ended without a merge." }
         },
         "required": ["id", "state", "startedAt"],
@@ -1073,6 +1074,7 @@
           "next": { "type": "integer", "description": "The next time a run opens; absent while paused or not confirmed." },
           "lastSkip": { "type": "string", "description": "The latest time skipped because the previous run had not ended, in one line." },
           "runCount": { "type": "integer" },
+          "model": { "type": "string", "description": "The model its runs use, when one is named or resolved." },
           "failedCount": { "type": "integer", "description": "How many of all its runs went wrong, however old." },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" }, "description": "The latest five runs, newest first." }
         },

@@ -549,7 +549,7 @@ function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: T
   else found.tasks.startQueued(undefined, { owner: found.task.owner });
   const all = found.tasks.list({ owner: found.task.owner });
   const task = found.tasks.get(found.task.id);
-  const view = task === undefined ? undefined : scheduledView(task, all);
+  const view = task === undefined ? undefined : scheduledView(task, all, (item) => found.tasks.modelOf(item));
   if (view === undefined) throw new HttpRefusal(409, `task "${id}" is not a scheduled task`);
   return scheduledJson(view);
 }
@@ -1186,9 +1186,12 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return afterAction(options, found);
   },
   listScheduledRuns,
-  listScheduled: (_input, options) => ({
-    scheduled: listScheduled(allTasks(options).map(({ task }) => task)).map(scheduledJson),
-  }),
+  listScheduled: (_input, options) => {
+    const found = allTasks(options);
+    const owners = new Map(found.map((item) => [item.task.id, item.tasks]));
+    const modelOf = (task: Task): string | undefined => owners.get(task.id)?.modelOf(task);
+    return { scheduled: listScheduled(found.map(({ task }) => task), modelOf).map(scheduledJson) };
+  },
   pauseTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.pause(id)),
   resumeTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.resume(id)),
   changeSchedule: (input, options) => {

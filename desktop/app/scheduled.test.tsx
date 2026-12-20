@@ -28,6 +28,9 @@ test("Scheduled is a filter after Closed, and a row says its title, its rule wit
   // A paused one says so, and an old interval rule is worded by the app.
   expect(app.texts()).toContain("Paused");
   expect(app.texts()).toContain("Every 2 hours");
+  // The paused row starts with the pause bars; the other with the clock.
+  expect(app.shows("id:paused:s-notes")).toBe(true);
+  expect(app.shows("id:paused:s-packages")).toBe(false);
 });
 
 test("a row opens to the last five runs with their ids, and All runs goes to the page", async () => {
@@ -126,6 +129,12 @@ test("the page of one task: its rule and next time, Pause, and the runs by month
   // Only the first page was read: the older months wait for the scroll.
   expect(app.shows("id:month:2026-09")).toBe(false);
   expect(app.texts().some((line) => /^Fri 18 Dec, \d\d:\d\d$/.test(line))).toBe(true);
+  // A run whose checks failed says so; one that stopped on another failure and one closed by hand say their state.
+  expect(app.texts().filter((line) => line === "Checks failed")).toHaveLength(1);
+  expect(app.texts().filter((line) => line === "Closed")).toHaveLength(2);
+  // The model is at the right of the rule's line, short, and the page is not paused.
+  expect(app.texts()).toContain("sonnet");
+  expect(app.shows("id:paused")).toBe(false);
 });
 
 test("the runs are read a page at a time as the scroll comes near the end", async () => {
@@ -147,6 +156,7 @@ test("Pause stops it and says Paused, then Resume lets it go on", async () => {
   await app.press("id:toggle:s-packages");
   await app.waitFor("text:Resume");
   expect(app.texts()).toContain("Resume");
+  expect(app.shows("id:paused")).toBe(true);
   expect(app.shows("text:Next: tomorrow at 09:00")).toBe(false);
   expect(app.texts()).toContain("Paused");
   await app.press("id:toggle:s-packages");

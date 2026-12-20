@@ -9,6 +9,7 @@ import {
   runDay,
   runFailed,
   runIcon,
+  runWord,
   runLength,
   runsByMonth,
   runTime,
@@ -29,6 +30,11 @@ const run = (id: string, state: ScheduledRun["state"], startedAt: string, endedA
   state,
   startedAt: at(startedAt),
   ...(endedAt === undefined ? {} : { endedAt: at(endedAt) }),
+});
+const wrong = (id: string, state: ScheduledRun["state"], startedAt: string, endedAt?: string, checks = false): ScheduledRun => ({
+  ...run(id, state, startedAt, endedAt),
+  failed: true,
+  ...(checks ? { checksFailed: true } : {}),
 });
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -108,39 +114,48 @@ describe("what went wrong lately", () => {
   const now = at("2026-12-20T12:00:00Z");
 
   test("two failures or more are counted", () => {
-    const runs = [run("a", "closed", "2026-12-18T18:30:00Z"), run("b", "done", "2026-12-17T18:30:00Z"), run("c", "closed", "2026-12-16T18:30:00Z")];
-    expect(recentLine(runs, now, UTC)).toEqual({ text: "2 failed", failed: true });
+    const runs = [wrong("a", "closed", "2026-12-18T18:30:00Z"), run("b", "done", "2026-12-17T18:30:00Z"), wrong("c", "pending", "2026-12-16T18:30:00Z")];
+    expect(recentLine(runs, now, UTC)).toEqual({ text: "2 failed", failed: true, icon: "state-failed" });
     setWordsLanguage("zh-Hans");
     expect(recentLine(runs, now, UTC)?.text).toBe("2 次失败");
   });
 
   test("one failure says how it ended and when, a week old as a date, a newer one as its weekday", () => {
-    const runs = [run("a", "done", "2026-12-19T18:30:00Z"), run("b", "closed", "2026-12-18T18:30:00Z", "2026-12-18T18:32:00Z")];
-    expect(recentLine(runs, now, UTC)).toEqual({ text: "Closed, Fri", failed: true });
-    expect(recentLine([run("b", "closed", "2026-12-01T18:30:00Z", "2026-12-01T18:32:00Z")], now, UTC)?.text).toBe("Closed, 1 Dec");
+    const runs = [run("a", "done", "2026-12-19T18:30:00Z"), wrong("b", "pending", "2026-12-18T18:30:00Z", undefined, true)];
+    expect(recentLine(runs, now, UTC)).toEqual({ text: "Checks failed, Fri", failed: true, icon: "state-failed" });
+    setWordsLanguage("zh-Hans");
+    expect(recentLine(runs, now, UTC)?.text).toBe("测试失败，周五");
+    setWordsLanguage("en");
+    // Another failure says the word its task row has: the state's.
+    expect(recentLine([wrong("b", "closed", "2026-12-01T18:30:00Z", "2026-12-01T18:32:00Z")], now, UTC)?.text).toBe("Closed, 1 Dec");
+    expect(recentLine([wrong("b", "pending", "2026-12-19T18:30:00Z")], now, UTC)?.text).toBe("Pending, Sat");
   });
 
   test("a failure older than the latest five still counts, by the server's total", () => {
     const latest = [run("a", "done", "2026-12-19T18:30:00Z"), run("b", "done", "2026-12-18T18:30:00Z")];
-    expect(recentLine(latest, now, UTC, 1)).toEqual({ text: "1 failed", failed: true });
+    expect(recentLine(latest, now, UTC, 1)).toEqual({ text: "1 failed", failed: true, icon: "state-failed" });
     expect(recentLine(latest, now, UTC, 4)?.text).toBe("4 failed");
-    const one = [run("a", "closed", "2026-12-19T18:30:00Z"), run("b", "done", "2026-12-18T18:30:00Z")];
+    const one = [wrong("a", "closed", "2026-12-19T18:30:00Z"), run("b", "done", "2026-12-18T18:30:00Z")];
     expect(recentLine(one, now, UTC, 3)?.text).toBe("3 failed");
     expect(recentLine(one, now, UTC, 1)?.text).toBe("Closed, Sat");
     expect(recentLine(latest, now, UTC, 0)?.failed).toBe(false);
   });
 
-  test("a run the server says went wrong is one, whatever its state, and an older server's closed run is one", () => {
-    const waiting = { ...run("a", "pending", "2026-12-19T18:30:00Z"), failed: true };
+  test("a run the server says went wrong is one, whatever its state; one it does not say, a closed one too, is not", () => {
+    const waiting = wrong("a", "pending", "2026-12-19T18:30:00Z", undefined, true);
     expect(runFailed(waiting)).toBe(true);
     expect(runIcon(waiting)).toBe("state-failed");
-    expect(recentLine([waiting], now, UTC)).toEqual({ text: "Pending, Sat", failed: true });
-    expect(runFailed(run("a", "closed", "2026-12-19T18:30:00Z"))).toBe(true);
+    expect(runWord(waiting)).toBe("Checks failed");
+    expect(runWord(wrong("a", "pending", "2026-12-19T18:30:00Z"))).toBe("Pending");
+    const byHand = run("a", "closed", "2026-12-19T18:30:00Z", "2026-12-19T18:31:00Z");
+    expect(runFailed(byHand)).toBe(false);
+    expect(runIcon(byHand)).toBe("state-later");
+    expect(recentLine([byHand], now, UTC)).toEqual({ text: "Closed, Sat", failed: false, icon: "state-later" });
     expect(runFailed(run("a", "pending", "2026-12-19T18:30:00Z"))).toBe(false);
   });
 
   test("with no failure the last run is said, and none is said when it has not run", () => {
-    expect(recentLine([run("a", "done", "2026-12-14T18:30:00Z", "2026-12-14T18:32:00Z")], now, UTC)).toEqual({ text: "Done, 14 Dec", failed: false });
+    expect(recentLine([run("a", "done", "2026-12-14T18:30:00Z", "2026-12-14T18:32:00Z")], now, UTC)).toEqual({ text: "Done, 14 Dec", failed: false, icon: "state-done" });
     expect(recentLine([], now, UTC)).toBeUndefined();
   });
 

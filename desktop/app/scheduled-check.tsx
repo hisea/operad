@@ -21,13 +21,13 @@ const tomorrowAtNine = (): number => {
 // A run a day, at noon UTC, the newest on 18 December 2026.
 const RUNS: ScheduledRun[] = Array.from({ length: 100 }, (_, index) => {
   const startedAt = Date.UTC(2026, 11, 18 - index, 12, 0, 0);
-  const closed = index === 0 || index === 3;
-  return {
-    id: `r${String(index).padStart(3, "0")}`,
-    state: closed ? "closed" : "done",
-    startedAt,
-    endedAt: startedAt + 125_000,
-  };
+  const id = `r${String(index).padStart(3, "0")}`;
+  const ended = { startedAt, endedAt: startedAt + 125_000 };
+  // The latest waits for the person with its checks failed; the fourth was closed after a failure; the fifth was closed by hand.
+  if (index === 0) return { id, state: "pending", startedAt, failed: true, checksFailed: true };
+  if (index === 3) return { id, state: "closed", failed: true, ...ended };
+  if (index === 4) return { id, state: "closed", ...ended };
+  return { id, state: "done", ...ended };
 });
 
 const packages: Scheduled = {
@@ -37,9 +37,10 @@ const packages: Scheduled = {
   start: { kind: "calendar", days: [1, 2, 3, 4, 5], time: "18:30", zone: "Europe/Paris" },
   paused: false,
   confirmed: true,
+  model: "anthropic/sonnet",
   next: tomorrowAtNine(),
   runCount: RUNS.length,
-  // Two of the latest five were closed, and one run long before them: three in all.
+  // Two of the latest five went wrong, and one run long before them: three in all.
   failedCount: 3,
   runs: RUNS.slice(0, 5),
 };

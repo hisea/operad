@@ -60,6 +60,7 @@ import {
   chainFailed,
   chainInput,
   chainMayBeAccepted,
+  checksFailedOn,
   linkPassed,
   mergeCheckDecides,
   openingChainRun,
@@ -2032,7 +2033,7 @@ class TaskService implements Tasks {
       noChecks ||
       ((stopsExec || approves) && task.changed !== true) ||
       (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
-    const failed = !noChecks && !passed && task.head > 0 && task.failedRevision === task.head;
+    const failed = !noChecks && !passed && checksFailedOn(task);
     if (failed && by !== "person") {
       throw new TaskAuthorisationError(
         `the checks of task "${id}" failed; only a person can accept it without them`,

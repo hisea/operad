@@ -179,7 +179,7 @@ describe("the runs of a scheduled task, a page at a time", () => {
 });
 
 describe("the runs that went wrong", () => {
-  test("every run closed counts, however old, and the latest five say which went wrong", async () => {
+  test("every run closed after failed checks counts, however old, and the latest five say which went wrong", async () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
     const day = 86_400_000;
@@ -188,15 +188,38 @@ describe("the runs that went wrong", () => {
       const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
       if (run === undefined) throw new Error("no run");
       runs.push(run.id);
+      f.alpha.tasks.finishWork(run.id);
+      f.alpha.tasks.checkFailed(run.id, "tests failed");
       f.alpha.tasks.close(run.id);
     }
     const listed = (await f.api.listScheduled()).scheduled[0];
-    // Seven runs were closed; only the latest five are listed, and the count has all seven.
+    // Seven runs failed their checks and were closed; only the latest five are listed, and the count has all seven.
     expect(listed?.runs).toHaveLength(5);
     expect(listed?.runs.every((run) => run.failed === true)).toBe(true);
     expect(listed?.failedCount).toBe(7);
     const page = await f.api.listScheduledRuns(id);
     expect(page.runs.filter((run) => run.failed === true)).toHaveLength(7);
+    await f.stop();
+  });
+
+  test("a run a person closed by hand did not go wrong", async () => {
+    const f = await httpFixture();
+    await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } });
+    const run = f.alpha.tasks.tick(86_400_000 + 10 * 3_600_000).opened[0];
+    if (run === undefined) throw new Error("no run");
+    f.alpha.tasks.close(run.id);
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.runs[0]?.state).toBe("closed");
+    expect(listed?.runs[0]?.failed).toBeUndefined();
+    expect(listed?.failedCount).toBe(0);
+    await f.stop();
+  });
+
+  test("a scheduled task says the model its runs use, the queue's when it names none", async () => {
+    const f = await httpFixture();
+    const named = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1], time: "09:00", zone: "UTC" } })).id;
+    const listed = (await f.api.listScheduled()).scheduled.find((item) => item.id === named);
+    expect(listed?.model).toBe("small");
     await f.stop();
   });
 

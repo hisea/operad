@@ -326,10 +326,11 @@ export function Tabs<T extends string>(props: {
  * raised row inside it is the selected one. A heading (14px, 600) with its
  * count above.
  */
-export function Group(props: { readonly title: string; readonly count: number | (() => number); readonly testID?: string; readonly children?: JSX.Element }) {
+/** A titled well of rows. `flush` leaves out the room above it, for a page that spaces its sections itself. */
+export function Group(props: { readonly title: string; readonly count: number | (() => number); readonly testID?: string; readonly flush?: boolean; readonly children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
-      <View class="flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*8)]">
+      <View class={`flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pb-[calc(var(--u)*8)] ${props.flush === true ? "" : "pt-[calc(var(--u)*22)]"}`}>
         <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
         <Text class="text-sm font-normal tabular-nums text-weak">{() => String(typeof props.count === "function" ? props.count() : props.count)}</Text>
       </View>

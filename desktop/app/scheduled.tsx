@@ -16,12 +16,15 @@ import {
   runFailed,
   runIcon,
   runLength,
+  runWord,
   runsByMonth,
   runTime,
   whenLine,
   withPage,
   type Month,
 } from "../src/logic/scheduled";
+import { shortModel } from "../src/logic/steps";
+import { stateIcon } from "../src/logic/stateicon";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { load, MoreMenu, BackButton, type Loaded, type Route } from "./pages";
 import { TaskId } from "./taskid";
@@ -98,7 +101,7 @@ function useEnd(client: OperadClient, id: string, ended: () => void) {
 }
 
 /** The runs a row or a page lists: one line each, a time, how it ended, its id and how long it took. */
-function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; readonly open: (run: ScheduledRun) => void; readonly slot: string }) {
+function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; readonly first?: boolean; readonly open: (run: ScheduledRun) => void; readonly slot: string }) {
   const { run } = props;
   const length = runLength(run);
   return (
@@ -106,17 +109,17 @@ function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; re
       testID={`run:${run.id}`}
       accessibilityLabel={runTime(run.startedAt)}
       onPress={() => props.open(run)}
-      class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : "min-h-[36px]"} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
+      class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : `min-h-[36px] ${props.first === true ? "" : "border-t border-ink/9"}`} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
     >
-      <Text class={`${props.wide ? "w-[170px]" : "w-[150px]"} shrink-0 text-(length:--fs-ui-13) tabular-nums text-mid`}>{runTime(run.startedAt)}</Text>
-      <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*8)]">
-        <StateMark icon={{ name: runIcon(run), color: runFailed(run) ? "err" : run.state === "done" ? "ink" : "step" }} />
-        <Text class="text-(length:--fs-ui-13) text-ink line-clamp-1">{STATE_WORDS[run.state]}</Text>
+      <Text class={`${props.wide ? "w-[170px] text-sm" : "w-[150px] text-(length:--fs-ui-13)"} shrink-0 tabular-nums text-mid`}>{runTime(run.startedAt)}</Text>
+      <View class={`${props.wide ? "min-w-0 flex-1" : "w-[150px] shrink-0"} flex-row items-center gap-[calc(var(--u)*8)]`}>
+        <StateMark icon={{ name: runIcon(run), color: runFailed(run) ? "err" : run.state === "done" ? "ink" : run.state === "closed" ? "faint" : "step" }} />
+        <Text class={`${props.wide ? "text-sm" : "text-(length:--fs-ui-13)"} text-ink line-clamp-1`}>{runWord(run)}</Text>
       </View>
       <View class="w-[108px] shrink-0 flex-row">
         <TaskId id={run.id} testID={`run-id:${run.id}`} inRow slot={props.slot} />
       </View>
-      <Text class="w-[70px] shrink-0 text-right text-(length:--fs-ui-13) tabular-nums text-weak">{length ?? ""}</Text>
+      <Text class={`${props.wide ? "w-[70px] shrink-0 text-right" : "min-w-0 flex-1"} text-(length:--fs-ui-13) tabular-nums text-weak`}>{length ?? ""}</Text>
     </BaseButton>
   );
 }
@@ -143,7 +146,7 @@ function ScheduledRow(props: {
   const recent = recentLine(task.runs, props.now(), {}, task.failedCount);
   const runs = task.runs;
   return (
-    <View testID={`scheduled:${task.id}`} class="rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] hover:bg-ink/3">
+    <View testID={`scheduled:${task.id}`} class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${expanded() ? "bg-lift" : "hover:bg-ink/3"}`}>
       <View class="min-h-[58px] flex-row items-center gap-[calc(var(--u)*16)]">
         <BaseButton
           testID={`open:${task.id}`}
@@ -151,9 +154,9 @@ function ScheduledRow(props: {
           onPress={open}
           class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*16)] rounded-(--radius-8) py-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
         >
-          <View class={`min-w-[240px] flex-1 flex-row items-center gap-[calc(var(--u)*12)] ${task.paused ? "opacity-60" : ""}`}>
-            <Icon name="clock" color={token("weak")} />
-            <View class="min-w-0 flex-1">
+          <View class="min-w-[240px] flex-1 flex-row items-center gap-[calc(var(--u)*12)]">
+            {task.paused ? <View testID={`paused:${task.id}`}><StateMark icon={stateIcon({ state: "queued" }, { paused: true })} /></View> : <Icon name="clock" color={token("weak")} />}
+            <View class={`min-w-0 flex-1 ${task.paused ? "opacity-60" : ""}`}>
               <Text testID={`title:${task.id}`} class="text-(length:--fs-ui-15) leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
                 {title}
               </Text>
@@ -168,7 +171,7 @@ function ScheduledRow(props: {
           <View class="w-[172px] shrink-0 flex-row items-center gap-[calc(var(--u)*8)]">
             {recent === undefined ? null : (
               <>
-                <StateMark icon={{ name: recent.failed ? "state-failed" : "state-done", color: recent.failed ? "err" : "ink" }} />
+                <StateMark icon={{ name: recent.icon, color: recent.failed ? "err" : recent.icon === "state-done" ? "ink" : "faint" }} />
                 <Text testID={`recent:${task.id}`} class="text-(length:--fs-ui-13) tabular-nums text-mid line-clamp-1">
                   {recent.text}
                 </Text>
@@ -192,9 +195,9 @@ function ScheduledRow(props: {
       {() => {
         if (!expanded() || runs.length === 0) return null;
         return (
-          <View testID={`runs:${task.id}`} role="list" accessibilityLabel={WORDS.earlierRuns} class="mr-[calc(var(--u)*10)] mb-[calc(var(--u)*8)] ml-[calc(var(--u)*28)] rounded-(--radius-12) bg-sheet px-[calc(var(--u)*14)] py-[calc(var(--u)*2)]">
-            {runs.map((run) => (
-              <RunLine run={run} wide={false} slot={`scheduled:${task.id}:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />
+          <View testID={`runs:${task.id}`} role="list" accessibilityLabel={WORDS.earlierRuns} class="mr-[calc(var(--u)*10)] mb-[calc(var(--u)*8)] ml-[calc(var(--u)*28)] rounded-(--radius-12) border border-edge bg-sheet px-[calc(var(--u)*14)] py-[calc(var(--u)*2)]">
+            {runs.map((run, index) => (
+              <RunLine run={run} wide={false} first={index === 0} slot={`scheduled:${task.id}:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />
             ))}
             {task.runCount > runs.length ? (
               <BaseButton
@@ -203,7 +206,7 @@ function ScheduledRow(props: {
                 class="h-9 w-full flex-row items-center gap-1 border-t border-edge focus-visible:ring-2 focus-visible:ring-now"
               >
                 <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.allRuns(task.runCount)}</Text>
-                <Icon name="right" color={token("weak")} size={12} />
+                <Icon name="right" color={token("weak")} size={14} />
               </BaseButton>
             ) : null}
           </View>
@@ -363,12 +366,18 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
                 <View>
                   <Title text={task.title ?? task.id} />
                   <View class="mt-[calc(var(--u)*10)] flex-row items-center gap-[calc(var(--u)*8)]">
-                    <Icon name="clock" color={token("weak")} />
+                    {task.paused ? <View testID="paused"><StateMark icon={stateIcon({ state: "queued" }, { paused: true })} /></View> : <Icon name="clock" color={token("weak")} />}
                     <Text testID="rule" class="text-sm leading-[18px] text-mid">{ruleLine(task.start)}</Text>
                     {when === undefined ? null : (
                       <>
                         <Text class="text-sm text-weak">·</Text>
                         <Text testID="next" class="text-sm leading-[18px] text-weak">{when}</Text>
+                      </>
+                    )}
+                    {shortModel(task.model) === "" ? null : (
+                      <>
+                        <View class="flex-1" />
+                        <Text testID="model" class="text-sm leading-[18px] text-weak">{shortModel(task.model)}</Text>
                       </>
                     )}
                   </View>
@@ -388,7 +397,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
           }}
           {() =>
             months().map((month) => (
-              <Group testID={`month:${month.key}`} title={month.title} count={month.runs.length}>
+              <Group testID={`month:${month.key}`} title={month.title} count={month.runs.length} flush>
                 {month.runs.map((run) => (
                   <RunLine run={run} wide slot={`scheduled-page:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />
                 ))}

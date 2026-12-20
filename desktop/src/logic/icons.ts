@@ -48,6 +48,7 @@ export const STATE_ICONS = {
   "state-failed": STATE_SVG(DISC + CUT("M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4")),
   "state-done": STATE_SVG(DISC + CUT("M6.6 10.3l2.3 2.3 4.5-4.9")),
   "state-asking": STATE_SVG(DISC + CUT("M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.7.4-1.2.9-1.2 1.7M10 14v.1")),
+  "state-paused": STATE_SVG('<path d="M7.5 5.4v9.2M12.5 5.4v9.2"/>'),
 } as const;
 export type StateIconName = keyof typeof STATE_ICONS;
 export type IconName = keyof typeof ICONS | StateIconName;
