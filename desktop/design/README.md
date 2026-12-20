@@ -204,3 +204,24 @@ the words in English and Chinese.
 Open: how long the server keeps runs. The words go
 into ADR 0002 D2 with the code that shows them. Folder paths, models, skills
 and task names on the boards are made up.
+
+## The sidebar's groups and the icons, later on 2026-12-20
+
+From canvas version 1797748253-0c72 and design system version
+1797748256-120a. Copied: `SidebarTree` (the rule for the sidebar),
+`ProjectIcon` (the candidates; C was chosen), `SidebarNoBots`, `BotSettings`,
+the design system's README, its SidebarItem and six icons. On every other
+board here the sidebar is the older one: `SidebarTree` is right where they
+differ.
+
+- Projects and Bots open and close. The heading has an icon, the name and a
+  12px arrow, down when open and right when closed; a click on it toggles.
+- Open, a 1.5px line in `faint` runs down from the heading's icon and turns
+  into each item with a curve of radius 8, ending 2px before it. Items have no
+  icon and stand 32px in. The current page's item has the `hov` fill.
+- The Bots heading keeps its plus, also when closed and with no bot.
+- Projects' icon is `stack`; `folder` is gone, in the phone's tab bar and the
+  New terminal dialog too.
+- The corners of inbox, bot, side, copy, file and stack are 2.5 on the 24 grid.
+- Not drawn: the heading when the current page is in a closed group. The 72px
+  sidebar is unchanged and has no lines.
