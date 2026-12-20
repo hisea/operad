@@ -5,9 +5,13 @@ import Foundation
 /// Why a request was refused, in one line a person reads.
 public struct Refusal: Codable, Sendable, Equatable {
     public var message: String
+    /// The setting the refusal is about (name, agent, model, effort, folder, access or
+    /// skillPaths), so a form can show the line there.
+    public var field: String?
 
-    public init(message: String) {
+    public init(message: String, field: String? = nil) {
         self.message = message
+        self.field = field
     }
 }
 
@@ -16,15 +20,124 @@ public struct Bot: Codable, Sendable, Equatable {
     public var name: String
     public var agent: String
     public var model: String?
+    public var effort: String?
+    /// The bot's own folder.
+    public var folder: String?
+    public var access: BotAccess?
+    /// The skill folders given to the bot.
+    public var skillPaths: [String]?
     /// The id of the bot's chat.
     public var chat: String
 
-    public init(id: String, name: String, agent: String, model: String? = nil, chat: String) {
+    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, chat: String) {
         self.id = id
         self.name = name
         self.agent = agent
         self.model = model
+        self.effort = effort
+        self.folder = folder
+        self.access = access
+        self.skillPaths = skillPaths
         self.chat = chat
+    }
+}
+
+/// How far a bot may act without asking: plan asks before every write and command, edits
+/// writes in its own folder, full asks for nothing.
+public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
+    case plan
+    case edits
+    case full
+}
+
+/// What a new bot is made from. Without access the bot gets edits.
+public struct NewBot: Codable, Sendable, Equatable {
+    /// What a person sees: 1 to 60 characters on one line.
+    public var name: String
+    public var agent: String
+    public var model: String?
+    public var effort: String?
+    /// The bot's own folder; without it the default folder of the options, as <folder>/<id>.
+    public var folder: String?
+    public var access: BotAccess?
+    /// Skill folders, each with a SKILL.md.
+    public var skillPaths: [String]?
+
+    public init(name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil) {
+        self.name = name
+        self.agent = agent
+        self.model = model
+        self.effort = effort
+        self.folder = folder
+        self.access = access
+        self.skillPaths = skillPaths
+    }
+}
+
+/// The settings to change; what is not named stays.
+public struct BotUpdate: Codable, Sendable, Equatable {
+    public var name: String?
+    public var agent: String?
+    /// Null clears the model: the agent's own default is used.
+    public var model: String?
+    /// Null clears the effort.
+    public var effort: String?
+    public var folder: String?
+    public var access: BotAccess?
+    /// All the skill folders the bot has from now on.
+    public var skillPaths: [String]?
+
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil) {
+        self.name = name
+        self.agent = agent
+        self.model = model
+        self.effort = effort
+        self.folder = folder
+        self.access = access
+        self.skillPaths = skillPaths
+    }
+}
+
+public struct AgentOption: Codable, Sendable, Equatable {
+    public var name: String
+    /// The access levels the agent can carry.
+    public var access: [BotAccess]
+    /// The efforts the agent knows; none when it has none.
+    public var efforts: [String]
+    /// The models the settings name for the agent; none when they name none.
+    public var models: [String]
+
+    public init(name: String, access: [BotAccess], efforts: [String], models: [String]) {
+        self.name = name
+        self.access = access
+        self.efforts = efforts
+        self.models = models
+    }
+}
+
+public struct SkillOption: Codable, Sendable, Equatable {
+    public var name: String
+    /// The first line of the skill's description.
+    public var description: String
+    public var path: String
+
+    public init(name: String, description: String, path: String) {
+        self.name = name
+        self.description = description
+        self.path = path
+    }
+}
+
+public struct BotOptions: Codable, Sendable, Equatable {
+    public var agents: [AgentOption]
+    /// The default folder: a new bot's own folder is made in it, as <folder>/<id>.
+    public var folder: String
+    public var skills: [SkillOption]
+
+    public init(agents: [AgentOption], folder: String, skills: [SkillOption]) {
+        self.agents = agents
+        self.folder = folder
+        self.skills = skills
     }
 }
 
@@ -1399,6 +1512,8 @@ public struct RenameToken: Codable, Sendable, Equatable {
 public struct OperadAPIError: Error, Sendable, Equatable {
     public let status: Int
     public let message: String
+    /// The setting the refusal is about, when it names one.
+    public var field: String? = nil
 }
 
 /// The requests of the server's resources, each with the app's client token.
@@ -1416,6 +1531,12 @@ public struct OperadAPI: Sendable {
     /// Answer a question the chat's agent asks, as the person.
     public func answerQuestion(chat: String, question: String, body: Answer) async throws -> AnswerReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/questions/\(Self.segment(question))/answer", query: [], body: body)
+    }
+
+    /// Change a bot's settings. A null model or effort clears it. Renaming changes neither the id
+    /// nor the folder. An app's token only.
+    public func changeBot(bot: String, body: BotUpdate) async throws -> Bot {
+        try await send("PATCH", path: "/v1/bots/\(Self.segment(bot))", query: [], body: body)
     }
 
     /// The live stream of changes in what the lists show, as server-sent events. Each event's
@@ -1453,6 +1574,12 @@ public struct OperadAPI: Sendable {
     /// unless the request comes straight from the computer the server runs on.
     public func closeTerminal(terminal: String) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/close", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Remove a bot from bots.json and the lists and stop its running reply. Its folder and its
+    /// chat stay. Refused while it has a task that has not ended. An app's token only.
+    public func deleteBot(bot: String) async throws -> Bot {
+        try await send("DELETE", path: "/v1/bots/\(Self.segment(bot))", query: [], body: Optional<NoBody>.none)
     }
 
     /// Done: accept the task, which merges what it changed. A task whose checks failed is merged
@@ -1500,6 +1627,12 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/settings/tailnet/log-out", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Make a bot. The server makes its id from the name and writes the bot into bots.json. An
+    /// app's token only.
+    public func makeBot(body: NewBot) async throws -> Bot {
+        try await send("POST", path: "/v1/bots", query: [], body: body)
+    }
+
     /// Move to front: put the task before the other queued tasks of its queue.
     public func moveTaskToFront(task: String) async throws -> TaskSummary {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/move-to-front", query: [], body: Optional<NoBody>.none)
@@ -1524,6 +1657,12 @@ public struct OperadAPI: Sendable {
     /// One bot.
     public func readBot(bot: String) async throws -> Bot {
         try await send("GET", path: "/v1/bots/\(Self.segment(bot))", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// What a form to make or change a bot offers: each agent with the access levels, efforts and
+    /// models it has, the default folder and the skills in the person's skills folder.
+    public func readBotOptions() async throws -> BotOptions {
+        try await send("GET", path: "/v1/bots/options", query: [], body: Optional<NoBody>.none)
     }
 
     /// One chat of a project, a bot or a task: its messages and questions, and the event id to
@@ -1678,7 +1817,7 @@ public struct OperadAPI: Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let refusal = try? JSONDecoder().decode(Refusal.self, from: data)
-            throw OperadAPIError(status: status, message: refusal?.message ?? "the server answered \(status)")
+            throw OperadAPIError(status: status, message: refusal?.message ?? "the server answered \(status)", field: refusal?.field)
         }
         return try JSONDecoder().decode(Output.self, from: data)
     }

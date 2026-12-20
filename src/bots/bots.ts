@@ -7,6 +7,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
@@ -41,14 +42,36 @@ export interface Bot {
   readonly agent: string;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** How far the bot may act without asking; absent is `edits` (`botAccess`). */
+  readonly access?: AccessLevel | undefined;
   /** Extra skill directories given to the bot, besides its own `skills/`. */
   readonly skillPaths: readonly string[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
+/** The access levels a bot has: the chat levels without `ask`, which is not a bot's (owner, 2026-12-20). */
+export const BOT_ACCESS_LEVELS: readonly AccessLevel[] = ACCESS_LEVELS.filter((level) => level !== "ask");
+
+/** Whether a value names one of a bot's access levels. */
+export function isBotAccess(value: unknown): value is AccessLevel {
+  return typeof value === "string" && (BOT_ACCESS_LEVELS as readonly string[]).includes(value);
+}
+
+/** The access level of a bot that names none. */
+export const DEFAULT_BOT_ACCESS: AccessLevel = "edits";
+
+/** The access level a bot runs with. */
+export function botAccess(bot: { readonly access?: AccessLevel | undefined }): AccessLevel {
+  return bot.access ?? DEFAULT_BOT_ACCESS;
+}
+
 export interface CreateBotInput {
+  /** The bot's key and the name of its default folder; defaults to `name`. */
+  readonly id?: string | undefined;
+  /** What a person sees. */
   readonly name: string;
+  readonly access?: AccessLevel | undefined;
   /** The bot's folder; defaults to `<home>/bot/<name>`. */
   readonly folder?: string | undefined;
   readonly agent: string;
@@ -105,6 +128,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
   const updatedAt = typeof data["updatedAt"] === "number" ? data["updatedAt"] : createdAt;
   const model = typeof data["model"] === "string" ? data["model"] : undefined;
   const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
+  const access = isBotAccess(data["access"]) ? data["access"] : undefined;
   return {
     id,
     name,
@@ -112,6 +136,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     agent,
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
+    ...(access === undefined ? {} : { access }),
     skillPaths,
     createdAt,
     updatedAt,
@@ -126,6 +151,7 @@ function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null
     agent: bot.agent,
     model: bot.model ?? null,
     effort: bot.effort ?? null,
+    access: bot.access ?? null,
     skillPaths: [...bot.skillPaths],
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
@@ -168,22 +194,24 @@ export function listBots(store: Store): readonly Bot[] {
 
 /** Creates a bot, its folder, its memory layout and the shared knowledge base. */
 export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
-  validateBotName(input.name);
+  const id = input.id ?? input.name;
+  validateBotName(id);
   const store = options.store;
-  if (findBot(store, input.name) !== undefined) {
-    throw new BotError(`there is already a bot "${input.name}"`);
+  if (findBot(store, id) !== undefined) {
+    throw new BotError(`there is already a bot "${id}"`);
   }
   const agent = requireName(input.agent, "agent");
   if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const folder = resolveFolder(options.home, input.name, input.folder);
+  const folder = resolveFolder(options.home, id, input.folder);
   const now = (options.clock ?? Date.now)();
   const bot: Bot = {
-    id: input.name,
+    id,
     name: input.name,
     folder,
     agent,
     ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
+    ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
     createdAt: now,
     updatedAt: now,
@@ -198,19 +226,21 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
 
 /** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
 export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
-  validateBotName(input.name);
-  const existing = findBot(options.store, input.name);
+  const id = input.id ?? input.name;
+  validateBotName(id);
+  const existing = findBot(options.store, id);
   const agent = requireName(input.agent, "agent");
   if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const folder = resolveFolder(options.home, input.name, input.folder);
+  const folder = resolveFolder(options.home, id, input.folder);
   const now = (options.clock ?? Date.now)();
   const next: Bot = {
-    id: input.name,
+    id,
     name: input.name,
     folder,
     agent,
     ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
+    ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
@@ -254,6 +284,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     agent: next.agent,
     ...(next.model === undefined ? {} : { model: next.model }),
     ...(next.effort === undefined ? {} : { effort: next.effort }),
+    ...(next.access === undefined ? {} : { access: next.access }),
     skillPaths: next.skillPaths,
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,

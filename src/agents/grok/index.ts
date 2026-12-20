@@ -21,6 +21,7 @@ import {
   withDefaultAccess,
   type AccessProfile,
 } from "../access/index.ts";
+import type { AccessLevel } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
 import { DEFAULT_POLL_MS, watchDirectory } from "../../platform/watch.ts";
@@ -50,6 +51,8 @@ export * from "./refusal.ts";
 export const GROK_FLOOR = "2.0.21";
 /** Grok's own command that signs a person in. */
 export const SIGN_IN_COMMAND = "grok login";
+/** The access levels Grok carries: it runs some calls without asking, so only `full` can be enforced. */
+export const ACCESS_LEVELS_CARRIED: readonly AccessLevel[] = ["full"];
 /** The reasoning levels Grok's `reasoning_effort` option offers. */
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
 
@@ -225,7 +228,7 @@ export class GrokAdapter implements AgentAdapter {
       runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
       return;
     }
-    if (profile.level !== undefined && profile.level !== "full") {
+    if (profile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(profile.level)) {
       runtime.end("failed", {
         sessionId: resumeSession ?? null,
         message:

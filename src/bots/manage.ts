@@ -1,0 +1,568 @@
+/**
+ * Making, changing and removing a bot through the home's `bots.json`, for the
+ * apps' HTTP requests, and what a form needs to offer (`botOptions`). The file
+ * stays the one place a bot's settings live: a change is written to it whole
+ * and atomically, one at a time, and takes effect at once without the watch.
+ * Every refusal is a `BotFieldError` whose line a person reads and whose
+ * `field` names the setting it is about.
+ */
+
+import { randomBytes } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { agentCapabilities, type AccessLevel, type AgentsSettings } from "../agents/index.ts";
+import { writeJsonAtomic } from "../platform/index.ts";
+import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import { BOT_ACCESS_LEVELS, botFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
+import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
+import { expandMemoryPath } from "./memory.ts";
+import { botsSettingsPath, displayNameProblem, validateBotsSettings, type HomeBot } from "./settings.ts";
+
+/** What a request to make a bot says. */
+export interface NewBot {
+  readonly name: string;
+  readonly agent: string;
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  readonly folder?: string | undefined;
+  readonly access?: AccessLevel | undefined;
+  readonly skillPaths?: readonly string[] | undefined;
+}
+
+/** What a request to change a bot says; null clears a model or an effort. */
+export interface BotChange {
+  readonly name?: string | undefined;
+  readonly agent?: string | undefined;
+  readonly model?: string | null | undefined;
+  readonly effort?: string | null | undefined;
+  readonly folder?: string | undefined;
+  readonly access?: AccessLevel | undefined;
+  readonly skillPaths?: readonly string[] | undefined;
+}
+
+/** What the server does besides writing the file; the runner supplies it. */
+export interface BotEffects {
+  /** A bot was made or changed: bring the running parts in line. `before` is the bot as it was. */
+  applied(bot: Bot, before: Bot | undefined): Promise<void> | void;
+  /** A bot was taken out: stop its running reply. */
+  removed(id: string): Promise<void>;
+  /** How many tasks of the bot have not ended. */
+  unended(id: string): number;
+}
+
+/** What the changes need to know. */
+export interface BotManageContext {
+  readonly home: string;
+  readonly bots: Bots;
+  /** The agents this server can run. */
+  readonly agentNames: readonly string[];
+  readonly effects: BotEffects;
+  /** The person's own home folder, for `~`; defaults to the machine's. */
+  readonly userHome?: string | undefined;
+  /** Makes the random part of an id; a test supplies its own. */
+  readonly random?: (() => string) | undefined;
+}
+
+/** The ids no bot may have: `options` is a path of its own. */
+export const RESERVED_BOT_IDS: ReadonlySet<string> = new Set(["options"]);
+
+/** The folder of skills the options list, under the person's home. */
+export const SKILLS_FOLDER = join(".agents", "skills");
+
+const NAME_LINE = "a name is 1 to 60 characters on one line";
+
+// --- one change at a time --------------------------------------------------
+
+const queues = new Map<string, Promise<unknown>>();
+
+/** Runs `work` after every earlier change of the same home ended, whatever became of it. */
+function serial<T>(home: string, work: () => Promise<T>): Promise<T> {
+  const before = queues.get(home) ?? Promise.resolve();
+  const run = before.then(work, work);
+  const tail = run.catch(() => undefined);
+  queues.set(home, tail);
+  void tail.then(() => {
+    if (queues.get(home) === tail) queues.delete(home);
+  });
+  return run;
+}
+
+// --- the file --------------------------------------------------------------
+
+interface FileState {
+  /** The whole file as JSON, for writing back. */
+  readonly raw: Record<string, unknown>;
+  readonly entries: Record<string, unknown>;
+  readonly bots: readonly HomeBot[];
+}
+
+/** Reads the file for a change; a file that does not read is never written over. */
+async function readFileState(home: string): Promise<FileState> {
+  const path = botsSettingsPath(home);
+  const refuse = (why: string): never => {
+    throw new BotFieldError(undefined, `${path} ${why}, so nothing was changed`);
+  };
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return { raw: {}, entries: {}, bots: [] };
+    return refuse(`cannot be read: ${messageOf(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return refuse(`is not valid JSON: ${messageOf(error)}`);
+  }
+  let bots: readonly HomeBot[];
+  try {
+    bots = validateBotsSettings(home, raw);
+  } catch (error) {
+    return refuse(messageOf(error));
+  }
+  if (!isRecord(raw)) return refuse("is not a JSON object");
+  const entries = isRecord(raw["bots"]) ? raw["bots"] : {};
+  return { raw, entries, bots };
+}
+
+async function writeFileState(home: string, state: FileState, entries: Record<string, unknown>): Promise<void> {
+  const next = { ...state.raw, bots: entries };
+  await writeJsonAtomic(botsSettingsPath(home), next, { space: 2 });
+}
+
+/** The entry a bot has in the file, in the file's canonical names. */
+function entryOf(bot: Bot, home: string): Record<string, unknown> {
+  const folder = resolve(bot.folder) === resolve(botFolder(home, bot.id)) ? undefined : bot.folder;
+  return {
+    name: bot.name,
+    agent: bot.agent,
+    ...(bot.model === undefined ? {} : { model: bot.model }),
+    ...(bot.effort === undefined ? {} : { effort: bot.effort }),
+    ...(bot.access === undefined ? {} : { access: bot.access }),
+    ...(folder === undefined ? {} : { folder }),
+    ...(bot.skillPaths.length === 0 ? {} : { skillPaths: [...bot.skillPaths] }),
+  };
+}
+
+// --- checks ----------------------------------------------------------------
+
+const refuse = (field: BotField | undefined, message: string): never => {
+  throw new BotFieldError(field, message);
+};
+
+function sameName(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+function isInside(parent: string, child: string): boolean {
+  const path = relative(parent, child);
+  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+}
+
+interface Others {
+  readonly id: string;
+  readonly name: string;
+  readonly folder: string;
+}
+
+/** Every bot but `except`, from the lists and from the file. */
+function othersOf(ctx: BotManageContext, state: FileState, except: string | undefined): Others[] {
+  const found = new Map<string, Others>();
+  for (const bot of state.bots) found.set(bot.id, { id: bot.id, name: bot.name, folder: bot.folder });
+  for (const bot of ctx.bots.list()) found.set(bot.id, { id: bot.id, name: bot.name, folder: bot.folder });
+  return [...found.values()].filter((bot) => bot.id !== except);
+}
+
+function checkName(raw: unknown, others: readonly Others[]): string {
+  if (displayNameProblem(raw) !== undefined) return refuse("name", NAME_LINE);
+  const name = String(raw).trim();
+  const same = others.find((bot) => sameName(bot.name, name) || sameName(bot.id, name));
+  if (same !== undefined) return refuse("name", `there is already a bot named "${same.name}"`);
+  return name;
+}
+
+function checkAgent(ctx: BotManageContext, agent: unknown): string {
+  if (typeof agent !== "string" || !ctx.agentNames.includes(agent)) {
+    return refuse("agent", `this server does not run an agent named "${String(agent)}"`);
+  }
+  return agent;
+}
+
+function checkEffort(agent: string, effort: string): string {
+  if (effort.trim().length === 0) return refuse("effort", "an effort is not empty");
+  const known = agentCapabilities(agent).efforts;
+  if (known.length === 0) return refuse("effort", `${agent} has no effort levels`);
+  if (!known.includes(effort)) {
+    return refuse("effort", `${agent} has no effort "${effort}"; it knows ${known.join(", ")}`);
+  }
+  return effort;
+}
+
+function checkAccess(agent: string, access: unknown): AccessLevel {
+  if (!isBotAccess(access)) return refuse("access", `access is one of ${BOT_ACCESS_LEVELS.join(", ")}`);
+  const carried = agentCapabilities(agent).access.filter(isBotAccess);
+  if (!carried.includes(access)) {
+    return refuse("access", `${agent} cannot carry the access level "${access}"; it carries ${carried.join(", ")}`);
+  }
+  return access;
+}
+
+function checkModel(model: unknown): string {
+  if (typeof model !== "string" || model.trim().length === 0) return refuse("model", "a model is not empty");
+  return model.trim();
+}
+
+function folderPath(ctx: BotManageContext, folder: string): string {
+  if (folder.trim().length === 0) return refuse("folder", "a folder is not empty");
+  return resolve(expandMemoryPath(folder, ctx.home, ctx.userHome ?? homedir()));
+}
+
+function checkFolderFree(folder: string, others: readonly Others[]): void {
+  for (const bot of others) {
+    const other = resolve(bot.folder);
+    if (folder === other) refuse("folder", `bot "${bot.name}" uses this folder`);
+    if (isInside(other, folder)) refuse("folder", `this folder is inside the folder of bot "${bot.name}"`);
+  }
+}
+
+function makeFolder(folder: string): void {
+  try {
+    mkdirSync(folder, { recursive: true });
+    if (!statSync(folder).isDirectory()) throw new Error("it is not a folder");
+  } catch (error) {
+    refuse("folder", `the folder "${folder}" cannot be made: ${messageOf(error)}`);
+  }
+}
+
+/** The text of a skill folder's `SKILL.md`, never read through a link that leaves the folder; undefined when there is none. */
+export function readSkillFile(folder: string): string | undefined {
+  try {
+    const real = realpathSync(folder);
+    if (!statSync(real).isDirectory()) return undefined;
+    const file = realpathSync(join(real, "SKILL.md"));
+    if (!isInside(real, file) || !lstatSync(file).isFile()) return undefined;
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function checkSkillPaths(ctx: BotManageContext, given: unknown): string[] {
+  if (!Array.isArray(given)) return refuse("skillPaths", "skills are a list of folders");
+  const paths: string[] = [];
+  for (const item of given) {
+    if (typeof item !== "string" || item.trim().length === 0) return refuse("skillPaths", "a skill folder is not empty");
+    const path = resolve(expandMemoryPath(item, ctx.home, ctx.userHome ?? homedir()));
+    if (readSkillFile(path) === undefined) return refuse("skillPaths", `"${path}" has no SKILL.md`);
+    if (!paths.includes(path)) paths.push(path);
+  }
+  return paths;
+}
+
+// --- ids -------------------------------------------------------------------
+
+/** The id a name gives: ASCII letters and digits kept (lower case), every run of the rest one `-`; empty when nothing is left. */
+export function idFromName(name: string): string {
+  return name
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+}
+
+function uniqueId(
+  name: string,
+  taken: (id: string) => boolean,
+  random: () => string,
+): string {
+  const base = idFromName(name);
+  if (base === "") {
+    for (;;) {
+      const id = `bot-${random()}`;
+      if (!taken(id)) return id;
+    }
+  }
+  if (!taken(base)) return base;
+  for (let count = 2; ; count += 1) {
+    const id = `${base}-${count}`;
+    if (!taken(id)) return id;
+  }
+}
+
+const randomPart = (): string => randomBytes(3).toString("hex");
+
+/**
+ * What the lists and the file each say of their bots, as one text. A file
+ * change that leaves the two equal, as our own write does, changes nothing
+ * when the watch reads it.
+ */
+export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
+  return JSON.stringify(
+    [...bots]
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .map((bot) => ({
+        id: bot.id,
+        name: bot.name,
+        folder: bot.folder,
+        agent: bot.agent,
+        model: bot.model,
+        effort: bot.effort,
+        access: bot.access,
+        skillPaths: [...bot.skillPaths],
+      })),
+  );
+}
+
+// --- make, change, remove --------------------------------------------------
+
+/** Makes a bot: checks the request, makes its folder, writes the file, brings the bot into force, answers it. */
+export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<Bot> {
+  return serial(ctx.home, async () => {
+    const state = await readFileState(ctx.home);
+    const others = othersOf(ctx, state, undefined);
+    const name = checkName(input.name, others);
+    const agent = checkAgent(ctx, input.agent);
+    const model = input.model === undefined ? undefined : checkModel(input.model);
+    const effort = input.effort === undefined ? undefined : checkEffort(agent, input.effort);
+    const access = checkAccess(agent, input.access ?? DEFAULT_BOT_ACCESS);
+    const skillPaths = input.skillPaths === undefined ? [] : checkSkillPaths(ctx, input.skillPaths);
+    const taken = (id: string): boolean =>
+      RESERVED_BOT_IDS.has(id) ||
+      id in state.entries ||
+      ctx.bots.find(id) !== undefined ||
+      others.some((bot) => resolve(bot.folder) === resolve(botFolder(ctx.home, id)));
+    const id = uniqueId(name, taken, ctx.random ?? randomPart);
+    const folder =
+      input.folder === undefined ? resolve(botFolder(ctx.home, id)) : folderPath(ctx, input.folder);
+    checkFolderFree(folder, others);
+    makeFolder(folder);
+    const made = ctx.bots.apply({
+      id,
+      name,
+      agent,
+      folder,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+      access,
+      skillPaths,
+    });
+    try {
+      await writeFileState(ctx.home, state, { ...state.entries, [id]: entryOf(made, ctx.home) });
+    } catch (error) {
+      ctx.bots.remove(id);
+      throw error;
+    }
+    await ctx.effects.applied(made, undefined);
+    return made;
+  });
+}
+
+/** Changes a bot's settings; renaming changes neither its id nor its folder. */
+export function changeBotInHome(ctx: BotManageContext, id: string, change: BotChange): Promise<Bot> {
+  return serial(ctx.home, async () => {
+    const before = ctx.bots.find(id);
+    if (before === undefined) throw new BotNotFoundError(`there is no bot "${id}"`);
+    const state = await readFileState(ctx.home);
+    const others = othersOf(ctx, state, id);
+    const name = change.name === undefined ? before.name : checkName(change.name, others);
+    const agent = change.agent === undefined ? before.agent : checkAgent(ctx, change.agent);
+    const agentChanged = agent !== before.agent;
+    const model =
+      change.model === undefined ? before.model : change.model === null ? undefined : checkModel(change.model);
+    // What the bot already has is asked again only when the agent changed under it.
+    const effort =
+      change.effort === null
+        ? undefined
+        : change.effort !== undefined
+          ? checkEffort(agent, change.effort)
+          : before.effort !== undefined && agentChanged
+            ? checkEffort(agent, before.effort)
+            : before.effort;
+    const access =
+      change.access !== undefined
+        ? checkAccess(agent, change.access)
+        : agentChanged
+          ? checkAccess(agent, before.access ?? DEFAULT_BOT_ACCESS)
+          : before.access;
+    const skillPaths = change.skillPaths === undefined ? before.skillPaths : checkSkillPaths(ctx, change.skillPaths);
+    let folder = before.folder;
+    if (change.folder !== undefined) {
+      folder = folderPath(ctx, change.folder);
+      if (folder !== resolve(before.folder)) {
+        checkFolderFree(folder, others);
+        makeFolder(folder);
+      }
+    }
+    const next = ctx.bots.apply({
+      id,
+      name,
+      agent,
+      folder,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+      ...(access === undefined ? {} : { access }),
+      skillPaths,
+    });
+    try {
+      await writeFileState(ctx.home, state, { ...state.entries, [id]: entryOf(next, ctx.home) });
+    } catch (error) {
+      ctx.bots.apply({ ...before, skillPaths: before.skillPaths });
+      throw error;
+    }
+    await ctx.effects.applied(next, before);
+    return next;
+  });
+}
+
+/** The line that says why a bot stays: it has a task that has not ended. */
+export function keptLine(id: string): string {
+  return `bot "${id}" has a task that has not ended`;
+}
+
+/**
+ * Takes a bot out of the lists and stops its running reply, unless it has a
+ * task that has not ended. Answers the line that says why it stayed, or
+ * undefined when it is gone. Its folder and its chat stay.
+ */
+export async function takeBotOut(
+  bots: { remove(id: string): void },
+  effects: BotEffects,
+  id: string,
+): Promise<string | undefined> {
+  if (effects.unended(id) > 0) return keptLine(id);
+  bots.remove(id);
+  await effects.removed(id);
+  return undefined;
+}
+
+/** Removes a bot from `bots.json` and the lists, and stops its running reply. */
+export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bot> {
+  return serial(ctx.home, async () => {
+    const bot = ctx.bots.find(id);
+    if (bot === undefined) throw new BotNotFoundError(`there is no bot "${id}"`);
+    const state = await readFileState(ctx.home);
+    // The check and the removal from the lists follow each other with nothing awaited between,
+    // so a task opened meanwhile either was seen or finds no bot. Then the file is written; when
+    // that fails the bot comes back, so the file and the lists are never left apart.
+    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
+    ctx.bots.remove(id);
+    try {
+      const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));
+      await writeFileState(ctx.home, state, rest);
+    } catch (error) {
+      ctx.bots.apply({ ...bot, skillPaths: bot.skillPaths });
+      throw error;
+    }
+    await ctx.effects.removed(id);
+    return bot;
+  });
+}
+
+// --- what a form needs -----------------------------------------------------
+
+/** One agent a form offers. */
+export interface AgentOption {
+  readonly name: string;
+  readonly access: readonly AccessLevel[];
+  readonly efforts: readonly string[];
+  readonly models: readonly string[];
+}
+
+/** One skill in the person's skills folder. */
+export interface SkillOption {
+  readonly name: string;
+  readonly description: string;
+  readonly path: string;
+}
+
+/** What a form needs to make or change a bot. */
+export interface BotOptions {
+  readonly agents: readonly AgentOption[];
+  /** The folder a new bot's own folder is made in, as `<folder>/<id>`. */
+  readonly folder: string;
+  readonly skills: readonly SkillOption[];
+}
+
+function frontMatter(text: string): Record<string, string> {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const found: Record<string, string> = {};
+  if (lines[0]?.trim() !== "---") return found;
+  for (let index = 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (line.trim() === "---") break;
+    const match = /^(name|description):\s*(.*)$/.exec(line);
+    if (match === null) continue;
+    const key = match[1] ?? "";
+    let value = (match[2] ?? "").trim();
+    if (/^[>|][+-]?$/.test(value)) {
+      value = "";
+      for (let next = index + 1; next < lines.length; next += 1) {
+        const following = lines[next] ?? "";
+        if (following.trim().length === 0) continue;
+        if (!/^\s/.test(following)) break;
+        value = following.trim();
+        break;
+      }
+    }
+    found[key] = value.replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return found;
+}
+
+/** The skills in a folder: each subfolder with a `SKILL.md`, none of them read through a link that leaves the folder. */
+export function listSkills(root: string): SkillOption[] {
+  let rootReal: string;
+  let names: string[];
+  try {
+    rootReal = realpathSync(root);
+    names = readdirSync(rootReal).sort();
+  } catch {
+    return [];
+  }
+  const skills: SkillOption[] = [];
+  for (const entry of names) {
+    if (entry.startsWith(".")) continue;
+    let real: string;
+    try {
+      real = realpathSync(join(rootReal, entry));
+    } catch {
+      continue;
+    }
+    if (!isInside(rootReal, real)) continue;
+    const text = readSkillFile(real);
+    if (text === undefined) continue;
+    const head = frontMatter(text);
+    const first = (head["description"] ?? "").split("\n")[0]?.trim() ?? "";
+    skills.push({
+      name: head["name"] !== undefined && head["name"].length > 0 ? head["name"] : entry,
+      description: first,
+      path: join(root, entry),
+    });
+  }
+  return skills;
+}
+
+/** What a form needs: the agents with what each carries, the default folder and the skills. Starts no agent. */
+export function botOptions(input: {
+  readonly home: string;
+  readonly agentNames: readonly string[];
+  readonly settings: AgentsSettings;
+  readonly userHome?: string | undefined;
+}): BotOptions {
+  return {
+    agents: input.agentNames.map((name) => {
+      const carries = agentCapabilities(name);
+      const model = input.settings.agents[name]?.model;
+      return {
+        name,
+        access: carries.access.filter(isBotAccess),
+        efforts: [...carries.efforts],
+        models: model === undefined ? [] : [model],
+      };
+    }),
+    folder: join(input.home, "bot"),
+    skills: listSkills(join(input.userHome ?? homedir(), SKILLS_FOLDER)),
+  };
+}
