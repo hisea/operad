@@ -446,7 +446,7 @@ function Sidebar() {
                 ));
                 // The plus has its place in the 72px sidebar too: the first of the bots, there with none.
                 return bot
-                  ? [<SidebarItem label={WORDS.newBot} testID="new-bot" icon="plus" rail on={at("botnew")} onPress={openNewBot} />, ...rows]
+                  ? [<SidebarItem label={WORDS.newBot} testID="new-bot" icon="plus" rail lit on={at("botnew")} onPress={openNewBot} />, ...rows]
                   : rows;
               }
               return (
@@ -580,7 +580,9 @@ function Page(props: { readonly client: OperadClient }) {
               back={() => go(back)}
               created={(bot) => {
                 void readBots().catch(() => undefined);
-                go({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat });
+                const page = { page: "bot", bot: bot.id, name: bot.name, chat: bot.chat } as const;
+                // In a narrow window the page of a bot is its tasks first: the chat is opened by itself, and Back goes to the bot.
+                go(isNarrow() ? { page: "chat", chat: bot.chat, from: page } : page);
               }}
             />
           );

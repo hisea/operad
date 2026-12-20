@@ -7,6 +7,7 @@ const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
 const SERVE = `${HOME}/.operad-next/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
+const REMOTE = "http://10.0.0.5:8766";
 
 const OPTIONS = {
   agents: [
@@ -82,41 +83,41 @@ function world(): World {
 /** A refusal as the server sends it. */
 const refused = (message: string, field?: string, status = 409): StubResponse => ({ status, body: field === undefined ? { message } : { message, field } });
 
-function routes(w: World): Record<string, (request: StubRequest) => StubResponse> {
+function routes(w: World, origin: string = LOCAL): Record<string, (request: StubRequest) => StubResponse> {
   const lastPart = (request: StubRequest): string => decodeURIComponent(request.url.split("/").at(-1) ?? "");
   return {
-    [`GET ${LOCAL}/v1/projects`]: () => ({ body: { projects: [] } }),
-    [`GET ${LOCAL}/v1/bots`]: () => ({ body: { bots: w.bots } }),
-    [`POST ${LOCAL}/v1/bots`]: (request) => {
+    [`GET ${origin}/v1/projects`]: () => ({ body: { projects: [] } }),
+    [`GET ${origin}/v1/bots`]: () => ({ body: { bots: w.bots } }),
+    [`POST ${origin}/v1/bots`]: (request) => {
       const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
       w.made.push(body);
       return w.make(body);
     },
-    [`GET ${LOCAL}/v1/bots/*`]: (request) => {
+    [`GET ${origin}/v1/bots/*`]: (request) => {
       if (lastPart(request) === "options") {
         w.optionsReads += 1;
         return { body: w.options, delay: w.optionsDelay };
       }
       return { body: w.bots.find((bot) => bot["id"] === lastPart(request)) ?? { message: "no such bot" } };
     },
-    [`PATCH ${LOCAL}/v1/bots/*`]: (request) => {
+    [`PATCH ${origin}/v1/bots/*`]: (request) => {
       const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
       w.changed.push({ id: lastPart(request), body });
       return w.change(lastPart(request), body);
     },
-    [`DELETE ${LOCAL}/v1/bots/*`]: (request) => {
+    [`DELETE ${origin}/v1/bots/*`]: (request) => {
       w.removed.push(lastPart(request));
       return w.remove(lastPart(request));
     },
-    [`GET ${LOCAL}/v1/inbox`]: () => ({ body: { items: [] } }),
-    [`GET ${LOCAL}/v1/tasks*`]: () => ({ body: { tasks: [] } }),
-    [`GET ${LOCAL}/v1/settings/agents/usage`]: () => ({ body: { usage: [] } }),
-    [`GET ${LOCAL}/v1/events`]: () => {
+    [`GET ${origin}/v1/inbox`]: () => ({ body: { items: [] } }),
+    [`GET ${origin}/v1/tasks*`]: () => ({ body: { tasks: [] } }),
+    [`GET ${origin}/v1/settings/agents/usage`]: () => ({ body: { usage: [] } }),
+    [`GET ${origin}/v1/events`]: () => {
       const next = w.changeStreams.length > 1 ? w.changeStreams.shift() : w.changeStreams[0];
       return next ?? { status: 404, body: { message: "there is no such stream" } };
     },
-    [`GET ${LOCAL}/v1/chats/*/events`]: () => ({ body: "", open: true }),
-    [`GET ${LOCAL}/v1/chats/*`]: (request) => ({
+    [`GET ${origin}/v1/chats/*/events`]: () => ({ body: "", open: true }),
+    [`GET ${origin}/v1/chats/*`]: (request) => ({
       body: { id: lastPart(request), kind: "bot", owner: "research", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" },
     }),
   };
@@ -126,6 +127,8 @@ interface Launch {
   readonly width?: number;
   readonly colorScheme?: "light" | "dark";
   readonly languages?: string[];
+  /** Another server the app can be paired with; it takes any token. */
+  readonly remote?: World;
 }
 
 async function launch(w: World, options: Launch = {}) {
@@ -136,7 +139,7 @@ async function launch(w: World, options: Launch = {}) {
     colorScheme: options.colorScheme ?? "light",
     clock: {},
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    network: routes(w),
+    network: { ...routes(w), ...(options.remote === undefined ? {} : routes(options.remote, REMOTE)) },
     modules: {
       os: { homedir: () => HOME },
       "fs/promises": {
@@ -161,7 +164,7 @@ async function launch(w: World, options: Launch = {}) {
       process: { env: {}, run: () => ({ code: 0, stdout: "t-local\n", stderr: "" }) },
       "nsh-keychain": {
         "Keychain.get": (_service: string, account: string) => w.items.get(account) ?? null,
-        "Keychain.set": () => undefined,
+        "Keychain.set": (_service: string, account: string, token: string) => void w.items.set(account, token),
         "Keychain.delete": () => undefined,
       },
       "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
@@ -1134,4 +1137,203 @@ test("a bot renamed elsewhere: its page, its list and the sidebar say the name o
   await app.press("id:back");
   await app.waitFor("id:settings:research");
   expect(app.texts()).not.toContain("Research");
+});
+
+// --- another server while a page is open -----------------------------------------------------------------------------------
+
+const REMOTE_OPTIONS = {
+  agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"] }],
+  folder: "/Users/p/.operad-next/bots",
+  skills: [{ name: "remote-skill", description: "Only on the other server", path: "/Users/p/.agents/skills/remote-skill" }],
+};
+const REMOTE_BOT = { id: "remote-bot", name: "Remote bot", agent: "remote-agent", chat: "chat-remote-bot", folder: "/Users/p/.operad-next/bots/remote-bot", access: "edits", skillPaths: [] as string[] };
+
+/** The other server: its own bots and options, as another computer would answer. */
+function otherServer(): World {
+  const other = world();
+  other.options = REMOTE_OPTIONS;
+  other.bots = [{ ...REMOTE_BOT }];
+  return other;
+}
+
+/** Leaves the page by the server's page and pairs the other server. */
+async function pairOther(app: Opened): Promise<void> {
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:bot:remote-bot");
+}
+
+test("another server paired while New bot waits for its options: the old answer is dropped and the page reads the new server's", async () => {
+  const w = world();
+  w.optionsDelay = 8_000;
+  const other = otherServer();
+  const app = await launch(w, { remote: other });
+  await app.waitFor("id:new-bot");
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-new");
+  expect(app.shows("id:bot-fields")).toBe(false);
+  await pairOther(app);
+  await app.clock?.runFor(10_000);
+  // The old server's options came in after the pairing and show nowhere.
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-fields");
+  expect(other.optionsReads).toBe(1);
+  expect(app.accessibility("id:agent")?.value).toBe("remote-agent");
+  await app.press("id:agent");
+  expect(app.texts().slice(-1)).toEqual(["remote-agent"]);
+  expect(app.texts()).toContain("remote-skill");
+  expect(app.texts()).not.toContain("better-colors");
+});
+
+test("another server paired while Create waits: the old server's answer opens nothing and lists no bot, and a new bot is made on the new server", async () => {
+  const w = world();
+  w.make = (body) => ({ status: 201, body: { id: "scout", name: body["name"], agent: "claude", chat: "chat-scout" }, delay: 8_000 });
+  const other = otherServer();
+  const app = await newBotPage(w, { remote: other });
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  expect(w.made).toHaveLength(1);
+  await pairOther(app);
+  await app.clock?.runFor(10_000);
+  expect(app.shows("id:chat:scout")).toBe(false);
+  expect(app.shows("id:nav:bot:scout")).toBe(false);
+  expect(app.shows("id:bot-new")).toBe(false);
+  expect(app.texts()).not.toContain("Scout");
+  // The new server has the page it asks for, and Create there is the new server's.
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-fields");
+  await app.type("id:name", "Other");
+  await app.press("id:create");
+  await app.waitUntil(() => other.made.length === 1);
+  expect(other.made[0]).toMatchObject({ name: "Other", agent: "remote-agent" });
+  expect(w.made).toHaveLength(1);
+});
+
+test("another server paired while a change of Settings waits: the old answer changes nothing, and Settings of the new server's bot shows that bot", async () => {
+  const w = world();
+  w.change = (id, body) => ({ body: { ...THE_BOT, id, ...body }, delay: 8_000 });
+  const other = otherServer();
+  const app = await settingsPage(w, { remote: other });
+  await app.press("id:access:full");
+  expect(w.changed).toHaveLength(1);
+  await pairOther(app);
+  await app.clock?.runFor(10_000);
+  expect(app.shows("id:bot-settings")).toBe(false);
+  expect(app.shows("id:nav:bot:research")).toBe(false);
+  expect(other.changed).toEqual([]);
+  expect(app.texts()).not.toContain("Research");
+  await app.press("id:nav:bot:remote-bot");
+  await app.waitFor("id:settings:remote-bot");
+  await app.press("id:settings:remote-bot");
+  await app.waitFor("id:bot-fields");
+  expect(app.value("id:name")).toBe("Remote bot");
+  expect(app.accessibility("id:agent")?.value).toBe("remote-agent");
+  expect(app.accessibility("id:access:edits")?.checked).toBe("true");
+  expect(other.changed).toEqual([]);
+});
+
+test("another server paired while Remove waits: the old server's answer does not take the app away from the page it is on", async () => {
+  const w = world();
+  w.remove = (id) => ({ body: { ...THE_BOT, id }, delay: 8_000 });
+  const other = otherServer();
+  const app = await settingsPage(w, { remote: other });
+  await app.press("id:remove");
+  await app.press("id:remove-confirm");
+  await app.waitUntil(() => w.removed.length === 1);
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitFor("id:nav:bot:remote-bot");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:nav:tasks");
+  await app.clock?.runFor(10_000);
+  // The late answer would have gone to the inbox; the page stays the one the person chose.
+  expect(app.accessibility("id:nav:tasks")?.selected).toBe(true);
+  expect(app.accessibility("id:nav:inbox")?.selected).toBe(false);
+  expect(app.shows("id:nav:bot:remote-bot")).toBe(true);
+});
+
+for (const theme of THEMES) {
+  test(`${theme.scheme}: New bot with a refusal: the field and its line in the error colours, the line above the buttons for a refusal of no field`, async () => {
+    const w = world();
+    w.make = () => refused('there is already a bot named "Scout"', "name");
+    const app = await newBotPage(w, { colorScheme: theme.scheme });
+    await app.type("id:name", "Scout");
+    await app.press("id:create");
+    await app.waitFor("id:problem:name");
+    expect(app.viewStyle("id:field:name")?.backgroundColor).toBe(theme.errbg);
+    expect(app.spanStyle("text:A bot with this name exists.").color).toBe(theme.err);
+    w.make = () => refused("the server cannot write there", undefined, 500);
+    await app.press("id:create");
+    await app.waitFor("id:form-problem");
+    expect(app.spanStyle("text:the server cannot write there").color).toBe(theme.err);
+    expect(app.texts()).not.toContain("A bot with this name exists.");
+  });
+}
+
+test("640px: a refusal under its field, and one above the buttons, fit the window", async () => {
+  const w = world();
+  w.make = () => refused('there is already a bot named "Scout"', "name");
+  const app = await newBotPage(w, { width: 640 });
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitFor("id:problem:name");
+  const line = frame(app, "id:problem:name");
+  expect(line.x).toBeGreaterThanOrEqual(0);
+  expect(line.x + line.width).toBeLessThanOrEqual(640);
+  w.make = () => refused("the server cannot write there and this line is long enough that it has to wrap in a narrow window of 640 pixels", undefined, 500);
+  await app.press("id:create");
+  await app.waitFor("id:form-problem");
+  const form = frame(app, "id:form-problem");
+  expect(form.x + form.width).toBeLessThanOrEqual(640);
+  expect(form.y + form.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
+});
+
+test("keyboard: Settings is reached by Tab in the reading order of its rows, Remove last", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "remove"];
+  const seen: string[] = [];
+  for (let step = 0; step < 30; step += 1) {
+    await app.keyboard.press("Tab");
+    seen.push(focusedOf(app, ids) ?? "?");
+  }
+  const start = seen.indexOf("field:name");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(seen.slice(start, start + 12)).toEqual(["field:name", "?", "?", "?", "access:edits", "?", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "?", "remove"]);
+});
+
+// --- the plus of the 72px sidebar, and Create in a narrow window ---------------------------------------------------
+
+test("the plus of the 72px sidebar is ink under the pointer and with the keyboard focus, weak otherwise", async () => {
+  const w = world();
+  w.bots = [{ ...BOT }];
+  const app = await launch(w, { width: 700 });
+  await app.waitFor("id:new-bot");
+  expect(frame(app, "id:new-bot").width).toBe(40);
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+  await app.hover("id:new-bot");
+  expect(app.shows("id:new-bot:ink")).toBe(true);
+  await app.hover("id:nav:tasks");
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+  for (let stop = 0; stop < 12 && !app.shows("id:new-bot:ink"); stop += 1) await app.keyboard.press("tab");
+  expect(app.shows("id:new-bot:ink")).toBe(true);
+  await app.keyboard.press("tab");
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+});
+
+test("640px: Create opens the new bot's chat, not its list of tasks, and Back goes to the bot", async () => {
+  const w = world();
+  const app = await newBotPage(w, { width: 640 });
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitFor("id:draft");
+  expect(app.shows("id:bot-new")).toBe(false);
+  expect(app.shows("id:open-owner:scout")).toBe(false);
+  expect(app.texts()).toContain("Scout");
+  await app.press("id:back");
+  await app.waitFor("id:open-owner:scout");
 });

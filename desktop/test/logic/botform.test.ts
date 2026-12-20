@@ -350,6 +350,18 @@ describe("the New bot form", () => {
     expect(createdBots).toHaveLength(1);
   });
 
+  test("a refusal of the Effort row, for an agent that has none, stands above the buttons as in Settings, and one of a row that is shown stands under it", async () => {
+    const { form } = newForm({ makeBot: () => Promise.reject(refusal("effort is not for this agent", "effort")) });
+    await form.load();
+    form.chooseAgent("pi");
+    form.choose({ name: "R" });
+    await form.create();
+    expect(form.problems).toEqual({ fields: {}, form: "effort is not for this agent" });
+    form.chooseAgent("claude");
+    await form.create();
+    expect(form.problems).toEqual({ fields: { effort: "effort is not for this agent" }, form: undefined });
+  });
+
   test("an answer to Create that comes after the page was left changes nothing", async () => {
     const answer = deferred<Bot>();
     const { form, createdBots, changes } = newForm({ makeBot: () => answer.promise });

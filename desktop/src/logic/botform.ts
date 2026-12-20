@@ -98,6 +98,11 @@ export function hasEffort(agent: AgentOption | undefined): boolean {
   return agent !== undefined && agent.efforts.length > 0;
 }
 
+/** A row of the page is shown, for this agent: every row but Effort always; Effort for an agent that has efforts. A refusal of a row that is not shown stands above the buttons. */
+export function rowShown(agent: AgentOption | undefined, field: FormField): boolean {
+  return field !== "effort" || hasEffort(agent);
+}
+
 /** An agent whose models the server cannot list takes a model's name typed in the row. */
 export function takesTypedModel(agent: AgentOption | undefined): boolean {
   return agent === undefined || agent.models.length === 0;
@@ -416,7 +421,7 @@ export class NewBotForm {
     } catch (error) {
       if (!this.live) return;
       this.busy = false;
-      this.problems = problemsAfter(this.problems, error, () => true, draft.agent);
+      this.problems = problemsAfter(this.problems, error, (field) => rowShown(this.agent(), field), draft.agent);
     }
     this.onChange();
   }
@@ -494,7 +499,7 @@ export class BotSettingsForm {
     return this.options === undefined || this.draft === undefined ? undefined : agentOf(this.options, this.draft.agent);
   }
 
-  private shown = (field: FormField): boolean => field !== "effort" || hasEffort(this.agent());
+  private shown = (field: FormField): boolean => rowShown(this.agent(), field);
 
   /** A choice: the form shows it and the server is asked at once. */
   choose(change: Partial<BotDraft>): void {
