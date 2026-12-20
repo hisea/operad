@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { entryOf } from "../../src/bots/manage.ts";
 import {
   botOptions,
   botsSettingsPath,
@@ -420,6 +421,17 @@ describe("changing a bot", () => {
     mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
     await changeBotInHome(w.ctx, "mine", { model: "m" });
     expect((w.file() as { bots: Record<string, { folder?: string }> }).bots["mine"]?.folder).toBe(join(w.home, "bot", "mine"));
+    w.close();
+  });
+
+  test("an entry leaves the folder out only when reading it back gives the same place", async () => {
+    const w = await world();
+    const bot: Bot = { id: "mine", name: "mine", agent: "claude", folder: join(w.home, "bots", "mine"), skillPaths: [], createdAt: 0, updatedAt: 0 };
+    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
+    mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
+    expect(entryOf(bot, w.home)["folder"]).toBe(join(w.home, "bots", "mine"));
+    mkdirSync(join(w.home, "bots", "mine"), { recursive: true });
+    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
     w.close();
   });
 
