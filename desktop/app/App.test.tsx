@@ -4173,16 +4173,18 @@ test("an older read of the Inbox does not bring back what a person's own action 
   const two = task("t2", "pending", { title: "stays", reason: "Waiting for acceptance" });
   const both = [{ kind: "task", task: one }, { kind: "task", task: two }];
   w.inbox = both;
-  let reads = 0;
+  let late = false;
   w.inboxResponse = () => {
-    reads += 1;
     // The read a change asked for answers late with what was true when it began.
-    return reads === 2 ? { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: both }) }] } : { body: { items: both } };
+    if (!late) return { body: { items: both } };
+    late = false;
+    return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: both }) }] };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") })];
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
   await app.waitUntil(() => w.trays.at(-1) === "2");
+  late = true;
   await app.clock?.runFor(10_000);
   await app.press("id:more:t1");
   await app.waitFor("id:close:t1");
@@ -4221,15 +4223,17 @@ test("an answer of the Inbox page that comes after the page is gone is shown now
   const one = [{ kind: "task", task: task("t1", "pending") }];
   const five = Array.from({ length: 5 }, (_, index) => ({ kind: "task", task: task(`t${index + 1}`, "pending") }));
   w.inbox = one;
-  let reads = 0;
+  let late = false;
   w.inboxResponse = () => {
-    reads += 1;
-    return reads === 2 ? { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: five }) }] } : { body: { items: one } };
+    if (!late) return { body: { items: one } };
+    late = false;
+    return { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: five }) }] };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 2_000, event: taskChange("t1") })];
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
   await app.waitUntil(() => w.trays.at(-1) === "1");
+  late = true;
   await app.clock?.runFor(10_000);
   await app.press("id:nav:tasks");
   await app.waitFor("id:filter:active");
