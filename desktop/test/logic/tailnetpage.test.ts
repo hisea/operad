@@ -267,12 +267,36 @@ describe("following the server", () => {
     run.stop();
   });
 
-  test("after it is stopped nothing is read and nothing waits", async () => {
+  test("after it is stopped the stream is let go, a read waiting for its gap does not run, and nothing waits", async () => {
     const run = following();
-    run.stop();
     run.hub.emit(login);
-    expect(run.reads()).toBe(0);
+    run.hub.emit(login);
+    expect(run.reads()).toBe(1);
+    // The first read is done and the second waits for its gap.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(run.clock.pending).toBe(1);
+    run.stop();
     expect(run.clock.pending).toBe(0);
+    run.clock.advance(1_000);
+    await Promise.resolve();
+    expect(run.reads()).toBe(1);
+    run.hub.emit(login);
+    expect(run.reads()).toBe(1);
+  });
+
+  test("the stream's subscription is given back when it is stopped", () => {
+    let listeners = 0;
+    const { node: made } = node({ readTailnetSettings: () => Promise.resolve(RUNNING) });
+    const stop = made.follow(() => {
+      listeners += 1;
+      return () => {
+        listeners -= 1;
+      };
+    }, new Clock());
+    expect(listeners).toBe(1);
+    stop();
+    expect(listeners).toBe(0);
   });
 });
 
